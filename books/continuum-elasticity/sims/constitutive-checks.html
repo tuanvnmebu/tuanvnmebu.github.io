@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two tests every material law must pass</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 11em minmax(0, 1fr) 5.2em; }
+  #nt b { color: var(--ink); }
+  .warn { color: #b02020; font-weight: 600; }
+  #dr text { font-size: 16px; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="mE" class="on">Test 1: energy cycle</button><button id="mR">Test 2: rigid rotation</button></div>
+<div id="pE">
+  <div class="row"><button id="kS" class="on">Spring: fibrin</button><button id="kD">Dashpot: plasma</button><button id="kK">Kelvin–Voigt: clot</button><button id="go">▶ Run the cycle</button></div>
+  <div class="ctl"><label for="rate">Strain rate |ε̇|</label><input type="range" id="rate" min="-1.3" max="0.7" step="0.01" value="0"><b id="rv"></b></div>
+</div>
+<div id="pR" hidden>
+  <div class="row"><button id="tum">▶ Let the clot tumble 0° → 90° → 0°</button></div>
+  <div class="ctl"><label for="lam">Fibre pre-stretch λ</label><input type="range" id="lam" min="1" max="1.5" step="0.01" value="1.2"><b id="lv"></b></div>
+  <div class="ctl"><label for="th">Rotation θ</label><input type="range" id="th" min="0" max="90" step="1" value="0"><b id="tv"></b></div>
+</div>
+<!-- 2. Drawing and chart -->
+<div class="two">
+  <div class="fig" style="min-height:270px"><svg id="dr" viewBox="0 0 400 270" role="img" aria-label="Drawing of the material element under test"></svg></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:250px"><svg id="f" role="img" aria-label="Stress against strain, or fibre stress against rotation angle"></svg></div></div>
+</div>
+<!-- 3. Live readouts -->
+<div class="reads" id="rd"></div>
+<p class="note" id="nt"></p>
+<p class="note">Illustrative values: clot network E = 10 kPa, plasma-like dashpot η = 1 kPa·s (so τ = η/E = 0.1 s), single fibrin fibre E = 5 MPa.</p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* ===== 4. Physical parameters (edit to experiment) =====
+   Test 1: strain 0 -> EPS0 -> 0 at a constant rate r.  Spring sigma = E eps; dashpot sigma = ETA epsdot;
+   Kelvin-Voigt sigma = E eps + ETA epsdot.  Work per volume: in = integral of sigma d(eps) on loading,
+   back = - integral on unloading, dissipated = in - back (the area inside the loop).
+   Test 2: a fibre stretched by LAM is carried round rigidly, F = R(theta) diag(LAM, 1).
+   (a) small-strain Hooke on eps = sym(F) - I:  fibre stress = EF (LAM cos(theta) - 1)
+   (b) Saint-Venant-Kirchhoff, S = EF E_GL, sigma = F S F^T / J:  fibre stress = EF LAM (LAM^2 - 1)/2 for every theta.
+   Both laws use Poisson's ratio 0 so that only the fibre direction matters. */
+bioDefs();
+const E = 10, ETA = 1, EPS0 = 0.2, EF = 5;          // kPa, kPa*s, -, MPa
+const el = id => document.getElementById(id);
+const S = { mode: 'E', kind: 'kS', run: null, trace: [], done: false, th: 0, tumble: null, flow: 0 };
+const NAME = { kS: 'Spring (fibrin network)', kD: 'Dashpot (plasma)', kK: 'Kelvin–Voigt (clot)' };
+const rate = () => 10 ** +el('rate').value;
+function sig(k, eps, edot) { return k === 'kS' ? E * eps : k === 'kD' ? ETA * edot : E * eps + ETA * edot; }
+function works(k, r) {                                // exact works per unit volume (kPa = kJ/m^3 -> J/m^3)
+  const el2 = k === 'kD' ? 0 : 0.5 * E * EPS0 * EPS0, vis = k === 'kS' ? 0 : ETA * r * EPS0;
+  return { win: 1000 * (el2 + vis), back: 1000 * (el2 - vis), dis: 1000 * 2 * vis };
+}
+
+/* ===== 5a. Drawing, test 1: the element between a wall and a moving clamp ===== */
+const zig = (x1, x2, y) => bioCoil(x1, x2, y, 12, 11);
+function dashpot(x1, x2, y, px, hh, edot) {          // honey-filled cylinder from x1 to x2, piston at px
+  let h = `<rect x="${x1}" y="${y - hh}" width="${x2 - x1}" height="${2 * hh}" rx="3" fill="url(#honey)" opacity=".93"/>`;
+  [[.1, -.4, 1.5], [.25, .35, 1.1], [.42, -.1, 1.3], [.58, .45, 1], [.75, -.35, 1.4], [.9, .2, 1.1]].forEach(b => { h += `<circle cx="${(x1 + b[0] * (x2 - x1)).toFixed(1)}" cy="${(y + b[1] * hh).toFixed(1)}" r="${b[2]}" fill="#fff" opacity=".45"/>`; });
+  if (Math.abs(edot) > 1e-6) [-1, 1].forEach(sg => { const yi = y + sg * Math.max(2, hh - 6), yy = y + sg * (hh - 1.8), d = edot > 0 ? 1 : -1;
+    h += `<path d="M${px + 20 * d} ${yi}Q${px + 6 * d} ${yi} ${px} ${yy}Q${px - 6 * d} ${yi} ${px - 20 * d} ${yi}" fill="none" stroke="#fff6dc" stroke-width="1.7" stroke-dasharray="3 4" stroke-linecap="round" opacity=".9"/>`; });
+  h += `<rect x="${px - 3}" y="${y - hh + 2}" width="6" height="${2 * hh - 4}" rx="1.2" fill="url(#steelH)" stroke="#3b4149" stroke-width=".8"/>`;
+  return h + `<rect x="${x1}" y="${y - hh}" width="${x2 - x1}" height="${2 * hh}" rx="3" fill="none" stroke="#2f343b" stroke-width="1.8"/>`;
+}
+const rod = (x1, x2, y, t = 4) => x2 > x1 ? `<rect x="${x1}" y="${y - t / 2}" width="${x2 - x1}" height="${t}" fill="url(#steel)" stroke="#4b5563" stroke-width=".6"/>` : '';
+function drawE(eps, s, edot) {
+  const k = S.kind, X0 = 40, xr = 250 + 420 * eps, Y = 118;
+  let g = '', h = bioSupport(X0, Y, 130, 'L');
+  if (k === 'kS') g += zig(X0, xr, Y);
+  else if (k === 'kD') { const px = 150 + 420 * eps; g += rod(X0, 58, Y) + dashpot(58, 260, Y, px, 17, edot) + rod(px, xr, Y); }
+  else { const xa = X0 + 14, xb = xr - 14, px = 150 + 420 * eps;
+    g += rod(X0, xa, Y) + `<rect x="${xa - 2}" y="${Y - 52}" width="4" height="104" fill="url(#steelH)" stroke="#3b4149" stroke-width=".7"/><rect x="${xb - 2}" y="${Y - 52}" width="4" height="104" fill="url(#steelH)" stroke="#3b4149" stroke-width=".7"/>`;
+    g += zig(xa, xb, Y - 30) + rod(xa, xa + 8, Y + 30, 3.5) + dashpot(xa + 8, 238, Y + 30, px, 13, edot) + rod(px, xb, Y + 30, 3.5) + rod(xb, xr, Y); }
+  g += `<rect x="${xr}" y="${Y - 16}" width="13" height="32" rx="2.5" fill="url(#steelH)" stroke="${BIO.ink}" stroke-width="1.2"/>`;
+  h += `<g filter="url(#sh)">${g}</g>`;
+  const L = Math.max(-80, Math.min(80, 16 * s));       // force on the clamp, drawn to scale (kPa)
+  if (Math.abs(L) > 1.5) h += bioArrow(xr + 13 + (L < 0 ? -L : 0), Y, xr + 13 + (L < 0 ? 0 : L), Y, 'F', 3.2).replace(L < 0 ? /^/ : /$^/, '');
+  // what the element stands for: a small picture under it
+  const yi = 232;
+  if (k === 'kS') { const net = bioNetwork(48, yi - 18, 110, 36, 16, 3); h += bioFibres(net, (x, y) => [48 + (x - 48) * (1 + 1.6 * eps), y], 1.6, 1); }
+  else if (k === 'kD') { h += `<rect x="48" y="${yi - 18}" width="110" height="36" rx="6" fill="url(#plasmag)" stroke="#d8b99a"/>` + bioCells(48, yi - 18, 110, 36, 6, 9, 600 * eps, 4.2); }
+  else { const pts = bioBlobPts(103, yi, 52 * (1 + .9 * eps), 19, 5, .07), net = bioNetwork(50, yi - 20, 106, 40, 15, 8); h += bioClot(pts, net, (x, y) => [103 + (x - 103) * (1 + .9 * eps), y], [[70, yi - 6], [92, yi + 8], [118, yi - 5], [140, yi + 6]], { fw: 1, r: 4 }); }
+  h += bioText(172, yi - 4, NAME[k], 'tl') + bioText(172, yi + 16, k === 'kS' ? 'σ = E ε : stores energy' : k === 'kD' ? 'σ = η ε̇ : dissipates energy' : 'σ = E ε + η ε̇ : both', 'tk');
+  h += bioText(392, 26, `ε = ${(100 * eps).toFixed(1)} %    σ = ${s.toFixed(2)} kPa`, 'tl', 'text-anchor="end"');
+  el('dr').innerHTML = h;
+}
+
+/* ===== 5b. Drawing, test 2: a tumbling clot in a vessel, one stretched fibre marked ===== */
+const NET = bioNetwork(120, 50, 160, 160, 20, 21), BLOB = bioBlobPts(200, 130, 78, 70, 9, .06, 60);
+const CELLS = [[160, 100], [232, 96], [178, 160], [240, 152], [205, 122], [150, 138], [212, 182]];
+function fibreStress(lam, th) { const t = th * Math.PI / 180; return { a: EF * (lam * Math.cos(t) - 1), b: EF * lam * (lam * lam - 1) / 2 }; }
+function drawR() {
+  const lam = +el('lam').value, th = S.th, t = th * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+  const rot = (x, y) => { const dx = x - 200, dy = y - 130; return [200 + c * dx + s * dy, 130 - s * dx + c * dy]; };
+  let h = bioVessel(0, 400, 26, 236, 12) + bioCells(0, 26, 400, 210, 16, 4, S.flow, 4.6);
+  h += bioArrow(14, 44, 64, 44, 'V', 2.6) + bioText(70, 49, 'flow', 'tl', `fill="${BIO.flow}"`);
+  h += bioClot(BLOB.map(p => rot(p[0], p[1])), NET, rot, CELLS, { fw: 1.1, r: 4.6 });
+  // the marked fibre: length 2*50*lam along the clot's own x axis
+  const hl = 50 * lam, p1 = rot(200 - hl, 130), p2 = rot(200 + hl, 130), st = fibreStress(lam, th);
+  h += bioFibre(p1[0], p1[1], p2[0], p2[1], 5.5);
+  // stress on the fibre ends: orange = law (a), blue = law (b); outward = tension, inward = compression
+  [[p1, -1], [p2, 1]].forEach(([p, sg]) => { const ux = sg * c, uy = -sg * s, nx = -uy, ny = ux;
+    [['F', st.a, 6], ['V', st.b, -6]].forEach(([kind, v, off]) => { const L = Math.max(-55, Math.min(55, 24 * v)), bx = p[0] + nx * off + ux * 3, by = p[1] + ny * off + uy * 3;
+      if (Math.abs(L) < 2) return;
+      h += L > 0 ? bioArrow(bx, by, bx + ux * L, by + uy * L, kind, 3.4) : bioArrow(bx - ux * L, by - uy * L, bx, by, kind, 3.4); }); });
+  h += bioText(392, 22, `θ = ${th.toFixed(0)}°`, 'tl', 'text-anchor="end"') + bioText(392, 228, 'arrows: stress on the fibre ends', 'tk', 'text-anchor="end"');
+  el('dr').innerHTML = h;
+}
+
+/* ===== 6. Charts ===== */
+const draw = plot('f', () => {
+  if (S.mode === 'E') {
+    const r = rate(), k = S.kind, top = Math.max(E * EPS0, k === 'kS' ? 0 : E * (k === 'kK' ? EPS0 : 0) + ETA * r) * 1.15 + .2, bot = k === 'kS' ? -0.3 : -ETA * r * 1.15 - .2;
+    const ser = [], pts = [];
+    if (S.trace.length > 1) ser.push({ d: S.trace.map(p => [100 * p[0], p[1]]), c: k === 'kS' ? C3 : C2, w: 3, close: S.done && k !== 'kS', fill: S.done && k !== 'kS' ? C2 : undefined, fo: .14 });
+    const cur = S.trace[S.trace.length - 1]; if (cur) pts.push({ d: [[100 * cur[0], cur[1]]], c: C2, r: 6 });
+    return { x: { min: 0, max: 100 * EPS0 * 1.05 }, y: { min: Math.min(bot, -0.3), max: top }, xl: 'strain ε (%)', yl: 'stress σ (kPa)', series: ser, pts, hl: [{ y: 0, c: '#8b8f99' }],
+      notes: S.done && k !== 'kS' ? [{ x: 100 * EPS0 * .5, y: (top + bot) * .25, t: 'area = dissipated', a: 'middle', cl: 'tl' }] : [] };
+  }
+  const lam = +el('lam').value, ths = lin(0, 90, 90), sa = ths.map(t => [t, fibreStress(lam, t).a]), sb = ths.map(t => [t, fibreStress(lam, t).b]), cur = fibreStress(lam, S.th);
+  return { x: { min: 0, max: 90, ticks: [0, 15, 30, 45, 60, 75, 90] }, y: { min: Math.min(-0.5, EF * (lam * Math.cos(Math.PI / 2) - 1)) * 1.05, max: Math.max(fibreStress(lam, 0).a, fibreStress(lam, 0).b) * 1.3 + 0.5 }, xl: 'rotation θ (degrees)', yl: 'fibre stress (MPa)',
+    series: [{ d: sa, c: C2, w: 3 }, { d: sb, c: C1, w: 3 }], pts: [{ d: [[S.th, cur.a]], c: C2, r: 6 }, { d: [[S.th, cur.b]], c: C1, r: 6 }], hl: [{ y: 0, c: '#8b8f99' }], vl: [{ x: S.th, t: '', c: '#8b8f99' }] };
+});
+
+/* ===== 7. Readouts, animation and wiring ===== */
+function readE(eps, s) {
+  const r = rate(), w = works(S.kind, r);
+  el('rv').textContent = r.toFixed(2) + ' /s';
+  el('rd').innerHTML = `<div>work put in (loading)<b>${w.win.toFixed(0)} J/m³</b></div><div>work given back (unloading)<b>${w.back.toFixed(0)} J/m³</b></div><div>dissipated = in − back<b>${w.dis.toFixed(0)} J/m³</b></div><div>rate × τ, τ = η/E = 0.1 s<b>${(r * ETA / E).toFixed(2)}</b></div>`;
+  el('nt').innerHTML = S.kind === 'kS' ? 'The spring returns every joule it took: the loop has no area, the <b>dissipation is zero</b>. A purely elastic law must get its stress from a stored energy.'
+    : S.kind === 'kD' ? 'The dashpot returns nothing: on the way back you must push it, so the work "given back" is negative. Dissipation = 2ηε̇ε₀ <b>≥ 0 for any rate</b>, because η ≥ 0.'
+    : 'The clot stores the elastic part and loses the viscous part. Faster cycles dissipate more (the loop widens), slower ones approach the spring. The dissipation is <b>never negative</b>.';
+}
+function readR() {
+  const lam = +el('lam').value, cur = fibreStress(lam, S.th), a0 = fibreStress(lam, 0).a, sp = cur.a - a0;
+  el('lv').textContent = lam.toFixed(2); el('tv').textContent = S.th.toFixed(0) + '°';
+  el('rd').innerHTML = `<div>(a) small-strain Hooke<b style="color:${C2}">${cur.a.toFixed(2)} MPa</b></div><div>(b) Saint-Venant–Kirchhoff<b style="color:${C1}">${cur.b.toFixed(2)} MPa</b></div><div>spurious change of (a)<b>${sp.toFixed(2)} MPa</b></div><div>strain ε along fibre (a)<b>${(100 * (lam * Math.cos(S.th * Math.PI / 180) - 1)).toFixed(0)} %</b></div>`;
+  el('nt').innerHTML = S.th < 1 ? 'Turn the clot with the slider or the button. The fibre is not stretched any further, so its stress must not change.'
+    : `Nothing about the fibre has changed, yet law (a) reports a change of ${sp.toFixed(2)} MPa${cur.a < 0 ? ' and even <span class="warn">compression</span>' : ''}: ε = sym(F) − I is not blind to rotation. Law (b), built on E = ½(FᵀF − I), keeps ${cur.b.toFixed(2)} MPa at every angle: it is <b>objective</b>.`;
+}
+function render(eps = 0, s = 0, edot = 0) {
+  if (S.mode === 'E') { drawE(eps, s, edot); readE(eps, s); } else { drawR(); readR(); }
+  draw();
+}
+function setKind(k) { if (S.run) cancelAnimationFrame(S.run), S.run = null; S.kind = k; S.trace = []; S.done = false; ['kS', 'kD', 'kK'].forEach(q => el(q).classList.toggle('on', q === k)); render(); }
+function runCycle() {
+  if (S.run) cancelAnimationFrame(S.run);
+  const r = rate(), DUR = 3200; S.trace = []; S.done = false; let t0 = null;
+  const loop = now => { if (t0 === null) t0 = now; const ph = Math.min(2, 2 * (now - t0) / DUR), eps = EPS0 * (ph <= 1 ? ph : 2 - ph), edot = ph < 1 ? r : ph < 2 ? -r : 0, s = sig(S.kind, eps, edot);
+    S.trace.push([eps, s]); if (ph >= 2) { S.done = true; S.run = null; render(0, sig(S.kind, 0, 0), 0); return; }
+    render(eps, s, edot); S.run = requestAnimationFrame(loop); };
+  S.run = requestAnimationFrame(loop);
+}
+function tumble() {
+  if (S.tumble) return; let t0 = null; const DUR = 4200;
+  const loop = now => { if (t0 === null) t0 = now; const u = Math.min(1, (now - t0) / DUR); S.th = 90 * Math.sin(Math.PI * u); S.flow += 2.2; el('th').value = S.th.toFixed(0);
+    render(); if (u < 1) S.tumble = requestAnimationFrame(loop); else { S.tumble = null; S.th = 0; el('th').value = 0; render(); } };
+  S.tumble = requestAnimationFrame(loop);
+}
+function setMode(m) {
+  if (S.run) cancelAnimationFrame(S.run), S.run = null; if (S.tumble) cancelAnimationFrame(S.tumble), S.tumble = null;
+  S.mode = m; el('mE').classList.toggle('on', m === 'E'); el('mR').classList.toggle('on', m === 'R');
+  el('pE').hidden = m !== 'E'; el('pR').hidden = m !== 'R';
+  legend('lg', m === 'E' ? [{ c: C2, t: 'stress–strain path, traced live' }, { c: C2, fill: true, t: 'dissipated work' }]
+    : [{ c: C2, t: '(a) Hooke with ε = sym(F) − I' }, { c: C1, t: '(b) Saint-Venant–Kirchhoff with E' }]);
+  render();
+}
+['kS', 'kD', 'kK'].forEach(k => el(k).onclick = () => setKind(k));
+el('go').onclick = runCycle;
+el('rate').addEventListener('input', () => { if (S.run) return; S.trace = []; S.done = false; render(); });
+el('lam').addEventListener('input', () => render());
+el('th').addEventListener('input', () => { S.th = +el('th').value; render(); });
+el('tum').onclick = tumble;
+el('mE').onclick = () => setMode('E'); el('mR').onclick = () => setMode('R');
+setMode('E');
+}
+</script></body></html>
