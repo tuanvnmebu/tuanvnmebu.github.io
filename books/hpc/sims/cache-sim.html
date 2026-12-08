@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cache simulator: loop order and blocking</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  .pan svg text { stroke: none; font: 500 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .pan svg text.b { font-weight: 700; }
+  .ctl { grid-template-columns: 11em minmax(0, 1fr) 5em; }
+</style></head>
+<body>
+<div class="row"><button id="brow" class="on">Row-wise</button><button id="bcol">Column-wise</button><button id="bblk">Blocked (4×4 tiles)</button>
+  <button id="play">▶ Run</button><button id="step">Step</button><button id="rst">Reset</button></div>
+<div class="ctl"><label for="sC">Cache size (lines)</label><input type="range" id="sC" min="4" max="32" step="4" value="8"><b id="vC"></b></div>
+<div class="ctl"><label for="sV">Speed (accesses/s)</label><input type="range" id="sV" min="1" max="2.4" step="0.05" value="1.5"><b id="vV"></b></div>
+<div class="reads">
+  <div>accesses<b id="rA"></b></div><div>hits<b id="rH"></b></div><div>misses<b id="rM"></b></div>
+  <div>miss rate<b id="rR"></b></div><div>bytes from memory<b id="rB"></b></div>
+</div>
+<div class="two">
+  <div class="pan"><svg id="arr" viewBox="0 0 330 402" width="100%" role="img" aria-label="16 by 16 array of doubles, its cache lines, and the memory as a row of lines"></svg></div>
+  <div class="pan">
+    <svg id="cs" viewBox="0 0 340 92" width="100%" role="img" aria-label="Cache contents, most recently used first"></svg>
+    <div class="leg" id="lg"></div>
+    <div class="fig" style="min-height:230px"><svg id="f" role="img" aria-label="Cumulative misses against accesses"></svg></div>
+  </div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Model: 16 × 16 array of doubles stored row by row (C order); a cache line holds 64 bytes = 8 doubles, so each row is 2 lines. The cache is fully associative with least-recently-used (LRU) replacement; real caches are larger and set-associative, but behave the same way.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Model ===== */
+const N = 16, LW = 8;                                    // array size, doubles per cache line
+const lineOf = (r, c) => r * (N / LW) + Math.floor(c / LW);
+const ORD = {
+  row: () => { const o = []; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) o.push([r, c]); return o; },
+  col: () => { const o = []; for (let c = 0; c < N; c++) for (let r = 0; r < N; r++) o.push([r, c]); return o; },
+  blk: () => { const o = [], b = 4; for (let br = 0; br < N; br += b) for (let bc = 0; bc < N; bc += b) for (let c = bc; c < bc + b; c++) for (let r = br; r < br + b; r++) o.push([r, c]); return o; } };
+const NAME = { row: 'row-wise', col: 'column-wise', blk: 'blocked' }, COL = { row: C1, col: C2, blk: '#2f8f4e' };
+function simulate(order, C) {               // returns cumulative misses and per-step hit flags
+  const cache = [], cum = [0], hit = []; let m = 0;
+  order.forEach(([r, c]) => { const L = lineOf(r, c), k = cache.indexOf(L);
+    if (k >= 0) { cache.splice(k, 1); hit.push(1); } else { m++; hit.push(0); if (cache.length >= C) cache.pop(); }
+    cache.unshift(L); cum.push(m); });
+  return { cum, hit }; }
+const S = { o: 'row', i: 0, run: false, acc: 0, cache: [], h: 0, m: 0, last: null };
+const C = () => +sC.value, speed = () => Math.round(10 ** +sV.value);
+
+/* ===== One access ===== */
+function access() { const ord = ORD[S.o](); if (S.i >= ord.length) return false;
+  const [r, c] = ord[S.i], L = lineOf(r, c), k = S.cache.indexOf(L);
+  if (k >= 0) { S.cache.splice(k, 1); S.h++; S.lastHit = true; } else { S.m++; S.lastHit = false; if (S.cache.length >= C()) S.cache.pop(); }
+  S.cache.unshift(L); S.cur = [r, c]; S.i++; return true; }
+
+/* ===== Drawing: array, memory strip, cache slots ===== */
+function drawArr() { const cs = 18, x0 = 22, y0 = 22, inC = new Set(S.cache); let o = '';
+  o += `<text x="${x0}" y="14" class="b" fill="#111">array A[row][col]</text>`;
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const L = lineOf(r, c), cur = S.cur && S.cur[0] === r && S.cur[1] === c;
+    const fill = cur ? (S.lastHit ? '#2f8f4e' : '#d9481f') : inC.has(L) ? '#bcd0f7' : '#f4f5fb';
+    o += `<rect x="${x0 + c * cs}" y="${y0 + r * cs}" width="${cs - 1}" height="${cs - 1}" fill="${fill}"/>`; }
+  for (let r = 0; r < N; r++) for (let h = 0; h < N / LW; h++) o += `<rect x="${x0 + h * LW * cs - .5}" y="${y0 + r * cs - .5}" width="${LW * cs}" height="${cs}" fill="none" stroke="#5b6170" stroke-width=".9"/>`;
+  if (S.o === 'blk') for (let a = 0; a <= N; a += 4) o += `<path d="M${x0 + a * cs - .5} ${y0}v${N * cs}M${x0} ${y0 + a * cs - .5}h${N * cs}" stroke="#2f8f4e" stroke-width="1.6" opacity=".7"/>`;
+  // memory strip: the same data as 32 consecutive lines
+  const ym = y0 + N * cs + 34, lw = 288 / 32;
+  o += `<text x="${x0}" y="${ym - 8}" class="b" fill="#111">memory: 32 lines, in address order</text>`;
+  for (let L = 0; L < 32; L++) { const cur = S.cur && lineOf(S.cur[0], S.cur[1]) === L;
+    o += `<rect x="${x0 + L * lw}" y="${ym}" width="${lw - 1.2}" height="22" fill="${cur ? (S.lastHit ? '#2f8f4e' : '#d9481f') : inC.has(L) ? '#bcd0f7' : '#f4f5fb'}" stroke="#5b6170" stroke-width=".6"/>`; }
+  o += `<text x="${x0}" y="${ym + 40}" fill="#111">row 0</text><text x="${x0 + 288}" y="${ym + 40}" text-anchor="end" fill="#111">row 15</text>`;
+  if (S.cur) o += `<text x="${x0 + 144}" y="${ym + 40}" text-anchor="middle" class="b" fill="${S.lastHit ? '#2f8f4e' : '#d9481f'}">A[${S.cur[0]}][${S.cur[1]}]: ${S.lastHit ? 'hit' : 'miss, load 64 B'}</text>`;
+  arr.innerHTML = o;
+  let q = `<text x="0" y="14" class="b" fill="#111">cache (${C()} lines), most recent first</text>`; const n = C(), w = Math.min(40, 336 / Math.min(n, 8));
+  for (let k = 0; k < n; k++) { const L = S.cache[k], x = (k % 8) * w, y = 24 + Math.floor(k / 8) * 17;
+    q += `<rect x="${x}" y="${y}" width="${w - 3}" height="14" rx="2" fill="${L === undefined ? '#f4f5fb' : k === 0 ? (S.lastHit ? '#2f8f4e' : '#d9481f') : '#bcd0f7'}" stroke="#5b6170" stroke-width=".6"/>`; }
+  cs_.innerHTML = q; }
+const cs_ = document.getElementById('cs');
+
+/* ===== Chart: cumulative misses for the three orders ===== */
+legend('lg', ['row', 'col', 'blk'].map(k => ({ c: COL[k], t: NAME[k] })));
+const draw = plot('f', () => { const c = C();
+  const ser = ['row', 'col', 'blk'].map(k => { const cum = simulate(ORD[k](), c).cum;
+    return k === S.o ? [{ d: cum.map((v, i) => [i, v]), c: COL[k], w: 1.5, op: .35 }, { d: cum.slice(0, S.i + 1).map((v, i) => [i, v]), c: COL[k], w: 3.5 }]
+      : [{ d: cum.map((v, i) => [i, v]), c: COL[k], w: 2, dash: '6 4', op: .8 }]; }).flat();
+  return { x: { min: 0, max: 256 }, y: { min: 0, max: 260 }, xl: 'accesses', yl: 'cumulative misses', series: ser,
+    hl: [{ y: 32 }], notes: [{ x: 250, y: 32, dy: -9, a: 'end', t: '32 = each line loaded once', cl: 'tk' }] }; });
+
+/* ===== Wiring ===== */
+function up() { vC.textContent = C(); vV.textContent = speed();
+  rA.textContent = S.i; rH.textContent = S.h; rM.textContent = S.m; rR.textContent = S.i ? (100 * S.m / S.i).toFixed(1) + '%' : '–'; rB.textContent = (S.m * 64) + ' B';
+  const full = { row: simulate(ORD.row(), C()).cum[256], col: simulate(ORD.col(), C()).cum[256], blk: simulate(ORD.blk(), C()).cum[256] };
+  nt.textContent = { row: 'Row-wise follows memory: one miss loads a line, the next 7 accesses hit. 256 accesses, 32 misses, whatever the cache size.',
+    col: C() >= 16 ? 'Column-wise with 16 or more lines: one column touches 16 lines, and they are all still cached for the next 7 columns. Misses: ' + full.col + '.'
+      : 'Column-wise jumps 16 doubles (128 bytes) per access. One column needs 16 lines but the cache holds only ' + C() + ', so each line is evicted before it is reused: every access misses (' + full.col + ' misses, 8× the traffic).',
+    blk: 'Blocked: still column order, but inside 4 × 4 tiles, taken left to right. A tile needs only 4 lines, and the next tile reuses them, so each line is used fully before it is evicted. Misses: ' + full.blk + '.' }[S.o];
+  drawArr(); draw(); }
+function reset() { S.i = 0; S.h = 0; S.m = 0; S.cache = []; S.cur = null; up(); }
+function stop() { S.run = false; play.textContent = '▶ Run'; play.classList.remove('on'); }
+function loop(t) { if (!S.run) return; if (S.last === null) S.last = t; S.acc += (t - S.last) / 1000 * speed(); S.last = t;
+  let moved = false; while (S.acc >= 1) { S.acc -= 1; if (!access()) { stop(); break; } moved = true; }
+  if (moved) up(); if (S.run) requestAnimationFrame(loop); }
+play.onclick = () => { if (S.run) return stop(); if (S.i >= 256) reset(); S.run = true; S.last = null; S.acc = 1; play.textContent = '■ Pause'; play.classList.add('on'); requestAnimationFrame(loop); };
+step.onclick = () => { stop(); if (S.i >= 256) reset(); access(); up(); };
+rst.onclick = () => { stop(); reset(); };
+const setO = o => { stop(); S.o = o; [['row', brow], ['col', bcol], ['blk', bblk]].forEach(([k, b]) => b.classList.toggle('on', k === o)); reset(); };
+brow.onclick = () => setO('row'); bcol.onclick = () => setO('col'); bblk.onclick = () => setO('blk');
+sC.oninput = () => { stop(); reset(); }; sV.oninput = up;
+reset();
+}
+</script></body></html>

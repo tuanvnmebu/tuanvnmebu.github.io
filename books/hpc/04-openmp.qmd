@@ -1,0 +1,187 @@
+# Shared memory: threads and OpenMP {#sec-openmp}
+
+Part A described the hardware. Part B is about using many of its units at once. This chapter takes the simplest case, many cores of one node working on the same memory. The key question is: **how do threads share the work of a loop, and what goes wrong when they share the data?** Two things go wrong: threads overwrite each other's updates (races), and a serial remainder caps the speedup (Amdahl's law).
+
+{{< sim file="map-models" height="370" caption="Concept map: the three programming models all split the work; they differ in who moves the data. Portability layers sit on top of them, and real codes combine MPI with threads or GPU kernels." >}}
+
+::: {.callout-tip}
+## Same or different?
+Threads, MPI ranks and GPU kernels all **split the work** into pieces that run at the same time. They differ in **who moves the data**: for threads the cache hardware does it silently, for MPI ranks the program sends messages (@sec-mpi), for GPUs data crosses the host–device link (@sec-gpu).
+:::
+
+## Processes and threads
+
+A **process** is a running program with its own private memory (its address space). A **thread** is a stream of instructions inside a process. A process can run many threads, and they all see the same memory: any thread can read or write any variable of the process. Each thread has only its own registers and a small private stack for its local variables.
+
+This **shared memory** is convenient: no data has to be sent anywhere, because it is already there. The hardware keeps the caches of all cores consistent (**cache coherence**): when one core writes to a cache line, copies of that line in other cores' caches are invalidated, and the next reader fetches the new version. This is automatic, but it is not free, as we will see with false sharing.
+
+## Fork–join and parallel loops
+
+**OpenMP** is the standard way to use threads in C, C++ and Fortran scientific codes. The programmer marks regions and loops with **compiler directives**; the compiler and the OpenMP runtime create and manage the threads. The model is **fork–join**: the program runs on one thread; at a parallel region it forks a team of threads; at the end of the region they join (wait for each other at a barrier) and one thread continues.
+
+| Directive, clause or variable | What it means |
+|---|---|
+| `#pragma omp parallel` | start a team of threads that all run the following block |
+| `#pragma omp parallel for` | split the iterations of the next loop among the threads |
+| `schedule(static)` | give each thread an equal, fixed block of iterations, decided in advance |
+| `schedule(dynamic)` | hand out small chunks of iterations on demand, to balance uneven work |
+| `shared(x)`, `private(y)` | one copy of `x` seen by all threads; one copy of `y` per thread |
+| `reduction(+:s)` | each thread sums into a private `s`; the copies are added at the end |
+| `#pragma omp atomic` | make one update (such as `x += v`) indivisible |
+| `#pragma omp critical` | only one thread at a time may run the following block |
+| `#pragma omp barrier` | every thread waits here until all have arrived |
+| `OMP_NUM_THREADS` | environment variable: number of threads in a team |
+| `OMP_PROC_BIND`, `OMP_PLACES` | environment variables: pin threads to cores and keep them there |
+
+: The OpenMP vocabulary worth recognising {#tbl-openmp}
+
+A loop can be split this way only if its **iterations are independent**: no iteration may read a value that another iteration writes. A loop over elements computing element matrices is independent; a loop that adds element contributions into a global vector is not, as the next section shows.
+
+**Static or dynamic?** For uniform work (the same cost per iteration) a static schedule is best: no runtime overhead, and each thread always touches the same part of the arrays, which matters for NUMA (below). For uneven work (elements of different order, atoms with very different neighbour counts, adaptive meshes) a dynamic schedule balances the load at the cost of some overhead and locality.
+
+## Race conditions
+
+A **race condition** happens when two threads access the same memory location at the same time, at least one of them writes, and the result depends on the timing. The classic case is an update $x \leftarrow x + v$. It is not one operation but three: **load** $x$ into a register, **add** $v$, **store** the register back to $x$. If two threads both load the old value before either stores, one update is lost.
+
+Races are common in simulation codes because many items contribute to the same entry:
+
+- **Finite element assembly.** Elements that share a node all add into that node's entry of the global vector or matrix.
+- **Molecular dynamics.** With Newton's third law, the force of pair $(i, j)$ is added to atom $i$ and subtracted from atom $j$; two threads handling pairs $(i, j)$ and $(k, j)$ both update atom $j$.
+
+A race does not crash the program. It gives a slightly wrong answer that **changes from run to run**, often only with many threads or large problems. There are four standard cures:
+
+1. **Atomic update.** The hardware performs load–add–store as one indivisible operation. Correct, and cheap when collisions are rare; slow when many threads hit the same address, because they must take turns.
+2. **Critical section.** Only one thread at a time runs a block of code. Correct but fully serial; for rare events only.
+3. **Private copies and reduction.** Each thread accumulates into its own copy (a scalar, or a whole force array), and the copies are added at the end. The LAMMPS OPENMP package uses thread-private force arrays in this way.
+4. **Reorganize to avoid shared writes.** **Coloring**: split the elements into colors such that no two elements of one color share a node, and process one color at a time in parallel. Or **gather instead of scatter**: loop over the nodes (each written by one thread only) and collect contributions from the elements around them.
+
+Note that a reduction changes the **order of the additions**, so the last digits of a sum depend on the number of threads (@sec-scaling).
+
+## False sharing
+
+Coherence works on whole cache lines. If two threads repeatedly write **different** variables that happen to sit in the **same** 64-byte line (for example, `partial[t]` for neighbouring thread numbers $t$), each write invalidates the other core's copy, and the line bounces between cores. There is no race, the result is correct, but the loop can be slower in parallel than in serial. This is **false sharing**. The cure is to keep per-thread data apart (padding to 64 bytes) or in local variables, which is what a `reduction` clause does.
+
+## NUMA and first touch
+
+@sec-cpu explained that a memory page is placed in the NUMA domain of the core that **first writes** it. With threads this matters a lot. If one thread initializes all arrays (for example, by zeroing them right after allocation) and 64 threads later work on them, all the data sits next to one socket. The threads on the other socket read across the socket link, and the node delivers about half its bandwidth.
+
+The rules:
+
+- **Initialize in parallel**, with the same static schedule as the compute loops, so that each thread first touches the data it will later use.
+- **Pin threads** to cores (`OMP_PROC_BIND`, `OMP_PLACES`) so the operating system does not move them away from their data and caches.
+
+Pure MPI codes, where each rank allocates and initializes its own memory and is bound to a core, get this right automatically. This is one reason MPI-only runs are often as fast as threaded ones on CPU nodes.
+
+## Amdahl's law
+
+Suppose a fraction $s$ of the work on one thread cannot be parallelized (reading the mesh, a setup step on one thread, output) and the rest, $1 - s$, splits perfectly over $N$ threads. With $T_1$ the time on one thread:
+
+$$
+T_N = s\,T_1 + \frac{(1 - s)\,T_1}{N}.
+$$
+
+The **speedup** is the ratio of the two times:
+
+$$
+S(N) = \frac{T_1}{T_N} = \frac{1}{s + \dfrac{1 - s}{N}} \;\xrightarrow{\;N \to \infty\;}\; \frac{1}{s}.
+$$ {#eq-amdahl}
+
+This is **Amdahl's law**. Even with infinitely many threads, the serial part remains, so the speedup can never exceed $1/s$. With $s = 5\%$: 64 threads give $1/(0.05 + 0.95/64) = 15.4$, not 64, and the limit is 20. The **parallel efficiency** $E = S/N$ is then only 24%.
+
+What Amdahl assumes, and when it fails:
+
+- **Fixed problem size** (strong scaling). If the problem grows with $N$, the serial part may become relatively smaller: that is Gustafson's view (@sec-scaling).
+- **No parallel overhead.** Forking, joining and barriers each cost microseconds; with many small parallel regions this overhead grows with $N$ and acts like an extra serial fraction.
+- **The parallel part really scales.** For a memory-bound loop it does not: once the socket bandwidth is used up (@eq-bw-saturation), more threads add nothing. A simple combined model replaces $N$ by $\min(N, N_{\text{sat}})$:
+
+$$
+S(N) = \frac{1}{s + \dfrac{1 - s}{\min(N, N_{\text{sat}})}}.
+$$ {#eq-amdahl-bw}
+
+## OpenMP in the codes you use
+
+| Code | Thread support | Typical use on CPU nodes |
+|---|---|---|
+| MFEM | OpenMP device backend for its kernels (when built with OpenMP) | mostly MPI-only, one rank per core |
+| hypre | optional OpenMP inside many kernels | usually MPI-only with MFEM; hybrid possible |
+| PETSc | designed mainly for MPI, one rank per core | MPI-only |
+| LAMMPS | OPENMP package: threaded pair styles, neighbour lists and more | MPI-only, or MPI + a few threads per rank |
+
+: Threads in MFEM, hypre, PETSc and LAMMPS (CPU runs) {#tbl-openmp-codes}
+
+Hybrid MPI + OpenMP (a few ranks per node, several threads each) reduces memory (fewer ghost copies and MPI buffers), reduces the number of ranks taking part in global reductions, and helps when there are too few items per rank for pure MPI to be efficient (for example a LAMMPS system with few atoms per core). Pure MPI is simpler and avoids races, false sharing and first-touch mistakes. Measure both.
+
+## Explore: races and Amdahl's law
+
+{{< sim file="race-amdahl" height="1030" caption="Top: two threads each add 1 to a shared counter ten times; each increment is load, add, store. Compare no protection, an atomic update and a reduction. Bottom: speedup against the number of threads from Amdahl's law, with an optional memory-bandwidth limit." >}}
+
+What to look for:
+
+1. **No protection, Run.** Watch a thread load the counter, then the other thread load the same value before the first stores. Both store the same number: one increment is lost (red mark). Press *New random schedule*: a different wrong answer.
+2. **Atomic update.** Each load–add–store is boxed as one step. Always 20, but the threads take turns on one memory location.
+3. **Reduction.** Each thread counts in its own copy, without conflicts; the two copies are added at the end. Always 20, and the threads never wait for each other.
+4. **Amdahl.** Set the serial fraction to 1%: 64 threads give about 39×. At 10%, they give under 9×. Then lower the bandwidth limit to 12 cores: a memory-bound loop stops gaining long before Amdahl's curve flattens.
+
+## How to check it
+
+| Check | How | What to expect | Symptom of a mistake |
+|---|---|---|---|
+| Number of threads really used | Set `OMP_NUM_THREADS`; `OMP_DISPLAY_ENV=true` prints the settings; watch CPU use in `top` | CPU use about threads × 100% per process | 100%: running on one thread |
+| No oversubscription | ranks per node × threads per rank $\le$ physical cores | One thread per core | `OMP_NUM_THREADS` unset with MPI: every rank starts one thread per core, the node is overloaded and runs many times slower |
+| Threads pinned | `OMP_PROC_BIND`, `OMP_PLACES`; the MPI launcher's binding report | Stable timings | 20–50% run-to-run variation |
+| Correctness under threads | Compare 1 thread with $N$ threads; run a race detector (ThreadSanitizer, Intel Inspector) on a small case | Differences at round-off level only | Results that change from run to run by more than round-off: a race |
+| Speedup curve | Time with 1, 2, 4, ... threads on a fixed problem | Rises; flattens for memory-bound loops at the socket's saturation point | Slower with more threads: false sharing or atomic contention |
+| First touch | Initialize in parallel; compare with interleaved placement (`numactl --interleave=all`) | Little difference when placement is right | Large gain from interleaving: data was placed on one socket |
+| Serial fraction | From measured $S$ at $N$ threads: $s = (1/S - 1/N)/(1 - 1/N)$ | Roughly the same $s$ at every $N$ | $s$ growing with $N$: overheads or bandwidth saturation, not a fixed serial part |
+
+: Checks for threaded runs {#tbl-check-openmp}
+
+The last formula, the **Karp–Flatt metric**, is just @eq-amdahl solved for $s$: from $1/S = s + (1 - s)/N$ one gets $s\,(1 - 1/N) = 1/S - 1/N$.
+
+## Summary
+
+|  | **No protection** | **Atomic** | **Critical section** | **Reduction / private copies** | **Coloring / gather** |
+|---|---|---|---|---|---|
+| Correct? | no: lost updates | yes | yes | yes | yes |
+| Runs in parallel? | yes | yes, but collisions serialize | no, one thread at a time | yes | yes, one color at a time |
+| Extra cost | none | moderate; high under contention | high | memory for copies, one final sum | setup (coloring), less locality |
+| Typical use | never for shared writes | scattered sums with few collisions | rare events, output | dot products, norms, MD force arrays | FE assembly on many threads or GPUs |
+
+: Ways to update shared data {#tbl-openmp-summary}
+
+::: {.callout-important}
+## Remember
+1. Threads share memory, so shared **writes** need care: use reductions, private copies, coloring or atomics, never unprotected updates.
+2. Amdahl: $S \le 1/s$. A serial fraction of a few percent caps the speedup at a few tens, and memory-bound loops stop scaling even earlier.
+3. Place data well: **initialize in parallel, pin threads**, avoid **false sharing** and oversubscription.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| process, thread | running program with its own memory; instruction stream inside a process |
+| shared memory | all threads of a process see the same variables |
+| cache coherence | hardware keeping cached copies of a line consistent |
+| OpenMP | directive-based standard for threads in C, C++, Fortran |
+| fork–join | a team of threads is created for a region and joins at its end |
+| static / dynamic schedule | iterations divided in advance / handed out on demand |
+| race condition | timing-dependent result from unsynchronized access to shared data |
+| atomic operation | indivisible read–modify–write |
+| critical section | code that only one thread may run at a time |
+| reduction | private partial results combined at the end |
+| false sharing | threads writing different data in the same cache line |
+| first touch | a page is placed in the memory of the core that first writes it |
+| Amdahl's law | $S(N) = 1/(s + (1-s)/N) \le 1/s$ |
+| Karp–Flatt metric | serial fraction estimated from a measured speedup |
+
+## Check yourself
+
+A threaded solver gives a speedup of 6.0 on 8 threads and 12.0 on 32 threads (fixed problem). Estimate the serial fraction from each measurement. Are they consistent with Amdahl's law, and what speedup do you predict for 64 threads? What would you conclude if the 32-thread speedup had been 7.0 instead?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+With $s = (1/S - 1/N)/(1 - 1/N)$: for $N = 8$, $s = (0.1667 - 0.125)/0.875 \approx 0.048$; for $N = 32$, $s = (0.0833 - 0.0313)/0.969 \approx 0.054$. Both are about 5%, so a fixed serial fraction explains the data. Prediction: $S(64) = 1/(0.05 + 0.95/64) \approx 15$; never more than 20.
+
+With $S(32) = 7$: $s = (0.1429 - 0.0313)/0.969 \approx 0.115$, more than twice the value at 8 threads. A serial fraction that **grows** with $N$ is not Amdahl's fixed serial part. The likely cause is that the parallel part stopped scaling: memory bandwidth saturated, threads not pinned or data on one socket, or growing overhead (barriers, atomics, false sharing). Check the bandwidth and the binding before blaming the serial code.
+:::

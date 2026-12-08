@@ -1,0 +1,103 @@
+# Overview {.unnumbered}
+
+A modern simulation runs on thousands of processor cores or on a few GPUs, and how fast it runs is decided less by the number of arithmetic operations than by how the data moves: from memory to the processor, between processors, and between the CPU and the GPU. **High-performance computing (HPC)** is the craft of arranging work and data so that the machine is kept busy. A 3D fluid–structure interaction model with a few million unknowns, a molecular dynamics run with a million atoms, a multigrid solve on a cluster: all three are fast or slow for the same few reasons.
+
+These notes are written for a computational mechanics researcher who uses MFEM, hypre, PETSc and LAMMPS on CPU and GPU machines and directs a coding assistant to build and run them. There is no code in them. The goal is to understand what the hardware and the software are doing, to derive the handful of formulas that predict performance (the roofline, Amdahl and Gustafson, the $\alpha$–$\beta$ message model, the surface-to-volume ratio, the cost of sum factorization and of multigrid), and above all to **check** results: every chapter ends with a section *How to check it* listing the numbers to expect and the symptoms of common mistakes. The discretizations and solver basics are in [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/); the applications that motivate these notes are in [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/) and [Molecular Dynamics with LAMMPS](https://tuanvnmebu.github.io/molecular-dynamics/).
+
+## The big picture
+
+{{< sim file="map-big-picture" height="405" caption="Concept map: every chapter is one face of the same idea, split the work and keep the data close. On the website, click a box to open its chapter." >}}
+
+Every chapter answers the same question at a different level: **how do we split the work over many parallel units, and how do we keep the data those units need close to them?** The hardware repeats one pattern at every scale. A CPU node has sockets, a socket has cores, a core has SIMD lanes; a GPU has streaming multiprocessors, which run warps, which hold threads. At each level there are more units, and the memory close to them is smaller but faster. The programming models differ in who moves the data: the caches do it for threads (OpenMP), the programmer sends messages for MPI ranks, and data must cross the host–device link for GPU kernels. The algorithms then decide how many bytes and how many steps a solve needs. Two tools judge the result: the roofline model for one kernel on one device, and scaling curves for the whole parallel run.
+
+::: {.callout-tip}
+## Same or different?
+CPU and GPU, threads and MPI ranks, strong and weak scaling all share the same core: parallel units, locality, bandwidth. They differ in **how many** units there are, **who** moves the data, and **what** is held fixed.
+:::
+
+## Map of the notes
+
+{{< sim file="overview-map" height="370" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+
+**Part A. Hardware and performance.** How fast a kernel can possibly run, from two numbers of the machine (peak flop rate and memory bandwidth) and one number of the kernel (flops per byte); then what is inside a CPU core (pipelines, SIMD, caches, NUMA) and inside a GPU (warps, coalescing, occupancy, host–device transfers).
+
+**Part B. Parallel programming.** The three ways to use many units: threads sharing memory (OpenMP), processes exchanging messages (MPI with domain decomposition), and kernels on accelerators written once for several vendors (CUDA, HIP, Kokkos, MFEM backends). Races, halos, allreduce, and the cost of moving data between memories.
+
+**Part C. Solvers and practice.** Why sparse solvers are memory-bound and latency-bound, and why multigrid and matrix-free high-order methods are the answer at scale; how to build the MFEM + hypre + PETSc and LAMMPS stacks on CPU and GPU nodes and lay out a Slurm job; and how to measure and judge strong and weak scaling.
+
+## How to use these notes
+
+::: {.callout-note}
+## Website and PDF
+- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action. The concept maps are clickable.
+- **PDF** (download button in the sidebar): each simulation and map is replaced by a screenshot, for printing.
+:::
+
+Each chapter opens with its key question in bold and a concept map, builds the ideas one at a time, and runs one combined simulation. It ends with **How to check it** (the practical checks), a summary table, three ideas to remember, a table of **key terms** and a short **check yourself** question with a hidden answer.
+
+Hardware numbers in the text and the simulations (peak flop rates, bandwidths, latencies) are **typical** or **illustrative** values for recent server hardware, rounded for easy arithmetic. They are not the specification of a particular product: look up your own machine and enter its numbers where a simulation allows it.
+
+## Notation
+
+| Symbol | Meaning | Units |
+|:---:|---|---|
+| $P$, $P_{\text{peak}}$ | attainable performance, peak performance | flop/s |
+| $B$ | memory (or link) bandwidth | byte/s |
+| $W$, $Q$ | work (floating-point operations), data traffic | flop, byte |
+| $I = W/Q$ | arithmetic intensity | flop/byte |
+| $I^\ast = P_{\text{peak}}/B$ | machine balance (ridge point of the roofline) | flop/byte |
+| $N$ | number of parallel workers: threads, MPI ranks or GPUs | – |
+| $n$ | problem size: unknowns (DOFs), cells or atoms | – |
+| $T$, $T_1$, $T_N$ | time; time on one and on $N$ workers | s |
+| $S = T_1/T_N$, $E = S/N$ | speedup, parallel efficiency | – |
+| $s$ | serial fraction of the work | – |
+| $\alpha$, $\beta$ | message latency, time per byte ($1/\beta$ is the bandwidth) | s, s/byte |
+| $m$ | message size | byte |
+| $p$, $d$, $q$ | polynomial order, space dimension, quadrature points per direction | – |
+| $h$, $\kappa$ | mesh size, condition number | m, – |
+| $\omega$ | weight of the damped Jacobi smoother | – |
+
+: Main symbols {#tbl-notation}
+
+Prefixes: k = $10^3$, M = $10^6$, G = $10^9$, T = $10^{12}$. GB/s means $10^9$ byte/s; memory sizes in GiB ($2^{30}$ byte) are 7% larger than in GB, a common source of small mismatches.
+
+## Sources and further reading
+
+These notes are written in the author's own words from standard texts and papers. The main ones are listed by topic.
+
+**Hardware and performance.**
+
+- G. Hager and G. Wellein, *Introduction to High Performance Computing for Scientists and Engineers*, CRC Press, 2010.
+- V. Eijkhout, *Introduction to High Performance Scientific Computing*, free online textbook (Texas Advanced Computing Center).
+- S. Williams, A. Waterman and D. Patterson, Roofline: an insightful visual performance model for multicore architectures, *Communications of the ACM* 52(4):65–76, 2009.
+- J. D. McCalpin, Memory bandwidth and machine balance in current high performance computers, *IEEE TCCA Newsletter*, 1995 (the STREAM benchmark).
+- D. B. Kirk, W. W. Hwu and I. El Hajj, *Programming Massively Parallel Processors: A Hands-on Approach*, 4th ed., Morgan Kaufmann, 2022.
+
+**Parallel programming.**
+
+- B. Chapman, G. Jost and R. van der Pas, *Using OpenMP: Portable Shared Memory Parallel Programming*, MIT Press, 2008.
+- W. Gropp, E. Lusk and A. Skjellum, *Using MPI: Portable Parallel Programming with the Message-Passing Interface*, 3rd ed., MIT Press, 2014.
+- G. Karypis and V. Kumar, A fast and high quality multilevel scheme for partitioning irregular graphs, *SIAM Journal on Scientific Computing* 20(1):359–392, 1998 (METIS).
+- G. M. Amdahl, Validity of the single processor approach to achieving large scale computing capabilities, *AFIPS Conference Proceedings* 30:483–485, 1967.
+- J. L. Gustafson, Reevaluating Amdahl's law, *Communications of the ACM* 31(5):532–533, 1988.
+- C. R. Trott et al., Kokkos 3: Programming model extensions for the exascale era, *IEEE Transactions on Parallel and Distributed Systems* 33(4), 2022.
+
+**Solvers and high-order methods.**
+
+- Y. Saad, *Iterative Methods for Sparse Linear Systems*, 2nd ed., SIAM, 2003.
+- W. L. Briggs, V. E. Henson and S. F. McCormick, *A Multigrid Tutorial*, 2nd ed., SIAM, 2000.
+- H. C. Elman, D. J. Silvester and A. J. Wathen, *Finite Elements and Fast Iterative Solvers*, 2nd ed., Oxford University Press, 2014 (block preconditioners for flow).
+- R. D. Falgout and U. M. Yang, hypre: a library of high performance preconditioners, in *Computational Science – ICCS 2002*, Lecture Notes in Computer Science 2331, Springer, 2002.
+- V. E. Henson and U. M. Yang, BoomerAMG: a parallel algebraic multigrid solver and preconditioner, *Applied Numerical Mathematics* 41(1):155–177, 2002.
+- S. A. Orszag, Spectral methods for problems in complex geometries, *Journal of Computational Physics* 37(1):70–92, 1980 (sum factorization).
+- T. Kolev et al., Efficient exascale discretizations: high-order finite element methods, *International Journal of High Performance Computing Applications* 35(6), 2021.
+
+**Software used in these notes.**
+
+- R. Anderson et al., MFEM: a modular finite element methods library, *Computers & Mathematics with Applications* 81:42–74, 2021.
+- S. Balay et al., *PETSc/TAO Users Manual*, Argonne National Laboratory (revised with each release).
+- A. P. Thompson et al., LAMMPS – a flexible simulation tool for particle-based materials modeling at the atomic, meso, and continuum scales, *Computer Physics Communications* 271:108171, 2022.
+- T. Gamblin et al., The Spack package manager: bringing order to HPC software chaos, *Proceedings of SC15*, 2015.
+- The user manuals of MFEM, hypre, PETSc, LAMMPS, Kokkos and Slurm, for option names, which change between versions.
+
+© 2026 Anh Tuan Le. All rights reserved.

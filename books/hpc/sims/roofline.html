@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roofline explorer</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  .lanes svg text { stroke: none; font: 500 14.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .lanes svg text.b { font-weight: 700; }
+  details { margin: 2px 0 8px; font-size: 15px; color: var(--mut); }
+  summary { cursor: pointer; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+  .kb button { padding: 5px 10px; }
+</style></head>
+<body>
+<div class="row kb" id="kb"></div>
+<div class="ctl"><label for="sI">Arithmetic intensity <i>I</i></label><input type="range" id="sI" min="-2" max="2" step="0.001" value="-0.8"><b id="vI"></b></div>
+<details><summary>Your machine: peak and bandwidth (illustrative defaults)</summary>
+  <div class="ctl"><label for="cP">CPU node peak</label><input type="range" id="cP" min="0.5" max="10" step="0.1" value="3"><b id="vcP"></b></div>
+  <div class="ctl"><label for="cB">CPU node bandwidth</label><input type="range" id="cB" min="50" max="1500" step="10" value="300"><b id="vcB"></b></div>
+  <div class="ctl"><label for="gP">GPU peak (FP64)</label><input type="range" id="gP" min="1" max="70" step="0.5" value="10"><b id="vgP"></b></div>
+  <div class="ctl"><label for="gB">GPU bandwidth</label><input type="range" id="gB" min="200" max="8000" step="50" value="2000"><b id="vgB"></b></div>
+</details>
+<div class="reads">
+  <div>CPU node: attainable<b id="rc"></b></div>
+  <div>GPU: attainable<b id="rg"></b></div>
+  <div>GPU ÷ CPU<b id="rr"></b></div>
+</div>
+<div class="two">
+  <div class="lanes"><svg id="ln" viewBox="0 0 400 250" width="100%" role="img" aria-label="Memory feeding the cores of a CPU node and of a GPU"></svg></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:290px"><svg id="f" role="img" aria-label="Roofline plot"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Illustrative machines (FP64): CPU node 3 TFLOP/s and 300 GB/s, GPU 10 TFLOP/s and 2 TB/s. Kernel intensities are typical double-precision values counting only main-memory traffic; enter your own machine above.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Kernels: arithmetic intensity I = flops / bytes from main memory (double precision) ===== */
+const K = [
+  ['AXPY', 2 / 24, 'y = a·x + y: 2 flops, 24 bytes per entry'],
+  ['dot', 2 / 16, 'dot product: 2 flops, 16 bytes per entry'],
+  ['SpMV', 54 / 344, 'CSR, 27 nonzeros per row: 54 flops, about 344 bytes per row'],
+  ['stencil', 8 / 24, '7-point stencil: 8 flops, 24 bytes per point (perfect cache reuse)'],
+  ['MD pair', 2, 'Lennard-Jones pair forces: about 25 flops per pair; rough, depends on cache reuse of neighbour positions'],
+  ['PA p=4', 2.9, 'high-order partial assembly, diffusion, p = 4 (model of the matrix-free chapter)'],
+  ['DGEMM', 40, 'blocked dense matrix–matrix multiply: data reused from cache many times'] ];
+const S = { k: 2 };
+const g = id => +document.getElementById(id).value;
+const M = () => ({ cpu: { P: g('cP') * 1000, B: g('cB') }, gpu: { P: g('gP') * 1000, B: g('gB') } });   // GFLOP/s, GB/s
+const att = (m, I) => Math.min(m.P, I * m.B);
+const fG = v => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + ' TFLOP/s' : v.toFixed(v >= 100 ? 0 : 1) + ' GFLOP/s';
+
+kb.innerHTML = K.map((k, i) => `<button data-i="${i}">${k[0]}</button>`).join('');
+kb.querySelectorAll('button').forEach(b => b.onclick = () => { S.k = +b.dataset.i; sI.value = Math.log10(K[S.k][1]); up(); });
+
+/* ===== Roofline chart ===== */
+legend('lg', [{ c: C1, t: 'CPU node' }, { c: C2, t: 'GPU' }, { dot: true, c: INK, t: 'your kernel' }]);
+const draw = plot('f', () => { const m = M(), I = 10 ** g('sI');
+  const roof = x => [[0.01, att(x, 0.01)], [x.P / x.B, x.P], [100, x.P]];
+  return { x: { min: 0.01, max: 100, log: true }, y: { min: 1, max: 1e5, log: true, fmt: v => v >= 1000 ? (v / 1000) + 'T' : v + 'G' },
+    xl: 'arithmetic intensity I (flop/byte)', yl: 'performance (flop/s)',
+    ml: 62, bands: [{ x0: 0.01, x1: Math.min(m.cpu.P / m.cpu.B, m.gpu.P / m.gpu.B), c: C3, o: .07 }],
+    series: [{ d: roof(m.cpu), c: C1, w: 3 }, { d: roof(m.gpu), c: C2, w: 3 }],
+    pts: [{ d: K.map(k => [k[1], att(m.cpu, k[1])]), c: mix(C1, '#ffffff', .45), r: 4 }, { d: K.map(k => [k[1], att(m.gpu, k[1])]), c: mix(C2, '#ffffff', .45), r: 4 },
+          { d: [[I, att(m.cpu, I)]], c: C1, r: 7 }, { d: [[I, att(m.gpu, I)]], c: C2, r: 7 }],
+    vl: [{ x: I, t: 'I = ' + fT(I), c: INK, left: I > 3 }, { x: m.gpu.P / m.gpu.B, t: '', c: C2 }, { x: m.cpu.P / m.cpu.B, t: '', c: C1 }],
+    notes: [{ x: 100, y: Math.max(m.gpu.P, m.cpu.P), dy: -10, dx: -4, a: 'end', t: 'flat roof = peak', cl: 'tk' },
+            { x: Math.min(m.gpu.P / m.gpu.B, m.cpu.P / m.cpu.B), y: 6, dx: -5, a: 'end', t: 'ridge ' + (m.gpu.P / m.gpu.B <= m.cpu.P / m.cpu.B ? 'GPU' : 'CPU'), cl: 'tl' },
+            { x: Math.max(m.gpu.P / m.gpu.B, m.cpu.P / m.cpu.B), y: 6, dx: 5, t: 'ridge ' + (m.gpu.P / m.gpu.B <= m.cpu.P / m.cpu.B ? 'CPU' : 'GPU'), cl: 'tl' }, { x: 0.012, y: att(m.gpu, 0.012), dy: -12, t: 'slope = B', cl: 'tk' },
+            { x: 0.012, y: 2, t: 'memory-bound', cl: 'tl' }] }; });
+
+/* ===== Animated lanes: memory pipe feeding the cores ===== */
+const LANE = [{ k: 'cpu', n: 'CPU node', c: C1, y: 58 }, { k: 'gpu', n: 'GPU', c: C2, y: 178 }];
+const dots = { cpu: [], gpu: [] }; let last = null, tick = 0;
+function lanes(dt) { const m = M(), I = 10 ** g('sI'); let o = '';
+  LANE.forEach(L => { const x = m[L.k], u = att(x, I) / x.P, need = I * x.B >= x.P, y = L.y;
+    const th = 7 + 15 * Math.min(1, Math.log10(x.B / 30) / Math.log10(8000 / 30));            // pipe thickness grows with bandwidth
+    const v = 40 + 160 * Math.min(1, x.B / 3000);                                              // dot speed grows with bandwidth
+    const ds = dots[L.k]; ds.forEach(d => d.x += v * dt); while (ds.length && ds[ds.length - 1].x > 92) ds.pop();
+    if (!ds.length || ds[0].x > 18) ds.unshift({ x: 0, j: (Math.random() - .5) * th * .6 });
+    o += `<text x="6" y="${y - 38}" class="b" fill="${L.c}">${L.n}: ${need ? 'compute-bound, cores full' : 'memory-bound, cores wait'}</text>`;
+    o += `<rect x="2" y="${y - 26}" width="80" height="52" rx="5" fill="#eef0f4" stroke="#5b6170"/><text x="42" y="${y - 4}" text-anchor="middle" fill="#111">memory</text><text x="42" y="${y + 15}" text-anchor="middle" fill="#111">${x.B >= 1000 ? (x.B / 1000).toFixed(1) + ' TB/s' : x.B + ' GB/s'}</text>`;
+    o += `<rect x="82" y="${y - th / 2}" width="140" height="${th}" fill="${mix(L.c, '#ffffff', .82)}" stroke="${L.c}" stroke-width="1"/>`;
+    ds.forEach(d => { o += `<circle cx="${(84 + d.x * 1.47).toFixed(1)}" cy="${(y + d.j).toFixed(1)}" r="${Math.max(2, th / 4).toFixed(1)}" fill="${L.c}"/>`; });
+    o += `<rect x="222" y="${y - 30}" width="100" height="60" rx="5" fill="#fff" stroke="#5b6170"/><text x="272" y="${y + 47}" text-anchor="middle" fill="#111">cores ${x.P >= 1000 ? (x.P / 1000).toFixed(1) + ' TFLOP/s' : x.P + ' GFLOP/s'}</text>`;
+    const lit = Math.round(u * 12);
+    for (let i = 0; i < 12; i++) { const cx = 229 + (i % 4) * 23, cy = y - 24 + Math.floor(i / 4) * 17, on = i < lit || (i === lit && (tick % 30) < 30 * (u * 12 - lit));
+      o += `<rect x="${cx}" y="${cy}" width="18" height="13" rx="2" fill="${on ? L.c : '#e4e6ec'}"/>`; }
+    o += `<text x="330" y="${y - 8}" fill="#111">busy</text><text x="330" y="${y + 12}" class="b" fill="#111">${u >= .995 ? '100' : (100 * u).toFixed(u < .1 ? 1 : 0)}%</text>`;
+  });
+  ln.innerHTML = o; }
+function loop(t) { const dt = last === null ? 0 : Math.min(.05, (t - last) / 1000); last = t; tick++; lanes(dt); requestAnimationFrame(loop); }
+
+/* ===== Update ===== */
+function up() { const m = M(), I = 10 ** g('sI');
+  vI.textContent = fT(I) + ' flop/B'; vcP.textContent = g('cP') + ' TFLOP/s'; vcB.textContent = g('cB') + ' GB/s'; vgP.textContent = g('gP') + ' TFLOP/s'; vgB.textContent = (g('gB') / 1000).toFixed(2) + ' TB/s';
+  const a = att(m.cpu, I), b = att(m.gpu, I);
+  rc.textContent = fG(a) + ' (' + (100 * a / m.cpu.P).toFixed(a / m.cpu.P < .1 ? 1 : 0) + '%)';
+  rg.textContent = fG(b) + ' (' + (100 * b / m.gpu.P).toFixed(b / m.gpu.P < .1 ? 1 : 0) + '%)';
+  rr.textContent = (b / a).toFixed(1) + '×';
+  const k = K.find(k => Math.abs(Math.log10(k[1]) - g('sI')) < .006);
+  kb.querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', K[i] === k));
+  const bw = I < Math.min(m.cpu.P / m.cpu.B, m.gpu.P / m.gpu.B);
+  nt.textContent = (k ? k[0] + ': ' + k[2] + '. ' : '') + (bw
+    ? 'Below both ridge points the speed is I × B: only bandwidth matters, so the GPU gains the bandwidth ratio (' + (m.gpu.B / m.cpu.B).toFixed(1) + '×), not the flop ratio.'
+    : I > Math.max(m.cpu.P / m.cpu.B, m.gpu.P / m.gpu.B) ? 'Above both ridge points the kernel is compute-bound: the GPU gains the peak ratio (' + (m.gpu.P / m.cpu.P).toFixed(1) + '×).'
+    : 'Between the two ridge points one machine is compute-bound and the other memory-bound.');
+  draw(); }
+['sI', 'cP', 'cB', 'gP', 'gB'].forEach(id => document.getElementById(id).addEventListener('input', up));
+sI.value = Math.log10(K[2][1]); up(); requestAnimationFrame(loop);
+}
+</script></body></html>

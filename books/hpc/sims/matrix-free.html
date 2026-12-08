@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matrix-free high order: memory and flops per unknown</title><link rel="stylesheet" href="lib/sim.css">
+<style> #sf text { stroke: none; font: 500 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; } #sf text.b { font-weight: 700; } </style></head>
+<body>
+<div class="row"><button id="d2">2D</button><button id="d3" class="on">3D</button>
+  <span style="font-size:15px;color:var(--mut);margin-left:8px">Show:</span><span id="qb"></span></div>
+<div class="ctl"><label for="sp">Polynomial order p</label><input type="range" id="sp" min="1" max="10" step="1" value="4"><b id="vp"></b></div>
+<div class="reads">
+  <div>assembled matrix<b id="r1"></b></div><div>element matrices<b id="r2"></b></div><div>partial assembly<b id="r3"></b></div><div>assembled ÷ partial<b id="r4"></b></div>
+</div>
+<div class="two">
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:290px"><svg id="f" role="img" aria-label="Cost per unknown against polynomial order"></svg></div></div>
+  <div><div class="row"><button id="go">▶ Play sum factorization</button></div>
+    <svg id="sf" viewBox="0 0 360 290" width="100%" role="img" aria-label="Sum factorization in 2D: contract along x, then along y"></svg></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Model per unknown for the diffusion operator on hexahedra (or quadrilaterals), q = p + 1 quadrature points per direction. Assembled: CSR with (p+2)<sup>d</sup> nonzeros per row. Element matrices: (p+1)<sup>2d</sup> stored values per element. Partial assembly: d(d+1)/2 geometric values per quadrature point, sum factorization with 4d²(p+1)<sup>d+1</sup> flops per element, without reuse of intermediate results. Time: ideal roofline bound on the illustrative GPU (10 TFLOP/s, 2 TB/s).</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Cost model (bytes and flops per unknown for one operator application) ===== */
+const PP = 10e12, BB = 2e12;
+const S = { d: 3, q: 'B', t0: null };
+function cost(p, d) { const n = p + 1, dofE = p ** d;
+  const fa = { B: 12 * (p + 2) ** d + 20, F: 2 * (p + 2) ** d };
+  const ea = { B: (8 * n ** (2 * d) + 20 * n ** d) / dofE, F: 2 * n ** (2 * d) / dofE };
+  const pa = { B: (8 * d * (d + 1) / 2 * n ** d + 20 * n ** d) / dofE, F: (4 * d * d * n ** (d + 1) + (2 * d * d - d) * n ** d) / dofE };
+  [fa, ea, pa].forEach(c => { c.I = c.F / c.B; c.T = Math.max(c.F / PP, c.B / BB); });
+  return { fa, ea, pa }; }
+const Q = { B: ['bytes per unknown', 'B', v => fn(+v.toPrecision(3)) + ' B'], F: ['flops per unknown', 'F', v => fn(+v.toPrecision(3)) + ' flop'],
+  I: ['intensity (flop/byte)', 'I', v => v.toPrecision(2) + ' flop/B'], T: ['time per unknown on the GPU', 'T', v => (v * 1e12).toPrecision(3) + ' ps'] };
+qb.innerHTML = Object.entries(Q).map(([k, v]) => `<button data-q="${k}" class="${k === S.q ? 'on' : ''}">${v[0].split(' ')[0] === 'time' ? 'time' : v[0].split(' ')[0]}</button>`).join(' ');
+qb.querySelectorAll('button').forEach(b => b.onclick = () => { S.q = b.dataset.q; qb.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); up(); });
+
+/* ===== Chart ===== */
+legend('lg', [{ c: C2, t: 'assembled matrix (CSR)' }, { c: C3, t: 'element matrices', dash: '6 4' }, { c: C1, t: 'partial assembly + sum factorization' }]);
+const ps = range(1, 10);
+const draw = plot('f', () => { const k = S.q, c = ps.map(p => cost(p, S.d)), p0 = +sp.value, c0 = cost(p0, S.d);
+  const all = c.flatMap(x => [x.fa[k], x.ea[k], x.pa[k]]), lo = Math.min(...all), hi = Math.max(...all);
+  return { x: { min: 1, max: 10, ticks: ps, fmt: v => v }, y: { min: 10 ** Math.floor(Math.log10(lo)), max: 10 ** Math.ceil(Math.log10(hi)), log: true, fmt: k === 'T' ? v => pw(Math.round(Math.log10(v))) + ' s' : undefined },
+    xl: 'polynomial order p', yl: Q[k][0],
+    series: [{ d: ps.map((p, i) => [p, c[i].fa[k]]), c: C2, w: 3 }, { d: ps.map((p, i) => [p, c[i].ea[k]]), c: C3, w: 2.5, dash: '6 4' }, { d: ps.map((p, i) => [p, c[i].pa[k]]), c: C1, w: 3 }],
+    pts: [{ d: [[p0, c0.fa[k]]], c: C2, r: 6 }, { d: [[p0, c0.ea[k]]], c: C3, r: 5 }, { d: [[p0, c0.pa[k]]], c: C1, r: 6 }],
+    hl: k === 'I' ? [{ y: 5, t: 'GPU ridge ≈ 5' }] : [], vl: [{ x: p0, t: 'p = ' + p0, c: INK, left: p0 > 7 }] }; });
+
+/* ===== Sum factorization animation in 2D: (p+1)² nodal values → q² quadrature values ===== */
+function drawSF(ph) { const n = Math.min(+sp.value + 1, 7), q = n, steps = 2 * n, k = Math.floor(ph), stage = k < n ? 1 : 2, j = k % n; let o = '';
+  const P = [[6, 'nodal values'], [130, 'after x-pass'], [254, 'at quad. points']], sz = 84, y0 = 46, g = sz / (n - 1 || 1);
+  const pt = (pi, a, b) => [P[pi][0] + 8 + a * g, y0 + b * g];
+  P.forEach(([x, t], pi) => { o += `<text x="${x + 50}" y="${y0 - 16}" text-anchor="middle" fill="#111">${t}</text>`;
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const [cx, cy] = pt(pi, a, b);
+      const done = pi === 0 || (pi === 1 && (stage === 2 || ph >= steps || b < j || (b === j && ph % 1 > .5))) || (pi === 2 && (ph >= steps || (stage === 2 && (a < j || (a === j && ph % 1 > .5)))));
+      o += `<circle cx="${cx}" cy="${cy}" r="${pi === 0 ? 4.2 : 3.6}" fill="${done ? [C2, '#8a5cc2', C1][pi] : '#e1e3ea'}"/>`; } });
+  if (ph < steps) { const fr = stage === 1 ? 0 : 1, to = fr + 1;
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const [x1, y1] = stage === 1 ? pt(fr, a, j) : pt(fr, j, a), [x2, y2] = stage === 1 ? pt(to, b, j) : pt(to, j, b);
+      o += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stage === 1 ? C2 : '#8a5cc2'}" stroke-width=".9" opacity=".55"/>`; }
+    o += `<text x="180" y="186" text-anchor="middle" class="b" fill="#111">${stage === 1 ? 'x-pass: row ' + (j + 1) + ' of ' + n + ' (only its own ' + n + ' values)' : 'y-pass: column ' + (j + 1) + ' of ' + n}</text>`; }
+  else o += `<text x="180" y="186" text-anchor="middle" class="b" fill="#111">done: ${q}² quadrature values</text>`;
+  const sfF = 4 * n ** 3, dir = 2 * n ** 4;
+  o += `<text x="8" y="218" fill="#111">2D, p = ${n - 1}: n = ${n} points per direction</text>`;
+  o += `<text x="8" y="242" fill="#111">direct (all n² inputs per output): 2n⁴ = ${dir} flops</text>`;
+  o += `<text x="8" y="266" fill="#111">two 1D passes: 4n³ = ${sfF} flops, ${(dir / sfF).toFixed(1)}× fewer</text>`;
+  sf.innerHTML = o; }
+function anim(t) { if (S.t0 === null) S.t0 = t; const n = Math.min(+sp.value + 1, 7), ph = (t - S.t0) / 1000 * 2.2; drawSF(Math.min(ph, 2 * n)); if (ph < 2 * n) requestAnimationFrame(anim); else S.t0 = null; }
+go.onclick = () => { S.t0 = null; requestAnimationFrame(anim); };
+
+/* ===== Update ===== */
+function up() { const p = +sp.value, c = cost(p, S.d), f = Q[S.q][2], k = S.q;
+  vp.textContent = p; r1.textContent = f(c.fa[k]); r2.textContent = f(c.ea[k]); r3.textContent = f(c.pa[k]); r4.textContent = (c.fa[k] / c.pa[k]).toPrecision(2) + '×';
+  nt.textContent = p === 1 ? 'At p = 1 the assembled matrix is the cheapest: partial assembly stores quadrature data for 2^d points per unknown and pays for its generality.'
+    : 'At p = ' + p + ' (' + S.d + 'D) partial assembly moves ' + (c.fa.B / c.pa.B).toFixed(0) + '× fewer bytes than the assembled matrix, does ' + (c.pa.F > c.fa.F ? 'a little more' : 'fewer') + ' flops, and reaches an intensity of ' + c.pa.I.toFixed(1) + ' flop/byte, close to the GPU ridge.';
+  draw(); drawSF(99); }
+d2.onclick = () => { S.d = 2; d2.classList.add('on'); d3.classList.remove('on'); up(); };
+d3.onclick = () => { S.d = 3; d3.classList.add('on'); d2.classList.remove('on'); up(); };
+sp.oninput = up;
+up();
+}
+</script></body></html>

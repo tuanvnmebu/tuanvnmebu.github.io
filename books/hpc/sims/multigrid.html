@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multigrid versus Jacobi on 1D Poisson</title><link rel="stylesheet" href="lib/sim.css">
+<style> h3 { font-size: 15.5px; margin: 8px 0 2px; } </style></head>
+<body>
+<div class="row"><span style="font-size:15px;color:var(--mut)">Mesh:</span><span id="nb"></span>
+  <span style="font-size:15px;color:var(--mut);margin-left:8px">Initial error:</span><button id="e1" class="on">smooth + rough</button><button id="e2">random</button></div>
+<div class="row"><button id="j1">1 Jacobi sweep</button><button id="j10">10 Jacobi sweeps</button><button id="v1">1 V-cycle</button><button id="rs">Reset</button></div>
+<div class="reads">
+  <div>error now / initial<b id="rE"></b></div><div>work so far (sweeps)<b id="rW"></b></div>
+  <div>V-cycles to 10⁻⁶<b id="rV"></b></div><div>Jacobi sweeps to 10⁻⁶ (smoothest mode)<b id="rJ"></b></div>
+</div>
+<div class="two">
+  <div><h3>Error e(x) on the grid</h3><div class="leg" id="lg1"></div><div class="fig" style="min-height:200px"><svg id="fe" role="img" aria-label="Error along x"></svg></div></div>
+  <div><h3>Size of each Fourier mode of the error</h3><div class="leg" id="lg2"></div><div class="fig" style="min-height:200px"><svg id="fm" role="img" aria-label="Mode amplitudes"></svg></div></div>
+</div>
+<h3>Convergence: error against work</h3>
+<div class="leg" id="lg3"></div>
+<div class="fig" style="min-height:230px"><svg id="fc" role="img" aria-label="Error against work"></svg></div>
+<p class="note" id="nt"></p>
+<p class="note">Model: −u″ = 0 on (0, 1) with u = 0 at both ends, so the iterate is the error. Weighted Jacobi with ω = 2/3; V(2,2) cycle with full-weighting restriction, linear interpolation and an exact solve on the coarsest grid. Work is counted in fine-grid sweeps: one V-cycle costs about 10 in 1D.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Model ===== */
+const W = 2 / 3, NU = 2, VWORK = 10, NS = [16, 32, 64, 128, 256];
+const S = { n: 64, init: 1, e: [], e0: [], hist: [[0, 1]], work: 0, from: null, t0: null, mark: [] };
+let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+function initial(n, kind) { const e = new Float64Array(n + 1); seed = 5;
+  for (let j = 1; j < n; j++) { const x = j / n;
+    e[j] = kind === 1 ? Math.sin(2 * Math.PI * x) + 0.5 * Math.sin(Math.round(0.75 * n) * Math.PI * x) + 0.25 * Math.sin(Math.round(0.4 * n) * Math.PI * x) + 0.08 * (2 * rnd() - 1) : 2 * rnd() - 1; }
+  return e; }
+function jacobi(u, f, h2) { const n = u.length - 1, v = Float64Array.from(u);     // one weighted Jacobi sweep for (1/h²) tridiag(-1,2,-1) u = f
+  for (let j = 1; j < n; j++) v[j] = u[j] + W * 0.5 * (h2 * f[j] - (2 * u[j] - u[j - 1] - u[j + 1]));
+  return v; }
+function vcycle(u, f, h2) { const n = u.length - 1;
+  if (n <= 2) { const v = new Float64Array(n + 1); if (n === 2) v[1] = h2 * f[1] / 2; return v; }
+  for (let k = 0; k < NU; k++) u = jacobi(u, f, h2);
+  const r = new Float64Array(n + 1); for (let j = 1; j < n; j++) r[j] = f[j] - (2 * u[j] - u[j - 1] - u[j + 1]) / h2;
+  const m = n / 2, rc = new Float64Array(m + 1); for (let j = 1; j < m; j++) rc[j] = (r[2 * j - 1] + 2 * r[2 * j] + r[2 * j + 1]) / 4;
+  const ec = vcycle(new Float64Array(m + 1), rc, 4 * h2);
+  const v = Float64Array.from(u); for (let j = 1; j < m; j++) v[2 * j] += ec[j]; for (let j = 0; j < m; j++) v[2 * j + 1] += (ec[j] + ec[j + 1]) / 2;
+  for (let k = 0; k < NU; k++) v.set(jacobi(v, f, h2));
+  return v; }
+const nrm = e => Math.sqrt(e.reduce((s, v) => s + v * v, 0));
+function modes(e) { const n = e.length - 1, c = [];          // discrete sine coefficients
+  for (let k = 1; k < n; k++) { let s = 0; for (let j = 1; j < n; j++) s += e[j] * Math.sin(k * Math.PI * j / n); c.push(Math.abs(2 * s / n)); } return c; }
+function ref() { const n = S.n, h2 = 1 / (n * n), f = new Float64Array(n + 1), e0 = S.e0, n0 = nrm(e0);
+  let u = Float64Array.from(e0); const J = [[0, 1]]; for (let k = 1; k <= 200; k++) { u = jacobi(u, f, h2); J.push([k, nrm(u) / n0]); }
+  u = Float64Array.from(e0); const V = [[0, 1]]; let vc = null; for (let k = 1; k <= 30; k++) { u = vcycle(u, f, h2); const r = nrm(u) / n0; if (k * VWORK <= 200) V.push([k * VWORK, r]); if (vc === null && r < 1e-6) vc = k; }
+  return { J, V, vc }; }
+let R = null;
+
+/* ===== Charts ===== */
+legend('lg1', [{ c: C3, t: 'initial', dash: '5 4' }, { c: INK, t: 'now' }]);
+legend('lg2', [{ c: C3, t: 'initial', fill: true }, { c: C1, t: 'now', fill: true }]);
+legend('lg3', [{ c: C2, t: 'weighted Jacobi' }, { c: C1, t: 'V-cycles' }, { dot: true, c: INK, t: 'your sequence' }]);
+const xs = () => Array.from({ length: S.n + 1 }, (_, j) => j / S.n);
+const drawE = plot('fe', () => { const x = xs(), m = Math.max(1.6, ...S.e0.map(Math.abs));
+  return { x: { min: 0, max: 1 }, y: { min: -m, max: m }, xl: 'x', series: [{ d: x.map((v, j) => [v, S.e0[j]]), c: C3, w: 1.8, dash: '5 4' }, { d: x.map((v, j) => [v, S.e[j]]), c: INK, w: 2.8 }] }; });
+const drawM = plot('fm', () => { const c0 = modes(S.e0), c = modes(S.e), n = S.n, bw = 1;
+  const bar = (k, v, col) => ({ d: [[k, 1e-8], [k, Math.max(1e-8, v)]], c: col, w: Math.max(1.5, 260 / n) });
+  return { x: { min: 0, max: n, ticks: [0, n / 4, n / 2, 3 * n / 4, n], fmt: v => v === n / 2 ? 'n/2' : v }, y: { min: 1e-8, max: 2, log: true }, xl: 'mode number k (low = smooth, high = rough)',
+    bands: [{ x0: n / 2, x1: n, c: C2, o: .07, t: 'Jacobi damps these fast' }],
+    series: [...c0.map((v, i) => bar(i + 1, v, '#c9ccd6')), ...c.map((v, i) => bar(i + 1, v, C1))] }; });
+const drawC = plot('fc', () => ({ x: { min: 0, max: 200 }, y: { min: 1e-10, max: 2, log: true }, xl: 'work (fine-grid sweeps)', yl: 'error / initial',
+  series: [{ d: R.J, c: C2, w: 2.5 }, { d: R.V, c: C1, w: 2.5 }, { d: S.hist, c: INK, w: 1.5, dash: '3 3' }],
+  pts: [{ d: R.V.slice(1), c: C1, r: 3.5 }, { d: S.hist.slice(-1), c: INK, r: 6 }] }));
+
+/* ===== Update and animation ===== */
+function up() { const n = S.n, r = nrm(S.e) / nrm(S.e0), rho = 1 - 2 * W * Math.sin(Math.PI / (2 * n)) ** 2;
+  rE.textContent = r.toExponential(1); rW.textContent = S.work; rV.textContent = R.vc ?? '> 30';
+  rJ.textContent = Math.round(Math.log(1e-6) / Math.log(rho)).toLocaleString('en-US');
+  nt.textContent = S.work === 0 ? 'Press 10 Jacobi sweeps a few times: the rough modes (right half of the spectrum) vanish at once, the smooth ones barely move. Then press 1 V-cycle.'
+    : r < 1e-6 ? 'Converged to 10⁻⁶. Change the mesh: the number of V-cycles stays the same, the Jacobi count grows like n².'
+    : 'After smoothing, the error is smooth: the remaining modes are low ones, which the coarse grids of the V-cycle remove.';
+  drawE(); drawM(); drawC(); }
+function animate(next, dw) { const from = Float64Array.from(S.e), t0 = performance.now();
+  const step = t => { const a = Math.min(1, (t - t0) / 380); S.e = from.map((v, j) => v + (next[j] - v) * a); if (a < 1) { drawE(); drawM(); requestAnimationFrame(step); } else { S.e = next; S.work += dw; S.hist.push([S.work, Math.max(1e-10, nrm(S.e) / nrm(S.e0))]); up(); } };
+  requestAnimationFrame(step); }
+const h2 = () => 1 / (S.n * S.n), zero = () => new Float64Array(S.n + 1);
+j1.onclick = () => animate(jacobi(S.e, zero(), h2()), 1);
+j10.onclick = () => { let u = S.e; for (let k = 0; k < 10; k++) u = jacobi(u, zero(), h2()); animate(u, 10); };
+v1.onclick = () => animate(vcycle(Float64Array.from(S.e), zero(), h2()), VWORK);
+function reset() { S.e0 = initial(S.n, S.init); S.e = Float64Array.from(S.e0); S.work = 0; S.hist = [[0, 1]]; R = ref(); up(); }
+rs.onclick = reset;
+nb.innerHTML = NS.map(n => `<button data-n="${n}" class="${n === S.n ? 'on' : ''}">${n}</button>`).join(' ');
+nb.querySelectorAll('button').forEach(b => b.onclick = () => { S.n = +b.dataset.n; nb.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); reset(); });
+e1.onclick = () => { S.init = 1; e1.classList.add('on'); e2.classList.remove('on'); reset(); };
+e2.onclick = () => { S.init = 2; e2.classList.add('on'); e1.classList.remove('on'); reset(); };
+reset();
+}
+</script></body></html>

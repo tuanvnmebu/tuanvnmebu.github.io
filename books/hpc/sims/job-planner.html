@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job planner: ranks, GPUs and memory</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  #nd text { stroke: none; font: 500 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; } #nd text.b { font-weight: 700; }
+  #rq code { display: block; font-size: 14px; color: var(--c1); }
+  .verdict { font-size: 15.5px; font-weight: 600; padding: 8px 10px; border-radius: 8px; margin: 6px 0; }
+</style></head>
+<body>
+<div class="row"><span style="font-size:15px;color:var(--mut)">Node:</span><button id="nC" class="on">CPU node</button><button id="nG">GPU node</button>
+  <span style="font-size:15px;color:var(--mut);margin-left:8px">Code:</span><button id="cF" class="on">MFEM + hypre (implicit FE)</button><button id="cM">LAMMPS (MD)</button></div>
+<div class="ctl"><label for="sN" id="lN">Problem size</label><input type="range" id="sN" min="5" max="10" step="0.1" value="7.5"><b id="vN"></b></div>
+<div class="ctl"><label for="sK">Nodes</label><input type="range" id="sK" min="0" max="9" step="1" value="2"><b id="vK"></b></div>
+<div class="verdict" id="vd"></div>
+<div class="two">
+  <div><svg id="nd" viewBox="0 0 360 250" width="100%" role="img" aria-label="One node with its cores, ranks and GPUs"></svg>
+    </div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:300px"><svg id="f" role="img" aria-label="Load per rank or GPU against number of nodes"></svg></div></div>
+</div>
+<div class="reads" id="rq"></div>
+<p class="note">Illustrative nodes: CPU node with 128 cores and 512 GB; GPU node with 4 GPUs of 80 GB each, 64 cores and 512 GB. Rules of thumb (illustrative, order of magnitude only): about 1.5 kB of memory per FE unknown (assembled low-order matrix with AMG) and 1 kB per atom; healthy loads of at least 2×10⁴ unknowns or 1000 atoms per CPU core, and 10⁶ unknowns or atoms per GPU. Measure your own code before trusting them.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Illustrative hardware and rules of thumb (edit here) ===== */
+const NODE = { C: { cores: 128, mem: 512, gpus: 0, gmem: 0 }, G: { cores: 64, mem: 512, gpus: 4, gmem: 80 } };
+const RULE = { F: { bytes: 1500, C: [5e3, 2e4], G: [1e5, 1e6], unit: 'unknowns' }, M: { bytes: 1000, C: [200, 1000], G: [5e4, 1e6], unit: 'atoms' } };
+const S = { node: 'C', code: 'F' };
+const size = () => 10 ** +sN.value, nodes = () => 2 ** +sK.value;
+function plan(nn, k) { const nd = NODE[S.node], r = RULE[S.code], gpu = S.node === 'G';
+  const rpn = gpu ? nd.gpus : nd.cores, cpt = gpu ? nd.cores / nd.gpus : 1, ranks = rpn * k, load = nn / ranks;
+  const need = load * r.bytes / 1e9, have = gpu ? nd.gmem : nd.mem / rpn, th = r[S.node];
+  const zone = need > 0.8 * have ? 'mem' : load < th[0] ? 'low' : load < th[1] ? 'mid' : 'ok';
+  return { rpn, cpt, ranks, load, need, have, th, zone, gpu }; }
+const fmtN = v => v >= 1e9 ? (v / 1e9).toPrecision(2) + ' billion' : v >= 1e6 ? (v / 1e6).toPrecision(2) + ' million' : Math.round(v).toLocaleString('en-US');
+const fmtG = v => v >= 1 ? v.toPrecision(3) + ' GB' : (v * 1e3).toPrecision(3) + ' MB';
+
+/* ===== Node drawing: cores coloured by rank, GPUs bound to their rank ===== */
+const RC = ['#1d4ed8', '#d9481f', '#2f8f4e', '#8a5cc2', '#b08900', '#0e7490', '#be185d', '#5b6170'];
+function drawNode(p) { const nd = NODE[S.node]; let o = '';
+  o += ` <rect x="2" y="2" width="356" height="${p.gpu ? 222 : 200}" rx="10" fill="#f7f8fb" stroke="#5b6170" stroke-width="1.4"/>`;
+  o += `<text x="14" y="24" class="b" fill="#111">one ${p.gpu ? 'GPU' : 'CPU'} node: ${nd.cores} cores${p.gpu ? ', 4 GPUs' : ''}</text>`;
+  const cols = 16, cs = 19;
+  for (let c = 0; c < nd.cores; c++) { const x = 18 + (c % cols) * cs + (c % cols >= 8 ? 6 : 0), y = 38 + Math.floor(c / cols) * cs, rank = p.gpu ? Math.floor(c / p.cpt) : c;
+    const col = RC[rank % RC.length], dim = p.zone === 'low' && !p.gpu ? .35 : 1;
+    o += `<rect x="${x}" y="${y}" width="${cs - 4}" height="${cs - 4}" rx="2" fill="${col}" opacity="${p.gpu ? .8 : dim}"/>`; }
+  const yb = 38 + Math.ceil(nd.cores / cols) * cs;
+  o += `<text x="14" y="${yb + 16}" fill="#111">${p.gpu ? 'colour = one MPI rank: ' + p.cpt + ' cores + 1 GPU' : 'one MPI rank per core (colour = rank)'}</text>`;
+  if (p.gpu) for (let gI = 0; gI < 4; gI++) { const x = 18 + gI * 84, y = yb + 30, col = RC[gI], fill = p.zone === 'low' ? .3 : 1;
+    o += `<rect x="${x}" y="${y}" width="72" height="34" rx="5" fill="${mix(col, '#ffffff', .75)}" stroke="${col}" stroke-width="1.6"/><rect x="${x + 3}" y="${y + 25}" width="${66 * Math.min(1, p.need / p.have)}" height="6" fill="${col}" opacity="${fill}"/>`;
+    o += `<text x="${x + 36}" y="${y + 19}" text-anchor="middle" class="b" fill="#111">GPU ${gI}</text>`; }
+  const ym = p.gpu ? yb + 82 : yb + 34, frac = p.need * p.rpn / nd.mem;
+  if (!p.gpu) { o += `<text x="14" y="${ym}" fill="#111">node memory used: ${(100 * p.need * p.rpn / nd.mem).toPrecision(2)}%</text><rect x="200" y="${ym - 12}" width="140" height="12" fill="#e4e6ec"/><rect x="200" y="${ym - 12}" width="${140 * Math.min(1, frac)}" height="12" fill="${frac > .8 ? C2 : C1}"/>`; }
+  else o += `<text x="14" y="${ym}" fill="#111">GPU memory used: ${(100 * Math.min(9.99, p.need / p.have)).toPrecision(2)}% of ${nd.gmem} GB each</text>`;
+  nd_.innerHTML = o; }
+const nd_ = document.getElementById('nd');
+
+/* ===== Chart: load per rank (or per GPU) against nodes, with the healthy band ===== */
+legend('lg', [{ c: C1, t: 'load per rank / GPU' }, { c: '#2f8f4e', t: 'healthy range', fill: true }, { c: C2, t: 'memory limit', dash: '6 4' }]);
+const KS = range(0, 10).map(i => 2 ** i);
+const draw = plot('f', () => { const nn = size(), p = plan(nn, nodes()), r = RULE[S.code], lim = 0.8 * p.have * 1e9 / r.bytes;
+  const L = KS.map(k => [k, plan(nn, k).load]), ylo = Math.min(10, p.th[0] / 10), yhi = 1e10;
+  return { x: { min: 1, max: 512, log: true, ticks: [1, 4, 16, 64, 256], fmt: v => v }, y: { min: ylo, max: yhi, log: true }, xl: 'nodes', yl: r.unit + ' per ' + (p.gpu ? 'GPU' : 'rank'),
+    extra: (X, Y, W, H, m) => `<rect x="${m.l}" y="${Y(Math.min(lim, yhi))}" width="${W - m.l - m.r}" height="${Math.max(0, Y(p.th[1]) - Y(Math.min(lim, yhi)))}" fill="#2f8f4e" opacity=".12"/>`
+      + `<text x="${W - m.r - 6}" y="${Y(p.th[0]) + 16}" text-anchor="end" class="tk">too little work below</text>`,
+    series: [{ d: L, c: C1, w: 3 }], hl: [{ y: lim, c: C2, t: 'memory limit' }, { y: p.th[0], c: C3 }],
+    pts: [{ d: [[nodes(), p.load]], c: { mem: C2, low: C2, mid: '#b08900', ok: '#2f8f4e' }[p.zone], r: 7 }] }; });
+
+/* ===== Update ===== */
+function up() { const nn = size(), k = nodes(), p = plan(nn, k), r = RULE[S.code], gpu = p.gpu;
+  lN.textContent = 'Problem size (' + r.unit + ')'; vN.textContent = fmtN(nn); vK.textContent = k;
+  const txt = { mem: ['Does not fit: about ' + fmtG(p.need) + ' needed per ' + (gpu ? 'GPU' : 'rank') + ', ' + fmtG(p.have) + ' available. Use more nodes.', '#fde2d6'],
+    low: [gpu ? 'GPUs underused: only ' + fmtN(p.load) + ' ' + r.unit + ' per GPU. Launch overheads and latency dominate; use fewer nodes (or CPU nodes).' : 'Too little work per rank (' + fmtN(p.load) + ' ' + r.unit + '): communication and reductions dominate. Use fewer nodes.', '#fde2d6'],
+    mid: ['Acceptable but not efficient: ' + fmtN(p.load) + ' ' + r.unit + ' per ' + (gpu ? 'GPU' : 'rank') + '. Fewer nodes would give better efficiency, more nodes a shorter time.', '#fbf0c9'],
+    ok: ['Healthy: ' + fmtN(p.load) + ' ' + r.unit + ' per ' + (gpu ? 'GPU' : 'rank') + '; expected bottleneck: memory bandwidth' + (gpu ? ' of each GPU' : ' of each socket') + '. More nodes shorten the run until the load falls toward the lower limit.', '#dcefe3'] }[p.zone];
+  vd.textContent = txt[0]; vd.style.background = txt[1];
+  const rows = [['nodes', '<code>--nodes</code>', k], ['MPI ranks per node', '<code>--ntasks-per-node</code>', p.rpn], ['cores per rank', '<code>--cpus-per-task</code>', p.cpt]];
+  if (gpu) rows.push(['GPUs per rank', '<code>--gpus-per-task</code>', '1']);
+  rows.push(['threads per rank', '<code>OMP_NUM_THREADS</code>', gpu ? '1 to ' + p.cpt : '1'], ['total ranks', '', p.ranks.toLocaleString('en-US')],
+    ['memory per ' + (gpu ? 'GPU' : 'rank'), '', fmtG(p.need) + ' / ' + fmtG(p.have)]);
+  if (S.code === 'M') rows.push(['LAMMPS mode', '', gpu ? 'KOKKOS, one rank per GPU' : 'MPI only (or MPI + OPENMP)']);
+  else rows.push(['MFEM device', '', gpu ? 'cuda or hip + PA' : 'cpu']);
+  rq.innerHTML = rows.map(r => `<div>${r[0]}<b>${r[2]}</b>${r[1]}</div>`).join('');
+  drawNode(p); draw(); }
+const setN = v => { S.node = v; nC.classList.toggle('on', v === 'C'); nG.classList.toggle('on', v === 'G'); up(); };
+const setC = v => { S.code = v; cF.classList.toggle('on', v === 'F'); cM.classList.toggle('on', v === 'M'); up(); };
+nC.onclick = () => setN('C'); nG.onclick = () => setN('G'); cF.onclick = () => setC('F'); cM.onclick = () => setC('M');
+sN.oninput = up; sK.oninput = up;
+up();
+}
+</script></body></html>

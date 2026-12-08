@@ -1,0 +1,190 @@
+# Distributed memory: MPI and domain decomposition {#sec-mpi}
+
+A cluster is many nodes joined by a network, and no node can read another node's memory. The key question of this chapter is: **how is one simulation split over processes that cannot see each other's data, and what does the communication between them cost?** The answer is domain decomposition: each process owns a piece of the mesh, keeps copies of its neighbours' boundary values, and pays a latency and a bandwidth cost for every message.
+
+{{< sim file="map-mpi" height="370" caption="Concept map: every MPI rank owns part of the mesh. It splits the work once, talks to its neighbours every step, and joins all other ranks in a global reduction for every dot product. One cost model covers all messages." >}}
+
+::: {.callout-tip}
+## Same or different?
+MPI ranks and OpenMP threads (@sec-openmp) both split the work. Threads share the data and risk races; ranks own their data and must **send** what others need. The work split is the same idea; who moves the data differs.
+:::
+
+## Processes and messages
+
+**MPI** (Message Passing Interface) is a library standard, with several implementations: Open MPI, MPICH and its derivatives (Intel MPI, Cray MPICH, MVAPICH). An MPI program starts $N$ copies of the **same** program, called **ranks** and numbered $0, \dots, N-1$. Each rank has its own memory and works on its own part of the data. When a rank needs data from another, they exchange a **message**. Ranks on the same node communicate through shared memory; ranks on different nodes through the network (InfiniBand, Slingshot or similar).
+
+| Call or tool | What it does |
+|---|---|
+| `mpirun -n 64`, `srun -n 64` | start 64 ranks of a program |
+| `MPI_Comm_rank`, `MPI_Comm_size` | "which rank am I", "how many ranks are there" |
+| `MPI_COMM_WORLD` | the communicator containing all ranks |
+| `MPI_Send`, `MPI_Recv` | send or receive one message; the call returns when its buffer can be reused |
+| `MPI_Isend`, `MPI_Irecv`, `MPI_Wait` | start a send or receive, do other work, then wait for completion (non-blocking) |
+| `MPI_Allreduce` | combine one value from every rank (sum, max, ...) and give the result to all |
+| `MPI_Bcast` | send one rank's data to all others |
+| `MPI_Barrier` | wait until every rank arrives |
+
+: The MPI vocabulary worth recognising {#tbl-mpi}
+
+Two practical points follow from the table. **Non-blocking** calls let a rank compute on its interior while the boundary data travels, hiding part of the communication. And a program can **deadlock**: if two ranks each wait in a blocking send for the other to receive, both wait forever. A run that hangs without error at the same point every time often means that one rank took a different path (an error on one rank, a collective call missing on another).
+
+## Domain decomposition
+
+The standard way to parallelize a PDE solver is **domain decomposition**: split the mesh into $N$ subdomains, one per rank. Each rank owns the elements and unknowns of its subdomain and does all the work for them.
+
+How should the mesh be split? Think of the mesh as a **graph**: each element is a vertex, weighted by its cost, and each shared face is an edge, standing for data that must be exchanged. A good partition has
+
+- **equal total weight** in every part (load balance), and
+- **few cut edges** between parts (little communication).
+
+Finding the best partition is NP-hard, but **multilevel** heuristics work very well: coarsen the graph repeatedly by merging neighbouring vertices, partition the small graph, then undo the coarsening step by step, improving the boundary locally at each level. This is what **METIS** does (and ParMETIS in parallel). MFEM partitions a serial mesh with METIS by default when it creates its parallel mesh. Alternatives are **space-filling curves**, cheap and good for adaptive meshes, and simple **geometric boxes**. LAMMPS uses boxes: it divides the simulation box into a 3D grid of subdomains, one per rank, and can shift the cut planes to balance the load (the `balance` command and `fix balance`).
+
+## Ghost layers and halo exchange
+
+To update a cell or a node on the edge of its subdomain, a rank needs values owned by its neighbours. It therefore keeps read-only copies of a thin layer of neighbour data, the **ghost** or **halo** layer. Before every operation that reads neighbour values, a sparse matrix–vector product, a residual evaluation, an explicit time step, the ranks perform a **halo exchange**: each sends its current boundary values to the neighbours that need them and receives fresh copies into its ghosts.
+
+- In a finite element code, the unknowns on faces shared by two subdomains belong to one rank (the "true" degrees of freedom in MFEM's language) and are shared with the others; assembling and applying parallel operators involves exactly this exchange.
+- In LAMMPS, each rank keeps **ghost atoms**: copies of atoms within the cutoff distance (plus a skin) of its subdomain, refreshed every step, with forces on ghosts sent back to their owners.
+
+The halo is one cell wide for a 7-point stencil, wider for higher-order stencils, and as wide as the cutoff for molecular dynamics.
+
+## Surface-to-volume ratio
+
+Each rank computes on its **volume** (all its cells) but communicates only its **surface** (its boundary cells). Their ratio decides how much communication costs relative to computation.
+
+Take a 2D grid of $m \times m$ cells on $N$ ranks.
+
+**Strips.** Each rank owns $m \times (m/N)$ cells and exchanges two edges of $m$ cells each:
+
+$$
+\frac{\text{halo}}{\text{owned}} = \frac{2m}{m^2/N} = \frac{2N}{m}.
+$$
+
+**Blocks** of $\sqrt N \times \sqrt N$. Each rank owns $(m/\sqrt N)^2$ cells and exchanges four edges of $m/\sqrt N$ cells:
+
+$$
+\frac{\text{halo}}{\text{owned}} = \frac{4\,m/\sqrt N}{m^2/N} = \frac{4\sqrt N}{m}.
+$$ {#eq-surface-2d}
+
+Strips are better only for $N < 4$; for $N = 1024$ blocks exchange 16 times less data per cell. In 3D, with $n$ cells in total cut into $N$ cubes of $n/N$ cells, each cube has side $(n/N)^{1/3}$ and six faces:
+
+$$
+\frac{\text{halo}}{\text{owned}} = \frac{6\,(n/N)^{2/3}}{n/N} = 6\left(\frac{N}{n}\right)^{1/3}.
+$$ {#eq-surface-3d}
+
+The ratio depends only on the **cells per rank**, $n/N$: about 0.13 for $10^5$ cells per rank, 0.28 for $10^4$, 0.6 for $10^3$. This is why every code has a practical lower limit on the work per rank, below which communication dominates.
+
+## The $\alpha$–$\beta$ model of a message
+
+Sending a message of $m$ bytes takes
+
+$$
+T(m) = \alpha + \beta\, m,
+$$ {#eq-alpha-beta}
+
+where $\alpha$ is the **latency** (the fixed start-up cost) and $\beta$ the time per byte ($1/\beta$ is the bandwidth). Typical values for a modern cluster network are $\alpha \approx 1$–2 $\mu$s between nodes (less within a node) and $1/\beta \approx 10$–25 GB/s per link. The two terms are equal at the **half-performance size**
+
+$$
+m_{1/2} = \frac{\alpha}{\beta} \approx 2\ \mu\text{s} \times 12.5\ \text{GB/s} = 25\ \text{kB}.
+$$ {#eq-mhalf}
+
+Messages much smaller than this are **latency-bound**: sending 8 bytes costs nearly as much as sending 10 kB. A halo exchange with $k$ neighbours costs about $k(\alpha + \beta m_{\text{face}})$; with non-blocking calls part of it overlaps with interior computation.
+
+## Collectives: the allreduce inside every dot product
+
+A Krylov solver (@sec-solvers) computes dot products $x \cdot y = \sum_i x_i y_i$. Each rank sums its own entries; then the partial sums of all ranks must be added and the result given to everyone: an `MPI_Allreduce`. Good implementations use a tree or recursive doubling, which takes $\lceil \log_2 N \rceil$ rounds of small messages:
+
+$$
+T_{\text{allreduce}} \approx \lceil \log_2 N \rceil\,(\alpha + \beta m) \approx \lceil \log_2 N \rceil\,\alpha \quad \text{for one number.}
+$$ {#eq-allreduce}
+
+On 1024 ranks that is about $10 \times 2\ \mu\text{s} = 20$ $\mu$s, **whatever the problem size**. Conjugate gradients needs two such reductions per iteration, GMRES more. Two further effects make it worse than the formula: an allreduce is a **synchronization point**, so every rank waits for the slowest one, and the operating system's background activity on any one of thousands of cores delays everyone ("noise").
+
+When the work per rank becomes small, these reductions dominate. The remedies are: keep enough work per rank, use solvers that need **fewer iterations** (multigrid), and, at very large scale, Krylov variants that need fewer or overlapped reductions (pipelined or communication-avoiding CG).
+
+## Load balance
+
+All ranks wait for each other at every halo exchange and every reduction, so the step takes as long as the **slowest** rank:
+
+$$
+T_{\text{step}} = \max_r T_r, \qquad \lambda = \frac{T_{\max}}{T_{\text{avg}}}, \qquad E \le \frac{1}{\lambda}.
+$$ {#eq-imbalance}
+
+The **imbalance factor** $\lambda$ bounds the efficiency: with $\lambda = 1.3$, at least 23% of all core-hours are spent waiting. Sources of imbalance: unequal numbers of elements, unequal cost per element (higher order in some regions, contact, refinement), and unequal numbers of neighbours. In an immersed FSI solver, elements near the immersed structure do extra work (interpolating velocities, spreading forces), so a partition by element count alone is unbalanced; METIS accepts element **weights** for this. In molecular dynamics, dense regions and voids give some ranks many more atoms; LAMMPS rebalances by moving its cut planes.
+
+## Explore: halos and communication cost
+
+{{< sim file="halo" height="695" caption="A grid split among N ranks as strips or blocks. The ghost layer of one rank is shown in orange; press Exchange halos to see the messages cross every boundary. The chart gives the time per step from the alpha–beta model: compute falls as 1/N, communication does not." >}}
+
+What to look for:
+
+1. **Strips against blocks.** At 16 ranks, switch layouts: the strip's ghost layer is a full column on each side, the block's only a short edge. The dashed curve (other layout) shows the cost difference growing with $N$.
+2. **Where the curves cross.** Compute time falls as $1/N$; communication flattens and the allreduce term even grows as $\log_2 N$. Where they cross, adding ranks stops helping.
+3. **Turn the allreduces off.** For the default grid, the curve then keeps falling much longer: at large $N$ the global reductions, not the halos, are the limit. This is the situation of an implicit solver with many Krylov iterations.
+4. **Make the grid larger.** The crossing moves to larger $N$: bigger problems scale to more ranks (weak scaling, @sec-scaling).
+
+## How to check it
+
+| Check | How | What to expect | Symptom of a mistake |
+|---|---|---|---|
+| Ranks and placement | Count ranks per node; ask the launcher to report bindings (e.g. Open MPI `--report-bindings`, Slurm `--cpu-bind=verbose`) | One rank per core (or per GPU), each pinned | Ranks piled on a few cores, or more ranks than cores |
+| The network itself | OSU micro-benchmarks (`osu_latency`, `osu_bw`) between two nodes | About 1–2 $\mu$s and 10–25 GB/s on a fast network (typical) | 20–50 $\mu$s and about 1 GB/s: traffic is going over Ethernet/TCP, usually an MPI built without support for the fast network |
+| Partition quality | Elements (or DOFs, atoms) per rank: min, max, average; shared faces per rank | $\lambda$ = max/average close to 1 (say below 1.1) | $\lambda \ge 1.3$: weighted partitioning or rebalancing needed |
+| Work per rank | Total unknowns / ranks | For implicit FE with AMG on CPUs, typically at least $10^4$–$10^5$ unknowns per rank; for LAMMPS on CPUs, typically at least several hundred to a thousand atoms per core | Communication-dominated runs: adding ranks makes it slower |
+| Share of time in MPI | Profiler (e.g. mpiP, Score-P, Nsight Systems MPI ranges); PETSc `-log_view` (messages, reductions); LAMMPS timing table (the "Comm" row) | Below about 10–20% in a healthy run | Above 50%: too many ranks for the problem, or imbalance (waiting shows up as MPI time) |
+| Same answer on different $N$ | Compare results with 1, 8, 64 ranks | Agreement to solver tolerance; iteration counts within a few | Large differences: an error in the halo exchange or partition-dependent bug |
+| Hangs | Note where it stops; run a small case with a debugger or a stack-trace tool | — | Always stops at the same collective: one rank skipped it or failed earlier |
+
+: Checks for MPI runs {#tbl-check-mpi}
+
+## Summary
+
+|  | **Halo exchange** | **Allreduce** | **Load imbalance** |
+|---|---|---|---|
+| Who takes part | each rank with its few neighbours | all ranks | all ranks wait for the slowest |
+| When | before each SpMV, residual or explicit step | each dot product or norm | at every synchronization |
+| Message size | one face of the subdomain | one or a few numbers | – |
+| Cost model | $k(\alpha + \beta m_{\text{face}})$, $m_{\text{face}} \propto (n/N)^{2/3}$ in 3D | $\lceil\log_2 N\rceil \alpha$ | lost fraction $1 - 1/\lambda$ |
+| Grows with $N$ (fixed problem)? | ratio to compute grows as $N^{1/3}$ | grows as $\log_2 N$, while compute shrinks as $1/N$ | often grows (small parts are harder to balance) |
+| Remedies | blocks not strips; overlap with interior work | fewer iterations (multigrid); fewer or pipelined reductions | weighted partition; dynamic rebalancing |
+
+: The three costs of a distributed run {#tbl-mpi-summary}
+
+::: {.callout-important}
+## Remember
+1. Domain decomposition: each rank owns a piece and a **ghost layer**; communication scales with the **surface**, computation with the **volume**.
+2. Every message costs $\alpha + \beta m$; small messages are **latency-bound**, and the allreduce in every dot product costs about $\log_2 N$ latencies regardless of problem size.
+3. The slowest rank sets the pace: keep enough work per rank and balance it.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| MPI, rank | message-passing standard; one of the $N$ processes |
+| communicator | a group of ranks that communicate, e.g. `MPI_COMM_WORLD` |
+| point-to-point / collective | message between two ranks / operation involving all ranks |
+| blocking / non-blocking | call returns when done / returns at once, completed later |
+| deadlock | ranks waiting for each other forever |
+| domain decomposition | splitting the mesh into one subdomain per rank |
+| graph partitioning, METIS | balanced split of a graph with few cut edges; a standard tool for it |
+| ghost (halo) layer | copies of neighbours' boundary data kept by a rank |
+| halo exchange | refreshing ghost layers by messages between neighbours |
+| surface-to-volume ratio | communicated cells over computed cells |
+| $\alpha$–$\beta$ model | message time $\alpha + \beta m$ |
+| half-performance size $m_{1/2}$ | message size at which latency and transfer time are equal |
+| allreduce | global sum (or max) whose result every rank receives |
+| load imbalance $\lambda$ | slowest rank's time over the average |
+
+## Check yourself
+
+A 3D explicit code has $64 \times 10^6$ cells, 10 ns of compute per cell per step, 4 fields of 8 bytes per halo cell, 6 face neighbours per rank, two allreduces per step, $\alpha = 2$ $\mu$s and 10 GB/s. Estimate the compute and communication time per step on 512 ranks and on 32 768 ranks. What dominates at the larger count, and what is the efficiency of going from 512 to 32 768 ranks?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+**512 ranks:** $125\,000 = 50^3$ cells per rank. Compute: $125\,000 \times 10\ \text{ns} = 1.25$ ms. A face has $50^2 = 2500$ cells, $2500 \times 32 = 80$ kB, so $2 + 8 = 10$ $\mu$s per face and 60 $\mu$s for six faces. Allreduces: $2 \times \lceil\log_2 512\rceil \times 2\ \mu\text{s} = 36$ $\mu$s. Communication about 0.1 ms, 7% of the step.
+
+**32 768 ranks:** about $1950 \approx 12.5^3$ cells per rank. Compute: 19.5 $\mu$s. A face has about 156 cells, 5 kB: $2 + 0.5 = 2.5$ $\mu$s, 15 $\mu$s for six. Allreduces: $2 \times 15 \times 2 = 60$ $\mu$s. Communication is now about 75 $\mu$s, **80% of the step**, and the allreduces alone cost three times the compute. They are latency, not bandwidth.
+
+Times per step: $1.25 + 0.096 \approx 1.35$ ms and $0.0195 + 0.075 \approx 0.095$ ms. Speedup $1.35/0.095 \approx 14$ for 64 times more ranks: efficiency about 22%. Somewhere around a few thousand ranks this problem stops being worth spreading further.
+:::

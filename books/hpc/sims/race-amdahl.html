@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race condition and Amdahl's law</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  #rc text { stroke: none; font: 500 14.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #rc text.b { font-weight: 700; } #rc text.big { font-size: 22px; font-weight: 700; }
+  h3 { font-size: 16px; margin: 14px 0 6px; }
+  .ctl { grid-template-columns: 14em minmax(0, 1fr) 5em; }
+</style></head>
+<body>
+<h3>1. Two threads add 1 to a shared counter, 10 times each</h3>
+<div class="row"><button id="mU" class="on">No protection</button><button id="mA">Atomic update</button><button id="mR">Reduction</button></div>
+<div class="row"><button id="play">▶ Run</button><button id="stp">Step</button><button id="nw">New random schedule</button></div>
+<div class="reads"><div>expected<b>20</b></div><div>counter now<b id="rC"></b></div><div>updates lost<b id="rL"></b></div><div>steps<b id="rS"></b></div></div>
+<svg id="rc" viewBox="0 0 700 250" width="100%" role="img" aria-label="Two threads reading, incrementing and writing a shared counter"></svg>
+<p class="note" id="nt1"></p>
+<h3>2. Speedup with N threads: Amdahl's law</h3>
+<div class="ctl"><label for="sF">Serial fraction s</label><input type="range" id="sF" min="0" max="0.2" step="0.005" value="0.05"><b id="vF"></b></div>
+<div class="ctl"><label for="sB">Bandwidth saturates at (cores)</label><input type="range" id="sB" min="2" max="65" step="1" value="16"><b id="vB"></b></div>
+<div class="reads"><div>speedup at 64 threads<b id="r64"></b></div><div>efficiency at 64<b id="rE"></b></div><div>limit 1/s<b id="rLim"></b></div></div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:250px"><svg id="f" role="img" aria-label="Speedup against number of threads"></svg></div>
+<p class="note" id="nt2"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Part 1: schedule of micro-steps. Each increment = Load counter into register, Add 1, Store back. ===== */
+const K = 10, TC = [C1, C2], TN = ['Thread 0', 'Thread 1'];
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const S = { mode: 'U', ev: [], i: 0, run: false, last: null, acc: 0 };
+function schedule() { const ev = [], pc = [0, 0], done = [0, 0];
+  if (S.mode === 'A') { while (done[0] < K || done[1] < K) { const t = done[0] >= K ? 1 : done[1] >= K ? 0 : (rnd() < .5 ? 0 : 1);
+      ['L', 'A', 'S'].forEach(op => ev.push({ t, op, atom: true })); done[t]++; } return ev; }
+  while (done[0] < K || done[1] < K) { const t = done[0] >= K ? 1 : done[1] >= K ? 0 : (rnd() < .5 ? 0 : 1);
+    ev.push({ t, op: 'LAS'[pc[t]] }); pc[t]++; if (pc[t] === 3) { pc[t] = 0; done[t]++; } }
+  if (S.mode === 'R') { ev.push({ t: 0, op: 'C' }); ev.push({ t: 1, op: 'C' }); }
+  return ev; }
+function state(n) {             // replay the first n events
+  const st = { c: 0, reg: [0, 0], priv: [0, 0], cnt: [0, 0], lost: 0, lostAt: [], last: null };
+  for (let k = 0; k < n; k++) { const e = S.ev[k], t = e.t;
+    if (S.mode === 'R') { if (e.op === 'L') st.reg[t] = st.priv[t]; else if (e.op === 'A') st.reg[t]++; else if (e.op === 'S') { st.priv[t] = st.reg[t]; st.cnt[t]++; } else st.c += st.priv[t]; }
+    else { if (e.op === 'L') { st.reg[t] = st.c; st.seen = st.seen || [0, 0]; st.seen[t] = st.c; }
+      else if (e.op === 'A') st.reg[t]++;
+      else { const before = st.c; if (st.reg[t] <= before) { st.lost++; st.lostAt.push(k); } st.c = st.reg[t]; st.cnt[t]++; } }
+    st.last = e; }
+  return st; }
+function drawRace() { const st = state(S.i), e = st.last; let o = '';
+  const box = (x, t) => { const on = e && e.t === t && e.op !== 'C';
+    o += `<rect x="${x}" y="20" width="200" height="104" rx="8" fill="${on ? mix(TC[t], '#ffffff', .85) : '#f7f8fb'}" stroke="${TC[t]}" stroke-width="${on ? 2.5 : 1.4}"/>`;
+    o += `<text x="${x + 12}" y="42" class="b" fill="${TC[t]}">${TN[t]}</text>`;
+    o += `<text x="${x + 12}" y="68" fill="#111">register r = ${st.reg[t]}</text>`;
+    o += `<text x="${x + 12}" y="90" fill="#111">${S.mode === 'R' ? 'private copy = ' + st.priv[t] : 'increments done: ' + st.cnt[t] + ' / ' + K}</text>`;
+    o += `<text x="${x + 12}" y="112" fill="#111">${on ? { L: 'load counter → r', A: 'r = r + 1', S: S.mode === 'R' ? 'store r → private' : 'store r → counter' }[e.op] + (e.atom ? ' (atomic)' : '') : ''}</text>`; };
+  box(10, 0); box(490, 1);
+  o += `<rect x="270" y="34" width="160" height="76" rx="8" fill="#fff8e1" stroke="#8a6d00" stroke-width="1.6"/><text x="350" y="56" text-anchor="middle" fill="#111">shared counter</text><text x="350" y="92" text-anchor="middle" class="big" fill="#111">${st.c}</text>`;
+  if (e && e.op !== 'A') { const t = e.t, xT = t ? 490 : 210, xC = t ? 430 : 270, toC = e.op === 'S' || e.op === 'C';
+    if (S.mode !== 'R' || e.op === 'C') o += `<line x1="${toC ? xT : xC}" y1="72" x2="${toC ? xC : xT}" y2="72" stroke="${TC[t]}" stroke-width="3" marker-end="url(#ah${t})"/>`; }
+  o += `<defs>${TC.map((c, t) => `<marker id="ah${t}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="${c}"/></marker>`).join('')}</defs>`;
+  // timeline of micro-steps
+  const n = S.ev.length, w = Math.min(10.5, 680 / n);
+  o += `<text x="10" y="152" fill="#111">order of steps (L = load, A = add, S = store); red mark = a store that overwrote another thread's update</text>`;
+  S.ev.forEach((ev, k) => { const x = 10 + k * w, done = k < S.i;
+    o += `<rect x="${x}" y="164" width="${w - 1.5}" height="26" fill="${done ? TC[ev.t] : mix(TC[ev.t], '#ffffff', .8)}"/>`;
+    if (st.lostAt.includes(k)) o += `<rect x="${x - 1}" y="194" width="${w + .5}" height="7" fill="#c62828"/>`; });
+  if (S.mode === 'A') for (let k = 0; k < n; k += 3) o += `<rect x="${10 + k * w}" y="163" width="${3 * w - 1.5}" height="28" fill="none" stroke="#111" stroke-width="1"/>`;
+  o += `<text x="10" y="228" fill="#111">${S.i >= n ? 'Finished: counter = ' + st.c + (st.c === 20 ? ', correct.' : ', but 20 increments were done: ' + (20 - st.c) + ' lost.') : 'Step ' + S.i + ' of ' + n}</text>`;
+  rc.innerHTML = o;
+  rC.textContent = st.c; rL.textContent = S.mode === 'R' ? (S.i >= n ? 20 - st.c : '–') : st.cnt[0] + st.cnt[1] - st.c; rS.textContent = S.i + ' / ' + n;
+  nt1.textContent = { U: 'Without protection a thread can load the counter, get interrupted, and store a stale value: the other thread\'s increment is overwritten. The result changes from run to run.',
+    A: 'Atomic: load–add–store happens as one indivisible step (boxed). Correct, but the threads take turns on the same memory location, so it does not run in parallel.',
+    R: 'Reduction: each thread adds into its own private copy, in parallel and without conflicts; the copies are combined once at the end. Correct and fast.' }[S.mode]; }
+function reset(newSeed) { if (newSeed) seed = 1 + Math.floor(Math.random() * 2e9); const s0 = seed; S.ev = schedule(); seed = s0; S.i = 0; drawRace(); }
+function stop() { S.run = false; play.textContent = '▶ Run'; play.classList.remove('on'); }
+function loop(t) { if (!S.run) return; if (S.last === null) S.last = t; S.acc += (t - S.last) / 1000 * 6; S.last = t;
+  while (S.acc >= 1 && S.i < S.ev.length) { S.acc--; S.i++; } drawRace(); if (S.i >= S.ev.length) return stop(); requestAnimationFrame(loop); }
+play.onclick = () => { if (S.run) return stop(); if (S.i >= S.ev.length) S.i = 0; S.run = true; S.last = null; S.acc = 1; play.textContent = '■ Pause'; play.classList.add('on'); requestAnimationFrame(loop); };
+stp.onclick = () => { stop(); if (S.i < S.ev.length) S.i++; drawRace(); };
+nw.onclick = () => { stop(); reset(true); };
+const setM = m => { stop(); S.mode = m; [['U', mU], ['A', mA], ['R', mR]].forEach(([k, b]) => b.classList.toggle('on', k === m)); reset(false); };
+mU.onclick = () => setM('U'); mA.onclick = () => setM('A'); mR.onclick = () => setM('R');
+
+/* ===== Part 2: Amdahl's law, with an optional memory-bandwidth cap ===== */
+const Ns = lsp(1, 64, 120);
+const amd = (s, N) => 1 / (s + (1 - s) / N);
+const cap = () => +sB.value > 64 ? Infinity : +sB.value;
+legend('lg', [{ c: C3, t: 'ideal S = N', dash: '6 4' }, { c: C1, t: 'Amdahl' }, { c: C2, t: 'Amdahl + bandwidth limit' }]);
+const draw = plot('f', () => { const s = +sF.value, nb = cap();
+  return { x: { min: 1, max: 64, log: true, ticks: [1, 2, 4, 8, 16, 32, 64], fmt: v => v }, y: { min: 1, max: 64, log: true, ticks: [1, 2, 4, 8, 16, 32, 64], fmt: v => v },
+    xl: 'threads N', yl: 'speedup S',
+    series: [{ d: Ns.map(N => [N, N]), c: C3, w: 2, dash: '6 4' }, { d: Ns.map(N => [N, amd(s, N)]), c: C1, w: 3 },
+      ...(isFinite(nb) ? [{ d: Ns.map(N => [N, amd(s, Math.min(N, nb))]), c: C2, w: 3 }] : [])],
+    hl: s > 0 ? [{ y: Math.min(64, 1 / s), t: '1/s = ' + (1 / s).toFixed(0) }] : [] }; });
+function upA() { const s = +sF.value, nb = cap(), S64 = amd(s, Math.min(64, nb));
+  vF.textContent = (100 * s).toFixed(1) + '%'; vB.textContent = isFinite(nb) ? nb : 'never';
+  r64.textContent = S64.toFixed(1) + '×'; rE.textContent = (100 * S64 / 64).toFixed(0) + '%'; rLim.textContent = s > 0 ? (1 / s).toFixed(0) + '×' : '∞';
+  nt2.textContent = 'With ' + (100 * s).toFixed(1) + '% serial work, 64 threads give ' + amd(s, 64).toFixed(1) + '× at most.'
+    + (isFinite(nb) ? ' If the parallel part is memory-bound and the socket bandwidth is used up by ' + nb + ' cores, the extra threads add nothing: ' + S64.toFixed(1) + '×.' : ' Drag the bandwidth slider to model a memory-bound loop.');
+  draw(); }
+sF.oninput = upA; sB.oninput = upA;
+reset(false); upA();
+}
+</script></body></html>

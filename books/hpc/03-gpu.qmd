@@ -1,0 +1,194 @@
+# Inside a GPU {#sec-gpu}
+
+A GPU offers several times the memory bandwidth and flop rate of a CPU node, but only to computations shaped the right way. The key question of this chapter is: **how does a GPU get its speed, and what must a computation look like to benefit from it?** In short: tens of thousands of independent threads, neighbouring threads reading neighbouring memory, and data that stays on the device.
+
+{{< sim file="map-cpu-gpu" height="510" caption="Concept map: a GPU repeats the levels of a CPU node, with many more units at each level. The two differ mainly in how many units they have and how they hide memory latency." >}}
+
+::: {.callout-tip}
+## Same or different?
+A warp is the GPU's version of a SIMD instruction, and a GPU thread is one SIMD lane. CPU and GPU follow the same three ideas of @sec-cpu; the GPU simply has far more lanes, far less cache per lane, and hides latency by switching between threads instead of by caching and reordering.
+:::
+
+## Many simple cores
+
+A data-center GPU is a separate chip with its own memory: high-bandwidth memory (HBM) of tens to around a hundred GB, stacked next to the chip. The chip contains on the order of **100 streaming multiprocessors** (SMs, NVIDIA's name; AMD calls them compute units, CUs). Each SM has:
+
+- many simple arithmetic lanes (tens of FP32 and FP64 lanes, depending on the design);
+- a large **register file**, typically 65 536 registers of 4 bytes (256 KB) per SM;
+- a fast on-chip memory of 100–250 KB, split between an L1 cache and **shared memory** that the programmer controls;
+- schedulers that pick, every cycle, which group of threads issues the next instruction.
+
+All SMs share an L2 cache of tens of MB and the HBM. The clock is lower than a CPU's, around 1.4–2 GHz. The peak follows the same formula as @eq-peak:
+
+$$
+P_{\text{peak}} = N_{\text{SM}} \times n_{\text{FP64 lanes}} \times 2 \times f.
+$$ {#eq-gpu-peak}
+
+**Illustrative example.** 108 SMs with 32 FP64 lanes each at 1.4 GHz: $108 \times 32 \times 2 \times 1.4\times 10^9 \approx 9.7$ TFLOP/s. Each lane is slow and simple; the speed comes from having thousands of them.
+
+## SIMT: threads, warps and blocks
+
+The programmer writes a **kernel**: the work of **one thread**, for example "compute entry $i$ of $y = Ax$". The kernel is launched over a **grid** of thousands to millions of threads, grouped into **blocks** (typically 128 to 1024 threads). Each block runs on one SM; threads of a block can share data through shared memory and synchronize with each other.
+
+Inside an SM, threads run in groups of 32 called **warps** (on AMD data-center GPUs, **wavefronts** of 64). All threads of a warp execute the same instruction at the same time, each on its own data. This is **SIMT**, single instruction, multiple threads: SIMD where each lane looks like a thread.
+
+| CUDA (NVIDIA) | HIP / AMD | Meaning |
+|---|---|---|
+| grid | grid | all threads of one kernel launch |
+| block | block (workgroup) | threads that run on one SM and can share memory |
+| warp, 32 threads | wavefront, 64 threads (32 on some GPUs) | threads that execute in lockstep |
+| thread | thread (work-item) | one instance of the kernel, one lane |
+| shared memory | shared memory (LDS) | on-chip scratchpad of one block |
+| streaming multiprocessor (SM) | compute unit (CU) | the GPU's "core" |
+
+: GPU vocabulary {#tbl-gpu-terms}
+
+**Divergence.** If threads of one warp take different branches of an `if`, the warp executes both branches one after the other, with the threads of the other branch switched off. A warp with two paths runs at half speed; with many paths, much worse. Element-by-element branches on material type or boundary flags inside a kernel are a typical source.
+
+## Latency hiding by massive threading
+
+A load from HBM takes several hundred cycles on a GPU, longer than on a CPU, and a GPU has no out-of-order execution and little cache per thread. It hides the delay differently: each SM keeps many warps **resident** at once (up to 32–64 warps, 1024–2048 threads), with all their registers on chip. When a warp waits for memory, the scheduler issues an instruction from another warp that is ready, at no cost. As long as enough warps are ready, the arithmetic units and the memory system stay busy.
+
+Little's law (@eq-little) says how much work this takes. For 2 TB/s and about 500 ns latency, $2\times 10^{12} \times 500 \times 10^{-9} = 10^6$ bytes must be in flight. If each thread has one 8-byte load outstanding, that is about 125 000 threads, more than a thousand per SM. Hence the rule:
+
+::: {.callout-important}
+## Rule of thumb
+A GPU needs on the order of $10^5$ to $10^6$ independent work items in each kernel (unknowns, elements, atoms) to reach its bandwidth. Below that it is latency-bound: it waits, and a CPU may be as fast.
+:::
+
+## Memory coalescing
+
+The memory system moves data in aligned **32-byte sectors** (on NVIDIA GPUs a 128-byte cache line holds four sectors). When a warp executes a load, the hardware collects the 32 addresses and fetches every **distinct** sector they touch. If neighbouring threads read neighbouring addresses, the requests merge, or **coalesce**, into the minimum number of sectors.
+
+Let each thread read one element of $b$ bytes, thread $t$ reading element $t \cdot s$ (stride $s$). The warp spans $32 s b$ bytes. If $s b \le 32$, several threads share each sector and the warp touches $s b$ sectors (for an aligned start); if $s b \ge 32$, every thread hits its own sector, 32 sectors. Useful data is $32 b$ bytes out of $32 \times \min(32, s b)$ moved, so the **efficiency** is
+
+$$
+\eta = \frac{32\,b}{32 \min(32,\ s\,b)} = \max\left(\frac{1}{s},\ \frac{b}{32}\right).
+$$ {#eq-coalescing}
+
+Contiguous access ($s = 1$) gives $\eta = 1$. Doubles at a large stride give $\eta = 8/32 = 25\%$, floats $12.5\%$. The **effective bandwidth** is $\eta B$: a strided kernel on a 2 TB/s GPU behaves like one with 0.5 TB/s, no better than a CPU node.
+
+Where it happens in simulation codes:
+
+- **Array of structures.** Storing the coordinates of each node together, $(x, y, z)$, and letting thread $i$ read $x_i$ gives a stride of 3 doubles, $\eta = 1/3$. The fix is a **structure of arrays**: all $x$, then all $y$, then all $z$. Libraries handle this for you: Kokkos (@sec-portability) picks the memory layout of its arrays per device, and the LAMMPS KOKKOS package relies on it.
+- **Indirect access.** Gathering element values through a connectivity table ($x[\mathrm{dof}[e][k]]$) or reading neighbour atoms is only partly coalesced; good numbering of the mesh or atoms helps, as on the CPU.
+
+## Shared memory and occupancy
+
+**Shared memory** is the GPU's equivalent of a cache that the program manages explicitly. A block loads a tile of data from HBM once, with coalesced reads, and its threads then reuse it many times. It is how GPU dense matrix products reach high intensity (the blocking of @eq-blocking) and how high-order finite element kernels perform sum factorization (@sec-matrix-free).
+
+**Occupancy** is the number of resident warps on an SM divided by the maximum. It is limited by the resources each thread or block uses. Registers are the usual limit: with 65 536 registers per SM, a maximum of 2048 threads per SM, and $r$ registers per thread,
+
+$$
+\text{resident threads} = \min\left(2048,\ \frac{65\,536}{r}\right), \qquad \text{occupancy} = \frac{\text{resident threads}}{2048}.
+$$ {#eq-occupancy}
+
+So $r = 32$ allows 100%, $r = 64$ allows 50%, $r = 128$ allows 25%. Large shared-memory use per block limits occupancy the same way. Low occupancy means fewer warps to switch between, so less latency hiding. It is not automatically bad: a kernel that keeps much data in registers and has independent instructions within each thread can run well at 25–50%. Occupancy is a diagnostic, not a goal.
+
+## Host and device: the transfer bottleneck
+
+On most systems the GPU's memory is separate from the CPU's (the **host**). Data must be copied across a link:
+
+| Link | Typical bandwidth per direction | Compared with HBM (2 TB/s) |
+|---|---|---|
+| PCIe 4.0 x16 | about 25 GB/s sustained (32 GB/s theoretical) | 80 times slower |
+| PCIe 5.0 x16 | about 50 GB/s sustained (64 GB/s theoretical) | 40 times slower |
+| GPU–GPU links (NVLink, Infinity Fabric) | hundreds of GB/s | several times slower |
+
+: Host–device and device–device links (typical values) {#tbl-links}
+
+The consequence: **move the data to the GPU once and keep it there** for the whole time loop. Take the SpMV of @sec-performance with 1.7 GB of matrix data. On the GPU it takes about 0.9 ms. Copying the matrix over PCIe takes $1.7/25 \approx 68$ ms, 80 times longer. Even copying only the vector $x$ ($5\times 10^6$ doubles, 40 MB) costs 1.6 ms, more than the product itself. A code that copies data back and forth every step can be slower on the GPU than on the CPU.
+
+Some recent systems narrow this gap: CPU and GPU sharing one memory (for example the AMD MI300A) or joined by a very fast coherent link (for example NVIDIA Grace Hopper). Even there, the cheapest copy is the one not made.
+
+Two smaller costs matter for small problems. A **kernel launch** costs a few microseconds; a solver iteration that launches 20 small kernels pays 20 such costs. And GPU kernels run **asynchronously**: the CPU queues them and continues. A timer read without synchronizing with the GPU measures only the queuing.
+
+## When a GPU wins and when it loses
+
+| The GPU wins when | The GPU loses when |
+|---|---|
+| the problem is large: typically $10^6$ or more unknowns or atoms per GPU | the problem is small: launch and latency costs dominate |
+| work is data-parallel: the same operation on many items | the work is serial or has little parallelism (e.g. sparse triangular solves, some factorizations) |
+| memory access is contiguous and coalesced | access is scattered or strided |
+| branches are uniform within a warp | threads in a warp diverge |
+| data stays on the device for the whole run | data crosses the PCIe link every step |
+| the kernel is memory-bound: the GPU gains its bandwidth ratio, about 5–10× | FP64 work runs on a consumer GPU with weak FP64 units |
+
+: When a GPU helps {#tbl-gpu-win}
+
+## Explore: coalescing
+
+{{< sim file="coalescing" height="940" caption="Coalescing visualiser. The 32 threads of a warp each read one element with a chosen stride and offset. Memory is fetched in 32-byte sectors; the readouts count sectors, wasted bytes, efficiency and effective bandwidth on an illustrative 2 TB/s GPU." >}}
+
+What to look for:
+
+1. **Contiguous:** 8 sectors for doubles, 4 for floats, every byte used.
+2. **Offset 1:** the same request straddles one extra sector; a small loss. Aligned arrays avoid it.
+3. **x of (x, y, z):** a stride of 3 doubles moves 768 bytes to deliver 256: a third of the bandwidth. If the same kernel also reads $y$ and $z$, those sectors are often still in cache, so the loss is smaller in practice; a structure of arrays removes it entirely.
+4. **Stride 4 and beyond (doubles):** each thread has its own sector; efficiency is stuck at 25%, as @eq-coalescing predicts. For floats the floor is 12.5%.
+
+## How to check it
+
+| Check | How | What to expect | Symptom of a mistake |
+|---|---|---|---|
+| Is it running on the GPU at all? | `nvidia-smi` (AMD: `rocm-smi`) during the run: process listed, memory used, utilization | Your process uses GPU memory; utilization high during solves | No process, 0 MB, 0%: CPU-only build or the device backend was not selected |
+| Where does the time go? | Timeline profiler: Nsight Systems (NVIDIA), rocprof / Omnitrace (AMD) | Long kernels back to back; host–device copies only at start and for output | Copies (H2D, D2H) inside every time step; gaps where the GPU idles while the CPU works |
+| Is a kernel near its bandwidth? | Kernel profiler: Nsight Compute, rocprof counters; or bytes / time | 60–90% of the device's measured bandwidth for memory-bound kernels | Low throughput with many sectors per request: uncoalesced access |
+| Occupancy and registers | Kernel profiler reports registers per thread and achieved occupancy | Usually 25–100% | Very low occupancy together with low bandwidth: register or shared-memory pressure |
+| Is the problem big enough? | Throughput (unknowns per second) against problem size | Rises with size, then a plateau, typically above about $10^6$ per GPU | Using 8 GPUs for a problem that is on the rising part for one GPU |
+| Are timings honest? | Synchronize the device before reading the clock; exclude the first call | Stable repeated timings | Impossibly short kernel times (faster than bandwidth allows) |
+| Right GPU, right precision | Check the model: data-center GPU or consumer GPU; FP64 rate | FP64 within a factor 2 of FP32 on data-center GPUs | FP64 compute-bound kernels 30–60 times slower than expected on a consumer card |
+| Same answer as the CPU | Compare solutions and residuals | Agreement to round-off level, not bit for bit | Differences far above round-off: a real bug (missing synchronization, race) |
+
+: Checks for GPU runs {#tbl-check-gpu}
+
+## Summary
+
+|  | **CPU node** | **GPU** |
+|---|---|---|
+| Parallel units | tens of cores × 4–8 SIMD lanes | about 100 SMs × many lanes; $10^4$–$10^5$ resident threads |
+| Unit of lockstep execution | SIMD instruction, 4–8 lanes | warp, 32 threads (64 on AMD) |
+| Hides memory latency by | large caches, out-of-order execution, prefetching | switching among many resident warps |
+| Memory bandwidth (typical) | 0.2–0.5 TB/s per node | 1.5–3.5 TB/s per GPU |
+| Access pattern needed | contiguous within cache lines | contiguous across the threads of a warp (coalesced) |
+| Programmer-managed fast memory | none (caches are automatic) | shared memory |
+| Needs at least | a few thousand unknowns per core | about $10^6$ unknowns per GPU |
+| Main extra cost | NUMA placement | host–device transfers, kernel launches |
+
+: CPU and GPU side by side {#tbl-gpu-summary}
+
+::: {.callout-important}
+## Remember
+1. A GPU hides latency with **massive parallelism**: it needs $10^5$–$10^6$ independent items per kernel.
+2. Neighbouring threads must read **neighbouring addresses** (coalescing); a stride wastes most of each 32-byte sector.
+3. Data must **stay on the device**: one PCIe copy per step can cost more than all the computing.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| streaming multiprocessor (SM), compute unit (CU) | the GPU's core; runs many warps at once |
+| kernel | the function one GPU thread executes; launched over many threads |
+| grid, block | all threads of a launch; a group of threads on one SM |
+| warp, wavefront | 32 (or 64) threads executing in lockstep |
+| SIMT | single instruction, multiple threads |
+| divergence | threads of a warp taking different branches, executed one after the other |
+| latency hiding | keeping units busy by switching to warps that are ready |
+| coalescing | merging the loads of a warp into as few memory sectors as possible |
+| sector | 32-byte unit of GPU memory transfer |
+| shared memory | on-chip memory managed by the program, shared within a block |
+| occupancy | resident warps divided by the maximum per SM |
+| host, device | the CPU with its memory; the GPU with its memory |
+| PCIe, NVLink | host–device link; fast GPU links |
+
+## Check yourself
+
+A kernel uses 96 registers per thread on an SM with 65 536 registers and at most 2048 threads. What is the occupancy limit? Separately, a kernel stores node coordinates as $(x, y, z)$ in doubles and each thread reads only the $x$ of its node: what fraction of the HBM bandwidth can that load use?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+Registers allow $65\,536 / 96 \approx 682$ threads, which rounds down to whole warps: 21 warps, 672 threads, so occupancy is at most $672/2048 \approx 33\%$ (real hardware allocates registers in chunks, so the profiler may report slightly less). Whether this hurts depends on the kernel; it is a reason to look at achieved bandwidth, not a verdict by itself.
+
+For the coordinates, the stride is 3 doubles = 24 bytes. A warp spans $32 \times 24 = 768$ bytes = 24 sectors and uses $32 \times 8 = 256$ bytes, so $\eta = 1/3$ and the load sees about 0.67 TB/s of a 2 TB/s GPU. If the same kernel then reads $y$ and $z$, those come mostly from cache and the overall loss is smaller; storing $x$, $y$, $z$ as three separate arrays makes every load fully coalesced.
+:::

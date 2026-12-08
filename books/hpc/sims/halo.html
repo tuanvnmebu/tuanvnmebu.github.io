@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domain decomposition and halo exchange</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  #g text { stroke: none; font: 500 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #g text.b { font-weight: 700; }
+  .ctl { grid-template-columns: 12em minmax(0, 1fr) 7em; }
+</style></head>
+<body>
+<div class="row"><button id="bS">Strips</button><button id="bB" class="on">Blocks</button><button id="bR" class="on">+ 2 allreduces per step</button><button id="go">▶ Exchange halos</button></div>
+<div class="ctl"><label for="sN">Ranks N</label><input type="range" id="sN" min="0" max="11" step="1" value="7"><b id="vN"></b></div>
+<div class="ctl"><label for="sM">Global grid m × m</label><input type="range" id="sM" min="8" max="14" step="1" value="11"><b id="vM"></b></div>
+<div class="reads">
+  <div>cells per rank<b id="r1"></b></div><div>halo cells / owned<b id="r2"></b></div>
+  <div>compute per step<b id="r3"></b></div><div>communication per step<b id="r4"></b></div><div>parallel efficiency<b id="r5"></b></div>
+</div>
+<div class="two">
+  <div><svg id="g" viewBox="0 0 340 372" width="100%" role="img" aria-label="Grid split among ranks with the ghost layer of one rank"></svg></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:320px"><svg id="f" role="img" aria-label="Time per step against number of ranks"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Illustrative model of a 2D explicit step: 10 ns of compute per cell, 4 fields of 8 bytes per halo cell, network latency α = 2 µs and bandwidth 10 GB/s; an allreduce costs ⌈log₂N⌉·α. The drawing always uses a 36 × 36 grid; the numbers use the global grid size from the slider.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Model parameters (edit here) ===== */
+const TCELL = 10e-9, ALPHA = 2e-6, BW = 10e9, BYTES = 32, NRED = 2;
+const NS = [1, 2, 4, 6, 8, 9, 12, 16, 24, 36, 64, 144];
+const S = { lay: 'B', red: true, t0: null };
+const N = () => NS[+sN.value], M = () => 2 ** +sM.value;
+function fac(n) { let a = Math.floor(Math.sqrt(n)); while (n % a) a--; return [a, n / a]; }     // px × py, as square as possible
+function times(n, m, lay, red) {
+  const comp = m * m / n * TCELL;
+  let halo = 0, nb = 0, hc = 0;
+  if (n > 1) { if (lay === 'S') { nb = 2; hc = 2 * m; halo = nb * (ALPHA + BYTES * m / BW); }
+    else { const [px, py] = Number.isInteger(n) ? fac(n) : [Math.sqrt(n), Math.sqrt(n)], wx = m / px, wy = m / py; nb = (px > 1 ? 2 : 0) + (py > 1 ? 2 : 0); hc = (px > 1 ? 2 * wy : 0) + (py > 1 ? 2 * wx : 0);
+      halo = (px > 1 ? 2 * (ALPHA + BYTES * wy / BW) : 0) + (py > 1 ? 2 * (ALPHA + BYTES * wx / BW) : 0); } }
+  const allr = red && n > 1 ? NRED * Math.ceil(Math.log2(n)) * ALPHA : 0;
+  return { comp, halo, allr, comm: halo + allr, tot: comp + halo + allr, hc, own: m * m / n }; }
+
+/* ===== Drawing: 36 × 36 cells, owner of each cell, ghost layer of the selected rank ===== */
+const G = 36, CS = 9, X0 = 8, Y0 = 22;
+const PAL = ['#dbe6fb', '#fde2d6', '#dcefe3', '#ece3f6', '#fbf0c9', '#d6eef0', '#f6dbe7', '#e4e7ec'];
+function owners() { const n = N(), own = [];
+  if (S.lay === 'S') { const k = Math.min(n, G); for (let r = 0; r < G; r++) { own.push([]); for (let c = 0; c < G; c++) own[r].push(Math.min(k - 1, Math.floor(c * k / G))); } return { own, px: k, py: 1 }; }
+  const [py, px] = fac(n); for (let r = 0; r < G; r++) { own.push([]); for (let c = 0; c < G; c++) own[r].push(Math.floor(r * py / G) * px + Math.floor(c * px / G)); }
+  return { own, px, py }; }
+function drawG(ph) { const { own, px, py } = owners(), sel = own[Math.floor(G / 2)][Math.floor(G / 2) - 1]; let o = '';
+  const ghost = (r, c) => own[r][c] !== sel && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => own[r + a] && own[r + a][c + b] === sel);
+  o += `<text x="${X0}" y="15" class="b" fill="#111">${S.lay === 'S' ? 'strips' : 'blocks ' + py + ' × ' + px}${S.lay === 'S' && N() > G ? ' (drawn as 36: thinner than a cell)' : ''}</text>`;
+  for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) { const p = own[r][c], gh = ghost(r, c);
+    const parity = S.lay === 'S' ? p : Math.floor(p / px) + p % px;
+    o += `<rect x="${X0 + c * CS}" y="${Y0 + r * CS}" width="${CS}" height="${CS}" fill="${p === sel ? '#9fb9ef' : gh ? '#f3a37f' : PAL[(parity % 2) * 4 + (p % 4)]}"/>`; }
+  for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) {
+    if (c < G - 1 && own[r][c] !== own[r][c + 1]) o += `<line x1="${X0 + (c + 1) * CS}" y1="${Y0 + r * CS}" x2="${X0 + (c + 1) * CS}" y2="${Y0 + (r + 1) * CS}" stroke="#222" stroke-width="1.4"/>`;
+    if (r < G - 1 && own[r][c] !== own[r + 1][c]) o += `<line x1="${X0 + c * CS}" y1="${Y0 + (r + 1) * CS}" x2="${X0 + (c + 1) * CS}" y2="${Y0 + (r + 1) * CS}" stroke="#222" stroke-width="1.4"/>`; }
+  o += `<rect x="${X0}" y="${Y0}" width="${G * CS}" height="${G * CS}" fill="none" stroke="#222" stroke-width="1.6"/>`;
+  // packets crossing every internal boundary during an exchange (both directions)
+  if (ph > 0 && ph < 1) { const d = CS * 1.6 * Math.sin(Math.PI * ph);
+    for (let r = 1; r < G; r += 3) for (let c = 0; c < G - 1; c++) if (own[r][c] !== own[r][c + 1]) { const x = X0 + (c + 1) * CS, y = Y0 + r * CS + CS / 2;
+      o += `<rect x="${x - 3 - d}" y="${y - 6}" width="6" height="5" fill="${C2}"/><rect x="${x - 3 + d}" y="${y + 1}" width="6" height="5" fill="${C1}"/>`; }
+    for (let c = 1; c < G; c += 3) for (let r = 0; r < G - 1; r++) if (own[r][c] !== own[r + 1][c]) { const y = Y0 + (r + 1) * CS, x = X0 + c * CS + CS / 2;
+      o += `<rect x="${x - 6}" y="${y - 3 - d}" width="5" height="6" fill="${C2}"/><rect x="${x + 1}" y="${y - 3 + d}" width="5" height="6" fill="${C1}"/>`; } }
+  const yl = Y0 + G * CS + 18;
+  o += `<rect x="${X0}" y="${yl - 11}" width="12" height="12" fill="#9fb9ef"/><text x="${X0 + 17}" y="${yl}" fill="#111">cells of one rank</text>`;
+  o += `<rect x="${X0 + 150}" y="${yl - 11}" width="12" height="12" fill="#f3a37f"/><text x="${X0 + 167}" y="${yl}" fill="#111">its ghost (halo) layer</text>`;
+  g.innerHTML = o; }
+
+/* ===== Chart: time per step against N ===== */
+legend('lg', [{ c: C1, t: 'compute' }, { c: C2, t: 'communication' }, { c: INK, t: 'total' }, { c: C3, dash: '6 4', t: 'total, other layout' }]);
+const NN = lsp(1, 4096, 160);
+const draw = plot('f', () => { const m = M(), other = S.lay === 'S' ? 'B' : 'S', T = n => times(n, m, S.lay, S.red), n0 = N(), t0 = T(n0);
+  return { x: { min: 1, max: 4096, log: true, ticks: [1, 4, 16, 64, 256, 1024, 4096], fmt: v => v }, y: { min: 1e-6, max: 1, log: true, fmt: v => v >= 1 ? v + ' s' : v >= 1e-3 ? v * 1e3 + ' ms' : v * 1e6 + ' µs' },
+    xl: 'ranks N', yl: 'time per step', ml: 64,
+    series: [{ d: NN.map(n => [n, T(n).comp]), c: C1, w: 2.5 }, { d: NN.filter(n => n > 1.01).map(n => [n, T(n).comm]), c: C2, w: 2.5 },
+             { d: NN.map(n => [n, times(n, m, other, S.red).tot]), c: C3, w: 2, dash: '6 4' }, { d: NN.map(n => [n, T(n).tot]), c: INK, w: 3 }],
+    pts: [{ d: [[n0, t0.tot]], c: INK, r: 6 }], vl: [{ x: n0, t: 'N = ' + n0, c: INK }] }; });
+
+/* ===== Update ===== */
+const fmtT = t => t >= 1e-3 ? (t * 1e3).toPrecision(3) + ' ms' : (t * 1e6).toPrecision(3) + ' µs';
+function up() { const n = N(), m = M(), t = times(n, m, S.lay, S.red), t1 = times(1, m, S.lay, S.red).tot;
+  vN.textContent = n; vM.textContent = m + ' × ' + m;
+  r1.textContent = Math.round(t.own).toLocaleString('en-US'); r2.textContent = n > 1 ? (t.hc / t.own).toFixed(3) : '0';
+  r3.textContent = fmtT(t.comp); r4.textContent = n > 1 ? fmtT(t.comm) : '0'; r5.textContent = (100 * t1 / (n * t.tot)).toFixed(0) + '%';
+  const nb = 2 * Math.sqrt(n), ratio = S.lay === 'S' ? 2 * n / m : 4 * Math.sqrt(n) / m;
+  nt.textContent = n === 1 ? 'One rank: no halo, no messages. Increase N.'
+    : 'Halo/owned ≈ ' + (S.lay === 'S' ? '2N/m' : '4√N/m') + ' = ' + ratio.toFixed(3) + '. '
+      + (t.allr > t.halo ? 'The allreduces (' + fmtT(t.allr) + ') now cost more than the halo exchange: latency, not bandwidth, limits this run.' : 'The halo exchange is the larger communication cost here.')
+      + (t.comm > t.comp ? ' Communication exceeds compute: too many ranks for this grid.' : '');
+  drawG(0); draw(); }
+function anim(t) { if (S.t0 === null) S.t0 = t; const ph = (t - S.t0) / 1100; drawG(ph); if (ph < 1) requestAnimationFrame(anim); else { S.t0 = null; drawG(0); } }
+go.onclick = () => { S.t0 = null; requestAnimationFrame(anim); };
+const setL = l => { S.lay = l; bS.classList.toggle('on', l === 'S'); bB.classList.toggle('on', l === 'B'); up(); };
+bS.onclick = () => setL('S'); bB.onclick = () => setL('B');
+bR.onclick = () => { S.red = !S.red; bR.classList.toggle('on', S.red); up(); };
+sN.oninput = up; sM.oninput = up;
+up();
+}
+</script></body></html>

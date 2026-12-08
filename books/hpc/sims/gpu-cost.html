@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time per step: CPU, GPU resident, GPU with copies</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  #sc text, #bars text { stroke: none; font: 500 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #sc text.b, #bars text.b { font-weight: 700; }
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 7.5em; }
+</style></head>
+<body>
+<div class="row"><button id="bP" class="on">PCIe-class link, 25 GB/s</button><button id="bF">Fast link, 150 GB/s</button></div>
+<div class="ctl"><label for="sN">Problem size (unknowns)</label><input type="range" id="sN" min="3" max="8" step="0.05" value="6"><b id="vN"></b></div>
+<div class="ctl"><label for="sI">Solver iterations per step</label><input type="range" id="sI" min="1" max="50" step="1" value="10"><b id="vI"></b></div>
+<div class="ctl"><label for="sC">Doubles copied per unknown</label><input type="range" id="sC" min="0" max="10" step="1" value="2"><b id="vC"></b></div>
+<div class="reads">
+  <div>CPU node<b id="r1"></b></div><div>GPU, data resident<b id="r2"></b></div><div>GPU, copies every step<b id="r3"></b></div>
+</div>
+<div class="two">
+  <div><svg id="sc" viewBox="0 0 360 150" width="100%" role="img" aria-label="Host and device joined by a link; packets cross the link when data is copied"></svg>
+       <svg id="bars" viewBox="0 0 360 170" width="100%" role="img" aria-label="Stacked bars of time per step"></svg></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:300px"><svg id="f" role="img" aria-label="Time per step against problem size"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Copies count both directions (to the host and back). Illustrative model of an implicit step on one node: each solver iteration moves 200 bytes per unknown (memory-bound), launches 6 GPU kernels (5 µs each) and does 2 global reductions (3 µs on the CPU node, 10 µs on the GPU including the sync with the host). CPU node 300 GB/s, GPU 2 TB/s.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Model parameters (edit here) ===== */
+const BCPU = 300e9, BGPU = 2000e9, QIT = 200, KIT = 6, TL = 5e-6, RC = 3e-6, RG = 10e-6;
+const S = { link: 25e9, ph: 0, last: null };
+const n = () => 10 ** +sN.value, it = () => +sI.value, cp = () => +sC.value;
+function cost(nn) { const i = it(), Q = QIT * i * nn;
+  const cpu = { comp: Q / BCPU, ovh: 0, copy: 0, red: 2 * i * RC };
+  const res = { comp: Q / BGPU, ovh: KIT * i * TL, copy: 0, red: 2 * i * RG };
+  const cop = { comp: Q / BGPU, ovh: KIT * i * TL, copy: 2 * 8 * cp() * nn / S.link, red: 2 * i * RG };
+  [cpu, res, cop].forEach(c => c.tot = c.comp + c.ovh + c.copy + c.red);
+  return { cpu, res, cop }; }
+const fmtN = v => v >= 1e6 ? (v / 1e6).toPrecision(2) + ' million' : Math.round(v).toLocaleString('en-US');
+const fmtT = t => t >= 1 ? t.toFixed(2) + ' s' : t >= 1e-3 ? (t * 1e3).toPrecision(3) + ' ms' : (t * 1e6).toPrecision(3) + ' µs';
+
+/* ===== Stacked bars for the current size ===== */
+const PART = [['comp', C1, 'compute'], ['ovh', C3, 'kernel launches'], ['red', '#2f8f4e', 'reductions / sync'], ['copy', C2, 'host–device copies']];
+function drawBars() { const c = cost(n()), mx = Math.max(c.cpu.tot, c.res.tot, c.cop.tot); let o = '';
+  [['CPU node', c.cpu], ['GPU resident', c.res], ['GPU + copies', c.cop]].forEach(([lab, v], k) => { const y = 12 + k * 40; let x = 108;
+    o += `<text x="0" y="${y + 18}" class="b" fill="#111">${lab}</text>`;
+    PART.forEach(([key, col]) => { const w = 170 * v[key] / mx; if (w > .3) o += `<rect x="${x}" y="${y}" width="${w}" height="24" fill="${col}"/>`; x += w; });
+    o += `<text x="${x + 6}" y="${y + 17}" fill="#111">${fmtT(v.tot)}</text>`; });
+  PART.forEach(([, col, t], k) => { const x = (k % 2) * 180, y = 140 + Math.floor(k / 2) * 20; o += `<rect x="${x}" y="${y - 11}" width="12" height="12" fill="${col}"/><text x="${x + 17}" y="${y}" fill="#111">${t}</text>`; });
+  bars.innerHTML = o; }
+
+/* ===== Animated schematic: packets cross the link at a rate set by the copied volume ===== */
+function drawSc(dt) { const c = cost(n()), frac = c.cop.copy / c.cop.tot; S.ph = (S.ph + dt * (0.4 + 1.6 * frac)) % 1; let o = '';
+  const box = (x, t1, t2, col) => `<rect x="${x}" y="30" width="120" height="74" rx="8" fill="${mix(col, '#ffffff', .88)}" stroke="${col}" stroke-width="1.6"/><text x="${x + 60}" y="60" text-anchor="middle" class="b" fill="#111">${t1}</text><text x="${x + 60}" y="82" text-anchor="middle" fill="#111">${t2}</text>`;
+  o += box(4, 'CPU + DDR', '300 GB/s', C1) + box(236, 'GPU + HBM', '2 TB/s', C2);
+  o += `<rect x="124" y="58" width="112" height="18" fill="#eef0f4" stroke="#5b6170"/><text x="180" y="22" text-anchor="middle" fill="#111">link ${S.link / 1e9} GB/s</text>`;
+  if (cp() > 0) { const k = Math.max(1, Math.round(1 + 6 * frac)); for (let i = 0; i < k; i++) { const p = (S.ph + i / k) % 1;
+      o += `<rect x="${126 + p * 100}" y="60" width="8" height="6" fill="${C2}"/><rect x="${226 - p * 100}" y="68" width="8" height="6" fill="${C1}"/>`; } }
+  o += `<text x="180" y="128" text-anchor="middle" fill="#111">${cp() > 0 ? 'copies take ' + (100 * frac).toFixed(0) + '% of the GPU step' : 'no copies: data stays on the GPU'}</text>`;
+  sc.innerHTML = o; }
+
+/* ===== Chart ===== */
+legend('lg', [{ c: C1, t: 'CPU node' }, { c: '#2f8f4e', t: 'GPU, data resident' }, { c: C2, t: 'GPU, copies every step' }]);
+const NN = lsp(1e3, 1e8, 120);
+const draw = plot('f', () => { const cs = NN.map(cost), x0 = n(), c0 = cost(x0);
+  return { x: { min: 1e3, max: 1e8, log: true }, y: { min: 1e-5, max: 10, log: true, fmt: v => v >= 1 ? v + ' s' : v >= 1e-3 ? v * 1e3 + ' ms' : v * 1e6 + ' µs' },
+    xl: 'unknowns n', yl: 'time per step', ml: 74,
+    series: [{ d: NN.map((x, i) => [x, cs[i].cpu.tot]), c: C1, w: 3 }, { d: NN.map((x, i) => [x, cs[i].res.tot]), c: '#2f8f4e', w: 3 }, { d: NN.map((x, i) => [x, cs[i].cop.tot]), c: C2, w: 3, dash: '7 5' }],
+    pts: [{ d: [[x0, c0.cpu.tot]], c: C1, r: 6 }, { d: [[x0, c0.res.tot]], c: '#2f8f4e', r: 6 }, { d: [[x0, c0.cop.tot]], c: C2, r: 6 }],
+    vl: [{ x: x0, t: 'n = ' + fmtN(+x0.toPrecision(2)), c: INK, left: x0 > 3e6 }] }; });
+
+/* ===== Update ===== */
+function up() { const c = cost(n());
+  vN.textContent = fmtN(+n().toPrecision(2)); vI.textContent = it(); vC.textContent = cp();
+  r1.textContent = fmtT(c.cpu.tot); r2.textContent = fmtT(c.res.tot) + ' (' + (c.cpu.tot / c.res.tot).toFixed(1) + '×)'; r3.textContent = fmtT(c.cop.tot) + ' (' + (c.cpu.tot / c.cop.tot).toFixed(1) + '×)';
+  nt.textContent = c.res.tot > c.cpu.tot ? 'Too small for the GPU: launches and synchronizations cost more than the CPU node needs for the whole step.'
+    : c.cop.copy > c.cop.comp ? 'Copying data across the link takes longer than the GPU needs to compute: keep the data on the device.'
+    : 'Large enough for the GPU: with data resident it gains close to the bandwidth ratio (' + (BGPU / BCPU).toFixed(1) + '×) over the CPU node.';
+  drawBars(); draw(); }
+function loop(t) { const dt = S.last === null ? 0 : Math.min(.05, (t - S.last) / 1000); S.last = t; drawSc(dt); requestAnimationFrame(loop); }
+const setL = (b, on) => { S.link = b; bP.classList.toggle('on', !on); bF.classList.toggle('on', on); up(); };
+bP.onclick = () => setL(25e9, false); bF.onclick = () => setL(150e9, true);
+[sN, sI, sC].forEach(e => e.addEventListener('input', up));
+up(); requestAnimationFrame(loop);
+}
+</script></body></html>

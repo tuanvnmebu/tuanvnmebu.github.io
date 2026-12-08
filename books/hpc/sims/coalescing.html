@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory coalescing: one warp loads</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  #w text { stroke: none; font: 500 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #w text.b { font-weight: 700; }
+</style></head>
+<body>
+<div class="row"><button id="b4">4-byte float</button><button id="b8" class="on">8-byte double</button><button id="go">▶ Load</button></div>
+<div class="row" id="pr"><span style="font-size:15px;color:var(--mut)">Presets:</span></div>
+<div class="ctl"><label for="sS">Stride (elements)</label><input type="range" id="sS" min="1" max="32" step="1" value="1"><b id="vS"></b></div>
+<div class="ctl"><label for="sO">Offset (elements)</label><input type="range" id="sO" min="0" max="15" step="1" value="0"><b id="vO"></b></div>
+<div class="reads">
+  <div>32-byte sectors moved<b id="rN"></b></div><div>bytes moved / used<b id="rB"></b></div>
+  <div>efficiency<b id="rE"></b></div><div>effective bandwidth<b id="rW"></b></div>
+</div>
+<svg id="w" viewBox="0 0 712 344" width="100%" role="img" aria-label="The 32 threads of a warp and the 32-byte memory sectors they read"></svg>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:210px"><svg id="f" role="img" aria-label="Efficiency against stride"></svg></div>
+<p class="note" id="nt"></p>
+<p class="note">Model: thread t of a warp reads element offset + t × stride. Memory is fetched in aligned 32-byte sectors; the warp's request costs one sector for every distinct sector touched. Effective bandwidth = efficiency × 2 TB/s (illustrative GPU).</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Model ===== */
+const BPEAK = 2000, X0 = 58, CW = 20, YT = 26, YM = 112, RH = 24;      // GB/s; layout
+const S = { sz: 8, t0: null };
+const g = id => +document.getElementById(id).value;
+function req(sz, s, off) {                       // sectors touched by the warp, and useful bytes in each
+  const m = new Map(), addr = [];
+  for (let t = 0; t < 32; t++) { const a = (off + t * s) * sz, k = Math.floor(a / 32); addr.push(k); m.set(k, (m.get(k) || 0) + sz); }
+  return { addr, m, n: m.size, eff: 32 * sz / (32 * m.size) }; }
+
+/* ===== Drawing of the warp and the memory sectors (one row = 1 KB = 32 sectors) ===== */
+function drawW(ph) { const r = req(S.sz, g('sS'), g('sO')); let o = '';
+  o += `<text x="4" y="${YT + 16}" class="b" fill="#111">warp</text>`;
+  for (let t = 0; t < 32; t++) {
+    o += `<rect x="${X0 + t * CW}" y="${YT}" width="${CW - 3}" height="22" rx="3" fill="${ph >= 1.25 ? '#2f8f4e' : C1}" opacity="${ph >= 1.25 ? 1 : .85}"/>`; }
+  [0, 8, 16, 24, 31].forEach(t => { o += `<text x="${X0 + t * CW + 8.5}" y="${YT - 6}" text-anchor="middle" fill="#111">${t}</text>`; });
+  for (let row = 0; row < 8; row++) { o += `<text x="${X0 - 8}" y="${YM + row * RH + 14}" text-anchor="end" fill="#111">${row} KB</text>`;
+    for (let j = 0; j < 32; j++) { const k = row * 32 + j, used = r.m.get(k) || 0, x = X0 + j * CW, y = YM + row * RH;
+      o += `<rect x="${x}" y="${y}" width="${CW - 3}" height="18" fill="${used ? '#fbd3c2' : '#f4f5fb'}" stroke="${used ? C2 : '#c9ccd6'}" stroke-width="${used ? 1.3 : .7}"/>`;
+      if (used) o += `<rect x="${x}" y="${y}" width="${(CW - 3) * Math.min(1, used / 32)}" height="18" fill="${C2}"/>`; } }
+  // request lines from each thread to its sector, and packets travelling back
+  const p1 = Math.min(1, ph / .55), p2 = Math.max(0, Math.min(1, (ph - .6) / .6));
+  r.addr.forEach((k, t) => { const x1 = X0 + t * CW + 8.5, y1 = YT + 22, x2 = X0 + (k % 32) * CW + 8.5, y2 = YM + Math.floor(k / 32) * RH;
+    o += `<line x1="${x1}" y1="${y1}" x2="${x1 + (x2 - x1) * p1}" y2="${y1 + (y2 - y1) * p1}" stroke="#5b6170" stroke-width=".8" opacity=".55"/>`;
+    if (p2 > 0 && p2 < 1) o += `<circle cx="${x2 + (x1 - x2) * p2}" cy="${y2 + (y1 - y2) * p2}" r="3.2" fill="${C2}"/>`; });
+  o += `<text x="4" y="${YM + 8 * RH + 14}" fill="#111"><tspan font-weight="700">memory:</tspan> each box is one 32-byte sector, each row 1 KB.</text>`;
+  o += `<text x="4" y="${YM + 8 * RH + 34}" fill="#111">Dark orange = bytes a thread uses; pale orange = moved but wasted.</text>`;
+  w.innerHTML = o; }
+
+/* ===== Chart: efficiency against stride ===== */
+legend('lg', [{ c: C1, t: '4-byte float' }, { c: C2, t: '8-byte double' }, { dot: true, c: INK, t: 'now' }]);
+const strides = range(1, 32);
+const draw = plot('f', () => ({ x: { min: 1, max: 32, log: true, ticks: [1, 2, 4, 8, 16, 32], fmt: v => v }, y: { min: 0, max: 105, ticks: [0, 25, 50, 75, 100] },
+  xl: 'stride (elements)', yl: 'efficiency (%)',
+  series: [{ d: strides.map(s => [s, 100 * req(4, s, g('sO')).eff]), c: C1, w: 2.5, dash: S.sz === 4 ? 'none' : '6 4' },
+           { d: strides.map(s => [s, 100 * req(8, s, g('sO')).eff]), c: C2, w: 2.5, dash: S.sz === 8 ? 'none' : '6 4' }],
+  pts: [{ d: [[g('sS'), 100 * req(S.sz, g('sS'), g('sO')).eff]], c: S.sz === 4 ? C1 : C2, r: 7 }],
+  hl: [{ y: 100 * S.sz / 32, t: 'floor: ' + S.sz + '/32 of each sector used' }] }));
+
+/* ===== Update and animation ===== */
+function up() { const r = req(S.sz, g('sS'), g('sO'));
+  vS.textContent = g('sS') + ' (' + g('sS') * S.sz + ' B)'; vO.textContent = g('sO');
+  rN.textContent = r.n; rB.textContent = (32 * r.n) + ' / ' + (32 * S.sz); rE.textContent = (100 * r.eff).toFixed(1) + '%';
+  rW.textContent = (BPEAK * r.eff / 1000).toFixed(2) + ' TB/s';
+  nt.textContent = g('sS') === 1 && g('sO') === 0 ? 'Coalesced: neighbouring threads read neighbouring elements, so the warp needs the minimum ' + r.n + ' sectors and uses every byte.'
+    : g('sS') === 1 ? 'Misaligned: the same contiguous request now straddles one extra sector.'
+    : g('sS') * S.sz >= 32 ? 'Each thread lands in its own sector: 32 sectors moved, only ' + S.sz + ' of every 32 bytes used. Effective bandwidth drops to ' + (100 * r.eff).toFixed(1) + '% of the peak.'
+    : 'Threads share sectors in groups: efficiency is 1/stride = ' + (100 * r.eff).toFixed(1) + '%.';
+  draw(); }
+function anim(t) { if (S.t0 === null) S.t0 = t; const ph = (t - S.t0) / 1000; drawW(ph); if (ph < 1.3) requestAnimationFrame(anim); else S.t0 = null; }
+const load = () => { S.t0 = null; requestAnimationFrame(anim); };
+go.onclick = load;
+const setSz = z => { S.sz = z; b4.classList.toggle('on', z === 4); b8.classList.toggle('on', z === 8); up(); load(); };
+b4.onclick = () => setSz(4); b8.onclick = () => setSz(8);
+['sS', 'sO'].forEach(id => document.getElementById(id).addEventListener('input', () => { up(); drawW(2); }));
+sS.addEventListener('change', load); sO.addEventListener('change', load);
+[[1, 'contiguous'], [2, 'stride 2'], [3, 'x of (x,y,z)'], [4, 'stride 4'], [32, 'stride 32']].forEach(([v, t]) => {
+  const b = document.createElement('button'); b.textContent = t; b.id = 'p' + v; b.onclick = () => { sS.value = v; sO.value = 0; up(); load(); }; pr.appendChild(b); });
+up(); drawW(2); setTimeout(load, 300);
+}
+</script></body></html>

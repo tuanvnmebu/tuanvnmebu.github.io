@@ -1,0 +1,169 @@
+# Performance portability {#sec-portability}
+
+The clusters you use may have NVIDIA GPUs, AMD GPUs, Intel GPUs or only CPUs, and each vendor has its own programming model. The key question of this chapter is: **how can one code run fast on all of them, and what must be true for the GPU version to actually be faster?** The answer has two halves: a portability layer that turns one source into many backends, and data that lives in the right memory at the right time.
+
+{{< sim file="map-portability" height="390" caption="Concept map: applications sit on portability layers, which compile to the vendors' native models, which run on the hardware. The same source becomes different code depending on the backend chosen at build time." >}}
+
+::: {.callout-tip}
+## Same or different?
+CUDA, HIP and SYCL all express the same SIMT model of @sec-gpu: a kernel run by many threads in blocks. They differ in vendor and spelling. Portability layers add one more level of indirection so that the spelling is chosen at build time, and data management becomes the main thing the programmer still has to get right.
+:::
+
+## Native GPU programming models
+
+| Model | Vendor and hardware | How it looks | Notes |
+|---|---|---|---|
+| CUDA | NVIDIA, NVIDIA GPUs only | C++ with kernels and launch syntax, compiled by `nvcc` | most mature; most libraries |
+| HIP | AMD; runs on AMD GPUs and also on NVIDIA GPUs | nearly the same API as CUDA, compiled by `hipcc` | tools translate CUDA to HIP |
+| SYCL | Khronos standard; Intel oneAPI (DPC++) and others | standard C++ with lambdas | main model for Intel GPUs |
+| OpenMP target offload | standard; compilers from all vendors | directives (`#pragma omp target`) on loops | quality depends on the compiler |
+| OpenACC | standard; mainly NVIDIA HPC SDK | directives (`#pragma acc`) | common in Fortran codes |
+
+: Native ways to program a GPU {#tbl-native}
+
+A kernel written in CUDA runs only on NVIDIA hardware. Supporting several vendors with native code means writing and maintaining several versions of every kernel. That is the problem portability layers solve.
+
+## Portability layers
+
+A **portability layer** lets the programmer write the body of a loop once, usually as a C++ lambda, and hands it to a library call such as "run this for $i = 0, \dots, n-1$". At build time the library is configured for one **backend**, and the same call becomes a CUDA kernel, a HIP kernel, a SYCL kernel, an OpenMP loop or a plain serial loop. Good layers also abstract the **data**: arrays that know in which memory they live and how they are laid out.
+
+- **Kokkos** (Sandia). Parallel patterns (`parallel_for`, `parallel_reduce`, `parallel_scan`), multi-dimensional arrays called *Views* whose layout is chosen per device so that GPU access coalesces (@sec-gpu) and CPU access is cache-friendly, and backends for CUDA, HIP, SYCL, OpenMP and serial. Used by the LAMMPS KOKKOS package, Trilinos and, optionally, PETSc.
+- **RAJA** (LLNL). Loop abstractions with execution policies, usually combined with LLNL's memory libraries.
+- **OCCA**. A kernel language compiled at run time for the chosen device; one of MFEM's and libCEED's optional backends.
+- **MFEM's own layer**. MFEM's kernels are written with a `forall`-style construct that runs a lambda on the configured device; underneath it can call native CUDA or HIP, OpenMP, RAJA, OCCA or libCEED.
+
+## MFEM on a GPU: device and memory manager
+
+In MFEM the backend is chosen **at run time** with a device string, for example `cpu`, `omp`, `cuda`, `hip`, `raja-cuda`, `occa-cuda`, `ceed-cuda`, or `debug`; the MFEM examples accept it as the command-line option `-d`. The library must also have been **built** with that backend enabled.
+
+Only operations with device implementations run on the GPU. For finite element operators this means the device-friendly **assembly levels**: partial assembly (PA), element assembly (EA), and matrix-free variants (@sec-matrix-free). The traditional path, assembling a global sparse matrix on the host, is a CPU path. Operations without a device kernel run on the host; the program still gives the right answer, but data moves back and forth.
+
+MFEM's **memory manager** tracks, for every `Vector` and array, a host copy and a device copy with flags saying which is up to date. Code asks for access with intent:
+
+| Access | Meaning | Copies made |
+|---|---|---|
+| `Read()` | read on the active device | host to device, only if the device copy is out of date |
+| `Write()` | overwrite on the active device | none; the host copy becomes out of date |
+| `ReadWrite()` | read and modify on the device | as for `Read()` |
+| `HostRead()`, `HostWrite()`, ... | the same on the host | device to host, only if needed |
+
+: Access requests to MFEM's memory manager {#tbl-mfem-memory}
+
+Copies are lazy and automatic, which makes porting easy and hides mistakes: one `HostRead()` inside a time loop (for example a diagnostic that touches the solution on the CPU every step) silently adds a device-to-host copy every step. The `debug` device keeps the data on the host but behaves as if host and device were separate, so that such accesses can be found on a machine without a GPU.
+
+AMG preconditioning needs an assembled matrix. MFEM passes a parallel matrix to hypre; when hypre is built with GPU support, BoomerAMG's setup and solve run on the device. For high-order problems the assembled matrix is usually that of a low-order refined discretization (@sec-matrix-free).
+
+## LAMMPS: the GPU package and the KOKKOS package
+
+LAMMPS has two GPU packages with different designs. Knowing which one you run explains most performance surprises.
+
+|  | **GPU package** | **KOKKOS package** |
+|---|---|---|
+| What runs on the GPU | pair forces, neighbour lists, parts of long-range solvers (PPPM) | the whole time step for styles that have a Kokkos version (pair, fixes, computes, integration, communication buffers) |
+| What stays on the CPU | time integration, most fixes and computes, communication | only styles without a Kokkos version |
+| Data movement | positions to the GPU and forces back **every step** | data **stays** on the GPU; copies only for non-Kokkos styles and output |
+| MPI ranks per GPU | often several, so CPU cores work on the host part | typically one rank per GPU |
+| Backends | CUDA, HIP, OpenCL | CUDA, HIP, SYCL, OpenMP, serial |
+| Selected with | suffix `-sf gpu`, settings via `package gpu` | `-k on g 1 -sf kk`, settings via `package kokkos` |
+
+: The two GPU packages of LAMMPS {#tbl-lammps-gpu}
+
+In the KOKKOS package, a single fix or compute without a Kokkos version forces the data back to the host for that operation every time it runs, which can erase most of the gain. The log warns about it; check that every style in your input has a `/kk` version (and, for the GPU package, a `/gpu` version of the pair style). For an electromigration model this includes the interatomic potential and any fixes that apply the driving force.
+
+## PETSc and hypre on GPUs
+
+**PETSc** chooses its data types at run time. Vectors and matrices live on the GPU when their types say so: for example `-vec_type cuda` with `-mat_type aijcusparse` on NVIDIA, `-vec_type hip` with `-mat_type aijhipsparse` on AMD, or the portable `-vec_type kokkos` with `-mat_type aijkokkos`. Krylov methods and simple preconditioners then run on the device; a preconditioner without a device implementation runs on the host and triggers copies. `-log_view` reports, per operation, the fraction of flops done on the GPU and the number and size of copies in each direction.
+
+**hypre** is built for one backend (CUDA, HIP or SYCL), optionally with unified memory. Its BoomerAMG runs setup and solve on the device for a subset of its options: parallel coarsening schemes, interpolation operators designed for GPUs, and Jacobi-type or polynomial smoothers. Classical Gauss–Seidel smoothing and some interpolation choices are CPU-oriented. A CPU-tuned AMG parameter set therefore may not be valid, or not fast, on a GPU build; the GPU defaults recommended by hypre and MFEM differ from the CPU ones.
+
+## Device-aware MPI
+
+Standard MPI sends data from host memory. If the data is on the GPU, a halo exchange then needs three steps: copy device to host, send, copy host to device on the receiver. **GPU-aware MPI** (also called CUDA-aware or ROCm-aware) accepts device pointers directly and, with suitable network hardware, moves data from GPU memory straight to the network. It removes two copies per message and reduces latency.
+
+It must be supported by the MPI library **and** enabled in the application: MFEM, hypre, PETSc and the LAMMPS KOKKOS package each have a setting for it. If the application assumes GPU-aware MPI but the MPI library is not, the typical symptom is a segmentation fault inside the first MPI call that receives a device pointer. If the MPI is GPU-aware but the application does not use it, the run works but stages every message through the host.
+
+## Unified memory
+
+**Unified** (or managed) memory gives one pointer valid on both host and device; the driver migrates memory pages on demand when the other side touches them. It makes porting easy, but a page fault is slow, and if host and device alternately touch the same pages, the pages bounce across the link. It is a convenience, not a performance tool, unless the hardware shares one physical memory (as on some recent CPU–GPU packages), where no migration is needed.
+
+## What portability costs
+
+- **Some performance.** For simple memory-bound kernels a portable version usually reaches the same bandwidth as native code. Complex kernels that depend on hardware details (shared memory, register use) may need backend-specific tuning.
+- **Build complexity.** Every library in the stack must be built for the same backend and GPU architecture, with compatible options (@sec-build-run).
+- **Missing features.** Not every integrator, pair style or preconditioner has a device version. The missing ones fall back to the host, often silently.
+- **Harder debugging.** Two memory spaces and asynchronous execution: errors appear later than their cause.
+
+The cost model below shows the most important consequence: a GPU code is only fast if its data stays on the device.
+
+## Explore: where the time goes in one step
+
+{{< sim file="gpu-cost" height="715" caption="Cost of one implicit time step on an illustrative CPU node and GPU: compute, kernel launches, reductions, and host–device copies. Drag the problem size and the amount of data copied per step; compare a PCIe-class link with a fast link." >}}
+
+What to look for:
+
+1. **Small problems.** Below about $10^5$ unknowns the GPU curves are flat: launches and synchronizations, not data, set the time, and the CPU node is faster.
+2. **Large problems, data resident.** Above about $10^6$ unknowns the GPU gains close to the bandwidth ratio (about 6.7× here).
+3. **Copies every step.** Two doubles per unknown each way already cost more than the GPU's compute; the speedup halves. Six doubles and the GPU barely beats the CPU node.
+4. **Fast link.** A six times faster link reduces the damage but does not remove it: the link is still much slower than HBM.
+
+## How to check it
+
+| Check | How | What to expect | Symptom of a mistake |
+|---|---|---|---|
+| Backend really selected | MFEM: print the device configuration at start-up (the examples do; it lists the device and memory types). LAMMPS: the log reports the accelerator package and its settings. PETSc: `-log_view` GPU flop fraction | `cuda` or `hip` device; LAMMPS reports KOKKOS or GPU mode; PETSc GPU flop fraction near 100% in solves | `cpu` device; no accelerator lines; GPU flop fraction near 0 |
+| Copies per step | Timeline profiler; PETSc copy counts per iteration; MFEM `debug` device on a small case | Copies at setup and for output only | Copies in every step or every iteration |
+| All styles on the device (LAMMPS KOKKOS) | Read warnings in the log; check each style has a `/kk` version | No fallback warnings | Warnings about data transfer for a fix or compute; much lower speed than benchmarks |
+| GPU package rank layout (LAMMPS) | Try 1, 2, 4 ranks per GPU | Best value depends on how much host work there is | GPU idle in the profiler while CPU cores do integration |
+| AMG on the device (hypre) | Profiler shows hypre kernels on the GPU; setup time reasonable | Setup and V-cycles as kernels | Long CPU phases inside the solver; errors about unsupported options |
+| GPU-aware MPI | Ask the MPI library (e.g. Open MPI reports CUDA support in `ompi_info`); run a small two-rank test | Halo exchange without host staging | Segmentation fault in MPI with device buffers, or extra copies around every message |
+| Speedup plausibility | Compare one GPU with one CPU node on a large problem | About the bandwidth ratio for memory-bound solvers (typically 3–10×) | Under 2×: copies, launch overhead, small problem, or CPU fallbacks |
+
+: Checks for portable GPU runs {#tbl-check-portability}
+
+## Summary
+
+|  | **CPU node only** | **GPU, data resident** | **GPU, copies every step** |
+|---|---|---|---|
+| Where data lives | host memory | device memory for the whole run | moves across the link each step |
+| Time per step (large $n$) | $Q/B_{\text{CPU}}$ | $Q/B_{\text{GPU}}$ | $Q/B_{\text{GPU}} + 16 c\, n / B_{\text{link}}$ |
+| Fixed costs | small (reductions) | kernel launches, synchronizations | the same, plus copy latency |
+| Best for | small problems, CPU-only features | large problems with device versions of every step | porting stage only |
+| Typical example | LAMMPS on CPUs; MFEM with assembled matrices | MFEM with partial assembly and hypre on the GPU; LAMMPS KOKKOS | LAMMPS GPU package (by design, positions and forces each step); code with a host-only diagnostic in the loop |
+
+: Three ways to run a step {#tbl-portability-summary}
+
+Here $c$ is the number of doubles per unknown copied each way, and $Q$ the bytes the step moves through memory.
+
+::: {.callout-important}
+## Remember
+1. A portability layer (Kokkos, RAJA, MFEM's `forall`, OCCA) compiles one source for CUDA, HIP, SYCL or OpenMP; the **backend is a build choice**.
+2. The GPU is only fast if **every step runs on the device**: one host-only operation in the loop adds copies that can cost more than the computation.
+3. Check what really ran: device configuration, profiler timeline, copy counts, and a plausible speedup (about the bandwidth ratio).
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| CUDA, HIP, SYCL | native GPU models of NVIDIA, AMD, and the Khronos standard |
+| OpenMP offload, OpenACC | directive-based GPU programming |
+| portability layer | library that maps one loop body to several backends |
+| backend | the native model a portable code is compiled for |
+| Kokkos, RAJA, OCCA | portability layers from Sandia, LLNL, and an open project |
+| device string (MFEM) | run-time choice of backend, e.g. `cuda` |
+| memory manager (MFEM) | tracks host and device copies and copies lazily on access |
+| partial assembly (PA) | device-friendly operator storage (@sec-matrix-free) |
+| GPU package / KOKKOS package | LAMMPS offload of forces only / whole step on the device |
+| GPU-aware MPI | MPI that sends directly from device memory |
+| unified (managed) memory | one pointer for host and device; pages migrate on demand |
+
+## Check yourself
+
+An MFEM run with $2 \times 10^6$ unknowns and 10 solver iterations per step is only 1.6 times faster on one GPU than on a CPU node. The profiler shows a device-to-host and a host-to-device copy of 4 doubles per unknown in every step. Using the illustrative model of the simulation (PCIe-class link), explain the 1.6×, estimate the speedup without the copies, and say what to look for in the code.
+
+::: {.callout-tip collapse="true"}
+## Show answer
+Compute on the CPU node: $200 \times 10 \times 2\times 10^6 = 4$ GB at 300 GB/s, 13.3 ms, plus 0.06 ms of reductions. On the GPU: 4 GB at 2 TB/s, 2 ms, plus 0.3 ms of launches and 0.2 ms of reductions, 2.5 ms. Copies: $2 \times 8 \times 4 \times 2\times 10^6 = 128$ MB at 25 GB/s, 5.1 ms. With copies: $2.5 + 5.1 = 7.6$ ms, speedup $13.4/7.6 \approx 1.8$, close to what is observed. Without them: $13.4/2.5 \approx 5.4$.
+
+Look for an operation in the time loop that touches the solution on the host: a host-side diagnostic or norm, output every step, a boundary condition or coupling term (for example the immersed-boundary interpolation) implemented only on the CPU, or an integrator without a device kernel. The MFEM `debug` device and the profiler's copy events point to it. Moving that operation to the device, or doing it every 100 steps instead of every step, recovers most of the factor.
+:::

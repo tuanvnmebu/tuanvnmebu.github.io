@@ -1,0 +1,185 @@
+# Inside a CPU {#sec-cpu}
+
+@sec-performance treated the processor as two numbers, a peak flop rate and a bandwidth. This chapter opens the box. The key question is: **what does a CPU core need to run near its peak, and why does the order in which a loop touches memory matter so much?** The short answer: independent work for its pipelines and vector units, and data that is already close to it, in cache.
+
+{{< sim file="map-cpu" height="485" caption="Concept map: a CPU node repeats one pattern at every level. Going down, there are more parallel units and the memory each one uses is smaller and faster." >}}
+
+::: {.callout-tip}
+## Same or different?
+A node, a socket, a core and a SIMD unit are the same idea at four scales: many units working at once, each with a nearby memory that is small and fast. @sec-gpu shows that a GPU is built the same way, with far more units.
+:::
+
+## Cores, clock and pipelines
+
+A **core** is one independent processor: it reads a stream of instructions and executes them. A server chip (a **socket**) holds 16 to 96 or more cores, and a node usually has one or two sockets. The core is driven by a **clock** of 2 to 4 GHz, so one cycle lasts about 0.3 to 0.5 ns.
+
+An instruction passes through several stages: fetch, decode, read operands, execute, write back. A **pipeline** overlaps these stages like an assembly line: while one instruction executes, the next is decoded and the one after is fetched. Each instruction still needs many cycles from start to end (its **latency**), but one can finish every cycle (the **throughput**). Modern cores go further:
+
+- **Superscalar:** several pipelines, so 4 to 6 instructions can start per cycle.
+- **Out-of-order execution:** if an instruction waits for data from memory, the core runs later instructions that do not depend on it. This hides short delays, such as an L1 or L2 cache access, but not a 100 ns trip to DRAM.
+- **Branch prediction:** at an `if` or at the end of a loop, the core guesses the outcome and continues. A wrong guess throws away the work in the pipeline, roughly 15–20 cycles.
+
+The pipeline only stays full if there is **independent work**. A sum $s \leftarrow s + x_i$ is a chain: each addition needs the previous result, so with an addition latency of 4 cycles the core does one addition every 4 cycles instead of several per cycle. Compilers break the chain by keeping several partial sums and adding them at the end. That changes the order of the additions, and therefore the rounding of the result, a point we return to in @sec-scaling.
+
+## SIMD and FMA: many flops per instruction
+
+A **SIMD** (single instruction, multiple data) or **vector** instruction applies one operation to a short vector of numbers held in a wide register. Common widths for double precision:
+
+| Instruction set | Register width | Doubles per instruction $w$ | Found in |
+|---|---|---|---|
+| SSE2, ARM NEON | 128 bit | 2 | every x86 CPU; ARM CPUs |
+| AVX2 | 256 bit | 4 | most x86 server CPUs of the last decade |
+| AVX-512 | 512 bit | 8 | many Intel and recent AMD server CPUs |
+| ARM SVE | 128 to 2048 bit (by design) | 2 to 32 | some ARM server CPUs |
+
+: SIMD widths. The compiler must be told which one the compute nodes support {#tbl-simd}
+
+With **FMA** units (fused multiply–add, 2 flops per lane) the peak of one core is
+
+$$
+P_{\text{core}} = f \times w \times 2 \times n_{\text{FMA}}.
+$$ {#eq-core-peak}
+
+At 2.5 GHz with AVX-512 and two FMA units: $2.5 \times 8 \times 2 \times 2 = 80$ GFLOP/s per core. A plain scalar loop without FMA reaches $2.5$ GFLOP/s, **32 times less**. So a compute-bound kernel must be **vectorized**: the loop must work on contiguous data, without dependencies between iterations and without complicated branches, and the code must be compiled for the right instruction set (for example GCC's `-O3 -march=...` for the CPU of the compute nodes).
+
+For a **memory-bound** kernel, vectorization matters much less: the core waits for data anyway. That is why a sparse solver on CPUs gains little from AVX-512, while a dense matrix product gains almost the full factor.
+
+## The memory hierarchy
+
+DRAM is large but far away: a load takes about 100 ns, that is 200–400 cycles, during which the core could have done hundreds of flops. Caches bridge this gap. A **cache** is a small, fast memory on the chip that keeps copies of recently used data. If the data is there (a **hit**) it arrives in a few cycles; if not (a **miss**) it comes from the next level down.
+
+| Level | Typical size | Typical latency | Shared by |
+|---|---|---|---|
+| registers | a few kB | 0 cycles | one core |
+| L1 data cache | 32–64 KB | 4–5 cycles (about 1–2 ns) | one core |
+| L2 cache | 1–2 MB | 12–16 cycles (about 5 ns) | one core |
+| L3 cache | tens to hundreds of MB | 40–70 cycles (about 20 ns) | all cores of a socket (or of a chiplet) |
+| DRAM | hundreds of GB per node | about 80–120 ns | all cores of a socket; remote socket slower |
+
+: The memory hierarchy of a typical server CPU (rounded, illustrative) {#tbl-hierarchy}
+
+The average time per access is
+
+$$
+t_{\text{avg}} = t_{\text{hit}} + r_{\text{miss}}\, t_{\text{miss}},
+$$ {#eq-amat}
+
+with $r_{\text{miss}}$ the fraction of accesses that miss. With $t_{\text{hit}} = 1.5$ ns and $t_{\text{miss}} = 100$ ns, a miss rate of 2% gives 3.5 ns per access, and 12.5% gives 14 ns: four times slower, from a small change in the miss rate. (Prefetching, below, hides part of $t_{\text{miss}}$ for regular access, so real numbers are better; the sensitivity is the point.)
+
+## Cache lines and locality
+
+Memory never moves single numbers. It moves **cache lines** of 64 bytes, that is **8 doubles**. When one double is loaded, its seven neighbours come with it, free. Programs are fast when they use what comes for free:
+
+- **Spatial locality:** after using an address, use the neighbouring addresses soon.
+- **Temporal locality:** after using a value, reuse it soon, before it is evicted from the cache.
+
+### Storage order and loop order
+
+A 2D array is stored in memory as one long line of numbers. C and C++ use **row-major** order: $A[i][j]$ sits at position $i \cdot n + j$, so a row is contiguous. Fortran uses **column-major** order, where a column is contiguous. A loop whose inner index runs along the contiguous direction walks through memory one double after the other:
+
+- **Along the storage order:** one miss loads a line, the next 7 accesses hit. Miss rate $1/8$, and each byte brought in is used.
+- **Across it** (inner loop over rows of a row-major array): each access jumps $n$ doubles. If the lines touched by one sweep do not fit in the cache, every access misses and loads 64 bytes to use 8, **8 times the memory traffic**.
+
+### Prefetching and irregular access
+
+Cores have hardware **prefetchers** that detect regular streams (contiguous or constant stride) and request lines before they are needed, which hides most of the latency. They cannot predict **indirect** access, such as $x[\mathrm{col}[k]]$ in a sparse matrix–vector product or the neighbour positions in a molecular dynamics force loop. For those, locality comes from the **numbering**: if mesh nodes that are neighbours in space are also neighbours in memory, the entries of $x$ needed by one row are already in cache from the previous rows. Mesh partitioners and reordering methods (reverse Cuthill–McKee, space-filling curves) provide such numberings. LAMMPS, for the same reason, periodically sorts atoms in memory by their spatial position (the `atom_modify sort` setting).
+
+## Blocking: making data fit
+
+Some algorithms must traverse data in two directions: a matrix transpose, a dense matrix product, a 3D stencil that reads several planes. **Blocking** (or **tiling**) splits the work into tiles small enough to stay in cache and finishes each tile before moving on, so each loaded line is used fully.
+
+For the dense product $C = AB$ with $n \times n$ matrices, take tiles of $b \times b$. Multiplying one tile of $A$ by one tile of $B$ costs $2b^3$ flops and needs $2b^2$ numbers, $16 b^2$ bytes, if the tiles fit in cache. The intensity of the blocked algorithm is therefore
+
+$$
+I_{\text{blocked}} \approx \frac{2b^3}{16 b^2} = \frac{b}{8}\ \text{flop/byte}.
+$$ {#eq-blocking}
+
+With $b = 64$ (three tiles of 32 kB each fit in L2), $I \approx 8$, close to the ridge of @sec-roofline; with several cache levels and register blocking, optimized BLAS libraries (OpenBLAS, Intel MKL, BLIS) reach 70–90% of peak. There is no need to write this yourself: dense blocks in a code should call a BLAS library.
+
+## Sockets, NUMA and bandwidth saturation
+
+In a two-socket node each socket has its own memory controllers and its own DRAM. A core can read the other socket's memory, but through the socket link, with higher latency and lower bandwidth. This is **NUMA** (non-uniform memory access). Many recent CPUs are also split into several NUMA domains inside one socket (chiplets, sub-NUMA clustering), each with its nearest memory channels.
+
+Two consequences matter in practice:
+
+- **Where data lives.** The operating system places each memory page (typically 4 KB) in the NUMA domain of the core that **first writes** it, not the one that allocates it. If one thread initializes all arrays and many threads then use them, all the data sits on one socket and half of the node's bandwidth is lost (@sec-openmp).
+- **Bandwidth saturation.** One core sustains typically 10–30 GB/s (Little's law, @sec-performance); a socket 150–300 GB/s. So about 8 to 20 cores already saturate a socket's memory. For a memory-bound kernel the speedup with $N$ cores is capped:
+
+$$
+S(N) \le \min\left(N,\ \frac{B_{\text{socket}}}{B_{\text{core}}}\right).
+$$ {#eq-bw-saturation}
+
+Using all 64 cores of a socket for SpMV is still useful (each core brings its own cache and keeps memory requests in flight), but it will not be 64 times faster than one core. Some cores also support **simultaneous multithreading** (SMT, "hyper-threading"): two hardware threads share one core. It helps latency-bound codes a little and memory-bound codes usually not at all; HPC jobs often use one MPI rank or thread per physical core.
+
+## Explore: the cache simulator
+
+{{< sim file="cache-sim" height="740" caption="Cache simulator. A 16 by 16 array of doubles is traversed row-wise, column-wise or in 4 by 4 tiles. Each row is two 64-byte cache lines; the cache keeps the most recently used lines. Watch lines light up, count hits and misses, and change the cache size." >}}
+
+What to look for:
+
+1. **Row-wise:** red flashes (misses) only at the start of each line; 32 misses for 256 accesses, whatever the cache size. This is the best case: each line is loaded once.
+2. **Column-wise with 8 lines:** every access misses. One column touches 16 lines; by the time the loop comes back for the next column, those lines were evicted. Memory traffic is 8 times larger.
+3. **Column-wise, cache 16 lines or more:** suddenly 32 misses again. The working set of one sweep now fits. This "cliff" is what one sees in real codes when a problem grows past the size of L2 or L3.
+4. **Blocked:** still column order, but inside small tiles that fit even in 4 lines. Blocking gives the column-order algorithm the traffic of the row-order one.
+
+## How to check it
+
+| Check | How | What to expect | Symptom of a mistake |
+|---|---|---|---|
+| Optimized build | Release build: CMake `CMAKE_BUILD_TYPE=Release`, `-O2`/`-O3`; PETSc configured with `--with-debugging=0`; MFEM without its debug option | Debug builds are typically 3–10 times slower | A run far slower than colleagues report on the same machine |
+| Built for the right CPU | `-march` (or the vendor's flag) for the CPU of the **compute** nodes | Full SIMD width used | "Illegal instruction" crash (built for a newer CPU, e.g. on the login node), or 2–8 times slower compute-bound kernels (built for a generic old CPU) |
+| Is the hot loop vectorized? | Compiler vectorization report (GCC `-fopt-info-vec`, Clang `-Rpass=loop-vectorize`, Intel `-qopt-report`); hardware counters | Compute-bound loops vectorized | Matters for dense and high-order kernels, hardly for SpMV |
+| Memory bandwidth of a node | STREAM on all cores, threads pinned; bandwidth against number of cores | Rises, then flattens after about 8–20 cores per socket | No flattening and low values: threads not pinned or memory on one socket |
+| Cache effects in a timing study | Time per unknown against problem size | Steps when the working set passes L2 and L3 sizes | "Superlinear speedup" in strong scaling (@sec-scaling), which only means the pieces now fit in cache |
+| Hardware counters | `perf stat`, LIKWID, Intel VTune: cache misses, achieved GB/s, vectorization ratio | Memory-bound kernels near STREAM GB/s | High miss rates in a loop that should stream: wrong loop order or poor numbering |
+| NUMA layout | `numactl --hardware` or `lscpu` show the domains | One MPI rank or thread group per domain, pinned | Run-to-run variations of 20–50%, half of the expected bandwidth |
+
+: Checks for CPU performance {#tbl-check-cpu}
+
+## Summary
+
+|  | **Row-wise** (along storage) | **Column-wise** (across storage) | **Blocked** (tiles) |
+|---|---|---|---|
+| Stride between accesses | 1 double (8 B) | $n$ doubles | 1 or $n$, inside a small tile |
+| Misses per access | $1/8$ | $1$ if one sweep does not fit in cache, else $1/8$ | $1/8$ if a tile fits |
+| Traffic per useful byte | 1 | up to 8 | 1 |
+| Prefetcher | works perfectly | works for constant stride, still wastes 7/8 of each line | works |
+| Where it appears | natural loops over contiguous data | transposes, wrong loop nesting, mixing C and Fortran order | transposes, dense products (BLAS), stencils |
+
+: Three ways to traverse the same array {#tbl-cpu-summary}
+
+::: {.callout-important}
+## Remember
+1. A core reaches peak only with **independent, vectorized work**: SIMD width × FMA × cores is a factor of tens over scalar code, but it only helps compute-bound kernels.
+2. Memory moves in **64-byte lines**: loop along the storage order, number unknowns so that neighbours are close, and block when two directions are needed.
+3. A socket's bandwidth is **saturated by a fraction of its cores**, and data lives on the socket of the core that **first wrote** it.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| core, socket, node | one processor; one chip with many cores; one computer with one or more sockets |
+| pipeline | overlapping the stages of successive instructions |
+| out-of-order execution | running later independent instructions while one waits |
+| SIMD, vector width $w$ | one instruction on $w$ numbers at once |
+| FMA | fused multiply–add, 2 flops in one instruction |
+| cache, hit, miss | small fast memory near the core; data found there; data not found there |
+| cache line | unit of transfer, 64 bytes on current CPUs |
+| spatial / temporal locality | using neighbouring data soon / reusing the same data soon |
+| row-major / column-major | rows contiguous (C, C++) / columns contiguous (Fortran) |
+| prefetcher | hardware that loads lines ahead of a regular access stream |
+| blocking (tiling) | splitting work into cache-sized tiles to reuse each line fully |
+| NUMA, first touch | memory attached to each socket; a page is placed where it is first written |
+| bandwidth saturation | a few cores already use all of a socket's memory bandwidth |
+
+## Check yourself
+
+In the simulator, column-wise traversal misses on every access with a 12-line cache but only 32 times with 16 lines. Why the sudden jump? Then think about a real case: a $10\,000 \times 10\,000$ array of doubles, traversed column-wise in C on a core with a 2 MB L2 cache and 48 KB L1. Is the DRAM traffic 8 times larger than row-wise?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+One column of the 16 × 16 array touches 16 different lines (one per row). With 16 lines in the cache, all of them are still there when the next column starts, so the next 7 columns hit; with 12 lines, least-recently-used replacement evicts each line just before it is needed again, so nothing is ever reused. The behaviour switches abruptly when the working set of one sweep fits.
+
+For the real array, one column touches $10\,000$ lines, $10\,000 \times 64\ \text{B} = 640$ kB. That fits in the 2 MB L2 but not in the 48 KB L1. So the next 7 columns hit in L2: DRAM traffic is about the same as row-wise, but every access misses L1 and pays an L2 latency (and the prefetcher works harder). It is slower, but not 8 times. For a $100\,000 \times 100\,000$ array, one column needs 6.4 MB, more than L2 (and possibly than this core's share of L3), and the traffic does grow up to 8 times. The same loop is fine or terrible depending on the problem size: this is why timing studies must use realistic sizes.
+:::
