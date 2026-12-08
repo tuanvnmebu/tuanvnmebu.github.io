@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flux through a box: the divergence theorem in blood</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 7.4em minmax(0, 1fr) 3.6em; }
+  .sq { position: relative; width: 100%; aspect-ratio: 1 / 1; max-width: 430px; margin: 0 auto; }
+  .sq > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  table.fx { border-collapse: collapse; margin: 6px 0 2px; font-size: 14.5px; color: var(--mut); width: 100%; }
+  table.fx td { padding: 3px 6px; border-bottom: 1px solid var(--line); }
+  table.fx td.v { text-align: right; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; font-size: 16px; }
+  table.fx tr.tot td { border-bottom: 2px solid #9aa0ab; }
+  .h { font-weight: 700; color: var(--ink); font-size: 15px; margin: 8px 0 0; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="fP" class="on">Poiseuille flow in a vessel</button><button id="fS">ADP from a platelet</button><button id="fK">Plasma seeping into a clot</button><button id="fV">Recirculation behind a stenosis</button></div>
+<div class="two">
+  <div>
+    <div class="leg" id="lg"></div>
+    <div class="sq"><svg id="f" role="img" aria-label="Velocity field in blood with a square control box"></svg></div>
+  </div>
+  <div>
+    <div class="ctl"><label for="cx">Box centre x</label><input type="range" id="cx" min="-1.5" max="1.5" step="0.05" value="-0.4"><b id="vcx"></b></div>
+    <div class="ctl"><label for="cy">Box centre y</label><input type="range" id="cy" min="-1.5" max="1.5" step="0.05" value="0.2"><b id="vcy"></b></div>
+    <div class="ctl"><label for="sz">Box size a</label><input type="range" id="sz" min="0.3" max="3" step="0.05" value="1.4"><b id="vsz"></b></div>
+    <!-- 2. Live readouts -->
+    <p class="h">Divergence theorem: what leaves = what is produced inside</p>
+    <table class="fx">
+      <tr><td>out through right side</td><td class="v" id="sR"></td></tr>
+      <tr><td>out through top side</td><td class="v" id="sT"></td></tr>
+      <tr><td>out through left side</td><td class="v" id="sL"></td></tr>
+      <tr><td>out through bottom side</td><td class="v" id="sB"></td></tr>
+      <tr class="tot"><td>total outflow ∮ v·n ds</td><td class="v" id="fl"></td></tr>
+      <tr><td>∫ div v dA (inside)</td><td class="v" id="dv"></td></tr>
+    </table>
+    <p class="h">Stokes (Green): circulation = curl inside</p>
+    <table class="fx">
+      <tr><td>circulation ∮ v·t ds</td><td class="v" id="ci"></td></tr>
+      <tr><td>∫ curl v dA (inside)</td><td class="v" id="cu"></td></tr>
+    </table>
+  </div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 3. The four velocity fields (dimensionless, domain [-2, 2]²).  Each returns [vx, vy, div v, curl v].
+   Smooth point source / sink of strength Q and core radius a:  v = ±Q/(2π) · r/|r|² · (1 − e^{−|r|²/a²}),
+   whose divergence is ±Q/(π a²) e^{−|r|²/a²} (it integrates to ±Q over the plane).
+   Smooth vortex of circulation Γ (Lamb–Oseen):  v = Γ/(2π) · (−y, x)/|r|² · (1 − e^{−|r|²/a²}),  curl = Γ/(π a²) e^{−|r|²/a²}.
+   Poiseuille flow between walls y = ±2:  vx = U (1 − y²/4),  div = 0,  curl = −∂vx/∂y = U y / 2. */
+bioDefs();
+const el = id => document.getElementById(id);
+function src(x, y, x0, y0, Q, a) { const dx = x - x0, dy = y - y0, r2 = dx * dx + dy * dy, e = Math.exp(-r2 / (a * a)), g = r2 < 1e-12 ? 1 / (a * a) : (1 - e) / r2;
+  return [Q / (2 * Math.PI) * dx * g, Q / (2 * Math.PI) * dy * g, Q / (Math.PI * a * a) * e, 0]; }
+function vor(x, y, x0, y0, G, a) { const dx = x - x0, dy = y - y0, r2 = dx * dx + dy * dy, e = Math.exp(-r2 / (a * a)), g = r2 < 1e-12 ? 1 / (a * a) : (1 - e) / r2;
+  return [-G / (2 * Math.PI) * dy * g, G / (2 * Math.PI) * dx * g, 0, G / (Math.PI * a * a) * e]; }
+const pois = (y, U) => [U * (1 - y * y / 4), 0, 0, U * y / 2];
+const add = (...F) => F.reduce((s, f) => s.map((v, i) => v + f[i]), [0, 0, 0, 0]);
+const PLATE = [-0.2, 0.1], CLOT = [0.5, -0.1], VC = [0.35, -1.05];
+const FIELDS = {
+  fP: { v: (x, y) => pois(y, 1), walls: true, name: 'Poiseuille flow', cells: true },
+  fS: { v: (x, y) => src(x, y, PLATE[0], PLATE[1], 2, 0.25), name: 'platelet source' },
+  fK: { v: (x, y) => add([0.6, 0, 0, 0], src(x, y, CLOT[0], CLOT[1], -1.6, 0.45)), name: 'sink + drift' },
+  fV: { v: (x, y) => add(pois(y, 0.5), vor(x, y, VC[0], VC[1], 3, 0.5)), walls: true, stenosis: true, name: 'vortex' }
+};
+let K = 'fP';
+
+/* 4. Fluxes by numerical integration (midpoint rule, fine enough to match to 3 decimals) */
+function integrals() {
+  const F = FIELDS[K].v, cx = +el('cx').value, cy = +el('cy').value, a = +el('sz').value, h = a / 2, N = 400, ds = a / N;
+  const side = (fn) => { let s = 0; for (let i = 0; i < N; i++) s += fn(-h + (i + .5) * ds) * ds; return s; };
+  const R = side(t => F(cx + h, cy + t)[0]), L = side(t => -F(cx - h, cy + t)[0]);
+  const T = side(t => F(cx + t, cy + h)[1]), B = side(t => -F(cx + t, cy - h)[1]);
+  // circulation, counter-clockwise: right side up (+vy), top side leftwards (−vx), left side down (−vy), bottom rightwards (+vx)
+  const C = side(t => F(cx + h, cy + t)[1]) - side(t => F(cx + t, cy + h)[0]) - side(t => F(cx - h, cy + t)[1]) + side(t => F(cx + t, cy - h)[0]);
+  const M = 320, dA = (a / M) ** 2; let D = 0, W = 0;
+  for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) { const f = F(cx - h + (i + .5) * a / M, cy - h + (j + .5) * a / M); D += f[2] * dA; W += f[3] * dA; }
+  return { R, T, L, B, tot: R + T + L + B, D, C, W, cx, cy, a };
+}
+
+/* 5. Drawing: plasma, walls, quiver, red cells moving with the flow, the box with edges coloured by outflow */
+const P = [], RNG = bioRng(9);
+const spawn = (p, edge) => { p.x = edge ? -2 + .02 : -2 + 4 * RNG(); p.y = -1.9 + 3.8 * RNG(); p.age = 0; p.life = 3 + 4 * RNG(); p.rot = 360 * RNG(); };
+for (let i = 0; i < 46; i++) { const p = {}; spawn(p); p.age = p.life * RNG(); P.push(p); }
+let I = null;
+legend('lg', [{ c: '#1f3b73', t: 'velocity v' }, { c: C2, w: 4, t: 'outflow' }, { c: C1, w: 4, t: 'inflow' }]);
+const draw = plot('f', () => ({ x: { min: -2, max: 2 }, y: { min: -2, max: 2 }, xl: 'x', yl: 'y', ml: 40, mr: 8,
+  extra: (X, Y) => {
+    const fd = FIELDS[K], F = fd.v, x0 = X(-2), x1 = X(2), y0 = Y(2), y1 = Y(-2), u = (X(1) - X(0));
+    let s = `<defs><clipPath id="dom"><rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"/></clipPath></defs><g clip-path="url(#dom)">`;
+    s += `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="url(#plasmag)"/>`;
+    // objects of the scene
+    if (K === 'fS') { const [px, py] = [X(PLATE[0]), Y(PLATE[1])]; s += `<circle cx="${px}" cy="${py}" r="${.25 * u * 1.8}" fill="#f2c75c" opacity=".18"/><circle cx="${px}" cy="${py}" r="${.25 * u}" fill="#f2c75c" opacity=".22"/>` + bioPlatelet(px, py, .12 * u, true, 10); }
+    if (K === 'fK') { const cxp = X(CLOT[0]), cyp = Y(CLOT[1]), r = .42 * u, pts = bioBlobPts(cxp, cyp, r, r * .9, 3, .1), net = bioNetwork(cxp - r, cyp - r, 2 * r, 2 * r, r / 3, 4);
+      s += bioClot(pts, net, undefined, [[cxp - r * .3, cyp - r * .2], [cxp + r * .35, cyp + r * .3], [cxp, cyp + r * .1]], { r: 4.2 }); }
+    // red cells advected by the flow (they are drawn under the arrows)
+    P.forEach(p => { const op = Math.min(1, p.age / .5, (p.life - p.age) / .5); if (op > 0) s += bioRBC(X(p.x), Y(p.y), 5.2, p.rot, Math.max(0, op) * .8); });
+    // quiver
+    const n = 13, pts = [];
+    let vmax = 0; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const x = -2 + 4 * (i + .5) / n, y = -2 + 4 * (j + .5) / n, f = F(x, y), m = Math.hypot(f[0], f[1]); pts.push([x, y, f[0], f[1], m]); vmax = Math.max(vmax, m); }
+    pts.forEach(([x, y, vx, vy, m]) => { if (m < 1e-6) return; const Lp = .85 * (4 / n) * u * Math.pow(m / vmax, .6), ux = vx / m, uy = vy / m;
+      const ax = X(x) - ux * Lp / 2, ay = Y(y) + uy * Lp / 2, bx = X(x) + ux * Lp / 2, by = Y(y) - uy * Lp / 2, hd = Math.min(7, .45 * Lp);
+      s += `<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${(bx - ux * hd * .8).toFixed(1)}" y2="${(by + uy * hd * .8).toFixed(1)}" stroke="#1f3b73" stroke-width="1.7"/><path d="M${bx.toFixed(1)} ${by.toFixed(1)}L${(bx - ux * hd - uy * hd * .45).toFixed(1)} ${(by + uy * hd - ux * hd * .45).toFixed(1)}L${(bx - ux * hd + uy * hd * .45).toFixed(1)} ${(by + uy * hd + ux * hd * .45).toFixed(1)}Z" fill="#1f3b73"/>`; });
+    if (fd.walls) { const t = .16 * u; s += `<rect x="${x0}" y="${y0 - 1}" width="${x1 - x0}" height="${t}" fill="url(#vwallT)"/><rect x="${x0}" y="${y1 - t + 1}" width="${x1 - x0}" height="${t}" fill="url(#vwallB)"/>`; }
+    if (fd.stenosis) { let d = `M${X(-2)} ${Y(-2)}`; for (let i = 0; i <= 30; i++) { const xx = -1.95 + 1.3 * i / 30; d += `L${X(xx).toFixed(1)} ${Y(-2 + .75 * Math.sin(Math.PI * i / 30) ** 2).toFixed(1)}`; } d += `L${X(-.65)} ${Y(-2)}Z`;
+      s += `<path d="${d}" fill="#f1e3b5" stroke="#b89a4a" stroke-width="1.4"/>`; s += bioText(X(-1.3), Y(-1.78), 'plaque', 'tk', 'text-anchor="middle"'); }
+    s += '</g>';
+    // the control box, each edge cut into short pieces coloured by the local outflow v·n
+    if (I) { const h = I.a / 2, sides = [[1, 0, (t) => [I.cx + h, I.cy + t]], [0, 1, (t) => [I.cx - t, I.cy + h]], [-1, 0, (t) => [I.cx - h, I.cy - t]], [0, -1, (t) => [I.cx + t, I.cy - h]]];
+      let vref = 1e-9; sides.forEach(([nx, ny, P]) => { for (let k = 0; k <= 24; k++) { const p = P(-h + I.a * k / 24), f = F(p[0], p[1]); vref = Math.max(vref, Math.abs(f[0] * nx + f[1] * ny)); } });
+      s += `<rect x="${X(I.cx - h)}" y="${Y(I.cy + h)}" width="${I.a * u}" height="${I.a * u}" fill="#fff" fill-opacity=".18" stroke="none"/>`;
+      sides.forEach(([nx, ny, P]) => { const M = 24; for (let k = 0; k < M; k++) { const pa = P(-h + I.a * k / M), pb = P(-h + I.a * (k + 1) / M), pm = P(-h + I.a * (k + .5) / M), f = F(pm[0], pm[1]), q = (f[0] * nx + f[1] * ny) / vref;
+        const c = q >= 0 ? mix('#d8d8d8', C2, Math.min(1, Math.sqrt(q))) : mix('#d8d8d8', C1, Math.min(1, Math.sqrt(-q)));
+        s += `<line x1="${X(pa[0]).toFixed(1)}" y1="${Y(pa[1]).toFixed(1)}" x2="${X(pb[0]).toFixed(1)}" y2="${Y(pb[1]).toFixed(1)}" stroke="${c}" stroke-width="6" stroke-linecap="round"/>`; } });
+      s += bioText(X(I.cx), Y(I.cy + h) - 9, 'control box', 'tl', 'text-anchor="middle"'); }
+    return s; } }));
+
+/* 6. Readouts and wiring */
+const f3 = v => (Math.abs(v) < 5e-4 ? 0 : v).toFixed(3);
+function up() {
+  el('vcx').textContent = (+el('cx').value).toFixed(2); el('vcy').textContent = (+el('cy').value).toFixed(2); el('vsz').textContent = (+el('sz').value).toFixed(2);
+  I = integrals();
+  el('sR').textContent = f3(I.R); el('sT').textContent = f3(I.T); el('sL').textContent = f3(I.L); el('sB').textContent = f3(I.B);
+  el('fl').textContent = f3(I.tot); el('dv').textContent = f3(I.D); el('ci').textContent = f3(I.C); el('cu').textContent = f3(I.W);
+  const T = {
+    fP: 'Poiseuille flow has div v = 0: whatever enters the box on the left leaves on the right, so the total outflow is zero. It still has a curl, U y/2: the fluid elements roll as they slide past each other, even without any vortex.',
+    fS: 'An activated platelet releases ADP-laden fluid at its centre (illustrative point source). Put the box around the platelet: the outflow equals the source strength, 2. Move the box away: div v = 0 there, and the outflow is zero, whatever the box size.',
+    fK: 'Blood drifts to the right while plasma seeps into a porous clot (a sink). The drift alone carries as much in as out; the net outflow is the (negative) amount the clot absorbs inside the box.',
+    fV: 'Behind a plaque the flow separates and a recirculation zone forms: a vortex with zero divergence but a strong curl. Put the box around the vortex core: the circulation is close to Γ = 3, plus the small share of the main shear flow.' };
+  el('nt').innerHTML = T[K] + ' <b>In every case the two columns agree: the divergence theorem and Stokes\' theorem hold for any box.</b>';
+  draw();
+}
+['cx', 'cy', 'sz'].forEach(i => el(i).addEventListener('input', up));
+Object.keys(FIELDS).forEach(k => el(k).onclick = () => { K = k; Object.keys(FIELDS).forEach(q => el(q).classList.toggle('on', q === k)); P.forEach(p => { spawn(p); p.age = p.life * RNG(); }); up(); });
+up();
+
+/* 7. Animation: move the red cells with the velocity field (midpoint rule) */
+let last = performance.now();
+function tick(now) { const dt = Math.min(.05, (now - last) / 1000) * .55; last = now; const F = FIELDS[K].v;
+  P.forEach(p => { const a = F(p.x, p.y), b = F(p.x + .5 * dt * a[0], p.y + .5 * dt * a[1]); p.x += dt * b[0]; p.y += dt * b[1]; p.age += dt / .55;
+    if (p.age > p.life || Math.abs(p.x) > 2.05 || Math.abs(p.y) > 2.05) spawn(p, K !== 'fS' && RNG() < .7); });
+  draw(); requestAnimationFrame(tick); }
+requestAnimationFrame(tick);
+}
+</script></body></html>

@@ -50,8 +50,8 @@ Every simulation is staged in a blood-and-clot scene, drawn in the realistic sty
 | Ch | Simulation | Scene |
 |---|---|---|
 | 1 | `tensor-map` | a round clot sample with 12 marked fibrin fibres; $\boldsymbol A$ maps each fibre $\boldsymbol n$ to $\boldsymbol A\boldsymbol n$ |
-| 2 | `divergence-flux` | velocity fields in blood, red cells advected along the field: *Poiseuille flow in a vessel* (shear), *ADP released by a platelet* (source), *plasma drawn into a contracting clot* (sink + drift), *recirculation behind a stenosis* (vortex) |
-| 3 | `spring-stiffness` | wall – fibrin – platelet – fibrin – platelet – fibrin – wall; stiff/soft contrast as "a clot on a stent" |
+| 2 | `divergence-flux` | velocity fields in blood, red cells advected along the field: *Poiseuille flow in a vessel* (shear), *ADP released by a platelet* (source), *plasma seeping into a porous clot* (sink + drift; a contracting clot would expel serum instead), *recirculation behind a stenosis* (vortex) |
+| 3 | `spring-stiffness` | wall – fibrin – platelet – fibrin – platelet – fibrin – wall; stiff/soft contrast as "a stiff strut in a soft clot" ($k_2/k_1=100$: a stiff middle link between soft fibres is what makes $\kappa$ large) |
 | 4 | `galerkin-bar` | a clot plug anchored at the upstream end of a vessel: *uniform* = drag of plasma seeping through the clot, *linear*, *tip* = pressure on the clot face |
 | 5 | `deformation-grid` | a clot sample with fibrin network and red cells: tensile test (uniaxial), rheometer (simple shear), pure shear, a clot tumbling in the flow (rigid rotation) |
 | 6 | `mohr-circle` | the stress element is cut from an artery wall or from a clot; extra presets *Artery wall* ($\sigma_\theta=pR/h$, $\sigma_z=pR/2h$) and *Clot under wall shear* |
