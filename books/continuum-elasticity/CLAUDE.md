@@ -1,6 +1,6 @@
 # Project notes for Claude Code
 
-This folder is a **Quarto book** of interactive study notes: a website with embedded simulations, plus a PDF version, published to GitHub Pages by `.github/workflows/publish.yml` on every push to `main`.
+This folder is one **book** (Quarto book project) inside the owner's home-page repository `tuanvnmebu/tuanvnmebu.github.io`. It produces a website with embedded simulations plus a PDF. It has no repository or workflow of its own: it is published together with the home page and the other books by the workflow at the repository root (`tools/build_all.sh`), at `https://tuanvnmebu.github.io/continuum-elasticity/`. See the root `CLAUDE.md`.
 
 The owner reads Vietnamese and prefers explanations in Vietnamese, with technical terms kept in English. **The book content is in English.**
 
@@ -15,14 +15,14 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 - Make only the changes asked for. For anything larger than a small edit, propose a plan first and wait for approval.
 - Work chapter by chapter. After each chapter: build the simulation, take its screenshot, run `quarto render --to html`, and show the owner before going on.
-- Commit and push after each finished task, without asking. Keep commit messages short, in English.
-- Still ask first before: deleting files or repositories, archiving a repository or changing GitHub settings; adding files that `.gitignore` excludes; rewriting git history (force push).
+- Commit and push after each finished task, without asking.
+- Still ask first before: deleting or archiving a repository, or changing GitHub settings; adding files that `.gitignore` excludes; rewriting git history (force push).
 - Only one Claude Code session works in this repository at a time.
 - Never overwrite the owner's own edits without showing them first.
 
 ## Layout
 
-- `_quarto.yml`: title, author, footer, chapter order in parts, PDF fonts and sizes. Only `repo-url` is still to be set (after the repo exists).
+- `_quarto.yml`: title, author, footer, chapter order in parts, PDF fonts and sizes. The `repo-url` lines are commented out; uncomment them for "Edit this page" links.
 - `index.qmd`: the Overview (chapter 0) with the clickable map, the four ingredients, notation and source.
 - `01-…qmd` to `14-…qmd`: chapters (stubs until written).
 - `_example-chapter.qmd`: example chapter showing every building block. Use it as the pattern. Not part of the book.
@@ -94,11 +94,8 @@ python tools/screenshots.py    # refresh PNGs (needs: pip install playwright && 
 python tools/screenshots.py mohr-circle   # one simulation only
 ```
 
-## Publishing to GitHub Pages
+## Publishing
 
-1. `gh auth login` (the owner completes this in the browser).
-2. `git init && git add . && git commit -m "Frame of the notes"` (check `git status` first: `_source/` must not appear).
-3. `gh repo create REPO-NAME --public --source=. --push`
-4. `gh api -X POST repos/{owner}/REPO-NAME/pages -f build_type=workflow`
-5. `gh workflow run publish.yml` and `gh run watch`.
-6. Site: `https://{owner}.github.io/REPO-NAME/`. Then set `repo-url` in `_quarto.yml` and the repo homepage: `gh repo edit --homepage <site-url>`.
+- Nothing to set up: every push to `main` of `tuanvnmebu/tuanvnmebu.github.io` runs the root workflow, which builds the home page and every book with `tools/build_all.sh` and deploys them (about 2 minutes). Check the live site after deploy.
+- To check the whole site locally, from the repository root: `bash tools/build_all.sh --html`, then open `_site/index.html`.
+- `_source/` is ignored by this folder's `.gitignore` and must never be committed.

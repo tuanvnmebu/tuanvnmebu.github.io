@@ -1,8 +1,16 @@
 # Project notes for Claude Code
 
-This folder is a **Quarto book** ("Viscoelasticity"): a website with interactive simulations, plus a PDF version. It is published to GitHub Pages by `.github/workflows/publish.yml` on every push to `main`.
+This folder is one **book** ("Viscoelasticity", a Quarto book project) inside the owner's home-page repository `tuanvnmebu/tuanvnmebu.github.io`. It produces a website with interactive simulations plus a PDF. It has no repository or workflow of its own: it is published together with the home page and the other books by the workflow at the repository root (`tools/build_all.sh`), at `https://tuanvnmebu.github.io/viscoelasticity/`. See the root `CLAUDE.md`.
 
 The owner reads Vietnamese and prefers explanations in Vietnamese, with technical terms kept in English. **All content in the book itself must be in English.**
+
+## Working rules
+
+- Make only the changes asked for. For anything larger than a small edit, propose a plan first and wait for approval.
+- Commit and push after each finished task, without asking.
+- Still ask first before: deleting or archiving a repository, or changing GitHub settings; adding files that `.gitignore` excludes; rewriting git history (force push).
+- Only one Claude Code session works in this repository at a time.
+- Never overwrite the owner's own edits without showing them first.
 
 ## Layout
 
@@ -36,12 +44,10 @@ python tools/screenshots.py   # refresh PNG fallbacks (needs: pip install playwr
 
 ## Current state and focus
 
-- Published: repo `tuanvnmebu/viscoelasticity`, site https://tuanvnmebu.github.io/viscoelasticity/. Every push to `main` redeploys (about 2 minutes).
+- Published from `books/viscoelasticity/` of the repo `tuanvnmebu/tuanvnmebu.github.io`, site https://tuanvnmebu.github.io/viscoelasticity/. Every push to `main` rebuilds and redeploys the whole site (about 2 minutes); check the live site after deploy. The old repo `tuanvnmebu/viscoelasticity` is archived and its Pages are turned off.
 - The owner's research focus is **blood clots** (and blood flow). Chapters 1–2 use blood-clot examples in text and simulations (`sims/stress-strain.html`, `sims/elastic-viscous-lab.html`); later chapters still follow Roylance's polymer examples. Clot moduli in the simulations are illustrative, not from a specific paper.
 - The old molecular chapter (`02-molecular.qmd`) was removed and condensed into the section `#sec-origin` at the end of chapter 2; its figure is `figures/three-regimes.svg` (PNG made by `tools/screenshots.py`).
 - Simulation frames get a `?v=<build time>` tag (in `_extensions/sim/sim.lua`) so browsers always load the latest version.
-- Workflow: commit and push after each finished task, without asking, with a short commit message in English; verify the live site after deploy. Still ask first before: deleting files or repositories, archiving a repository or changing GitHub settings; adding files that `.gitignore` excludes; rewriting git history (force push). Only one Claude Code session works in this repository at a time.
-
 ## Local setup on the owner's machine (WSL, no sudo)
 
 - Quarto: installed in `~/opt/quarto`, linked as `~/.local/bin/quarto`.
