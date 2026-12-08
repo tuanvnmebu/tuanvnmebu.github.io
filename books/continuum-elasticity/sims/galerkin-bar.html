@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galerkin's method for a clot anchored in a vessel</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>.ctl { grid-template-columns: 12.5em minmax(0, 1fr) 3em; } .fig { min-height: 250px; }</style>
+</head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="lU" class="on">Uniform drag f₀</button><button id="lL">Drag growing along it, f₀x/L</button><button id="lT">Pull on the free end only</button></div>
+<div class="ctl"><label for="ne">Number of elements n</label><input type="range" id="ne" min="1" max="16" step="1" value="3"><b id="vn"></b></div>
+<svg id="mech" viewBox="0 0 760 196" width="100%" role="img" aria-label="A clot anchored at the upstream end of a vessel, divided into finite elements"></svg>
+<!-- 2. Live readouts -->
+<div class="reads">
+  <div>Π exact<b id="rPe"></b></div><div>Π finite elements<b id="rPh"></b></div><div>Π<sub>h</sub> − Π (≥ 0)<b id="rdP"></b></div>
+  <div>tip displacement error<b id="rTip"></b></div><div>largest force error<b id="rN"></b></div>
+</div>
+<!-- 3. Charts -->
+<div class="leg" id="lg"></div>
+<div class="two">
+  <div class="fig"><svg id="fu" role="img" aria-label="Displacement along the clot, exact and finite element"></svg></div>
+  <div class="fig"><svg id="fn" role="img" aria-label="Axial force along the clot, exact and finite element"></svg></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Dimensionless: EA = 1, L = 1, f₀ = 1 (or end pull P = 1). Displacements in units of f₀L²/EA, forces in units of f₀L.</p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 4. Physics.  −(EA u′)′ = f on (0, L),  u(0) = 0,  EA u′(L) = P.   EA = L = 1.
+   Exact:  uniform f0:   N = f0 (L − x),            u = f0 (L x − x²/2)
+           linear f0x/L: N = f0 (L² − x²)/(2L),     u = f0 (L² x − x³/3)/(2L)
+           end pull P:   N = P,                     u = P x
+   Galerkin with n linear elements: K_e = EA/h [[1, −1], [−1, 1]], consistent load f_e = ∫ f N_a dx (exact for these loads).
+   Π = ½∫EA u′² dx − ∫ f u dx − P u(L);  at the solution Π = −½ (work of the loads). */
+bioDefs();
+const el = id => document.getElementById(id);
+let LD = 'lU';
+const CASE = {
+  lU: { f: x => 1, P: 0, N: x => 1 - x, u: x => x - x * x / 2, Pi: -1 / 6, t: 'uniform drag' },
+  lL: { f: x => x, P: 0, N: x => (1 - x * x) / 2, u: x => (x - x * x * x / 3) / 2, Pi: -1 / 15, t: 'linear drag' },
+  lT: { f: x => 0, P: 1, N: x => 1, u: x => x, Pi: -1 / 2, t: 'end pull' } };
+function solve() {
+  const C = CASE[LD], n = +el('ne').value, h = 1 / n, K = Array.from({ length: n + 1 }, () => new Float64Array(n + 1)), F = new Float64Array(n + 1);
+  for (let e = 0; e < n; e++) { const a = e * h, b = a + h, fa = C.f(a), fb = C.f(b);
+    K[e][e] += 1 / h; K[e][e + 1] -= 1 / h; K[e + 1][e] -= 1 / h; K[e + 1][e + 1] += 1 / h;
+    F[e] += h / 6 * (2 * fa + fb); F[e + 1] += h / 6 * (fa + 2 * fb); }          // exact for f linear in x
+  F[n] += C.P;
+  // essential condition u0 = 0: solve the reduced tridiagonal system (Thomas algorithm)
+  const m = n, a = [], b = [], c = [], d = [];
+  for (let i = 1; i <= n; i++) { a.push(K[i][i - 1]); b.push(K[i][i]); c.push(i < n ? K[i][i + 1] : 0); d.push(F[i]); }
+  for (let i = 1; i < m; i++) { const w = a[i] / b[i - 1]; b[i] -= w * c[i - 1]; d[i] -= w * d[i - 1]; }
+  const u = new Float64Array(n + 1); u[n] = d[m - 1] / b[m - 1]; for (let i = m - 2; i >= 0; i--) u[i + 1] = (d[i] - c[i] * u[i + 2]) / b[i];
+  let Pih = 0; for (let i = 0; i <= n; i++) Pih -= .5 * F[i] * u[i];                // Π_h = ½uᵀKu − fᵀu = −½ fᵀu at the solution
+  const Nh = []; for (let e = 0; e < n; e++) Nh.push((u[e + 1] - u[e]) / h);
+  let Nerr = 0; for (let e = 0; e < n; e++) for (let k = 0; k <= 20; k++) { const x = (e + k / 20) * h; Nerr = Math.max(Nerr, Math.abs(C.N(x) - Nh[e])); }
+  return { C, n, h, u, Nh, Pih, Nerr, F };
+}
+
+/* 5. Drawing: a vessel with a clot anchored at its upstream end (left), split into n elements */
+const RBC0 = []; { const R = bioRng(21); for (let i = 0; i < 16; i++) RBC0.push([R(), R() < .5 ? 0 : 1, R(), 360 * R()]); }
+let tAnim = 0, S = null;
+function mech() {
+  if (!S) return;
+  const Wd = Math.max(360, Math.min(760, el('mech').clientWidth || 760)), q = Wd / 760; el('mech').setAttribute('viewBox', `0 0 ${Wd} 196`);
+  const x0 = Math.max(48, 70 * q), Lp = 470 * q, yT = 50, yB = 150, yc = 100, hc = 46, sc = 110 * q;     // sc: px per unit displacement (exaggerated)
+  let s = bioVessel(10, Wd - 10, yT, yB, 12);
+  // red cells flowing past the clot, in the gaps above and below it
+  RBC0.forEach(([u, side, v, rot], i) => { const x = 10 + ((u * (Wd - 20) + tAnim * (55 + 15 * (i % 3))) % (Wd - 20)), y = side ? yB - 6 - 10 * v : yT + 6 + 10 * v; s += bioRBC(x, y, 4.6, rot + tAnim * 40, .85); });
+  // anchor: activated platelets stuck at the injury site on the upstream end
+  s += `<rect x="${x0 - 22}" y="${yc - hc / 2 - 8}" width="22" height="${hc + 16}" rx="4" fill="#e9c46a" opacity=".35"/>`;
+  for (let k = 0; k < 4; k++) s += bioPlatelet(x0 - 11, yc - hc / 2 + 4 + k * (hc - 8) / 3, 6, true, 20 * k);
+  s += bioText(x0 - 11, 22, 'anchor', 'tl', 'text-anchor="middle"');
+  // deformed clot: each point X moves to X + u_h(X) (exaggerated); u_h is linear between nodes
+  const uh = X => { const e = Math.min(S.n - 1, Math.floor(X / S.h)), t = (X - e * S.h) / S.h; return S.u[e] * (1 - t) + S.u[e + 1] * t; };
+  const map = (X, Y) => { const xr = (X - x0) / Lp; return [x0 + Lp * xr + sc * uh(Math.max(0, Math.min(1, xr))), Y]; };
+  const pts = []; for (let i = 0; i <= 60; i++) { const X = x0 + Lp * i / 60; pts.push(map(X, yc - hc / 2 + 2.5 * Math.sin(i * 1.7))); }
+  for (let i = 60; i >= 0; i--) { const X = x0 + Lp * i / 60; pts.push(map(X, yc + hc / 2 + 2.5 * Math.sin(i * 2.3 + 1))); }
+  const net = bioNetwork(x0, yc - hc / 2, Lp, hc, 16, Math.round(7 + 0 * q)), cells = []; { const R = bioRng(5); for (let i = 0; i < 22; i++) cells.push([x0 + Lp * R(), yc - hc / 2 + 6 + (hc - 12) * R()]); }
+  s += bioClot(pts, net, map, cells, { r: 4.2, fw: 1 });
+  // element boundaries and nodes
+  for (let i = 0; i <= S.n; i++) { const [x] = map(x0 + Lp * i * S.h, 0); s += `<line x1="${x.toFixed(1)}" y1="${yc - hc / 2 - 4}" x2="${x.toFixed(1)}" y2="${yc + hc / 2 + 4}" stroke="#fff" stroke-width="1.6" stroke-dasharray="3 3"/><circle cx="${x.toFixed(1)}" cy="${yc}" r="4.2" fill="#fff" stroke="${BIO.clotDark}" stroke-width="1.6"/>`; }
+  // loads: plasma seeping through (blue) for distributed drag, orange arrow for the end pull
+  if (S.C.P === 0) for (let k = 0; k < 7; k++) { const X = x0 + Lp * (k + .5) / 7, w = S.C.f((k + .5) / 7), [x] = map(X, 0), L = 14 + 26 * w; if (w > .02) s += bioArrow(x - L / 2, yc - 12 + (k % 2) * 24, x + L / 2, yc - 12 + (k % 2) * 24, 'V', 2.4); }
+  else { const [x] = map(x0 + Lp, 0); s += bioArrow(x + 4, yc, x + 60 * q + 10, yc, 'F', 3.4) + bioText(x + 66 * q + 14, yc + 5, 'P', 'tl', `fill="${BIO.force}"`); }
+  s += bioText(Wd / 2, yB + 36, Wd < 600 ? `n = ${S.n} element${S.n > 1 ? 's' : ''}, displacement exaggerated` : `clot divided into n = ${S.n} linear element${S.n > 1 ? 's' : ''} (displacement exaggerated)`, 'tk', 'text-anchor="middle"');
+  s += bioArrow(Wd - 120, 18, Wd - 60, 18, 'V', 2.2) + bioText(Wd - 128, 23, 'blood flow', 'tl', `text-anchor="end" fill="${BIO.flow}"`);
+  el('mech').innerHTML = s;
+}
+
+/* 6. Charts */
+legend('lg', [{ c: C1, w: 3, t: 'exact' }, { c: C2, w: 2.5, t: 'finite elements (Galerkin)' }, { c: C2, dot: true, t: 'nodes' }]);
+const xs = lin(0, 1, 120);
+const drawU = plot('fu', () => { const C = S.C, umax = C.u(1) * 1.12;
+  return { x: { min: 0, max: 1 }, y: { min: 0, max: umax }, xl: 'position x / L', yl: 'displacement u',
+    series: [{ d: xs.map(x => [x, C.u(x)]), c: C1, w: 3.2 }, { d: Array.from(S.u, (v, i) => [i * S.h, v]), c: C2, w: 2.4 }],
+    pts: [{ d: Array.from(S.u, (v, i) => [i * S.h, v]), c: C2 }] }; });
+const drawN = plot('fn', () => { const C = S.C, d = [];
+  S.Nh.forEach((v, e) => { d.push([e * S.h, v], [(e + 1) * S.h, v]); });
+  return { x: { min: 0, max: 1 }, y: { min: 0, max: 1.15 }, xl: 'position x / L', yl: 'axial force N = EA u′',
+    series: [{ d: xs.map(x => [x, C.N(x)]), c: C1, w: 3.2 }, { d, c: C2, w: 2.6 }] }; });
+
+/* 7. Readouts and wiring */
+function up() {
+  S = solve(); el('vn').textContent = S.n;
+  const tipErr = (S.u[S.n] - S.C.u(1)) / S.C.u(1);
+  el('rPe').textContent = S.C.Pi.toFixed(5); el('rPh').textContent = S.Pih.toFixed(5); el('rdP').textContent = (S.Pih - S.C.Pi).toExponential(2);
+  el('rTip').textContent = (Math.abs(tipErr) < 1e-12 ? 0 : 100 * tipErr).toFixed(2) + ' %'; el('rN').textContent = S.Nerr.toFixed(3);
+  el('nt').innerHTML = S.C.P ? 'With only an end pull the exact displacement is linear, so a single element already reproduces it: Π<sub>h</sub> = Π and the force is exact.'
+    : `The nodal displacements are exact (a property of 1D bars with linear elements), but between the nodes u is linear and the force N is constant in each element: its error is largest at the element ends and falls as 1/n. Π<sub>h</sub> is always above Π and approaches it from above${LD === 'lU' ? `, here by exactly 1/(24n²) = ${(1 / (24 * S.n * S.n)).toExponential(2)}` : ''}: the finite element model is too stiff.`;
+  drawU(); drawN(); mech();
+}
+el('ne').addEventListener('input', up);
+Object.keys(CASE).forEach(k => el(k).onclick = () => { LD = k; Object.keys(CASE).forEach(q => el(q).classList.toggle('on', q === k)); up(); });
+up();
+let last = performance.now();
+function tick(now) { tAnim += Math.min(.05, (now - last) / 1000); last = now; mech(); requestAnimationFrame(tick); }
+requestAnimationFrame(tick);
+}
+</script></body></html>
