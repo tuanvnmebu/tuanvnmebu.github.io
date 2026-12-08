@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laplace's law: vessel, aneurysm and patch</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 11.5em minmax(0, 1fr) 6.5em; }
+  .mode { margin-bottom: 10px; }
+  .mode button { font-size: 15px; }
+  #cbar { font-size: 14px; color: var(--mut); display: flex; align-items: center; gap: 8px; margin: 2px 0 4px; flex-wrap: wrap; }
+  #cbar .bar { width: 220px; height: 14px; border-radius: 4px; border: 1px solid #b9a0a0; background: linear-gradient(90deg, #f6d5d5, #e0575b 55%, #5c0a14); }
+  .warn { color: #b02020; font-weight: 600; }
+</style></head>
+<body>
+<div class="row mode"><button id="mA" class="on">Vessel and aneurysm (membrane)</button><button id="mB">Circular patch (plate)</button></div>
+
+<!-- ===== Mode A: vessel and aneurysm ===== -->
+<div id="A">
+  <div class="row"><button id="vC" class="on">Carotid: R = 3 mm, h = 0.6 mm</button><button id="vA">Abdominal aorta: R = 10 mm, h = 1.5 mm</button></div>
+  <div class="row"><button id="sS" class="on">Saccular (sphere)</button><button id="sF">Fusiform (wider tube)</button><button id="thin" class="on">Wall thins as it bulges: on</button></div>
+  <div class="ctl"><label for="p">Blood pressure p</label><input type="range" id="p" min="80" max="200" step="1" value="120"><b id="pv"></b></div>
+  <div class="ctl"><label for="k">Bulge size R<sub>a</sub>/R</label><input type="range" id="k" min="1" max="3" step="0.01" value="2"><b id="kv"></b></div>
+  <svg id="sceneA" viewBox="0 0 760 262" width="100%" role="img" aria-label="Longitudinal section of an artery with an aneurysm; the wall is coloured by its stress"></svg>
+  <div id="cbar">wall stress: <span>30 kPa</span><span class="bar"></span><span>1 MPa</span> (log scale)</div>
+  <div class="reads">
+    <div>vessel hoop σ<sub>θ</sub> = pR/h<b id="a1"></b></div>
+    <div>vessel axial σ<sub>z</sub> = pR/2h<b id="a2"></b></div>
+    <div>wall stress in the bulge<b id="a3"></b></div>
+    <div>bulge / vessel hoop<b id="a4"></b></div>
+  </div>
+  <div class="leg" id="lgA"></div>
+  <div class="fig" style="min-height:240px"><svg id="fA" role="img" aria-label="Wall stress against bulge size"></svg></div>
+  <p class="note" id="nA"></p>
+</div>
+
+<!-- ===== Mode B: circular patch (plate) ===== -->
+<div id="B" style="display:none">
+  <div class="row"><button id="bT" class="on">Tissue patch: E = 10 MPa, h = 0.4 mm</button><button id="bM">Metal disc: E = 110 GPa, h = 0.4 mm</button><button id="eC" class="on">Edge clamped</button><button id="eS">Edge simply supported</button></div>
+  <div class="ctl"><label for="pb">Blood pressure p</label><input type="range" id="pb" min="0" max="200" step="1" value="120"><b id="pbv"></b></div>
+  <div class="ctl"><label for="a">Patch radius a</label><input type="range" id="a" min="1" max="10" step="0.1" value="5"><b id="av"></b></div>
+  <div class="ctl"><label for="h">Thickness h</label><input type="range" id="h" min="0.1" max="2" step="0.01" value="0.4"><b id="hv"></b></div>
+  <div class="ctl"><label for="E">Young's modulus E</label><input type="range" id="E" min="-1" max="5.2" step="0.01" value="1"><b id="Ev"></b></div>
+  <svg id="sceneB" viewBox="0 0 760 180" width="100%" role="img" aria-label="A circular patch over an opening in a vessel wall, bulged by the blood pressure"></svg>
+  <div class="reads">
+    <div>flexural rigidity D<b id="b1"></b></div>
+    <div>w<sub>max</sub>, clamped<b id="b2"></b></div>
+    <div>w<sub>max</sub>, simply supported<b id="b3"></b></div>
+    <div>w<sub>max</sub> / h<b id="b4"></b></div>
+    <div>max bending stress<b id="b5"></b></div>
+  </div>
+  <div class="leg" id="lgB"></div>
+  <div class="fig" style="min-height:240px"><svg id="fB" role="img" aria-label="Deflection of the patch across its diameter"></svg></div>
+  <p class="note" id="nB"></p>
+</div>
+<p class="note">Illustrative values. Thin-wall (membrane) formulas: they hold when the wall is thin compared with the radius.</p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+bioDefs();
+const el = id => document.getElementById(id), MMHG = 133.322;
+const fk = v => v >= 1000 ? (v / 1000).toFixed(2) + ' MPa' : v.toFixed(v < 10 ? 1 : 0) + ' kPa';
+
+/* ===================== Mode A: Laplace's law in a vessel and an aneurysm =====================
+   Thin-walled cylinder: hoop  sigma_theta = p R / h,  axial sigma_z = p R / (2 h).
+   Saccular aneurysm (sphere of radius Ra):  sigma = p Ra / (2 ha).
+   Fusiform aneurysm (wider tube of radius Ra): sigma_theta = p Ra / ha.
+   Wall thinning:  ha = h R / Ra  (the same wall material spread over a larger radius). */
+const VES = { vC: { R: 3, h: 0.6 }, vA: { R: 10, h: 1.5 } };
+const A = { v: 'vC', shape: 'S', thin: true, t: 0, raf: null };
+function stressA(k, thin, shape) { const { R, h } = VES[A.v], p = +el('p').value * MMHG / 1000, ha = thin ? h / k : h, Ra = k * R;   // kPa
+  return { cyl: p * R / h, ax: p * R / (2 * h), bulge: shape === 'S' ? p * Ra / (2 * ha) : p * Ra / ha, ha }; }
+const colS = s => { const t = Math.max(0, Math.min(1, (Math.log10(Math.max(s, 1)) - Math.log10(30)) / Math.log10(1000 / 30))); return t < .55 ? mix('#f6d5d5', '#e0575b', t / .55) : mix('#e0575b', '#5c0a14', (t - .55) / .45); };
+const Y0 = 200, RP = 28, X0 = 14, X1 = 746, XC = 400;
+function sceneA() {
+  const { R, h } = VES[A.v], k = +el('k').value, S = stressA(k, A.thin, A.shape), hp = 1.8 * RP * h / R, hap = 1.8 * RP * S.ha / R, Ra = RP * k;
+  const cC = colS(S.cyl), cB = colS(S.bulge);
+  let s = `<rect x="0" y="0" width="760" height="262" fill="#fff"/>`;
+  if (A.shape === 'S') {
+    const cy = Y0 - RP - 0.78 * Ra, neck = Math.min(0.9 * RP, Ra * .9);
+    s += `<defs><clipPath id="abv"><rect x="0" y="0" width="760" height="${Y0 - RP}"/></clipPath><clipPath id="sac"><circle cx="${XC}" cy="${cy}" r="${Ra}"/></clipPath></defs>`;
+    // vessel lumen and walls
+    s += `<rect x="${X0}" y="${Y0 - RP}" width="${X1 - X0}" height="${2 * RP}" fill="url(#plasmag)"/>`;
+    s += `<rect x="${X0}" y="${Y0 - RP - hp}" width="${X1 - X0}" height="${hp}" fill="${cC}"/><rect x="${X0}" y="${Y0 + RP}" width="${X1 - X0}" height="${hp}" fill="${cC}"/>`;
+    // the sac: wall annulus (above the vessel only), lumen, clot lining, neck
+    s += `<g clip-path="url(#abv)" filter="url(#sh)"><circle cx="${XC}" cy="${cy}" r="${Ra + hap / 2}" fill="none" stroke="${cB}" stroke-width="${hap}"/></g>`;
+    s += `<g clip-path="url(#abv)"><circle cx="${XC}" cy="${cy}" r="${Ra}" fill="url(#plasmag)"/></g>`;
+    if (k > 1.3) { const th = Math.min(.45, (k - 1.3) * .4) * Ra, circ = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+      s += `<g clip-path="url(#sac)"><path fill-rule="evenodd" d="${circ(XC, cy, Ra)}${circ(XC, cy + th, Ra)}" fill="url(#clotg)"/>`;
+      for (let i = 0; i < 9; i++) { const a = Math.PI * (1.2 + .6 * i / 8), r1 = Ra - .8 * th * Math.sin(a - Math.PI) ** 1, r2 = Ra - 1; s += bioFibre(XC + r1 * Math.cos(a - .05), cy + r1 * Math.sin(a - .05), XC + r2 * Math.cos(a + .07), cy + r2 * Math.sin(a + .07), 1.1); }
+      s += '</g>'; const lx = XC - Ra * .55, ly = cy - Ra * .8 + th * .3;
+      s += `<line x1="${lx}" y1="${ly}" x2="${XC - Ra - 16}" y2="${cy - Ra * .55}" stroke="${BIO.ink}" stroke-width="1.2"/>` + bioText(XC - Ra - 20, cy - Ra * .55 + 5, 'clot lining the sac', 'tl', 'text-anchor="end"'); }
+    s += `<rect x="${XC - neck}" y="${Y0 - RP - hp - 1}" width="${2 * neck}" height="${hp + 2}" fill="url(#plasmag)"/>`;
+    // recirculating cells in the sac
+    for (let i = 0; i < 6; i++) { const a = A.t * .7 + i * 1.047, r = .45 * Ra; s += bioRBC(XC + r * Math.cos(a), cy + .35 * Ra + r * .55 * Math.sin(a), 4.5, i * 40, .9); }
+    s += bioText(XC + Ra + 14, cy - Ra * .3, `sac R_a = ${(k * R).toFixed(1)} mm`, 'tl') + bioText(XC + Ra + 14, cy - Ra * .3 + 20, `wall h_a = ${S.ha.toFixed(2)} mm`, 'tk');
+  } else {
+    // fusiform: the radius swells smoothly over a length; wall coloured by the local hoop stress
+    const Lb = 190, prof = x => { const u = (x - XC) / Lb; return Math.abs(u) < 1 ? RP + (Ra - RP) * .5 * (1 + Math.cos(Math.PI * u)) : RP; };
+    const N = 120, xs = lin(X0, X1, N);
+    let top = '', bot = '';
+    xs.forEach((x, i) => { top += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + (Y0 - prof(x)).toFixed(1); });
+    for (let i = N; i >= 0; i--) bot += 'L' + xs[i].toFixed(1) + ' ' + (Y0 + prof(xs[i])).toFixed(1);
+    s += `<path d="${top}${bot}Z" fill="url(#plasmag)"/>`;
+    if (k > 1.2) { const fr = Math.min(.6, (k - 1.2) * .5), f = x => RP + (prof(x) - RP) * (1 - fr); let cT = '', cBt = '';
+      xs.forEach((x, i) => { cT += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + (Y0 - prof(x)).toFixed(1); });
+      for (let i = N; i >= 0; i--) cT += 'L' + xs[i].toFixed(1) + ' ' + (Y0 - f(xs[i])).toFixed(1);
+      xs.forEach((x, i) => { cBt += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + (Y0 + prof(x)).toFixed(1); });
+      for (let i = N; i >= 0; i--) cBt += 'L' + xs[i].toFixed(1) + ' ' + (Y0 + f(xs[i])).toFixed(1);
+      s += `<path d="${cT}Z" fill="url(#clotg)"/><path d="${cBt}Z" fill="url(#clotg)"/>`;
+      const lx = XC - 70, ly = Y0 - (prof(lx) + f(lx)) / 2;
+      s += `<line x1="${lx}" y1="${ly}" x2="${XC - 150}" y2="${Y0 - Ra - 24}" stroke="${BIO.ink}" stroke-width="1.2"/>` + bioText(XC - 154, Y0 - Ra - 26, 'clot lining the bulge', 'tl', 'text-anchor="end"'); }
+    for (let i = 0; i < N; i++) { const x = (xs[i] + xs[i + 1]) / 2, r = prof(x), loc = r / RP, hh = (A.thin ? h / loc : h), sg = +el('p').value * MMHG / 1000 * (R * loc) / hh, w = 1.8 * RP * hh / R, c = colS(sg);
+      s += `<rect x="${xs[i].toFixed(1)}" y="${(Y0 - r - w).toFixed(1)}" width="${(xs[i + 1] - xs[i] + .6).toFixed(1)}" height="${w.toFixed(1)}" fill="${c}"/><rect x="${xs[i].toFixed(1)}" y="${(Y0 + r).toFixed(1)}" width="${(xs[i + 1] - xs[i] + .6).toFixed(1)}" height="${w.toFixed(1)}" fill="${c}"/>`; }
+    s += bioText(XC, Y0 - Ra - hap - 10, `R_a = ${(k * R).toFixed(1)} mm,  h_a = ${S.ha.toFixed(2)} mm`, 'tl', 'text-anchor="middle"');
+  }
+  // red cells streaming through the straight vessel
+  s += bioCells(X0, Y0 - RP + 2, X1 - X0, 2 * RP - 4, 22, 5, A.t * 60, 4.6);
+  s += bioArrow(X0 + 10, Y0 - RP - hp - 14, X0 + 70, Y0 - RP - hp - 14, 'V', 2.6) + bioText(X0 + 78, Y0 - RP - hp - 9, 'blood flow', 'tl', `fill="${BIO.flow}"`);
+  s += bioText(X1 - 6, Y0 + RP + hp + 22, `vessel R = ${R} mm, h = ${h} mm`, 'tk', 'text-anchor="end"');
+  el('sceneA').innerHTML = s;
+}
+legend('lgA', [{ c: C2, t: 'bulge, wall thins' }, { c: C3, dash: '6 4', t: 'bulge, same wall' }, { c: C1, dash: '2 4', w: 3, t: 'vessel hoop pR/h' }]);
+const drawA = plot('fA', () => { const ks = lin(1, 3, 80), k = +el('k').value, a = ks.map(x => [x, stressA(x, true, A.shape).bulge]), b = ks.map(x => [x, stressA(x, false, A.shape).bulge]), cyl = stressA(1, true, A.shape).cyl;
+  const cur = stressA(k, A.thin, A.shape).bulge, ym = Math.max(...a.map(q => q[1])) * 1.08;
+  return { x: { min: 1, max: 3 }, y: { min: 0, max: ym }, xl: 'bulge size R_a / R', yl: 'wall stress (kPa)', ml: 62,
+    series: [{ d: b, c: C3, dash: '6 4', w: 2.2 }, { d: [[1, cyl], [3, cyl]], c: C1, dash: '2 4', w: 3 }, { d: a, c: C2, w: 3 }],
+    pts: [{ d: [[k, cur]], c: A.thin ? C2 : C3, r: 6.5 }] }; });
+function upA() {
+  const k = +el('k').value, S = stressA(k, A.thin, A.shape);
+  el('pv').textContent = el('p').value + ' mmHg'; el('kv').textContent = k.toFixed(2);
+  el('a1').textContent = fk(S.cyl); el('a2').textContent = fk(S.ax); el('a3').textContent = fk(S.bulge); el('a4').textContent = (S.bulge / S.cyl).toFixed(2) + ' ×';
+  el('thin').textContent = 'Wall thins as it bulges: ' + (A.thin ? 'on' : 'off'); el('thin').classList.toggle('on', A.thin);
+  const sac = A.shape === 'S';
+  el('nA').innerHTML = `<b>Laplace's law.</b> A ${sac ? 'sphere carries pressure with two curvatures, so its wall stress pR<sub>a</sub>/2h<sub>a</sub> is half that of a tube of the same radius' : 'wider tube has hoop stress pR<sub>a</sub>/h<sub>a</sub>: the same law as the vessel, with a larger radius'}. `
+    + `As the bulge grows, the radius rises${A.thin ? ' and the wall thins, so the stress grows like (R<sub>a</sub>/R)²' : ', so the stress grows in proportion'}: here ${(S.bulge / S.cyl).toFixed(1)} times the stress in the healthy vessel. Higher stress stretches the wall further, a vicious circle.`;
+  sceneA(); drawA();
+}
+
+/* ===================== Mode B: circular plate (patch) under uniform pressure =====================
+   D = E h^3 / 12(1 - nu^2).  Clamped:  w = p (a^2 - r^2)^2 / 64D,  sigma_max = 3 p a^2 / 4 h^2 (at the edge).
+   Simply supported: w = p (a^2 - r^2) [ (5+nu)/(1+nu) a^2 - r^2 ] / 64D,  sigma_max = 3(3+nu) p a^2 / 8 h^2 (centre). */
+const B = { mat: 'bT', edge: 'C', nu: .45 };
+const PREB = { bT: { E: 10, h: .4, nu: .45 }, bM: { E: 110000, h: .4, nu: .3 } };
+function solveB() { const p = +el('pb').value * MMHG, a = +el('a').value / 1000, h = +el('h').value / 1000, E = Math.pow(10, +el('E').value) * 1e6, nu = B.nu;
+  const D = E * h ** 3 / (12 * (1 - nu * nu));
+  return { p, a, h, E, nu, D, wC: r => p * (a * a - r * r) ** 2 / (64 * D), wS: r => p * (a * a - r * r) * ((5 + nu) / (1 + nu) * a * a - r * r) / (64 * D),
+    sC: .75 * p * a * a / (h * h), sS: 3 * (3 + nu) * p * a * a / (8 * h * h) }; }
+const fl = m => { const a = Math.abs(m); return a >= 1e-3 ? (m * 1e3).toFixed(a >= 1e-2 ? 1 : 2) + ' mm' : a >= 1e-6 ? (m * 1e6).toFixed(a >= 1e-5 ? 1 : 2) + ' μm' : (m * 1e9).toFixed(1) + ' nm'; };
+const fp = s => s >= 1e6 ? (s / 1e6).toFixed(s >= 1e7 ? 0 : 1) + ' MPa' : (s / 1e3).toFixed(s >= 1e4 ? 0 : 1) + ' kPa';
+function sceneB(S) {
+  const cx = 380, yw = 96, ap = 150, wmax = (B.edge === 'C' ? S.wC(0) : S.wS(0)), sc = 46 / Math.max(wmax, 1e-15), ratio = wmax / S.h, hp = Math.max(3, Math.min(12, 2 + 6 * S.h / .001));
+  const shown = Math.min(46, Math.max(4, 46 * ratio / (ratio + .5)));
+  let s = `<rect width="760" height="180" fill="#fff"/>`;
+  // vessel wall on both sides of the opening, blood below
+  s += `<rect x="20" y="${yw + 14}" width="720" height="56" fill="url(#plasmag)"/>` + bioCells(24, yw + 22, cx - ap - 34, 44, 7, 9, 0, 4.6) + bioCells(cx + ap + 10, yw + 22, 730 - cx - ap - 10, 44, 7, 4, 0, 4.6);
+  s += `<rect x="20" y="${yw - 4}" width="${cx - ap - 20}" height="18" fill="url(#vwallB)" stroke="${BIO.wallDark}"/><rect x="${cx + ap}" y="${yw - 4}" width="${740 - cx - ap}" height="18" fill="url(#vwallB)" stroke="${BIO.wallDark}"/>`;
+  // deflected patch (exaggerated), bulging outwards (up) under the blood pressure
+  const pts = []; for (let i = 0; i <= 60; i++) { const r = -1 + 2 * i / 60, w = (B.edge === 'C' ? S.wC(r * S.a) : S.wS(r * S.a)) / wmax; pts.push([cx + ap * r, yw - shown * w]); }
+  const d = 'M' + pts.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L');
+  s += `<path d="M${cx - ap} ${yw}H${cx + ap}" stroke="#9aa0ab" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  s += `<g filter="url(#sh)"><path d="${d}" stroke="#7b5a3a" stroke-width="${hp + 1.5}" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#d8c3a5" stroke-width="${hp}" fill="none" stroke-linecap="round"/></g>`;
+  // supports
+  if (B.edge === 'C') [cx - ap, cx + ap].forEach((x, i) => { s += `<rect x="${x + (i ? -6 : -20)}" y="${yw - 16}" width="26" height="12" rx="2" fill="url(#steel)" stroke="#3b4149"/>`; });
+  else [cx - ap, cx + ap].forEach(x => { s += `<path d="M${x} ${yw + 2}l-8 12h16z" fill="url(#steel)" stroke="#3b4149"/>`; });
+  for (let i = 1; i < 10; i++) { const x = cx - ap + 2 * ap * i / 10; s += bioArrow(x, yw + 40, x, yw + 10, 'F', 2.2); }
+  s += bioText(cx, yw + 64, 'blood pressure p', 'tl', `text-anchor="middle" fill="${BIO.force}"`);
+  s += bioText(cx, 22, `patch, radius a = ${(S.a * 1000).toFixed(1)} mm (deflection exaggerated)`, 'tl', 'text-anchor="middle"');
+  el('sceneB').innerHTML = s;
+}
+legend('lgB', [{ c: C1, t: 'clamped edge' }, { c: C2, t: 'simply supported edge' }, { c: C3, dash: '4 4', t: 'w = h' }]);
+const drawB = plot('fB', () => { const S = solveB(), rs = lin(-1, 1, 120), u = Math.max(S.wS(0), 1e-15), un = u >= 1e-3 ? 1e3 : u >= 1e-6 ? 1e6 : 1e9, ul = un === 1e3 ? 'mm' : un === 1e6 ? 'μm' : 'nm';
+  return { x: { min: -1, max: 1 }, y: { min: 0, max: 1.1 * u * un }, xl: 'position across the patch, r / a', yl: `deflection w (${ul})`, ml: 62,
+    series: [{ d: rs.map(r => [r, S.wS(r * S.a) * un]), c: C2, w: 3 }, { d: rs.map(r => [r, S.wC(r * S.a) * un]), c: C1, w: 3 }],
+    hl: S.h * un < 1.1 * u * un ? [{ y: S.h * un, t: 'w = h', c: C3 }] : [] }; });
+function upB() {
+  const S = solveB(), wm = B.edge === 'C' ? S.wC(0) : S.wS(0), ratio = wm / S.h;
+  el('pbv').textContent = el('pb').value + ' mmHg'; el('av').textContent = (+el('a').value).toFixed(1) + ' mm'; el('hv').textContent = (+el('h').value).toFixed(2) + ' mm';
+  const E = Math.pow(10, +el('E').value); el('Ev').textContent = E >= 1000 ? (E / 1000).toPrecision(3) + ' GPa' : E.toPrecision(3) + ' MPa';
+  el('b1').textContent = (S.D >= .01 && S.D < 1000 ? S.D.toPrecision(3) : S.D.toExponential(2).replace(/e([+-]?)(\d+)/, (m, sg, d) => '×10' + sup((sg === '-' ? '-' : '') + d))) + ' N·m'; el('b2').textContent = fl(S.wC(0)); el('b3').textContent = fl(S.wS(0)); el('b4').textContent = ratio.toPrecision(2);
+  el('b5').textContent = fp(B.edge === 'C' ? S.sC : S.sS) + (B.edge === 'C' ? ' (edge)' : ' (centre)');
+  el('nB').innerHTML = ratio > .5 ? `<span class="warn">w<sub>max</sub> = ${ratio.toFixed(1)} h: plate theory no longer holds.</span> Once the deflection approaches the thickness, the patch must stretch to bulge, and the stretching (membrane) stiffness takes over: the true deflection is much smaller than this linear plate result. A soft, thin patch behaves as a membrane, like the vessel wall itself.`
+    : `<b>Plate regime</b> (w<sub>max</sub> = ${ratio.toPrecision(2)} h). The patch bends: D ∝ Eh³, so halving the thickness makes it 8 times more flexible. Clamping the edge makes it about ${((5 + B.nu) / (1 + B.nu)).toFixed(1)} times stiffer than a simple support.`;
+  sceneB(S); drawB();
+}
+function setMat(k) { const m = PREB[k]; B.mat = k; B.nu = m.nu; el('h').value = m.h; el('E').value = Math.log10(m.E); ['bT', 'bM'].forEach(q => el(q).classList.toggle('on', q === k)); upB(); }
+
+/* ===================== Wiring ===================== */
+function mode(m) { el('A').style.display = m === 'A' ? '' : 'none'; el('B').style.display = m === 'B' ? '' : 'none'; el('mA').classList.toggle('on', m === 'A'); el('mB').classList.toggle('on', m === 'B');
+  if (m === 'A') upA(); else upB(); }
+el('mA').onclick = () => mode('A'); el('mB').onclick = () => mode('B');
+['vC', 'vA'].forEach(k => el(k).onclick = () => { A.v = k; ['vC', 'vA'].forEach(q => el(q).classList.toggle('on', q === k)); upA(); });
+el('sS').onclick = () => { A.shape = 'S'; el('sS').classList.add('on'); el('sF').classList.remove('on'); upA(); };
+el('sF').onclick = () => { A.shape = 'F'; el('sF').classList.add('on'); el('sS').classList.remove('on'); upA(); };
+el('thin').onclick = () => { A.thin = !A.thin; upA(); };
+['p', 'k'].forEach(i => el(i).addEventListener('input', upA));
+['bT', 'bM'].forEach(k => el(k).onclick = () => setMat(k));
+el('eC').onclick = () => { B.edge = 'C'; el('eC').classList.add('on'); el('eS').classList.remove('on'); upB(); };
+el('eS').onclick = () => { B.edge = 'S'; el('eS').classList.add('on'); el('eC').classList.remove('on'); upB(); };
+['pb', 'a', 'h', 'E'].forEach(i => el(i).addEventListener('input', () => { if (i === 'E' || i === 'h') ['bT', 'bM'].forEach(q => el(q).classList.remove('on')); upB(); }));
+// animation: red cells flow (mode A only)
+let last = performance.now();
+const tick = n => { const dt = Math.min(.05, (n - last) / 1000); last = n; if (el('A').style.display !== 'none') { A.t += dt; sceneA(); } requestAnimationFrame(tick); };
+upA(); setMat('bT'); mode('A'); requestAnimationFrame(tick);
+}
+</script></body></html>
