@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elastic constants at work</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 9.5em minmax(0, 1fr) 6.2em; }
+  .row button { padding: 6px 10px; }
+  .lab { font-size: 14px; color: var(--mut); font-weight: 600; margin-right: 2px; }
+  #dr text { font-size: 16px; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row" id="mats"><span class="lab">Material:</span></div>
+<div class="row" id="loads"><span class="lab">Load:</span><button id="lU" class="on">Uniaxial tension</button><button id="lS">Simple shear</button><button id="lH">Hydrostatic pressure</button></div>
+<div class="ctl"><label for="lE">Young's modulus E</label><input type="range" id="lE" min="3" max="11.6" step="0.01"><b id="vE"></b></div>
+<div class="ctl"><label for="nu">Poisson's ratio ν</label><input type="range" id="nu" min="-0.9" max="0.499" step="0.001"><b id="vN"></b></div>
+<!-- 2. Drawing and chart -->
+<div class="two">
+  <div class="fig" style="min-height:290px"><svg id="dr" viewBox="0 0 360 290" role="img" aria-label="A square face of the material before (dashed) and after loading"></svg></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:255px"><svg id="f" role="img" aria-label="Ratio of bulk to shear modulus against Poisson's ratio"></svg></div></div>
+</div>
+<!-- 3. Live readouts -->
+<div class="reads" id="rd"></div>
+<p class="note" id="nt"></p>
+<p class="note">The load is scaled to the stiffness (stress = E/10, a 10 % axial strain in tension), so every material is drawn at the same scale and only ν changes the shape. A metal would yield long before; read its picture as a magnified small strain. Biological values are illustrative.</p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* ===== 4. Materials (edit to add more) =====  E in Pa.  look: how the face is drawn. */
+bioDefs();
+const MATS = [
+  { k: 'steel', n: 'Steel', E: 200e9, nu: 0.30 }, { k: 'al', n: 'Aluminium', E: 70e9, nu: 0.33 },
+  { k: 'bone', n: 'Cortical bone', E: 18e9, nu: 0.30 }, { k: 'cork', n: 'Cork', E: 20e6, nu: 0.0 },
+  { k: 'fibre', n: 'Fibrin fibre', E: 5e6, nu: 0.3 }, { k: 'rubber', n: 'Rubber', E: 2e6, nu: 0.499 },
+  { k: 'aux', n: 'Auxetic foam', E: 1e6, nu: -0.7 }, { k: 'artery', n: 'Artery wall', E: 0.4e6, nu: 0.49 },
+  { k: 'gel', n: 'Hydrogel', E: 20e3, nu: 0.45 }, { k: 'clot', n: 'Blood clot', E: 10e3, nu: 0.48 } ];
+const el = id => document.getElementById(id);
+const S = { mat: 'clot', load: 'lU', E: 10e3 };
+const fmtPa = v => { const a = Math.abs(v), u = a >= 1e9 ? [1e9, 'GPa'] : a >= 1e6 ? [1e6, 'MPa'] : a >= 1e3 ? [1e3, 'kPa'] : [1, 'Pa'], x = v / u[0];
+  return (Math.abs(x) >= 100 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : x.toFixed(2)) + ' ' + u[1]; };
+function consts(E, nu) { return { G: E / (2 * (1 + nu)), K: E / (3 * (1 - 2 * nu)), lam: E * nu / ((1 + nu) * (1 - 2 * nu)) }; }
+/* Homogeneous strain for each load, with applied stress s0 = E/10 (math axes: x right, y up; z out of the page).
+   Uniaxial: eps_x = s0/E, eps_y = eps_z = -nu s0/E.  Shear: gamma = s0/G.  Pressure p = s0: eps_i = -p/(3K). */
+function strain(E, nu, load) {
+  const s0 = E / 10, c = consts(E, nu);
+  if (load === 'lU') return { F: [[1 + .1, 0], [0, 1 - .1 * nu]], dV: .1 * (1 - 2 * nu), s0 };
+  if (load === 'lS') { const g = s0 / c.G; return { F: [[1, g], [0, 1]], dV: 0, s0, g }; }
+  const e = -s0 / (3 * c.K); return { F: [[1 + e, 0], [0, 1 + e]], dV: 3 * e, s0 };
+}
+
+/* ===== 5. Drawing: the face as a block of material, deformed by an affine SVG transform ===== */
+const DEF = `<defs>
+  <linearGradient id="alg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f6f8"/><stop offset=".5" stop-color="#cfd5dc"/><stop offset="1" stop-color="#9aa3ad"/></linearGradient>
+  <linearGradient id="stg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dfe3e8"/><stop offset=".5" stop-color="#9ba4ae"/><stop offset="1" stop-color="#5c6470"/></linearGradient>
+  <linearGradient id="rbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a5a5a"/><stop offset="1" stop-color="#1f1f1f"/></linearGradient>
+  <linearGradient id="ckg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9b38c"/><stop offset="1" stop-color="#a8774a"/></linearGradient>
+  <linearGradient id="axg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset="1" stop-color="#f0d27a"/></linearGradient>
+  <linearGradient id="gelg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e3f4fc"/><stop offset="1" stop-color="#9fd3ee"/></linearGradient>
+  <linearGradient id="fbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf0de"/><stop offset=".5" stop-color="#f0d9b5"/><stop offset="1" stop-color="#d8b88c"/></linearGradient>
+  <linearGradient id="arg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2c4c4"/><stop offset="1" stop-color="#cf8282"/></linearGradient></defs>`;
+const H = 130;                                       // side of the undeformed square (px), from -65 to 65
+const NETc = bioNetwork(-65, -65, 130, 130, 19, 31), CELLc = [[-38, -30], [10, -42], [35, 8], [-20, 22], [40, 44], [-45, 45], [5, 5]];
+function texture(k) {                                // drawn in the reference square [-65, 65]^2 (SVG y down)
+  const sq = `x="-65" y="-65" width="130" height="130"`;
+  if (k === 'clot') return bioClot([[-65, -65], [65, -65], [65, 65], [-65, 65]], NETc, (x, y) => [x, y], CELLc, { fw: 1.1, r: 5, shadow: false, id: 'cube' });
+  let s = { steel: `<rect ${sq} fill="url(#stg)"/>`, al: `<rect ${sq} fill="url(#alg)"/>`, rubber: `<rect ${sq} fill="url(#rbg)"/>`, cork: `<rect ${sq} fill="url(#ckg)"/>`,
+    aux: `<rect ${sq} fill="url(#axg)"/>`, gel: `<rect ${sq} fill="url(#gelg)" opacity=".9"/>`, fibre: `<rect ${sq} fill="url(#fbg)"/>`, artery: `<rect ${sq} fill="url(#arg)"/>`, bone: `<rect ${sq} fill="url(#bone)"/>` }[k];
+  const R = bioRng(7);
+  if (k === 'steel' || k === 'al') for (let i = 0; i < 7; i++) { const y = -60 + 18 * i + 6 * R(); s += `<line x1="-65" y1="${y}" x2="65" y2="${y - 10}" stroke="#fff" stroke-width="1.2" opacity=".35"/>`; }
+  if (k === 'cork') for (let j = 0; j < 7; j++) for (let i = 0; i < 7; i++) s += `<circle cx="${-56 + 18.7 * i + (j % 2) * 8}" cy="${-56 + 18.7 * j}" r="7.5" fill="none" stroke="#7a5230" stroke-width="1.1" opacity=".7"/>`;
+  if (k === 'aux') for (let j = 0; j < 5; j++) for (let i = 0; i < 5; i++) { const x = -52 + 26 * i, y = -52 + 26 * j;   // re-entrant (bow-tie) cells
+    s += `<path d="M${x - 11} ${y - 10}L${x} ${y - 4}L${x + 11} ${y - 10}L${x + 11} ${y + 10}L${x} ${y + 4}L${x - 11} ${y + 10}Z" fill="none" stroke="#a07a12" stroke-width="1.4"/>`; }
+  if (k === 'gel') for (let i = 0; i < 9; i++) s += `<circle cx="${-55 + 110 * R()}" cy="${-55 + 110 * R()}" r="${2 + 3 * R()}" fill="#fff" opacity=".55"/>`;
+  if (k === 'fibre') for (let i = 0; i < 9; i++) { const y = -58 + 14.5 * i; s += `<path d="M-65 ${y}C-30 ${y - 3} 20 ${y + 3} 65 ${y}" stroke="#b98a5c" stroke-width="1.3" fill="none" opacity=".75"/>`; }
+  if (k === 'artery') for (let i = 0; i < 7; i++) { const y = -54 + 18 * i; let d = `M-65 ${y}`; for (let x = -65; x <= 65; x += 5) d += `L${x} ${(y + 3.2 * Math.sin(x / 7 + i)).toFixed(1)}`; s += `<path d="${d}" stroke="#9b3d3d" stroke-width="1.3" fill="none" opacity=".7"/>`; }
+  if (k === 'bone') [[-32, -30], [30, -28], [-28, 32], [34, 30], [2, 0]].forEach(([x, y]) => { for (let r = 4; r <= 22; r += 6) s += `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#a8936a" stroke-width="1.1" opacity=".75"/>`; s += `<circle cx="${x}" cy="${y}" r="2.6" fill="#8b7650"/>`; });
+  if (k === 'rubber') s += `<rect x="-60" y="-60" width="50" height="120" fill="#fff" opacity=".06"/>`;
+  return s;
+}
+function drawFace(m, st) {
+  const F = st.F, load = S.load, cx = 180, cy = load === 'lS' ? 232 : 150, oy = load === 'lS' ? 65 : 0, Z = 1.25;   // shear: bottom edge fixed; Z = drawing scale
+  const M = [Z * F[0][0], -Z * F[1][0], -Z * F[0][1], Z * F[1][1]];  // SVG (y down) version of F, scaled
+  const tf = `matrix(${M[0]} ${M[1]} ${M[2]} ${M[3]} ${cx - (M[2] * oy)} ${cy - M[3] * oy})`;
+  const P = (x, y) => [cx + M[0] * x + M[2] * (y - oy), cy - oy + oy + M[1] * x + M[3] * (y - oy)];   // deformed position of a reference point (y down, about the pivot)
+  let s = DEF + `<rect x="${cx - 65 * Z}" y="${cy - (oy + 65) * Z}" width="${130 * Z}" height="${130 * Z}" fill="none" stroke="#6b7080" stroke-width="1.6" stroke-dasharray="6 5"/>`;
+  s += `<g filter="url(#sh)"><g transform="${tf}"><clipPath id="clipf"><rect x="-65" y="-65" width="130" height="130"/></clipPath><g clip-path="url(#clipf)">${texture(m.k)}</g><rect x="-65" y="-65" width="130" height="130" fill="none" stroke="${BIO.ink}" stroke-width="2" vector-effect="non-scaling-stroke"/></g></g>`;
+  // load arrows on the deformed faces
+  const L = 36;
+  if (load === 'lU') { const a = P(-65, 0), b = P(65, 0); s += bioArrow(a[0] - 6, a[1], a[0] - 6 - L, a[1], 'F', 3.2) + bioArrow(b[0] + 6, b[1], b[0] + 6 + L, b[1], 'F', 3.2); }
+  else if (load === 'lS') { const t = P(0, -65), b = P(0, 65); s += bioArrow(t[0] - L / 2, t[1] - 10, t[0] + L / 2, t[1] - 10, 'F', 3.2) + bioArrow(b[0] + L / 2, b[1] + 10, b[0] - L / 2, b[1] + 10, 'F', 3.2);
+    const r = P(65, 0), l = P(-65, 0); s += bioArrow(r[0] + 10, r[1] + L / 2, r[0] + 10, r[1] - L / 2, 'F', 3.2) + bioArrow(l[0] - 10, l[1] - L / 2, l[0] - 10, l[1] + L / 2, 'F', 3.2); }
+  else [[0, -65, 0, -1], [0, 65, 0, 1], [-65, 0, -1, 0], [65, 0, 1, 0]].forEach(([x, y, ux, uy]) => { const p = P(x, y); s += bioArrow(p[0] + ux * (8 + L), p[1] + uy * (8 + L), p[0] + ux * 8, p[1] + uy * 8, 'F', 3.2); });
+  s += bioText(8, 22, m.n, 'tl') + bioText(352, 22, load === 'lU' ? 'stress σ = E/10' : load === 'lS' ? 'shear stress τ = E/10' : 'pressure p = E/10', 'tk', 'text-anchor="end"');
+  s += bioText(352, 282, 'dashed: before', 'tk', 'text-anchor="end"');
+  el('dr').innerHTML = s;
+}
+
+/* ===== 6. Chart: K/G against nu ===== */
+const KG = nu => 2 * (1 + nu) / (3 * (1 - 2 * nu));
+legend('lg', [{ c: C1, t: 'K/G = 2(1 + ν) / 3(1 − 2ν)' }, { c: C2, dot: true, t: 'this material' }]);
+const chart = plot('f', () => { const nu = +el('nu').value, d = lin(-0.95, 0.4995, 400).map(v => [v, KG(v)]);
+  return { x: { min: -1, max: 0.5, ticks: [-1, -0.5, 0, 0.5] }, y: { min: 0.01, max: 1000, log: true }, xl: 'Poisson’s ratio ν', yl: 'K / G',
+    series: [{ d, c: C1, w: 3 }], pts: [{ d: [[nu, KG(nu)]], c: C2, r: 7 }],
+    vl: [{ x: 0.5, t: 'ν = ½: incompressible', left: true, dy: 16 }, { x: 0, t: 'ν = 0', dy: 150 }] }; });
+
+/* ===== 7. Readouts and wiring ===== */
+function up() {
+  const E = S.E, nu = +el('nu').value, c = consts(E, nu), st = strain(E, nu, S.load);
+  el('vE').textContent = fmtPa(E); el('vN').textContent = nu.toFixed(3);
+  const m = MATS.find(q => q.k === S.mat) || { k: 'steel', n: 'Custom material' };
+  drawFace({ k: m.k, n: m.n + (S.mod ? ' (edited)' : '') }, st); chart();
+  el('rd').innerHTML = `<div>shear modulus G<b>${fmtPa(c.G)}</b></div><div>bulk modulus K<b>${fmtPa(c.K)}</b></div><div>Lamé λ<b>${fmtPa(c.lam)}</b></div><div>E / G<b>${(E / c.G).toFixed(2)}</b></div><div>K / G<b>${KG(nu) >= 100 ? KG(nu).toFixed(0) : KG(nu).toFixed(2)}</b></div><div>volume change ΔV/V<b>${(100 * st.dV).toFixed(2)} %</b></div>`;
+  let t = S.load === 'lU' ? `Stretched by 10 %, the face ${nu >= 0 ? 'narrows' : 'widens'} by |ν| × 10 % = ${Math.abs(10 * nu).toFixed(1)} %, and the volume changes by (1 − 2ν) × 10 % = ${(10 * (1 - 2 * nu)).toFixed(1)} %.`
+    : S.load === 'lS' ? `Shear changes the shape only: ΔV/V = 0 for every material. The shear strain is γ = τ/G = 0.2(1 + ν) = ${(0.2 * (1 + nu)).toFixed(3)}.`
+    : `Pressure changes the volume only, by ΔV/V = −p/K. The face shrinks equally in both directions.`;
+  if (nu > 0.47) t += ' ν is close to ½: K is many times G, so the material keeps its volume, like rubber, tissue and clots.';
+  else if (nu < 0) t += ' ν < 0: an auxetic material widens when stretched, because its re-entrant (bow-tie) cells unfold.';
+  else if (Math.abs(nu) < 0.02) t += ' ν = 0: no sideways contraction at all, which is why cork slides into a bottle neck.';
+  el('nt').textContent = t;
+}
+MATS.forEach(m => { const b = document.createElement('button'); b.id = 'm_' + m.k; b.textContent = m.n; b.onclick = () => setMat(m.k); el('mats').appendChild(b); });
+function setMat(k) { const m = MATS.find(q => q.k === k); S.mat = k; S.mod = false; S.E = m.E; el('lE').value = Math.log10(m.E); el('nu').value = m.nu; MATS.forEach(q => el('m_' + q.k).classList.toggle('on', q.k === k)); up(); }
+['lU', 'lS', 'lH'].forEach(k => el(k).onclick = () => { S.load = k; ['lU', 'lS', 'lH'].forEach(q => el(q).classList.toggle('on', q === k)); up(); });
+['lE', 'nu'].forEach(i => el(i).addEventListener('input', () => { if (i === 'lE') S.E = 10 ** +el('lE').value; S.mod = true; MATS.forEach(q => el('m_' + q.k).classList.remove('on')); up(); }));
+setMat('clot');
+}
+</script></body></html>
