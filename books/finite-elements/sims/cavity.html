@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lid-driven cavity: Newton and Picard iterations against Ghia et al. (1982)</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .cav { width: 100%; max-width: 340px; display: block; margin: 0 auto; }
+  .cav text { font: 500 14px system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  .row .gap { width: 8px; }
+  #st { font-size: 15px; color: var(--ink); font-weight: 500; margin: 2px 0 4px; min-height: 1.5em; }
+</style></head>
+<body>
+<div class="row"><button id="r1" class="on">Re = 100</button><button id="r2">Re = 400</button><button id="r3">Re = 1000</button><span class="gap"></span>
+  <button id="g1">grid 33 × 33</button><button id="g2" class="on">49 × 49</button><button id="g3">65 × 65</button></div>
+<div class="row"><button id="mc" class="on">Newton, stepping up in Re</button><button id="mr">Newton from rest</button><button id="mp">Picard</button><span class="gap"></span><button id="go">▶ Solve again</button></div>
+<p id="st"></p>
+<div class="reads"><div>iteration<b id="ri"></b></div><div>relative residual<b id="rr"></b></div><div>ψ<sub>min</sub> here / Ghia<b id="rp"></b></div><div>vortex centre here<b id="rc"></b></div><div>cell Re = Re·h<b id="rh"></b></div></div>
+<div class="two">
+  <div><div class="leg" id="la"></div><svg id="cav" class="cav" viewBox="0 0 320 334" role="img" aria-label="Streamlines in the square cavity, lid moving to the right"></svg></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:300px"><svg id="fu" role="img" aria-label="Horizontal velocity along the vertical centreline"></svg></div></div>
+</div>
+<div class="leg" id="lc"></div>
+<div class="fig" style="min-height:190px"><svg id="fr" role="img" aria-label="Residual against iteration"></svg></div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Reference data: Ghia, Ghia & Shin (1982), J. Comput. Phys. 48, 387-411, Tables I and IV (129 x 129 grid) ===== */
+const GY = [1, .9766, .9688, .9609, .9531, .8516, .7344, .6172, .5, .4531, .2813, .1719, .1016, .0703, .0625, .0547, 0];
+const GHIA = {
+  100:  { u: [1, .84123, .78871, .73722, .68717, .23151, .00332, -.13641, -.20581, -.21090, -.15662, -.10150, -.06434, -.04775, -.04192, -.03717, 0], psi: -0.103423, c: [.6172, .7344] },
+  400:  { u: [1, .75837, .68439, .61756, .55892, .29093, .16256, .02135, -.11477, -.17119, -.32726, -.24299, -.14612, -.10338, -.09266, -.08186, 0], psi: -0.113909, c: [.5547, .6055] },
+  1000: { u: [1, .65928, .57492, .51117, .46604, .33304, .18719, .05702, -.06080, -.10648, -.27805, -.38289, -.29730, -.22220, -.20196, -.18109, 0], psi: -0.117929, c: [.5313, .5625] } };
+const SC = { 100: C1, 400: C2, 1000: '#2f6b4f' };
+
+/* ===== Solver: stream function psi and vorticity w on an n x n grid, central differences.
+   Interior equations:  lap(psi) + w = 0,   u w_x + v w_y - lap(w)/Re = 0,  u = psi_y, v = -psi_x.
+   Wall vorticity (second-order, Jensen): w_wall = -(8 psi_1 - psi_2)/(2h^2) - 3 U_wall/h.
+   Steady equations solved by Newton (exact Jacobian) or Picard (velocity frozen), banded LU with partial pivoting. */
+const A1 = 4, A2 = 0.5, AU = 3;
+function makeSolver(n) {
+  const m = n - 2, h = 1 / (n - 1), N = 2 * m * m, kl = 2 * m + 1, ku = kl, kv = kl + ku, ld = 2 * kl + ku + 1;
+  const ab = new Float64Array(ld * N), piv = new Int32Array(N), psi = new Float64Array(n * n), om = new Float64Array(n * n);
+  const P = (c, r) => 2 * (r * m + c), I = (i, j) => j * n + i, h2 = h * h;
+  const set = (i, j, v) => { ab[(kv + i - j) + j * ld] += v; };
+  const inside = (i, j) => i >= 1 && i <= n - 2 && j >= 1 && j <= n - 2;
+  function fields(x) {
+    for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) { psi[I(c + 1, r + 1)] = x[P(c, r)]; om[I(c + 1, r + 1)] = x[P(c, r) + 1]; }
+    for (let k = 1; k < n - 1; k++) {
+      om[I(k, 0)] = -(A1 * psi[I(k, 1)] - A2 * psi[I(k, 2)]) / h2;
+      om[I(k, n - 1)] = -(A1 * psi[I(k, n - 2)] - A2 * psi[I(k, n - 3)]) / h2 - AU / h;      // lid, U = 1
+      om[I(0, k)] = -(A1 * psi[I(1, k)] - A2 * psi[I(2, k)]) / h2;
+      om[I(n - 1, k)] = -(A1 * psi[I(n - 2, k)] - A2 * psi[I(n - 3, k)]) / h2; }
+  }
+  function residual(x, Re, F) { fields(x); let mx = 0;
+    for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) { const i = c + 1, j = r + 1, k = I(i, j);
+      const Lp = (psi[k + 1] + psi[k - 1] + psi[k + n] + psi[k - n] - 4 * psi[k]) / h2, Lw = (om[k + 1] + om[k - 1] + om[k + n] + om[k - n] - 4 * om[k]) / h2;
+      const u = (psi[k + n] - psi[k - n]) / (2 * h), v = -(psi[k + 1] - psi[k - 1]) / (2 * h), wx = (om[k + 1] - om[k - 1]) / (2 * h), wy = (om[k + n] - om[k - n]) / (2 * h);
+      const a = F[P(c, r)] = Lp + om[k], b = F[P(c, r) + 1] = u * wx + v * wy - Lw / Re; mx = Math.max(mx, Math.abs(a), Math.abs(b)); }
+    return mx; }
+  const NB = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  function assemble(x, Re, newton) { ab.fill(0); fields(x); const nu = 1 / Re;
+    for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) { const i = c + 1, j = r + 1, k = I(i, j), rp = P(c, r), rw = rp + 1;
+      set(rp, rp, -4 / h2); set(rp, rw, 1);
+      const u = (psi[k + n] - psi[k - n]) / (2 * h), v = -(psi[k + 1] - psi[k - 1]) / (2 * h), wx = (om[k + 1] - om[k - 1]) / (2 * h), wy = (om[k + n] - om[k - n]) / (2 * h);
+      set(rw, rw, 4 * nu / h2);
+      for (const [di, dj] of NB) { const cw = (di ? di * u : dj * v) / (2 * h) - nu / h2;
+        if (inside(i + di, j + dj)) { set(rp, P(c + di, r + dj), 1 / h2); set(rw, P(c + di, r + dj) + 1, cw); }
+        else { set(rw, rp, -A1 * cw / h2); if (inside(i - di, j - dj)) set(rw, P(c - di, r - dj), A2 * cw / h2); }    // wall vorticity depends on psi
+        if (newton && inside(i + di, j + dj)) set(rw, P(c + di, r + dj), di ? -di * wy / (2 * h) : dj * wx / (2 * h)); } } }
+  function lu() { let ju = 0;            /* LAPACK dgbtf2 */
+    for (let j = 0; j < N; j++) { const km = Math.min(kl, N - 1 - j), cj = j * ld; let jp = 0, mx = Math.abs(ab[kv + cj]);
+      for (let t = 1; t <= km; t++) { const a = Math.abs(ab[kv + t + cj]); if (a > mx) { mx = a; jp = t; } }
+      piv[j] = j + jp; if (mx === 0) return false;
+      ju = Math.max(ju, Math.min(j + ku + jp, N - 1));
+      if (jp) for (let c = j; c <= ju; c++) { const a = kv + j - c + c * ld, b = a + jp, t = ab[a]; ab[a] = ab[b]; ab[b] = t; }
+      if (km > 0) { const pv = ab[kv + cj]; for (let t = 1; t <= km; t++) ab[kv + t + cj] /= pv;
+        for (let c = j + 1; c <= ju; c++) { const base = kv + j - c + c * ld, ajc = ab[base]; if (ajc !== 0) for (let t = 1; t <= km; t++) ab[base + t] -= ab[kv + t + cj] * ajc; } } }
+    return true; }
+  function solve(b) {
+    for (let j = 0; j < N; j++) { const km = Math.min(kl, N - 1 - j), l = piv[j]; if (l !== j) { const t = b[l]; b[l] = b[j]; b[j] = t; }
+      const bj = b[j], cj = j * ld; if (bj !== 0) for (let t = 1; t <= km; t++) b[j + t] -= ab[kv + t + cj] * bj; }
+    for (let j = N - 1; j >= 0; j--) { const cj = j * ld; b[j] /= ab[kv + cj]; const bj = b[j]; if (bj !== 0) for (let i = Math.max(0, j - kv); i < j; i++) b[i] -= ab[(kv + i - j) + cj] * bj; }
+    return b; }
+  return { n, m, h, N, psi, I, fields, residual, assemble, lu, solve };
+}
+const SOLVERS = {};
+const solver = n => SOLVERS[n] || (SOLVERS[n] = makeSolver(n));
+
+/* ===== State ===== */
+const S = { Re: 100, n: 49, meth: 'cont', run: 0, x: null, hist: [], trail: [], k: 0, res: NaN, msg: '', stage: 100 };
+const MAXIT = { cont: 25, rest: 25, pic: 40 }, TOL = 1e-10;
+
+function centre(sv) { const { psi, I, n, h } = sv; let mn = 1, im = 1, jm = 1;
+  for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) if (psi[I(i, j)] < mn) { mn = psi[I(i, j)]; im = i; jm = j; }
+  const q = (a, b, c) => { const d = a - 2 * b + c; return d > 0 ? Math.max(-.5, Math.min(.5, (a - c) / (2 * d))) : 0; };
+  const dx = q(psi[I(im - 1, jm)], mn, psi[I(im + 1, jm)]), dy = q(psi[I(im, jm - 1)], mn, psi[I(im, jm + 1)]);
+  const pm = mn - .25 * ((psi[I(im + 1, jm)] - psi[I(im - 1, jm)]) * dx + (psi[I(im, jm + 1)] - psi[I(im, jm - 1)]) * dy) / 2;
+  return { psi: pm, x: (im + dx) * h, y: (jm + dy) * h }; }
+
+/* ===== Iteration driver: one Newton or Picard step per timer tick, so the page stays responsive ===== */
+function start() {
+  const tok = ++S.run, sv = solver(S.n), stages = S.meth === 'cont' ? [100, 400, 1000].filter(r => r <= S.Re) : [S.Re];
+  S.x = new Float64Array(sv.N); S.hist = []; S.trail = []; S.k = 0; S.msg = '';
+  const F = new Float64Array(sv.N); let si = 0, it = 0, F0 = 0;
+  const tick = () => { if (tok !== S.run) return;
+    const Re = stages[si]; S.stage = Re;
+    if (it === 0) { F0 = sv.residual(new Float64Array(sv.N), Re, F); S.hist.push({ Re, r: [] }); }
+    const r = sv.residual(S.x, Re, F) / F0; S.res = r; S.hist[S.hist.length - 1].r.push(r);
+    if (isFinite(r) && r < 1e3) { const c = centre(sv); if (isFinite(c.x) && c.psi < -1e-6) S.trail.push([c.x, c.y]); }
+    let done = false;
+    if (r < TOL) { si++; it = 0; if (si >= stages.length) { done = true; S.msg = `Converged at Re = ${Re}` + (stages.length > 1 ? `, after stepping through Re = ${stages.join(', ')}.` : '.'); } }
+    else if (!isFinite(r) || r > 1e4) { done = true; S.msg = `Diverged at Re = ${Re} after ${it} iterations: the start is too far from the solution. Step up in Re instead.`; }
+    else if (it >= MAXIT[S.meth]) { done = true; S.msg = `Not converged after ${it} ${S.meth === 'pic' ? 'Picard' : 'Newton'} iterations at Re = ${Re} (residual ${sci(r)}).`; }
+    else { sv.assemble(S.x, Re, S.meth !== 'pic'); if (!sv.lu()) { done = true; S.msg = 'Singular matrix.'; }
+      else { const d = sv.solve(Float64Array.from(F)); for (let i = 0; i < sv.N; i++) S.x[i] -= d[i]; it++; S.k++; } }
+    if (!done) S.msg = `${S.meth === 'pic' ? 'Picard' : 'Newton'} iteration ${it} at Re = ${Re}…`;
+    redraw();
+    if (!done) setTimeout(tick, S.meth === 'pic' ? 60 : 160); };
+  tick(); }
+
+/* ===== Drawing ===== */
+const sci = v => { if (!isFinite(v)) return '∞'; if (v === 0) return '0'; const e = Math.floor(Math.log10(Math.abs(v))), m = v / 10 ** e; return m.toFixed(1) + '×10' + sup(e); };
+const LV = [-.11, -.1, -.09, -.07, -.05, -.03, -.01, -.001, -1e-4];
+const LP = [1e-6, 1e-5, 5e-5, 1e-4, 2.5e-4, 5e-4, 1e-3, 1.5e-3];
+function contours(sv, X, Y, levels) { const { psi, I, n } = sv; let d = '';
+  for (const L of levels) for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+    const a = psi[I(i, j)] - L, b = psi[I(i + 1, j)] - L, c = psi[I(i + 1, j + 1)] - L, e = psi[I(i, j + 1)] - L, p = [];
+    const cut = (f0, f1, x0, y0, x1, y1) => { if ((f0 < 0) !== (f1 < 0)) { const t = f0 / (f0 - f1); p.push([x0 + t * (x1 - x0), y0 + t * (y1 - y0)]); } };
+    cut(a, b, i, j, i + 1, j); cut(b, c, i + 1, j, i + 1, j + 1); cut(c, e, i + 1, j + 1, i, j + 1); cut(e, a, i, j + 1, i, j);
+    for (let q = 0; q + 1 < p.length; q += 2) d += `M${X(p[q][0]).toFixed(1)} ${Y(p[q][1]).toFixed(1)}L${X(p[q + 1][0]).toFixed(1)} ${Y(p[q + 1][1]).toFixed(1)}`; }
+  return d; }
+function drawCavity() { const sv = solver(S.n), n = S.n, x0 = 10, y0 = 24, L = 300, X = i => x0 + i / (n - 1) * L, Y = j => y0 + L - j / (n - 1) * L, g = GHIA[S.Re];
+  let s = `<rect x="${x0}" y="${y0}" width="${L}" height="${L}" fill="#f7f9fc" stroke="#3b4149" stroke-width="2"/>`;
+  s += `<line x1="${x0}" y1="${y0 - 3}" x2="${x0 + L}" y2="${y0 - 3}" stroke="${C2}" stroke-width="5"/><path d="M${x0 + L / 2 + 40} ${y0 - 16}l10 5l-10 5z" fill="${C2}"/><line x1="${x0 + L / 2 - 40}" y1="${y0 - 11}" x2="${x0 + L / 2 + 41}" y2="${y0 - 11}" stroke="${C2}" stroke-width="2.5"/><text x="${x0 + 4}" y="${y0 - 9}" fill="${C2}" style="font-weight:700">lid, U = 1</text>`;
+  if (S.x && isFinite(S.res) && S.res < 1e3) { sv.fields(S.x);
+    s += `<path d="${contours(sv, X, Y, LV)}" fill="none" stroke="${C1}" stroke-width="1.5"/>`;
+    s += `<path d="${contours(sv, X, Y, LP)}" fill="none" stroke="${C2}" stroke-width="1.2"/>`;
+    const tr = S.trail.map(p => `${(x0 + p[0] * L).toFixed(1)} ${(y0 + L - p[1] * L).toFixed(1)}`);
+    if (tr.length > 1) s += `<path d="M${tr.join('L')}" fill="none" stroke="#555" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+    const c = centre(sv); s += `<circle cx="${x0 + c.x * L}" cy="${y0 + L - c.y * L}" r="5.5" fill="${INK}" stroke="#fff" stroke-width="1.5"/>`; }
+  const gx = x0 + g.c[0] * L, gy = y0 + L - g.c[1] * L;
+  s += `<path d="M${gx - 7} ${gy - 7}L${gx + 7} ${gy + 7}M${gx - 7} ${gy + 7}L${gx + 7} ${gy - 7}" stroke="${C2}" stroke-width="2.5"/>`;
+  cav.innerHTML = s; }
+const drawU = plot('fu', () => { const sv = solver(S.n), n = S.n, h = sv.h, ic = (n - 1) / 2, g = GHIA[S.Re]; let prof = [];
+  if (S.x && isFinite(S.res) && S.res < 1e3) { sv.fields(S.x); const { psi, I } = sv;
+    for (let j = 0; j < n; j++) prof.push([j === 0 ? 0 : j === n - 1 ? 1 : (psi[I(ic, j + 1)] - psi[I(ic, j - 1)]) / (2 * h), j * h]); }
+  return { x: { min: -.5, max: 1.05, ticks: [-.4, 0, .4, .8] }, y: { min: 0, max: 1, ticks: [0, .25, .5, .75, 1] }, xl: 'u on the line x = 0.5', yl: 'height y',
+    series: [{ d: prof, c: C1, w: 2.8 }], pts: [{ d: GY.map((y, i) => [g.u[i], y]), c: C2, r: 4.5 }], vl: [{ x: 0, t: '', c: C3 }] }; });
+const drawR = plot('fr', () => { let k0 = 0; const ser = [], vl = [];
+  S.hist.forEach(st => { ser.push({ d: st.r.map((r, i) => [k0 + i, isFinite(r) ? Math.min(Math.max(r, 1e-16), 9e3) : 9e3]), c: SC[st.Re], w: 2.6 }); if (S.hist.length > 1) vl.push({ x: k0, t: 'Re ' + st.Re, c: SC[st.Re] }); k0 += st.r.length - 1; });
+  const kmax = Math.max(6, k0 + 1);
+  return { x: { min: 0, max: kmax }, y: { min: 1e-14, max: 1e4, log: true }, xl: 'iteration (all stages)', yl: 'residual', series: ser, pts: ser.map(s => ({ d: s.d, c: s.c, r: 3.5 })), vl, hl: [{ y: TOL, t: 'tolerance', c: C3 }] }; });
+
+function redraw() { const sv = solver(S.n), g = GHIA[S.Re];
+  st.textContent = S.msg; ri.textContent = S.k; rr.innerHTML = sci(S.res);
+  if (S.x && isFinite(S.res) && S.res < 1e3) { sv.fields(S.x); const c = centre(sv); rp.textContent = `${c.psi.toFixed(4)} / ${g.psi.toFixed(4)}`; rc.textContent = `(${c.x.toFixed(3)}, ${c.y.toFixed(3)})`; }
+  else { rp.textContent = `— / ${g.psi.toFixed(4)}`; rc.textContent = '—'; }
+  rh.textContent = (S.stage * sv.h).toFixed(1);
+  legend('la', [{ c: C1, t: 'streamlines, main vortex' }, { c: C2, t: 'corner eddies' }, { dot: 1, c: INK, t: 'centre (here)' }, { c: C2, w: 3, t: '× centre (Ghia)' }]);
+  legend('lb', [{ c: C1, t: 'this solver' }, { dot: 1, c: C2, t: 'Ghia et al. (1982)' }]);
+  legend('lc', S.hist.map(st => ({ c: SC[st.Re], t: `residual at Re = ${st.Re}` })));
+  nt.textContent = S.Re === 1000 && S.n < 49 ? 'Grid 33 at Re = 1000: cell Reynolds number about 31. Newton still converges, but to the solution of a grid that is too coarse: the vortex is far too weak and the corner eddies are ragged. That is under-resolution, not a solver bug (see the next chapter).'
+    : 'Newton converges in about five iterations per stage, the residual falling quadratically. The coarse grids under-predict the vortex strength at Re = 1000; refine the grid and the minimum of ψ moves toward Ghia\'s value.';
+  drawCavity(); drawU(); drawR(); }
+
+/* ===== Wiring ===== */
+const grp = (btns, key, vals) => btns.forEach((b, i) => b.onclick = () => { S[key] = vals[i]; btns.forEach(x => x.classList.toggle('on', x === b)); start(); });
+grp([r1, r2, r3], 'Re', [100, 400, 1000]); grp([g1, g2, g3], 'n', [33, 49, 65]); grp([mc, mr, mp], 'meth', ['cont', 'rest', 'pic']);
+go.onclick = start;
+start();
+}
+</script></body></html>

@@ -1,0 +1,297 @@
+# Elements, shape functions and assembly {#sec-assembly}
+
+In one dimension an element is a line segment and its two hat functions are obvious. In two and three dimensions elements are triangles, quadrilaterals, tetrahedra and bricks of every shape and size, and a code must handle them all with one set of formulas. The trick is to do all the work on one fixed **reference element** and map it onto each real one. Then thousands of small element matrices are added, entry by entry, into one large sparse matrix. **How is an element built from a reference shape, and how do the element matrices become one global system?**
+
+## What an element is made of
+
+{{< sim file="map-elements" height="640" caption="Concept map: an element is a reference shape, a set of shape functions and a map. Element families differ in shape, degree and node count but share the same three properties; the map and its Jacobian lead to element integrals, assembly and a sparse global matrix. On the website, click a box to open its chapter." >}}
+
+::: {.callout-tip}
+## Same or different?
+Triangles and quadrilaterals, linear and quadratic, 2D and 3D: every Lagrange element has shape functions that equal **1 at their own node and 0 at the others**, **sum to 1**, and **reproduce linear fields exactly**. They differ in the reference shape (simplex or tensor product), the polynomial degree and the number of nodes, and therefore in accuracy, cost and the quadrature rule they need.
+:::
+
+## The model problem in 2D
+
+The running example is steady heat conduction (or diffusion) in a plane region $\Omega$:
+
+$$
+-\nabla\cdot\big(k\,\nabla u\big) = s \ \text{ in } \Omega,
+\qquad u = \bar u \ \text{ on } \Gamma_D,
+\qquad k\,\nabla u\cdot\boldsymbol{n} = \bar q \ \text{ on } \Gamma_N
+$$ {#eq-as-strong}
+
+with temperature $u$, conductivity $k$, heat source $s$, and prescribed flux $\bar q$ through the boundary $\Gamma_N$ with outward normal $\boldsymbol{n}$. Repeating the three steps of @sec-weak-form, with the divergence theorem in place of integration by parts, gives the weak form
+
+$$
+\int_\Omega k\,\nabla u\cdot\nabla v\,\mathrm{d}A = \int_\Omega s\,v\,\mathrm{d}A + \int_{\Gamma_N}\bar q\,v\,\mathrm{d}s
+\qquad\text{for all } v \text{ with } v=0 \text{ on } \Gamma_D
+$$ {#eq-as-weak}
+
+::: {.callout-note collapse="true"}
+## Derivation: the divergence theorem replaces integration by parts
+Multiply @eq-as-strong by $v$ and integrate. The product rule gives $\nabla\cdot(v\,k\nabla u) = v\,\nabla\cdot(k\nabla u) + k\,\nabla u\cdot\nabla v$, and the divergence theorem turns the integral of the first term into a boundary integral:
+$$
+-\int_\Omega \nabla\cdot(k\nabla u)\,v\,\mathrm{d}A = \int_\Omega k\,\nabla u\cdot\nabla v\,\mathrm{d}A - \int_{\Gamma} (k\,\nabla u\cdot\boldsymbol{n})\,v\,\mathrm{d}s .
+$$
+On $\Gamma_D$ the test function vanishes; on $\Gamma_N$ the flux equals $\bar q$. This is exactly the 1D argument, with $\boldsymbol{n}$ playing the role of the sign at the two ends of the bar.
+:::
+
+With $u_h = \sum_a N_a u_a$ and $v = N_b$, Galerkin's method gives $\mathbf{K}\mathbf{u} = \mathbf{f}$ with
+
+$$
+K_{ab} = \int_\Omega k\,\nabla N_a\cdot\nabla N_b\,\mathrm{d}A,
+\qquad
+f_a = \int_\Omega s\,N_a\,\mathrm{d}A + \int_{\Gamma_N} \bar q\,N_a\,\mathrm{d}s
+$$ {#eq-as-K}
+
+Elasticity (@sec-elasticity-fem) has exactly this structure with a vector unknown; nothing in this chapter changes.
+
+## Shape functions
+
+Shape functions are defined once, on a reference element with coordinates $\boldsymbol\xi = (\xi,\eta)$.
+
+**P1 triangle.** Reference triangle with corners $(0,0)$, $(1,0)$, $(0,1)$:
+
+$$
+N_1 = 1 - \xi - \eta, \qquad N_2 = \xi, \qquad N_3 = \eta
+$$ {#eq-as-p1}
+
+They are linear, so their gradients are constant: a P1 element has constant gradient (constant strain, in elasticity) inside.
+
+**Q1 quadrilateral.** Reference square $[-1,1]^2$ with corners $(\xi_a,\eta_a) = (\pm1,\pm1)$ numbered counter-clockwise:
+
+$$
+N_a(\xi,\eta) = \tfrac14\,(1 + \xi_a\,\xi)(1 + \eta_a\,\eta)
+$$ {#eq-as-q1}
+
+Each is a product of two 1D hats, so it contains $1$, $\xi$, $\eta$ and the twist term $\xi\eta$: **bilinear**.
+
+**Q2 quadrilateral (9 nodes).** Products of the 1D quadratic Lagrange polynomials through $-1$, $0$, $1$:
+
+$$
+N_a(\xi,\eta) = \ell_i(\xi)\,\ell_j(\eta),
+\qquad
+\ell_{-1}(s) = \tfrac12 s(s-1),\quad \ell_0(s) = 1 - s^2,\quad \ell_1(s) = \tfrac12 s(s+1)
+$$ {#eq-as-q2}
+
+for the node at $(\xi,\eta) = (i, j)$. There are corner, mid-side and centre nodes. Corner functions dip slightly **below zero** between nodes; that is normal. The 8-node "serendipity" element drops the centre node; the 6-node P2 triangle uses the complete quadratic. In 3D the same patterns give tetrahedra (4 and 10 nodes) and bricks (8 and 27 nodes).
+
+::: {.callout-important}
+## Key result: the properties every Lagrange element needs
+1. **Kronecker property**, $N_a(\boldsymbol\xi_b) = \delta_{ab}$: the coefficient $u_a$ is the value at node $a$, so Dirichlet data are imposed by fixing nodal values.
+2. **Partition of unity**, $\sum_a N_a = 1$: a constant field is represented exactly. A uniform temperature or a rigid translation produces no gradient, hence no energy; every row of $\mathbf{K}$ sums to zero.
+3. **Linear completeness**, $\sum_a N_a\,\boldsymbol{x}_a = \boldsymbol{x}$: any linear field is represented exactly, so a constant gradient (constant strain) can be reproduced. This is what the patch test checks (@sec-convergence), and it is necessary for convergence.
+4. **Conformity**: on an edge shared by two elements, the field depends only on the nodes of that edge, so $u_h$ is continuous across elements.
+:::
+
+## The reference element and the isoparametric map
+
+Each physical element is the image of the reference element under a map that uses the **same** shape functions as the field:
+
+$$
+\boldsymbol{x}(\boldsymbol\xi) = \sum_a N_a(\boldsymbol\xi)\,\boldsymbol{x}_a
+$$ {#eq-as-map}
+
+where $\boldsymbol{x}_a$ are the physical node coordinates. This is the **isoparametric** idea. It gives linear completeness for free, lets Q2 elements follow curved boundaries, and means one formula serves every element.
+
+Derivatives with respect to $\boldsymbol{x}$ are needed for $\nabla N_a$, but the shape functions are known in $\boldsymbol\xi$. The link is the **Jacobian** of the map,
+
+$$
+\mathbf{J} = \frac{\partial\boldsymbol{x}}{\partial\boldsymbol\xi} =
+\begin{bmatrix} \partial x/\partial\xi & \partial x/\partial\eta \\ \partial y/\partial\xi & \partial y/\partial\eta \end{bmatrix}
+= \sum_a \boldsymbol{x}_a\,\big(\nabla_{\xi}N_a\big)^{T},
+\qquad
+\nabla_x N_a = \mathbf{J}^{-T}\,\nabla_{\xi}N_a,
+\qquad
+\mathrm{d}A = \det\mathbf{J}\;\mathrm{d}\xi\,\mathrm{d}\eta
+$$ {#eq-as-jac}
+
+::: {.callout-note collapse="true"}
+## Derivation: gradients through the map
+By the chain rule, a derivative in the reference coordinates is a combination of derivatives in physical coordinates:
+$$
+\frac{\partial N}{\partial\xi} = \frac{\partial N}{\partial x}\frac{\partial x}{\partial\xi} + \frac{\partial N}{\partial y}\frac{\partial y}{\partial\xi},
+\qquad
+\frac{\partial N}{\partial\eta} = \frac{\partial N}{\partial x}\frac{\partial x}{\partial\eta} + \frac{\partial N}{\partial y}\frac{\partial y}{\partial\eta}.
+$$
+In matrix form, $\nabla_\xi N = \mathbf{J}^T\,\nabla_x N$. Inverting gives $\nabla_x N = \mathbf{J}^{-T}\nabla_\xi N$, which needs $\det\mathbf{J}\ne0$. The area element follows from the change of variables in a double integral: a small reference square $\mathrm{d}\xi\,\mathrm{d}\eta$ becomes a parallelogram spanned by the columns of $\mathbf{J}$, with area $\det\mathbf{J}\,\mathrm{d}\xi\,\mathrm{d}\eta$.
+:::
+
+**The sign of $\det\mathbf{J}$ is a hard limit.** It must be positive everywhere in the element. A negative value means the map folds the element over itself: areas become negative and the stiffness loses its positivity. Two facts help:
+
+- For a **triangle** with a linear map, $\det\mathbf{J}$ is constant and equals twice the area. It turns negative if the nodes are numbered clockwise or a node crosses the opposite edge.
+- For a **Q1** element, $\det\mathbf{J}$ is a linear function of $\xi$ and $\eta$, so it is positive everywhere exactly when it is positive at the four corners, that is, when the quadrilateral is **convex**. A non-convex element can still show positive values at all four Gauss points while folding near one corner; checking only Gauss points can miss it.
+
+A positive $\det\mathbf{J}$ is necessary, not sufficient: large aspect ratios, strong skew or a Q2 mid-side node far from the middle of its edge all degrade accuracy well before the element inverts.
+
+## Element integrals by Gauss quadrature
+
+With @eq-as-jac, every element integral becomes an integral over the reference element, evaluated by Gauss quadrature (@sec-interpolation):
+
+$$
+k^e_{ab} = \int_{\Omega_e} k\,\nabla N_a\cdot\nabla N_b\,\mathrm{d}A
+\;\approx\; \sum_{q} w_q\; k\,\big(\mathbf{J}^{-T}\nabla_\xi N_a\big)\cdot\big(\mathbf{J}^{-T}\nabla_\xi N_b\big)\,\det\mathbf{J}\;\Big|_{\boldsymbol\xi_q}
+$$ {#eq-as-ke}
+
+In words, for each element:
+
+1. For each Gauss point $\boldsymbol\xi_q$, evaluate $N_a$ and $\nabla_\xi N_a$ for all nodes of the element.
+2. Form $\mathbf{J}$ from the node coordinates, then $\det\mathbf{J}$ and $\mathbf{J}^{-1}$. Stop with an error if $\det\mathbf{J}\le0$.
+3. Compute the physical gradients $\nabla_x N_a = \mathbf{J}^{-T}\nabla_\xi N_a$.
+4. Add $w_q\det\mathbf{J}\;k\,\nabla_x N_a\cdot\nabla_x N_b$ to $k^e_{ab}$ and $w_q\det\mathbf{J}\;s\,N_a$ to $f^e_a$.
+
+The usual rules are one point for P1, $2\times2$ points for Q1 and $3\times3$ for Q2. For triangles and parallelograms these integrate the stiffness exactly. For a general quadrilateral the integrand contains $\mathbf{J}^{-1}$ and is a rational function, so Gauss quadrature is no longer exact; the error is of the same order as the discretisation error and does not spoil convergence. Using fewer points on purpose ("reduced integration") is a separate story with real benefits and real dangers (@sec-locking).
+
+**A worked example.** For a unit square Q1 element with $k=1$ and nodes numbered counter-clockwise from the lower left,
+
+$$
+\mathbf{k}^e = \frac16\begin{bmatrix} 4 & -1 & -2 & -1 \\ -1 & 4 & -1 & -2 \\ -2 & -1 & 4 & -1 \\ -1 & -2 & -1 & 4 \end{bmatrix}
+$$ {#eq-as-kq1}
+
+The diagonal is $2/3$, the neighbour along an edge gets $-1/6$, the opposite corner $-1/3$, and every row sums to zero (partition of unity).
+
+## Assembly by connectivity
+
+Each element knows the global numbers of its nodes: the **connectivity** (or element-to-node) table maps local node $a$ of element $e$ to global node $I = \mathrm{conn}(e,a)$. For vector problems each node carries several degrees of freedom, and the same table maps local to global degrees of freedom. Assembly is then a **scatter-add**:
+
+$$
+K_{IJ} \mathrel{+}= k^e_{ab}, \qquad f_I \mathrel{+}= f^e_a,
+\qquad I = \mathrm{conn}(e,a),\ J = \mathrm{conn}(e,b)
+$$ {#eq-as-assembly}
+
+for every element $e$ and every pair of its local nodes. This is often written $\mathbf{K} = \mathbf{A}_e\,\mathbf{k}^e$, with $\mathbf{A}$ the assembly operator. The full procedure:
+
+1. Set $\mathbf{K}$ and $\mathbf{f}$ to zero.
+2. For each element, compute $\mathbf{k}^e$ and $\mathbf{f}^e$ by quadrature.
+3. Scatter-add them through the connectivity.
+4. Add boundary integrals of natural conditions to $\mathbf{f}$.
+5. Apply the Dirichlet conditions (next section).
+
+It works because the global integral in @eq-as-K is a sum of element integrals, and $N_I$ is nonzero only on elements that touch node $I$. Hence $K_{IJ}\ne0$ only if nodes $I$ and $J$ share an element: the matrix is **sparse**. On a regular grid of unit Q1 squares, an interior node's row has 9 nonzeros: $8/3$ on the diagonal (four elements each add $2/3$), $-1/3$ for each edge neighbour (two elements each add $-1/6$) and $-1/3$ for each diagonal neighbour (one element). The row sums to zero.
+
+In a parallel code each process assembles its own elements, and entries at nodes shared between processes are summed by communication; see [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/).
+
+## Dirichlet and Neumann conditions
+
+Natural conditions are already in $\mathbf{f}$ as boundary integrals. Note what "consistent" loading means: a uniform flux $\bar q$ on an edge of length $L_e$ puts $\bar q L_e/2$ on each end node of a linear edge, but $\bar q L_e\,(1/6,\ 2/3,\ 1/6)$ on the three nodes of a quadratic edge, not equal thirds.
+
+Dirichlet conditions are imposed after assembly, in one of four ways:
+
+1. **Elimination.** Split the unknowns into free ($f$) and prescribed ($p$) ones. Solve $\mathbf{K}_{ff}\,\mathbf{u}_f = \mathbf{f}_f - \mathbf{K}_{fp}\,\bar{\mathbf{u}}_p$; afterwards the reactions are $\mathbf{r}_p = \mathbf{K}_{pf}\mathbf{u}_f + \mathbf{K}_{pp}\bar{\mathbf{u}}_p - \mathbf{f}_p$.
+2. **Row and column replacement.** Keep the full size: zero the rows and columns of prescribed unknowns, put 1 on the diagonal, move $\mathbf{K}_{fp}\bar{\mathbf{u}}_p$ to the right side. Symmetric and simple; this is what MFEM does inside `FormLinearSystem`, given the list of essential degrees of freedom.
+3. **Penalty.** Add a large number $\alpha$ to the diagonal entry and $\alpha\,\bar u$ to the right side. Easy, but only approximate, and a large $\alpha$ worsens the condition number (@sec-floating-point).
+4. **Lifting.** Write $u_h = u_0 + \bar u_h$ with $\bar u_h$ any finite element function that matches the boundary data and $u_0$ zero there.
+
+## Sparsity, numbering and bandwidth
+
+Numbering does not change the solution, only where the nonzeros sit and what the solver pays. The **bandwidth** $b$ is the largest $\lvert I - J\rvert$ over nonzero entries. A banded direct solver costs about $n\,b^2$ operations for $n$ unknowns (@sec-linear-systems), so numbering along the **short** direction of a mesh pays: on a grid with $m$ nodes across, $b\approx m+1$. Reordering algorithms such as reverse Cuthill–McKee reduce bandwidth automatically; modern sparse direct solvers use fill-reducing orderings (nested dissection, minimum degree) instead. Iterative solvers do not care about bandwidth, but memory access and cache behaviour still do.
+
+| Element (2D) | Nonzeros per row, scalar, regular mesh |
+|---|---|
+| P1 triangle | 7 |
+| Q1 quadrilateral | 9 |
+| P2 triangle | up to 19 |
+| Q2 quadrilateral | up to 25 |
+
+: Nonzeros per row of K; multiply by 2 for 2D elasticity, and use 27 (Q1) and 125 (Q2) for 3D bricks {#tbl-as-nnz}
+
+## Explore: assembly and the isoparametric map {#sec-as-explore}
+
+Part 1 assembles the heat-conduction matrix of a $6\times3$ mesh of unit Q1 squares, 28 nodes. The element matrix @eq-as-kq1 (shown multiplied by 6) is scattered into the $28\times28$ global matrix: orange cells are diagonal entries, blue cells negative off-diagonal ones, darker meaning larger. The dashed orange lines mark the bandwidth. Part 2 shows one shape function on the reference element and on the physical element, with the Gauss points coloured green where $\det\mathbf{J}>0$ and red where it is not.
+
+{{< sim file="assembly" height="1210" caption="Part 1: element matrices scattered into the global matrix, with three node numberings and an optional Dirichlet edge. Part 2: shape functions of P1, Q1 and Q2 elements on the reference and the mapped element; move node 3 to distort the element and watch det J." >}}
+
+What to look for:
+
+1. **Scatter-add.** Press Assemble and follow each block of 16 entries into the global matrix. An interior diagonal entry receives four contributions and ends darkest. Click any element to see its local-to-global table and its 16 target cells.
+2. **Numbering changes the pattern, not the content.** Numbering along $x$ (7 nodes per row) gives bandwidth 8; along $y$ (4 per column) gives 5. Scrambled numbering scatters the entries everywhere, bandwidth 25. The number of nonzeros is 190 in all three cases.
+3. **Rows sum to zero** once all elements are in: the constant temperature costs nothing.
+4. **Dirichlet edge.** Fixing the left edge greys out 4 rows and columns: 24 unknowns remain.
+5. **Shape functions.** Each $N_a$ is 1 at its node (orange dot) and 0 at the others, and the sum at any point is exactly 1. With Q2, step through the nodes: corner functions have blue (negative) regions.
+6. **The map.** Move node 3. For Q1 the sum $\sum_q w_q\det\mathbf{J}$ always equals the true area, because $\det\mathbf{J}$ is linear and $2\times2$ Gauss integrates it exactly.
+7. **Folding.** Set $\Delta x = \Delta y = -1.1$: the element is non-convex, a red region appears near node 3, yet all four Gauss points are still green. At $-1.3$ one Gauss point turns red too.
+
+## How to check it
+
+**Shape functions.** At random points, $\sum_a N_a = 1$ and $\sum_a\nabla_\xi N_a = \mathbf{0}$ to round-off; $N_a(\boldsymbol\xi_b) = \delta_{ab}$ at the nodes.
+
+**One element by hand.** Compute $\mathbf{k}^e$ for a unit square or a right triangle and compare with the closed form (@eq-as-kq1). It must be symmetric, its rows must sum to zero, and it must have exactly one zero eigenvalue for a scalar problem (three for 2D elasticity, @sec-elasticity-fem). Extra zero eigenvalues are spurious modes (@sec-locking).
+
+**Areas and volumes.** $\sum_q w_q\det\mathbf{J}$ must equal the element area; summed over the mesh, the domain area. This one number checks the map, the Jacobian and the quadrature weights together.
+
+**Positive Jacobians.** $\det\mathbf{J}>0$ at every Gauss point, and for Q1 at the corners too. Use the mesh generator's quality report (Jacobian ratio, aspect ratio, skew) before a long run.
+
+**Global checks.** $\mathbf{K}$ symmetric; rows summing to zero before Dirichlet conditions; $\sum_I f_I = \int_\Omega s\,\mathrm{d}A + \int_{\Gamma_N}\bar q\,\mathrm{d}s$; reactions at Dirichlet nodes balancing the loads.
+
+**Numbering invariance.** Renumber the nodes (or run on a different number of processes): the solution must not change beyond round-off.
+
+**Patch test.** Impose a linear field on the boundary of a patch of distorted elements: the interior nodes must reproduce it to round-off (@sec-convergence).
+
+| Symptom | Likely cause |
+|---|---|
+| negative $\det\mathbf{J}$, NaN, negative element area | inverted element, or nodes numbered clockwise |
+| rows of $\mathbf{K}$ do not sum to zero | wrong shape-function derivatives or wrong $\mathbf{J}^{-T}$ |
+| total area wrong | wrong quadrature weights or $\det\mathbf{J}$ |
+| singular $\mathbf{K}$ after supports | duplicate (unmerged) nodes, a floating part, a missing Dirichlet condition |
+| solution changes when nodes are renumbered | assembly bug (wrong connectivity) |
+| load off by a few percent on quadratic meshes | edge load split in equal thirds instead of $1/6, 2/3, 1/6$ |
+| field jumps across an edge | non-conforming mesh: mixed orders or hanging nodes without constraints |
+| poor accuracy on a valid mesh | badly shaped elements: large aspect ratio or strong skew |
+
+: Symptoms of element and assembly problems {#tbl-as-symptoms}
+
+## Summary
+
+|  | **P1 triangle** | **P2 triangle** | **Q1 quadrilateral** | **Q2 quadrilateral** |
+|---|---|---|---|---|
+| Nodes (2D) | 3 | 6 | 4 | 9 |
+| Polynomials | $1,\xi,\eta$ | complete quadratic | $1,\xi,\eta,\xi\eta$ | products of 1D quadratics |
+| Gradient inside | constant | linear | varies linearly in the other coordinate | quadratic-type |
+| Gauss rule for $\mathbf{k}^e$ | 1 point | 3 points | $2\times2$ | $3\times3$ |
+| $\det\mathbf{J}$ | constant (twice the area) | varies if edges curve | linear in $\xi,\eta$ | varies |
+| Energy error | $O(h)$ | $O(h^2)$ | $O(h)$ | $O(h^2)$ |
+| Known weakness | too stiff in bending | — | shear and volumetric locking (@sec-locking) | cost per element |
+
+: Common 2D Lagrange elements compared {#tbl-as-summary}
+
+::: {.callout-important}
+## Remember
+1. Every element is a **reference shape, shape functions and a map**; the Kronecker property, partition of unity and linear completeness are what make it work and converge.
+2. Gradients and areas go through the **Jacobian**: $\nabla N = \mathbf{J}^{-T}\nabla_\xi N$ and $\mathrm{d}A = \det\mathbf{J}\,\mathrm{d}\xi\,\mathrm{d}\eta$; $\det\mathbf{J}$ must stay positive everywhere, not only at Gauss points.
+3. Assembly is a **scatter-add through the connectivity**; sparsity comes from locality, and numbering changes only the bandwidth and the cost, never the solution.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| reference element | fixed shape ($[-1,1]^2$, unit triangle) on which shape functions are defined |
+| shape function $N_a$ | polynomial equal to 1 at node $a$ and 0 at the other nodes |
+| partition of unity | $\sum_a N_a = 1$; constants represented exactly |
+| linear completeness | linear fields represented exactly |
+| isoparametric map | geometry interpolated with the same shape functions as the field |
+| Jacobian $\mathbf{J}$ | $\partial\boldsymbol{x}/\partial\boldsymbol\xi$; converts gradients and areas |
+| $\det\mathbf{J}$ | local area ratio; must be positive |
+| connectivity | table from (element, local node) to global node |
+| assembly | scatter-add of element matrices into the global matrix |
+| sparsity pattern | positions of the nonzero entries of $\mathbf{K}$ |
+| bandwidth | largest distance of a nonzero entry from the diagonal |
+| elimination, penalty, lifting | ways to impose Dirichlet conditions |
+
+## Check yourself
+
+A Q1 heat-conduction element with $k = 1$ is a rectangle of width $a$ (along $x$) and height $b$, nodes numbered counter-clockwise from the lower left. (a) Show that $k^e_{11} = \frac{b}{3a} + \frac{a}{3b}$ and evaluate it for the unit square and for $a = 2$, $b = 1$. (b) What do the rows of $\mathbf{k}^e$ sum to, and why? (c) If the nodes were listed clockwise instead, what would a code computing $\det\mathbf{J}$ see?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) In physical coordinates $N_1 = (1 - x/a)(1 - y/b)$, so $\partial N_1/\partial x = -\frac1a(1-y/b)$ and $\partial N_1/\partial y = -\frac1b(1-x/a)$. Then
+$$
+k^e_{11} = \int_0^b\!\!\int_0^a \frac{(1-y/b)^2}{a^2} + \frac{(1-x/a)^2}{b^2}\;\mathrm{d}x\,\mathrm{d}y = \frac{1}{a^2}\cdot a\cdot\frac b3 + \frac1{b^2}\cdot b\cdot\frac a3 = \frac{b}{3a} + \frac{a}{3b}.
+$$
+Unit square: $\frac13 + \frac13 = \frac23$, as in @eq-as-kq1. For $a=2$, $b=1$: $\frac16 + \frac23 = \frac56$. The entry depends on the aspect ratio, not on the area: a stretched element couples strongly across its short direction.
+
+(b) Zero, because the shape functions sum to 1: a uniform temperature has no gradient and produces no heat flow, so $\mathbf{k}^e$ times a vector of ones is zero.
+
+(c) Clockwise numbering mirrors the reference square, so $\det\mathbf{J} = -ab/4 < 0$ at every point. A careful code stops with an "inverted element" error; a careless one integrates with negative areas, producing a negative-definite element matrix and nonsense after assembly.
+:::

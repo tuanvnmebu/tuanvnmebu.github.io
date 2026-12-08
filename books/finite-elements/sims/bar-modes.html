@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibration modes and waves: consistent and lumped mass</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 11em minmax(0, 1fr) 5em; }
+  .row .gap { width: 8px; }
+  .sub { font-size: 14px; color: var(--mut); margin: 2px 0 0; font-weight: 600; }
+</style></head>
+<body>
+<div class="row"><button id="vm" class="on">Mode shapes</button><button id="vw">Wave pulse (explicit)</button><span class="gap"></span>
+  <button id="mc" class="on">Consistent mass</button><button id="ml">Lumped mass</button><button id="ma">Average mass</button></div>
+<div class="ctl" id="cN"><label for="sN">Elements N</label><input type="range" id="sN" min="2" max="40" step="1" value="10"><b id="vN"></b></div>
+<div class="ctl" id="cn"><label for="sn">Mode number n</label><input type="range" id="sn" min="1" max="9" step="1" value="4"><b id="vn"></b></div>
+<div class="ctl" id="cC" style="display:none"><label for="sC">Courant number cΔt/h</label><input type="range" id="sC" min="0.1" max="1.2" step="0.01" value="0.9"><b id="vC"></b></div>
+<div class="row" id="rw" style="display:none"><button id="go">▶ Start</button><button id="rs">Reset</button></div>
+<div class="reads" id="rd"></div>
+<div class="two">
+  <div><p class="sub" id="ta"></p><div class="leg" id="la"></div><div class="fig" style="min-height:250px"><svg id="fa" role="img" aria-label="String or bar displacement along its length"></svg></div></div>
+  <div><p class="sub" id="tb"></p><div class="leg" id="lb"></div><div class="fig" style="min-height:250px"><svg id="fb" role="img" aria-label="Frequency ratio or energy against time"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Fixed–fixed string or bar with L = 1 and wave speed c = 1 (the axial bar and the taut string obey the same wave equation; displacement is drawn sideways). Linear elements.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Model: c^2 u'' = u_tt on (0,1), u(0) = u(1) = 0; linear elements, K = (1/h) tridiag(-1, 2, -1) ===== */
+const S = { view: 'm', mass: 'c', t0: performance.now(), raf: null, W: null };
+const MS = { c: [4 / 6, 1 / 6], l: [1, 0], a: [5 / 6, 1 / 12] };          // mass stencil (diagonal, off-diagonal) times h
+const NAME = { c: 'consistent', l: 'lumped', a: 'average' }, COL = { c: C1, l: C2, a: '#2f6b4f' };
+const ratio = (m, th) => { const w = Math.sqrt(2 * (1 - Math.cos(th)) / (MS[m][0] + 2 * MS[m][1] * Math.cos(th))); return w / th; };  // omega_h / omega at k h = th
+
+/* ===== Generalised eigenproblem K phi = w^2 M phi: Cholesky of M, then Jacobi rotations ===== */
+function eig(N, m) { const n = N - 1, h = 1 / N, d = MS[m][0] * h, o = MS[m][1] * h;
+  const Lc = new Float64Array(n), Lo = new Float64Array(n);              // M = L L^T, L lower bidiagonal
+  for (let i = 0; i < n; i++) { Lo[i] = i ? o / Lc[i - 1] : 0; Lc[i] = Math.sqrt(d - Lo[i] * Lo[i]); }
+  const A = Array.from({ length: n }, () => new Float64Array(n));
+  for (let j = 0; j < n; j++) { const col = new Float64Array(n); col[j] = 1;               // column j of L^-T
+    for (let i = n - 1; i >= 0; i--) { col[i] = (col[i] - (i + 1 < n ? Lo[i + 1] * col[i + 1] : 0)) / Lc[i]; }
+    const kc = col.map((v, i) => (2 * v - (i ? col[i - 1] : 0) - (i + 1 < n ? col[i + 1] : 0)) / h);   // K times column
+    for (let i = 0; i < n; i++) { kc[i] = (kc[i] - (i ? Lo[i] * kc[i - 1] : 0)) / Lc[i]; } for (let i = 0; i < n; i++) A[i][j] = kc[i]; }
+  const V = Array.from({ length: n }, (_, i) => { const r = new Float64Array(n); r[i] = 1; return r; });
+  for (let sw = 0; sw < 60; sw++) { let off = 0; for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) off += A[p][q] ** 2; if (off < 1e-22) break;
+    for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) { if (Math.abs(A[p][q]) < 1e-300) continue;
+      const th = (A[q][q] - A[p][p]) / (2 * A[p][q]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+      for (let k = 0; k < n; k++) { const a = A[k][p], b = A[k][q]; A[k][p] = c * a - s * b; A[k][q] = s * a + c * b; }
+      for (let k = 0; k < n; k++) { const a = A[p][k], b = A[q][k]; A[p][k] = c * a - s * b; A[q][k] = s * a + c * b; }
+      for (let k = 0; k < n; k++) { const a = V[k][p], b = V[k][q]; V[k][p] = c * a - s * b; V[k][q] = s * a + c * b; } } }
+  const out = []; for (let j = 0; j < n; j++) { const y = V.map(r => r[j]), phi = new Float64Array(n);     // phi = L^-T y
+    for (let i = n - 1; i >= 0; i--) phi[i] = (y[i] - (i + 1 < n ? Lo[i + 1] * phi[i + 1] : 0)) / Lc[i];
+    out.push({ w: Math.sqrt(Math.max(A[j][j], 0)), phi }); }
+  out.sort((a, b) => a.w - b.w);
+  out.forEach((m, k) => { const x0 = m.phi.reduce((s, v, i) => s + v * Math.sin((k + 1) * Math.PI * (i + 1) / N), 0) < 0 ? -1 : 1, mx = Math.max(...m.phi.map(Math.abs)); m.phi = m.phi.map(v => v * x0 / mx); });
+  return out; }
+let EIG = null;
+
+/* ===== Explicit central difference for the wave pulse ===== */
+const NW = 100, HW = 1 / NW, PW = .04, X0 = .3;
+const u0 = x => Math.exp(-(((x - X0) / PW) ** 2));
+const gx = x => { let y = ((x % 2) + 2) % 2; return y <= 1 ? u0(y) : -u0(2 - y); };   // odd, 2-periodic extension
+const exact = (x, t) => .5 * (gx(x - t) + gx(x + t));
+function thomas(d, o, r) { const n = r.length, c = new Float64Array(n), z = new Float64Array(n); let b = d;     // solve tridiag(o, d, o) z = r
+  c[0] = o / b; z[0] = r[0] / b; for (let i = 1; i < n; i++) { b = d - o * c[i - 1]; c[i] = o / b; z[i] = (r[i] - o * z[i - 1]) / b; }
+  for (let i = n - 2; i >= 0; i--) z[i] -= c[i] * z[i + 1]; return z; }
+function Ku(u) { const n = u.length, r = new Float64Array(n); for (let i = 0; i < n; i++) r[i] = (2 * u[i] - (i ? u[i - 1] : 0) - (i + 1 < n ? u[i + 1] : 0)) / HW; return r; }
+function waveInit() { const n = NW - 1, u = new Float64Array(n); for (let i = 0; i < n; i++) u[i] = u0((i + 1) * HW);
+  const dt = +sC.value * HW, a = accel(u), um = u.map((v, i) => v + .5 * dt * dt * a[i]);
+  S.W = { u, um, t: 0, dt, E0: null, hist: [], blown: false }; S.W.E0 = energy(S.W); S.W.hist.push([0, 1]); }
+function accel(u) { const r = Ku(u).map(v => -v), [d, o] = MS[S.mass]; return o === 0 ? r.map(v => v / (d * HW)) : thomas(d * HW, o * HW, r); }
+function energy(W) { const up = step(W, true), v = up.map((x, i) => (x - W.um[i]) / (2 * W.dt)), [d, o] = MS[S.mass], ku = Ku(W.u); let T = 0, U = 0;
+  for (let i = 0; i < v.length; i++) { T += v[i] * HW * (d * v[i] + o * ((i ? v[i - 1] : 0) + (i + 1 < v.length ? v[i + 1] : 0))); U += W.u[i] * ku[i]; } return .5 * (T + U); }
+function step(W, peek) { const a = accel(W.u), un = W.u.map((v, i) => 2 * v - W.um[i] + W.dt * W.dt * a[i]); if (peek) return un; W.um = W.u; W.u = un; W.t += W.dt; return un; }
+const cLimit = m => 2 / Math.sqrt(2 * 2 / (MS[m][0] - 2 * MS[m][1]));      // Courant limit: 2 / (h omega_max), omega_max at k h = pi
+
+/* ===== Charts ===== */
+const drawA = plot('fa', () => {
+  if (S.view === 'm') { const N = +sN.value, n = +sn.value, md = EIG[n - 1], tt = (performance.now() - S.t0) / 1000, ph = Math.PI * tt, w = n * Math.PI, rh = md.w / w;
+    const xs = lin(0, 1, 300), fe = [[0, 0]].concat(Array.from(md.phi, (v, i) => [(i + 1) / N, v * Math.cos(ph * rh)]), [[1, 0]]);
+    return { x: { min: 0, max: 1 }, y: { min: -1.35, max: 1.35, ticks: [-1, 0, 1] }, xl: 'position x / L', ml: 40,
+      series: [{ d: xs.map(x => [x, Math.sin(n * Math.PI * x) * Math.cos(ph)]), c: C3, w: 5, op: .55 }, { d: fe, c: COL[S.mass], w: 2.5 }], pts: [{ d: fe, c: COL[S.mass], r: N > 25 ? 2.5 : 4 }],
+      extra: (X, Y) => [0, 1].map(x => `<path d="M${X(x)} ${Y(0)}l-7 12h14z" fill="#8b8f99"/>`).join('') }; }
+  const W = S.W, xs = lin(0, 1, 400), fe = [[0, 0]].concat(Array.from(W.u, (v, i) => [(i + 1) * HW, Math.max(-9, Math.min(9, v))]), [[1, 0]]);
+  return { x: { min: 0, max: 1 }, y: { min: -1.2, max: 1.2, ticks: [-1, -.5, 0, .5, 1] }, xl: 'position x / L', ml: 40,
+    series: [{ d: xs.map(x => [x, exact(x, W.t)]), c: C3, w: 5, op: .55 }, { d: fe, c: COL[S.mass], w: 2 }] }; });
+const drawB = plot('fb', () => {
+  if (S.view === 'm') { const N = +sN.value, th = lin(1e-3, Math.PI, 200);
+    return { x: { min: 0, max: 1 }, y: { min: .6, max: 1.25 }, xl: 'n / N (mode number / elements)', yl: 'ω (FE) / ω (exact)', ml: 46,
+      series: ['c', 'l', 'a'].map(m => ({ d: th.map(t => [t / Math.PI, ratio(m, t)]), c: COL[m], w: m === S.mass ? 3 : 1.8, op: m === S.mass ? 1 : .6 })),
+      pts: [{ d: EIG.map((e, k) => [(k + 1) / N, e.w / ((k + 1) * Math.PI)]), c: COL[S.mass], r: N > 25 ? 3 : 4 }, { d: [[+sn.value / N, EIG[+sn.value - 1].w / (+sn.value * Math.PI)]], c: INK, r: 7 }],
+      hl: [{ y: 1, t: 'exact' }] }; }
+  const W = S.W, mx = Math.max(1.6, ...W.hist.map(p => p[1]));
+  return { x: { min: 0, max: 2 }, y: mx > 3 ? { min: .1, max: Math.min(1e12, mx * 3), log: true } : { min: 0, max: 1.6 }, xl: 'time t (L/c)', yl: 'energy / initial', ml: 46,
+    series: [{ d: W.hist, c: COL[S.mass], w: 2.5 }], hl: [{ y: 1 }] }; });
+
+/* ===== Wiring ===== */
+function reads() { if (S.view === 'm') { const N = +sN.value, n = +sn.value, w = n * Math.PI, wh = EIG[n - 1].w, wmax = EIG[N - 2].w;
+    rd.innerHTML = `<div>ω exact<b>${w.toFixed(3)}</b></div><div>ω FE (${NAME[S.mass]})<b>${wh.toFixed(3)}</b></div><div>frequency error<b>${(100 * (wh / w - 1)).toFixed(2)}%</b></div><div>elements per wavelength<b>${(2 * N / n).toFixed(1)}</b></div><div>ω<sub>max</sub> of the mesh<b>${wmax.toFixed(1)}</b></div><div>Δt<sub>cr</sub> = 2/ω<sub>max</sub><b>${(2 / wmax).toFixed(4)}</b></div>`;
+    const err = 100 * (wh / w - 1);
+    nt.textContent = S.mass === 'c' ? `Consistent mass: every computed frequency lies above the exact one (here +${err.toFixed(2)}%), as Rayleigh–Ritz guarantees. The FE mode slowly runs ahead of the exact one.`
+      : S.mass === 'l' ? `Lumped mass: every frequency lies below the exact one (here ${err.toFixed(2)}%). The FE mode lags behind. The highest modes of the mesh are badly wrong whatever the mass.`
+      : `Average of the two: the second-order errors cancel, leaving a much smaller fourth-order error (here ${err.toFixed(3)}%).`; return; }
+  const W = S.W, C = +sC.value, lim = cLimit(S.mass), E = W.hist[W.hist.length - 1][1];
+  rd.innerHTML = `<div>time t<b>${W.t.toFixed(2)}</b></div><div>Courant number<b>${C.toFixed(2)}</b></div><div>stability limit (${NAME[S.mass]})<b>${lim.toFixed(3)}</b></div><div>energy / initial<b>${E < 1e4 ? E.toFixed(3) : E.toExponential(1)}</b></div><div>status<b>${W.blown || C > lim * 1.0005 ? 'unstable' : 'stable'}</b></div>`;
+  nt.textContent = C > lim * 1.0005 ? `Above the limit ${lim.toFixed(3)}: the highest mesh mode (a node-to-node zigzag) grows by a fixed factor every step until the solution explodes.`
+    : S.mass === 'l' ? 'Lumped mass, stable. Short waves travel too slowly, so small wiggles trail behind the pulse. At Courant number exactly 1 the time error cancels the mass error and the nodal values are exact.'
+    : S.mass === 'c' ? 'Consistent mass, stable only up to 1/√3. Short waves travel too fast here, so the wiggles run ahead of the pulse.'
+    : 'Average mass: stable up to 0.816; dispersion is smallest, so the pulse keeps its shape best at small Courant numbers.'; }
+function redraw() { drawA(); drawB(); reads(); }
+function loop() { if (S.view === 'm') { drawA(); } else if (S.W && S.run) { const W = S.W, per = Math.max(1, Math.round(2 / W.dt / 300));
+    for (let k = 0; k < per && !W.blown; k++) { step(W); if (Math.max(...W.u.map(Math.abs)) > 1e7) W.blown = true; }
+    W.hist.push([W.t, energy(W) / W.E0]); if (W.t >= 2 || W.blown) { S.run = false; go.textContent = '▶ Start'; } redraw(); }
+  S.raf = requestAnimationFrame(loop); }
+function setN() { const N = +sN.value; sn.max = N - 1; if (+sn.value > N - 1) sn.value = N - 1; vN.textContent = N; vn.textContent = sn.value; EIG = eig(N, S.mass); }
+function setView(v) { S.view = v; vm.classList.toggle('on', v === 'm'); vw.classList.toggle('on', v === 'w');
+  [cN, cn].forEach(e => e.style.display = v === 'm' ? '' : 'none'); [cC, rw].forEach(e => e.style.display = v === 'w' ? '' : 'none');
+  ta.textContent = v === 'm' ? 'Mode shape: finite element (coloured) and exact (grey), oscillating' : 'Pulse released at rest: explicit central difference (coloured) and exact (grey)';
+  tb.textContent = v === 'm' ? 'Frequency ratio, FE / exact, for all modes of the mesh' : 'Total energy (kinetic + strain) over time';
+  legend('la', [{ c: C3, w: 5, t: 'exact' }, { c: COL[S.mass], t: NAME[S.mass] + ' mass' }]);
+  legend('lb', v === 'm' ? [{ c: C1, t: 'consistent' }, { c: C2, t: 'lumped' }, { c: '#2f6b4f', t: 'average' }, { dot: 1, c: INK, t: 'mode n' }] : [{ c: COL[S.mass], t: 'energy ratio' }]);
+  if (v === 'w') { S.run = false; go.textContent = '▶ Start'; sC.value = (.9 * cLimit(S.mass)).toFixed(2); vC.textContent = (+sC.value).toFixed(2); waveInit(); } redraw(); }
+vm.onclick = () => setView('m'); vw.onclick = () => setView('w');
+const mb = { c: mc, l: ml, a: ma }; Object.entries(mb).forEach(([k, b]) => b.onclick = () => { S.mass = k; Object.values(mb).forEach(x => x.classList.toggle('on', x === b)); setN(); setView(S.view); });
+sN.addEventListener('input', () => { setN(); redraw(); }); sn.addEventListener('input', () => { vn.textContent = sn.value; S.t0 = performance.now(); redraw(); });
+sC.addEventListener('input', () => { vC.textContent = (+sC.value).toFixed(2); S.run = false; go.textContent = '▶ Start'; waveInit(); redraw(); });
+go.onclick = () => { if (S.run) { S.run = false; go.textContent = '▶ Start'; return; } if (S.W.t >= 2 || S.W.blown) waveInit(); S.run = true; go.textContent = '■ Pause'; };
+rs.onclick = () => { S.run = false; go.textContent = '▶ Start'; waveInit(); redraw(); };
+vC.textContent = (+sC.value).toFixed(2);
+window.__bm = { eig, ratio, cLimit, S, waveInit, step, energy, exact };
+setN(); setView('m'); loop();
+}
+</script></body></html>

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cantilever: a live plane-stress finite element solve</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 4.5em; }
+  #cv { width: 100%; height: 200px; display: block; margin: 4px 0 2px; }
+  .row .gap { width: 8px; }
+</style></head>
+<body>
+<div class="row"><button id="e1" class="on">Q1 (4-node)</button><button id="e2">Q2 (9-node)</button><span class="gap"></span>
+  <button id="c1" class="on">colour: σ<sub>xx</sub></button><button id="c2">von Mises</button><button id="c3">τ<sub>xy</sub></button><span class="gap"></span><button id="pl">▶ Load cycle</button></div>
+<div class="ctl"><label for="snx">Elements along the length</label><input type="range" id="snx" min="1" max="40" step="1" value="10"><b id="vnx"></b></div>
+<div class="ctl"><label for="sny">Elements through the depth</label><input type="range" id="sny" min="1" max="8" step="1" value="2"><b id="vny"></b></div>
+<div class="ctl"><label for="slh">Slenderness L/H</label><input type="range" id="slh" min="2" max="10" step="1" value="10"><b id="vlh"></b></div>
+<div class="ctl"><label for="snu">Poisson's ratio ν</label><input type="range" id="snu" min="0" max="0.49" step="0.01" value="0.3"><b id="vnu"></b></div>
+<div class="reads"><div>unknowns<b id="r1"></b></div><div>tip deflection, FE<b id="r2"></b></div><div>Timoshenko beam<b id="r3"></b></div><div>FE / beam<b id="r4"></b></div><div>σ<sub>xx</sub> top at L/2: FE / beam<b id="r5"></b></div><div>clamp reaction: force, moment<b id="r6"></b></div></div>
+<canvas id="cv" role="img" aria-label="Deformed cantilever mesh coloured by stress"></canvas>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:250px"><svg id="f" role="img" aria-label="Tip deflection divided by the Timoshenko value, against the number of unknowns, for Q1 and Q2 meshes"></svg></div>
+<p class="note" id="nt"></p>
+<p class="note">Plane stress, E = 1000, depth H = 1, thickness 1, total tip load P = 1 as a parabolic shear traction; left end fully clamped. Units are consistent but illustrative; displacements are magnified in the drawing.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Problem data ===== */
+const E = 1000, P = 1, H = 1, T = 1, KS = 5 / 6;
+const S = { q: 1, col: 'sxx', lf: 1, play: null, t0: 0 };
+const GP = { 1: [[-1 / Math.sqrt(3), 1], [1 / Math.sqrt(3), 1]], 2: [[-Math.sqrt(.6), 5 / 9], [0, 8 / 9], [Math.sqrt(.6), 5 / 9]] };
+const G4 = [[-0.8611363115940526, 0.3478548451374538], [-0.3399810435848563, 0.6521451548625461], [0.3399810435848563, 0.6521451548625461], [0.8611363115940526, 0.3478548451374538]];
+
+/* ===== Shape functions: tensor products of 1D Lagrange polynomials (Q1: linear, Q2: quadratic) ===== */
+const lag = (q, x) => q === 1 ? [[(1 - x) / 2, (1 + x) / 2], [-.5, .5]] : [[x * (x - 1) / 2, 1 - x * x, x * (x + 1) / 2], [x - .5, -2 * x, x + .5]];
+function sh(q, xi, eta) { const [a, da] = lag(q, xi), [b, db] = lag(q, eta), N = [], Nx = [], Ny = [];
+  for (let j = 0; j <= q; j++) for (let i = 0; i <= q; i++) { N.push(a[i] * b[j]); Nx.push(da[i] * b[j]); Ny.push(a[i] * db[j]); } return { N, Nx, Ny }; }
+const Dm = nu => { const c = E / (1 - nu * nu); return [[c, c * nu, 0], [c * nu, c, 0], [0, 0, c * (1 - nu) / 2]]; };   // plane stress
+
+/* ===== Assemble and solve K u = f with a banded Cholesky factorisation ===== */
+function solve(q, nx, ny, L, nu) {
+  const nxN = q * nx + 1, nyN = q * ny + 1, hx = L / nx, hy = H / ny, ne = (q + 1) ** 2, nd = 2 * ne, D = Dm(nu);
+  const ke = Array.from({ length: nd }, () => new Float64Array(nd));      /* every element is the same rectangle */
+  for (const [gx, wx] of GP[q]) for (const [gy, wy] of GP[q]) { const s = sh(q, gx, gy), w = wx * wy * hx * hy / 4 * T;
+    const B = [new Float64Array(nd), new Float64Array(nd), new Float64Array(nd)];
+    for (let a = 0; a < ne; a++) { const dx = s.Nx[a] * 2 / hx, dy = s.Ny[a] * 2 / hy; B[0][2 * a] = dx; B[1][2 * a + 1] = dy; B[2][2 * a] = dy; B[2][2 * a + 1] = dx; }
+    const DB = [0, 1, 2].map(r => B[0].map((_, c) => D[r][0] * B[0][c] + D[r][1] * B[1][c] + D[r][2] * B[2][c]));
+    for (let i = 0; i < nd; i++) for (let j = 0; j < nd; j++) ke[i][j] += w * (B[0][i] * DB[0][j] + B[1][i] * DB[1][j] + B[2][i] * DB[2][j]); }
+  const conn = (ex, ey) => { const c = []; for (let b = 0; b <= q; b++) for (let a = 0; a <= q; a++) c.push((q * ex + a) * nyN + q * ey + b); return c; };
+  const off = 2 * nyN, n = 2 * nxN * nyN - off, bw = 2 * (q * nyN + q) + 1, W = bw + 1;   /* nodes at x = 0 are clamped: their dofs come first and are dropped */
+  const A = new Float64Array(n * W), f = new Float64Array(n);
+  for (let ex = 0; ex < nx; ex++) for (let ey = 0; ey < ny; ey++) { const d = []; conn(ex, ey).forEach(g => d.push(2 * g - off, 2 * g + 1 - off));
+    for (let i = 0; i < nd; i++) { const I = d[i]; if (I < 0) continue; for (let j = 0; j < nd; j++) { const J = d[j]; if (J >= 0 && J <= I) A[I * W + I - J] += ke[i][j]; } } }
+  const tau = y => -1.5 * P / (H * T) * (1 - 4 * y * y / (H * H));      /* parabolic shear on the free end, resultant P downward */
+  for (let ey = 0; ey < ny; ey++) for (const [g, w] of G4) { const l = lag(q, g)[0], y = -H / 2 + hy * (ey + (g + 1) / 2), tv = tau(y) * w * hy / 2 * T;
+    for (let b = 0; b <= q; b++) f[2 * ((nxN - 1) * nyN + q * ey + b) + 1 - off] += tv * l[b]; }
+  for (let i = 0; i < n; i++) { const j0 = Math.max(0, i - bw);
+    for (let j = j0; j <= i; j++) { let s = A[i * W + i - j]; for (let k = Math.max(j0, j - bw); k < j; k++) s -= A[i * W + i - k] * A[j * W + j - k];
+      if (j === i) A[i * W] = Math.sqrt(s); else A[i * W + i - j] = s / A[j * W]; } }
+  const u = new Float64Array(n);
+  for (let i = 0; i < n; i++) { let s = f[i]; for (let k = Math.max(0, i - bw); k < i; k++) s -= A[i * W + i - k] * u[k]; u[i] = s / A[i * W]; }
+  for (let i = n - 1; i >= 0; i--) { let s = u[i]; for (let k = i + 1; k <= Math.min(n - 1, i + bw); k++) s -= A[k * W + k - i] * u[k]; u[i] = s / A[i * W]; }
+  const U = new Float64Array(2 * nxN * nyN); U.set(u, off);
+  return { q, nx, ny, L, nu, nxN, nyN, hx, hy, U, ke, conn, D, n };
+}
+const tipV = R => { const i = R.nxN - 1, j = (R.nyN - 1) / 2;
+  return Number.isInteger(j) ? R.U[2 * (i * R.nyN + j) + 1] : (R.U[2 * (i * R.nyN + j - .5) + 1] + R.U[2 * (i * R.nyN + j + .5) + 1]) / 2; };
+const beam = (L, nu) => { const I = T * H ** 3 / 12, G = E / (2 * (1 + nu)); return { eb: P * L ** 3 / (3 * E * I), sh: P * L / (KS * G * H * T) }; };
+
+/* ===== Stress inside one element, at reference point (xi, eta) ===== */
+function sig(R, ex, ey, xi, eta) { const s = sh(R.q, xi, eta), c = R.conn(ex, ey); let e0 = 0, e1 = 0, e2 = 0;
+  c.forEach((g, a) => { const ux = R.U[2 * g], uy = R.U[2 * g + 1], dx = s.Nx[a] * 2 / R.hx, dy = s.Ny[a] * 2 / R.hy; e0 += dx * ux; e1 += dy * uy; e2 += dy * ux + dx * uy; });
+  const D = R.D; return [D[0][0] * e0 + D[0][1] * e1, D[1][0] * e0 + D[1][1] * e1, D[2][2] * e2]; }
+function nodal(R, i, j) {      /* nodal averaging: mean of the values that each neighbouring element gives at the node */
+  const ce = (k, n) => k % R.q === 0 ? [k / R.q - 1, k / R.q].filter(e => e >= 0 && e < n) : [Math.floor(k / R.q)];
+  let s = [0, 0, 0], m = 0;
+  ce(i, R.nx).forEach(ex => ce(j, R.ny).forEach(ey => { const v = sig(R, ex, ey, 2 * (i - R.q * ex) / R.q - 1, 2 * (j - R.q * ey) / R.q - 1); s = s.map((x, k) => x + v[k]); m++; }));
+  return s.map(x => x / m); }
+function topMid(R) { const x = R.q * R.nx / 2, j = R.nyN - 1; return Number.isInteger(x) ? nodal(R, x, j)[0] : (nodal(R, x - .5, j)[0] + nodal(R, x + .5, j)[0]) / 2; }
+function reaction(R) {        /* internal forces of the elements touching the clamp = support reactions */
+  let Fy = 0, M = 0; const nd = 2 * (R.q + 1) ** 2;
+  for (let ey = 0; ey < R.ny; ey++) { const c = R.conn(0, ey), ue = []; c.forEach(g => ue.push(R.U[2 * g], R.U[2 * g + 1]));
+    c.forEach((g, a) => { if (Math.floor(g / R.nyN) !== 0) return; const y = -H / 2 + (g % R.nyN) * R.hy / R.q; let fx = 0, fy = 0;
+      for (let k = 0; k < nd; k++) { fx += R.ke[2 * a][k] * ue[k]; fy += R.ke[2 * a + 1][k] * ue[k]; } Fy += fy; M -= y * fx; }); }
+  return { F: Fy / P, M: M / (P * R.L) }; }
+
+/* ===== Convergence sequence: same element shape, refined by halving ===== */
+const NYS = [1, 2, 3, 4, 6, 8], cache = {};
+function sequence(LH, nu) { const key = LH + '|' + nu; if (cache[key]) return cache[key]; const b = beam(LH, nu), dT = b.eb + b.sh, out = { 1: [], 2: [] };
+  [1, 2].forEach(q => NYS.forEach(ny => { const R = solve(q, ny * LH, ny, LH, nu); out[q].push([R.n, tipV(R) / -dT]); }));
+  out.ref = out[2][out[2].length - 1][1]; return cache[key] = out; }
+
+/* ===== Drawing of the deformed mesh ===== */
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let R = null, FLD = null, VMAX = 1;
+const val = (s, k) => k === 'sxx' ? s[0] : k === 'sxy' ? s[2] : Math.sqrt(s[0] * s[0] - s[0] * s[1] + s[1] * s[1] + 3 * s[2] * s[2]);
+function colour(v) { if (S.col === 'vm') { const t = Math.min(1, Math.abs(v) / VMAX); return t < .5 ? mix('#ffffff', '#f2a65a', t * 2) : mix('#f2a65a', '#8c1d0e', (t - .5) * 2); }
+  const t = Math.max(-1, Math.min(1, v / VMAX)); return t >= 0 ? mix('#ffffff', '#c8361a', t) : mix('#ffffff', '#1d4ed8', -t); }
+function field() { const m = R.q === 2 ? (R.nx * R.ny > 120 ? 2 : 4) : (R.nx * R.ny > 120 ? 1 : 2), cells = []; VMAX = 1e-12;
+  for (let ex = 0; ex < R.nx; ex++) for (let ey = 0; ey < R.ny; ey++) { const c = R.conn(ex, ey), g = [];
+    for (let j = 0; j <= m; j++) { const row = []; for (let i = 0; i <= m; i++) { const xi = -1 + 2 * i / m, eta = -1 + 2 * j / m, s = sh(R.q, xi, eta); let ux = 0, uy = 0;
+      c.forEach((n, a) => { ux += s.N[a] * R.U[2 * n]; uy += s.N[a] * R.U[2 * n + 1]; }); row.push([(ex + (xi + 1) / 2) * R.hx, -H / 2 + (ey + (eta + 1) / 2) * R.hy, ux, uy]); } g.push(row); }
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const v = val(sig(R, ex, ey, -1 + (2 * i + 1) / m, -1 + (2 * j + 1) / m), S.col); VMAX = Math.max(VMAX, Math.abs(v));
+      cells.push({ p: [g[j][i], g[j][i + 1], g[j + 1][i + 1], g[j + 1][i]], v }); }
+    cells.push({ edge: [g[0][0], g[0][m], g[m][m], g[m][0]] }); }
+  FLD = cells; }
+function drawMesh() { if (!R) return; const dpr = window.devicePixelRatio || 1, Wc = cv.clientWidth, L = R.L, sc = Math.min((Wc - 70) / L, 160 / (H + .12 * L)), Hc = Math.round(sc * (H + .12 * L) + 64);
+  if (Math.abs(cv.clientHeight - Hc) > 1) cv.style.height = Hc + 'px';
+  cv.width = Wc * dpr; cv.height = Hc * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, Wc, Hc);
+  const dt = tipV(R), mag = .12 * L / Math.abs(dt), x0 = 34, y0 = 16 + sc * H / 2, lf = S.lf;
+  const X = p => x0 + sc * (p[0] + mag * lf * p[2]), Y = p => y0 - sc * (p[1] + mag * lf * p[3]);
+  ctx.fillStyle = '#d6d1c7'; ctx.fillRect(x0 - 16, y0 - sc * H / 2 - 12, 14, sc * H + 24); ctx.strokeStyle = '#8d877c'; ctx.lineWidth = 1;
+  for (let y = y0 - sc * H / 2 - 10; y < y0 + sc * H / 2 + 10; y += 8) { ctx.beginPath(); ctx.moveTo(x0 - 15, y + 6); ctx.lineTo(x0 - 3, y); ctx.stroke(); }
+  ctx.setLineDash([5, 4]); ctx.strokeStyle = '#8a8f9c'; ctx.strokeRect(x0, y0 - sc * H / 2, sc * L, sc * H); ctx.setLineDash([]);
+  FLD.forEach(c => { if (c.edge) return; ctx.beginPath(); c.p.forEach((p, k) => k ? ctx.lineTo(X(p), Y(p)) : ctx.moveTo(X(p), Y(p))); ctx.closePath(); ctx.fillStyle = colour(c.v * lf); ctx.fill(); ctx.strokeStyle = colour(c.v * lf); ctx.lineWidth = .6; ctx.stroke(); });
+  ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = R.nx * R.ny > 200 ? .5 : .9;
+  FLD.forEach(c => { if (!c.edge) return; ctx.beginPath(); c.edge.forEach((p, k) => k ? ctx.lineTo(X(p), Y(p)) : ctx.moveTo(X(p), Y(p))); ctx.closePath(); ctx.stroke(); });
+  const tx = X([L, 0, 0, dt]), ty = Y([L, 0, 0, dt]), al = 34 * lf;      /* load arrow at the tip */
+  if (al > 3) { ctx.strokeStyle = '#d9481f'; ctx.fillStyle = '#d9481f'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(tx + 10, ty - al - 4); ctx.lineTo(tx + 10, ty - 10); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(tx + 3, ty - 12); ctx.lineTo(tx + 17, ty - 12); ctx.lineTo(tx + 10, ty - 2); ctx.fill(); ctx.font = '600 15px system-ui, sans-serif'; ctx.fillText('P', tx + 18, ty - al / 2 - 4); }
+  ctx.font = '500 14px system-ui, sans-serif'; ctx.fillStyle = '#2f3340'; ctx.textAlign = 'right'; ctx.fillText('displacements × ' + fT(mag), Wc - 6, Hc - 10); ctx.textAlign = 'left';
+  const name = { sxx: 'σxx', vm: 'von Mises', sxy: 'τxy' }[S.col], bx = 34, by = Hc - 24, bw = 130;
+  for (let i = 0; i <= bw; i++) { ctx.fillStyle = colour(S.col === 'vm' ? VMAX * i / bw : VMAX * (2 * i / bw - 1)); ctx.fillRect(bx + i, by, 1.5, 12); }
+  ctx.strokeStyle = '#8b8f99'; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, 12); ctx.fillStyle = '#1a1a1a';
+  ctx.fillText(name + (S.col === 'vm' ? `: 0 to ${fT(VMAX * lf)}` : `: −${fT(VMAX * lf)} to +${fT(VMAX * lf)}`), bx + bw + 10, by + 11); }
+new ResizeObserver(drawMesh).observe(cv);
+
+/* ===== Convergence chart ===== */
+legend('lg', [{ c: C2, t: 'Q1 meshes' }, { c: C1, t: 'Q2 meshes' }, { dot: 1, c: INK, t: 'current mesh' }, { c: C3, dash: '3 4', t: 'Timoshenko = 1; 2D reference' }]);
+const draw = plot('f', () => { const LH = +slh.value, nu = +snu.value, sq = sequence(LH, nu), b = beam(LH, nu), cur = -tipV(R) / (b.eb + b.sh);
+  return { x: { min: 5, max: 2e4, log: true }, y: { min: 0, max: 1.12 }, xl: 'number of unknowns', yl: 'tip deflection / Timoshenko',
+    series: [{ d: sq[1], c: C2, w: 2.5 }, { d: sq[2], c: C1, w: 2.5 }], pts: [{ d: sq[1], c: C2, r: 4 }, { d: sq[2], c: C1, r: 4 }, { d: [[R.n, cur]], c: INK, r: 7 }],
+    hl: [{ y: 1, t: 'Timoshenko beam' }, { y: sq.ref, t: Math.abs(sq.ref - 1) > .02 ? '2D converged (finest Q2)' : '' }] }; });
+
+/* ===== Wiring ===== */
+function up() { const nx = +snx.value, ny = +sny.value, LH = +slh.value, nu = +snu.value;
+  vnx.textContent = nx; vny.textContent = ny; vlh.textContent = LH; vnu.textContent = nu.toFixed(2);
+  R = solve(S.q, nx, ny, LH, nu); field();
+  const b = beam(LH, nu), dT = b.eb + b.sh, d = -tipV(R), sb = 6 * P * (LH / 2) / (H * H * T), sf = topMid(R), rc = reaction(R);
+  r1.textContent = R.n; r2.textContent = d.toPrecision(4); r3.textContent = dT.toPrecision(4); r4.textContent = (d / dT).toFixed(3);
+  r5.textContent = sf.toFixed(1) + ' / ' + sb.toFixed(1); r6.textContent = rc.F.toFixed(3) + ' P, ' + rc.M.toFixed(3) + ' PL';
+  const ref = sequence(LH, nu).ref, rr = d / dT / ref;
+  nt.textContent = rr < .97 ? `Too stiff: this mesh gives ${(100 * rr).toFixed(0)}% of the converged 2D deflection. Low-order elements bent with few elements through the depth lock in shear (Chapter 12). Refine, or switch to Q2.`
+    : `Within ${Math.abs(100 * (rr - 1)).toFixed(1)}% of the converged 2D answer, which itself differs from Timoshenko beam theory by ${Math.abs(100 * (ref - 1)).toFixed(1)}% (shear is ${(100 * b.sh / dT).toFixed(1)}% of the beam deflection). The clamp reaction balances the load on any mesh.`;
+  drawMesh(); draw(); }
+[snx, sny].forEach(e => e.addEventListener('input', up)); slh.addEventListener('input', up); snu.addEventListener('input', up);
+const grp = (bs, f) => bs.forEach((b, i) => b.onclick = () => { bs.forEach(x => x.classList.toggle('on', x === b)); f(i); });
+grp([e1, e2], i => { S.q = i + 1; up(); }); grp([c1, c2, c3], i => { S.col = ['sxx', 'vm', 'sxy'][i]; field(); drawMesh(); });
+pl.onclick = () => { if (S.play) { cancelAnimationFrame(S.play); S.play = null; S.lf = 1; pl.textContent = '▶ Load cycle'; drawMesh(); return; }
+  pl.textContent = '■ Stop'; S.t0 = performance.now(); const loop = n => { const t = (n - S.t0) / 1000; S.lf = (1 - Math.cos(2 * Math.PI * t / 3)) / 2; drawMesh(); S.play = requestAnimationFrame(loop); }; S.play = requestAnimationFrame(loop); };
+window.__fe = { solve, tipV, beam, reaction, topMid, sequence, nodal, sig };
+up();
+}
+</script></body></html>

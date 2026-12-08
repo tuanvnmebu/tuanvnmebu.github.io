@@ -1,0 +1,92 @@
+# Overview {.unnumbered}
+
+A simulation of a blood clot, an artery wall or a heart valve turns a physical law into numbers. The law is a partial differential equation; the computer can only add and multiply a finite set of numbers with about sixteen digits. Everything in between is **numerical method**: how a smooth field becomes a vector of unknowns, how an integral becomes a weighted sum, how a matrix equation is solved, how a nonlinear problem is linearised, how time is cut into steps. The **finite element method (FEM)** is the framework that ties these steps together for solids and fluids. Each step brings its own error and its own way to fail, and each failure has a recognisable symptom.
+
+These notes are for a reader who will rarely write a solver from scratch but must **direct one and judge its output**: someone who asks a coding assistant to set up a mesh, a weak form or a time integrator and then has to decide whether the answer is right. So there is no code here. Instead, each chapter derives the key equations step by step, says in plain words what every term does, states the assumptions and when they fail, and ends with a section **How to check it**: the limits, convergence rates, symmetries and orders of magnitude that a correct result must show. Part A covers the numerical tools, Part B the finite element method for linear problems, and Part C the topics needed for fluid–structure interaction: nonlinear solids, locking and mixed methods, incompressible flow and stabilization. The series has separate books on [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/) (the equations being solved), [Hyperelasticity](https://tuanvnmebu.github.io/hyperelasticity/) (material models for large strains), [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/) (parallel solvers and preconditioners) and [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/) (coupling the two); this book links to them instead of repeating them.
+
+## The big picture
+
+{{< sim file="map-big-picture" height="710" caption="Concept map: one pipeline for every problem. Diffusion, solids and fluids differ only in their unknowns and their operator; after that, the same steps apply, and each step adds its own kind of error. On the website, click a box to open its chapter." >}}
+
+Heat conduction, elasticity and incompressible flow look like three different subjects. For the finite element method they are one. Each starts from a balance law plus a constitutive law, and each is turned into a **weak form**: multiply by a test function, integrate, move one derivative onto the test function. What differs is only the **unknown** (a scalar temperature, a displacement vector, a velocity–pressure pair) and the **operator** that appears in the weak form. Everything after that is shared: approximate the unknown with shape functions on a mesh, compute element integrals by quadrature, assemble a matrix system, solve it (linearly, by Newton's method, or step by step in time), and check the result by refining the mesh. Errors enter at each step, from the mesh, the quadrature rule, the iteration tolerance, the time step and the finite number of digits. Knowing which step a symptom comes from is most of the work of debugging a simulation.
+
+## Map of the notes
+
+{{< sim file="overview-map" height="430" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+
+**Part A. Numerical foundations.** How a computer stores numbers and why digits are lost; replacing functions by polynomials and integrals by sums; solving large sparse linear systems directly and iteratively; Newton's method and how to follow a structure through a limit point; and integrating in time without blowing up.
+
+**Part B. Finite element fundamentals.** From a differential equation to its weak form and the Galerkin method; elements, shape functions, mapping and assembly; linear elasticity in two and three dimensions; how fast the error falls as the mesh is refined, and how to check it; and dynamics, with mass matrices, natural frequencies and the critical time step.
+
+**Part C. Advanced topics.** Large deformations and the consistent tangent; locking of low-order elements near incompressibility and the mixed methods that cure it; incompressible flow as a saddle-point problem; and stabilized methods for advection-dominated flow.
+
+## How to use these notes
+
+::: {.callout-note}
+## Website and PDF
+- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action. Most of them really compute: the round-off errors, solver iterations and finite element solutions you see are calculated live in the browser.
+- **PDF** (download button in the sidebar): each simulation is replaced by a screenshot, for printing.
+:::
+
+Each chapter opens with its key question in bold and a concept map that shows how its ideas branch from a common root. Long derivations sit in collapsed boxes: read the result first, open the derivation when you need it. The section **How to check it**, near the end of each chapter, lists the tests a correct result must pass and the symptoms of the common mistakes. Each chapter ends with a summary table, a table of **key terms** and a short **check yourself** question with a hidden answer.
+
+## Notation
+
+| Symbol | Meaning |
+|:---:|---|
+| $\mathbf{K}$, $\mathbf{M}$, $\mathbf{u}$, $\mathbf{f}$ | stiffness matrix, mass matrix, vector of nodal unknowns, load vector (upright bold: discrete) |
+| $\boldsymbol{u}$, $\boldsymbol{\sigma}$, $\boldsymbol{\varepsilon}$ | displacement field, stress, small strain (italic bold: continuum) |
+| $\boldsymbol{F}$, $\boldsymbol{E}$, $\boldsymbol{S}$ | deformation gradient, Green–Lagrange strain, second Piola–Kirchhoff stress |
+| $\mathbb{C}$, $\mathbf{D}$ | elasticity tensor, its matrix in Voigt notation |
+| $\Omega$, $\Gamma_D$, $\Gamma_N$ | domain, Dirichlet (essential) boundary, Neumann (natural) boundary |
+| $N_a$, $\xi, \eta, \zeta$ | shape function of node $a$, reference-element coordinates |
+| $\mathbf{J}$, $\mathbf{B}$ | Jacobian of the element map, strain–displacement matrix |
+| $h$, $p$ | element size, polynomial degree |
+| $w_q$ | quadrature weight at point $q$ |
+| $\mathbf{R}$, $\mathbf{K}_T$, $\lambda$ | residual, tangent stiffness, load factor |
+| $\varepsilon_{\mathrm{mach}}$, $\kappa$ | machine epsilon ($2^{-52}\approx2.2\times10^{-16}$), condition number |
+| $\Delta t$, $\omega$ | time step, angular frequency (rad/s) |
+| $\beta$, $\gamma$, $\alpha$, $\rho_\infty$ | Newmark parameters, HHT parameter, high-frequency spectral radius |
+| $E$, $\nu$, $\mu$, $K$ | Young's modulus, Poisson's ratio, shear modulus, bulk modulus |
+| $\boldsymbol{v}$, $p$, $\mathrm{Re}$ | fluid velocity, pressure, Reynolds number |
+| $\mathrm{Pe}_h$, $\tau$ | element Péclet number, stabilization parameter |
+
+: Main symbols {#tbl-notation}
+
+## Sources and further reading
+
+These notes are written in the author's own words from standard texts and papers. The main ones are:
+
+**Finite elements, linear and general.**
+
+- T. J. R. Hughes, *The Finite Element Method: Linear Static and Dynamic Finite Element Analysis*, Dover, 2000.
+- O. C. Zienkiewicz, R. L. Taylor and J. Z. Zhu, *The Finite Element Method: Its Basis and Fundamentals*, 7th ed., Butterworth-Heinemann (Elsevier), 2013.
+- M. G. Larson and F. Bengzon, *The Finite Element Method: Theory, Implementation, and Applications*, Springer, 2013.
+- K. J. Bathe, *Finite Element Procedures*, 2nd ed., K. J. Bathe, Watertown, MA, 2014.
+- S. C. Brenner and L. R. Scott, *The Mathematical Theory of Finite Element Methods*, 3rd ed., Springer, 2008.
+
+**Nonlinear solids.**
+
+- T. Belytschko, W. K. Liu, B. Moran and K. Elkhodary, *Nonlinear Finite Elements for Continua and Structures*, 2nd ed., Wiley, 2014.
+- P. Wriggers, *Nonlinear Finite Element Methods*, Springer, 2008.
+- M. A. Crisfield, *Non-linear Finite Element Analysis of Solids and Structures*, Vol. 1, Wiley, 1991.
+
+**Flow, mixed methods and stabilization.**
+
+- J. Donea and A. Huerta, *Finite Element Methods for Flow Problems*, Wiley, 2003.
+- H. C. Elman, D. J. Silvester and A. J. Wathen, *Finite Elements and Fast Iterative Solvers*, 2nd ed., Oxford University Press, 2014.
+- D. Boffi, F. Brezzi and M. Fortin, *Mixed Finite Element Methods and Applications*, Springer, 2013.
+- A. N. Brooks and T. J. R. Hughes, Streamline upwind/Petrov–Galerkin formulations for convection dominated flows with particular emphasis on the incompressible Navier–Stokes equations, *Computer Methods in Applied Mechanics and Engineering* 32 (1982) 199–259.
+- U. Ghia, K. N. Ghia and C. T. Shin, High-Re solutions for incompressible flow using the Navier–Stokes equations and a multigrid method, *Journal of Computational Physics* 48 (1982) 387–411.
+
+**Numerical analysis and linear algebra.**
+
+- A. Quarteroni, R. Sacco and F. Saleri, *Numerical Mathematics*, 2nd ed., Springer, 2007.
+- L. N. Trefethen and D. Bau, *Numerical Linear Algebra*, SIAM, 1997.
+- N. J. Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed., SIAM, 2002.
+- Y. Saad, *Iterative Methods for Sparse Linear Systems*, 2nd ed., SIAM, 2003.
+- D. Goldberg, What every computer scientist should know about floating-point arithmetic, *ACM Computing Surveys* 23 (1991) 5–48.
+
+Papers cited for a single method (Newmark, HHT, generalized-$\alpha$, B-bar, Zienkiewicz–Zhu, Taylor–Hood and others) are named in the chapter where the method appears.
+
+© 2026 Anh Tuan Le. All rights reserved.

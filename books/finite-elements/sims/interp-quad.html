@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interpolation and quadrature: equispaced, Chebyshev, piecewise; Newton–Cotes and Gauss</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .row .gap { width: 10px; }
+  .ctl { grid-template-columns: 10.5em minmax(0, 1fr) 6.5em; }
+  h4 { margin: 8px 0 2px; font-size: 15px; color: var(--ink); }
+</style></head>
+<body>
+<div class="row"><button id="f1" class="on">Runge 1/(1+25x²)</button><button id="f2">smooth eˣ</button><button id="f3">kink |x|</button><button id="f4">cubic</button></div>
+<div class="row"><button id="n1" class="on">Equispaced nodes</button><button id="n2">Chebyshev nodes</button><button id="n3">Piecewise linear</button><span class="gap"></span><button id="play">▶ Play n = 1 … 24</button></div>
+<div class="ctl"><label for="ns">Intervals n</label><input type="range" id="ns" min="1" max="24" step="1" value="10"><b id="nv"></b></div>
+<div class="reads"><div>max interpolation error<b id="r1"></b></div><div>Newton–Cotes, n+1 points<b id="r2"></b></div><div>Gauss, n+1 points<b id="r3"></b></div><div>Gauss exact up to degree<b id="r4"></b></div></div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:250px"><svg id="fa" role="img" aria-label="Function, interpolant, nodes and Gauss points on the interval from minus one to one"></svg></div>
+<div class="two">
+  <div><h4>Interpolation: max error against n</h4><div class="leg" id="lb"></div><div class="fig" style="min-height:230px"><svg id="fb" role="img" aria-label="Maximum interpolation error against n, log scale"></svg></div></div>
+  <div><h4>Quadrature: error of ∫ f dx on [−1, 1]</h4><div class="leg" id="lc"></div><div class="fig" style="min-height:230px"><svg id="fc" role="img" aria-label="Relative quadrature error against number of points, log scale"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Functions on [-1, 1] and their exact integrals ===== */
+const FUN = { runge: { f: x => 1 / (1 + 25 * x * x), I: 0.4 * Math.atan(5) },
+              exp:   { f: Math.exp, I: Math.E - 1 / Math.E },
+              kink:  { f: Math.abs, I: 1 },
+              cubic: { f: x => 1 + x + x * x + x * x * x, I: 8 / 3 } };
+const S = { fn: 'runge', nd: 'equi', play: null };
+const C4 = '#2f6b4f';
+
+/* ===== Interpolation ===== */
+const nodesOf = (type, n) => type === 'cheb' ? range(0, n).map(j => Math.cos((2 * j + 1) * Math.PI / (2 * n + 2))).reverse()
+                                             : range(0, n).map(j => -1 + 2 * j / n);
+function interpolant(type, n, f) {          /* returns p(x); barycentric form for the global polynomial */
+  const xs = nodesOf(type, n), ys = xs.map(f);
+  if (type === 'pw') return x => { const k = Math.min(n - 1, Math.max(0, Math.floor((x + 1) / 2 * n))), t = (x - xs[k]) / (xs[k + 1] - xs[k]); return ys[k] * (1 - t) + ys[k + 1] * t; };
+  const w = xs.map((xj, j) => 1 / xs.reduce((p, xk, k) => k === j ? p : p * (xj - xk), 1));
+  return x => { let a = 0, b = 0; for (let j = 0; j <= n; j++) { const d = x - xs[j]; if (d === 0) return ys[j]; const c = w[j] / d; a += c * ys[j]; b += c; } return a / b; };
+}
+const GRID = lin(-1, 1, 800);
+const maxErr = (type, n, f) => { const p = interpolant(type, n, f); return Math.max(...GRID.map(x => Math.abs(p(x) - f(x)))); };
+
+/* ===== Quadrature rules with m points ===== */
+function gauss(m) {                          /* Gauss–Legendre nodes and weights by Newton's method on P_m */
+  const x = [], w = [];
+  for (let i = 1; i <= m; i++) { let z = Math.cos(Math.PI * (i - .25) / (m + .5)), dp = 1;
+    for (let it = 0; it < 100; it++) { let p0 = 1, p1 = z; for (let k = 2; k <= m; k++) { const p2 = ((2 * k - 1) * z * p1 - (k - 1) * p0) / k; p0 = p1; p1 = p2; }
+      if (m === 1) { p1 = z; p0 = 1; } dp = m * (z * p1 - p0) / (z * z - 1); const dz = p1 / dp; z -= dz; if (Math.abs(dz) < 1e-16) break; }
+    let p0 = 1, p1 = z; for (let k = 2; k <= m; k++) { const p2 = ((2 * k - 1) * z * p1 - (k - 1) * p0) / k; p0 = p1; p1 = p2; }
+    dp = m * (z * p1 - p0) / (z * z - 1); x.push(z); w.push(2 / ((1 - z * z) * dp * dp)); }
+  return { x, w };
+}
+function newtonCotes(m) {                     /* closed rule: m equispaced points incl. the ends; weights from the moment equations */
+  const n = m - 1, x = range(0, n).map(j => -1 + 2 * j / n), A = range(0, n).map(k => x.map(xi => xi ** k)), b = range(0, n).map(k => k % 2 ? 0 : 2 / (k + 1));
+  for (let c = 0; c <= n; c++) { let p = c; for (let r = c + 1; r <= n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = c + 1; r <= n; r++) { const l = A[r][c] / A[c][c]; for (let k = c; k <= n; k++) A[r][k] -= l * A[c][k]; b[r] -= l * b[c]; } }
+  const w = new Array(n + 1).fill(0); for (let r = n; r >= 0; r--) { let s = b[r]; for (let k = r + 1; k <= n; k++) s -= A[r][k] * w[k]; w[r] = s / A[r][r]; }
+  return { x, w };
+}
+const trap = m => { const n = m - 1, x = range(0, n).map(j => -1 + 2 * j / n), w = x.map((_, j) => (j === 0 || j === n ? 1 : 2) / n); return { x, w }; };
+const Q = (rule, f) => rule.x.reduce((s, xi, i) => s + rule.w[i] * f(xi), 0);
+const qerr = (rule, F) => Math.max(Math.abs(Q(rule, F.f) - F.I) / Math.abs(F.I), 1e-17);
+const GR = range(1, 20).map(gauss), NC = range(1, 20).map(m => m >= 2 ? newtonCotes(m) : null), TR = range(1, 20).map(m => m >= 2 ? trap(m) : null);
+
+/* ===== Charts ===== */
+const NAME = { equi: 'equispaced', cheb: 'Chebyshev', pw: 'piecewise linear' }, COL = { equi: C2, cheb: C1, pw: C4 };
+const n = () => +ns.value;
+const drawA = plot('fa', () => { const F = FUN[S.fn], p = interpolant(S.nd, n(), F.f), xs = nodesOf(S.nd, n()), xx = lin(-1, 1, 600);
+  const fv = xx.map(F.f), lo0 = Math.min(...fv), hi0 = Math.max(...fv), sp = hi0 - lo0 || 1, pv = xx.map(p);
+  const lo = Math.max(lo0 - 1.6 * sp, Math.min(lo0, ...pv)), hi = Math.min(hi0 + 1.6 * sp, Math.max(hi0, ...pv)), pad = .12 * (hi - lo) + .1 * sp;
+  const g = GR[n()];
+  return { x: { min: -1, max: 1 }, y: { min: lo - pad, max: hi + pad }, xl: 'x', yl: 'f and its interpolant',
+    series: [{ d: xx.map(x => [x, F.f(x)]), c: C3, w: 6, op: .55 }, { d: xx.map(x => [x, p(x)]), c: COL[S.nd], w: 2.5 }],
+    pts: [{ d: xs.map(x => [x, F.f(x)]), c: COL[S.nd], r: 4.5 }],
+    extra: (X, Y, W, H, m) => g.x.map(x => `<path d="M${X(x)} ${H - m.b - 1}l-5 -9h10z" fill="#b5531f" opacity=".85"/>`).join('') }; });
+const drawB = plot('fb', () => { const F = FUN[S.fn], ns_ = range(1, 24);
+  const ser = ['equi', 'cheb', 'pw'].map(t => ({ d: ns_.map(k => [k, Math.max(maxErr(t, k, F.f), 1e-16)]), c: COL[t], w: t === S.nd ? 3.2 : 1.8, op: t === S.nd ? 1 : .7 }));
+  return { ml: 62, x: { min: 1, max: 24 }, y: { min: 1e-16, max: 1e3, log: true, ticks: [1e-15, 1e-10, 1e-5, 1] }, xl: 'n (intervals)', yl: 'max |f − p|', series: ser,
+    vl: [{ x: n(), t: 'n', c: C3 }] }; });
+const drawC = plot('fc', () => { const F = FUN[S.fn], ms = range(1, 20);
+  return { ml: 62, x: { min: 1, max: 20 }, y: { min: 1e-17, max: 10, log: true, ticks: [1e-15, 1e-10, 1e-5, 1] }, xl: 'number of points', yl: 'relative error',
+    series: [{ d: ms.filter(m => m >= 2).map(m => [m, qerr(NC[m - 1], F)]), c: C2, w: 2.2 }, { d: ms.filter(m => m >= 2).map(m => [m, qerr(TR[m - 1], F)]), c: C4, w: 2.2, dash: '6 4' },
+             { d: ms.map(m => [m, qerr(GR[m - 1], F)]), c: C1, w: 3 }],
+    pts: [{ d: ms.map(m => [m, qerr(GR[m - 1], F)]), c: C1, r: 3 }],
+    vl: [{ x: Math.min(20, n() + 1), t: 'n+1', c: C3 }] }; });
+legend('lg', [{ c: C3, w: 6, t: 'f(x)' }, { c: C1, t: 'interpolant p(x)' }, { dot: 1, c: C1, t: 'nodes' }, { dot: 1, c: '#b5531f', t: 'Gauss points (n+1)' }]);
+legend('lb', [{ c: C2, t: 'equispaced' }, { c: C1, t: 'Chebyshev' }, { c: C4, t: 'piecewise linear' }]);
+legend('lc', [{ c: C2, t: 'Newton–Cotes' }, { c: C4, dash: '6 4', t: 'composite trapezoid' }, { c: C1, t: 'Gauss–Legendre' }]);
+
+/* ===== Wiring ===== */
+const fmtE = v => v < 1e-15 ? '< 10⁻¹⁵' : v >= 100 ? v.toFixed(0) : v >= .01 ? v.toPrecision(3) : v.toExponential(1).replace(/e([+-]\d+)/, (_, e) => '×10' + sup(+e));
+function up() { const F = FUN[S.fn], k = n(), m = Math.min(20, k + 1);
+  nv.textContent = k + ' (' + (k + 1) + ' nodes)';
+  legend('lg', [{ c: C3, w: 6, t: 'f(x)' }, { c: COL[S.nd], t: NAME[S.nd] + ' interpolant' }, { dot: 1, c: COL[S.nd], t: 'nodes' }, { dot: 1, c: '#b5531f', t: 'Gauss points (n+1)' }]);
+  r1.innerHTML = fmtE(maxErr(S.nd, k, F.f)); r2.innerHTML = m >= 2 ? fmtE(Math.abs(Q(NC[m - 1], F.f) - F.I) / F.I) : '–'; r3.innerHTML = fmtE(Math.abs(Q(GR[m - 1], F.f) - F.I) / F.I); r4.textContent = 2 * m - 1;
+  const T = { runge: 'Runge: with equispaced nodes the polynomial swings wildly near the ends and the error grows with n; Chebyshev nodes and piecewise interpolation converge.',
+    exp: 'Smooth (analytic) function: every method converges, the global ones very fast; Gauss reaches round-off with about 8 points.',
+    kink: 'Kink at x = 0: no polynomial can follow it well, so every method converges slowly. In FEM, put kinks (material interfaces) on element boundaries.',
+    cubic: 'A cubic: interpolation with n ≥ 3 is exact, Gauss is exact from 2 points (degree 2·2−1 = 3), Simpson (3 points) too; the trapezoid rule never is.' };
+  nt.textContent = T[S.fn]; drawA(); drawB(); drawC(); }
+ns.addEventListener('input', () => { stop(); up(); });
+const group = (ids, key, vals) => ids.forEach((b, i) => b.onclick = () => { S[key] = vals[i]; ids.forEach(x => x.classList.toggle('on', x === b)); up(); });
+group([f1, f2, f3, f4], 'fn', ['runge', 'exp', 'kink', 'cubic']); group([n1, n2, n3], 'nd', ['equi', 'cheb', 'pw']);
+function stop() { if (S.play) { clearInterval(S.play); S.play = null; play.textContent = '▶ Play n = 1 … 24'; } }
+play.onclick = () => { if (S.play) { stop(); return; } ns.value = 1; up(); play.textContent = '■ Stop';
+  S.play = setInterval(() => { if (+ns.value >= 24) { stop(); return; } ns.value = +ns.value + 1; up(); }, 450); };
+up();
+}
+</script></body></html>

@@ -1,0 +1,247 @@
+# Advection and stabilization {#sec-stabilization}
+
+A drug released near a clot, oxygen carried by blood, heat in a cooling channel, and the momentum of the fluid itself: all are **carried** by the flow faster than they **spread** by diffusion. In that regime the plain Galerkin method of @sec-weak-form, which is optimal for diffusion and elasticity, produces solutions that wiggle from node to node. The cure used in almost every modern flow code, including fluid–structure solvers, is a stabilized finite element method. **Why does the Galerkin method fail when transport dominates diffusion, and how can it be fixed without losing accuracy?**
+
+## One idea, several names
+
+{{< sim file="map-stabilization" height="572" caption="Concept map: plain Galerkin needs help for advection-dominated transport and for equal-order velocity and pressure. Adding diffusion cures the wiggles but changes the equation; SUPG, PSPG, GLS and the variational multiscale method all add a weighted residual of the equation instead. On the website, click a box to open its chapter." >}}
+
+::: {.callout-tip}
+## Same or different?
+**Same:** every consistent stabilized method is "Galerkin plus a sum over elements of $\tau$ times a residual of the equation", and the residual is zero for the exact solution, so the exact solution still satisfies the discrete equations. **Different:** which test function multiplies the residual (streamline derivative for SUPG, pressure gradient for PSPG, the whole operator for GLS) and how $\tau$ is chosen.
+:::
+
+## Advection–diffusion and the Péclet number
+
+A scalar $u$ (a concentration or a temperature) is carried by a given velocity field $\boldsymbol a$ and diffuses with diffusivity $\nu$:
+
+$$
+\frac{\partial u}{\partial t} + \boldsymbol a\cdot\nabla u - \nu\nabla^2 u = f
+$$ {#eq-st-ad}
+
+(In this chapter $\nu$ is a diffusivity, in m$^2$/s, not Poisson's ratio.) The **Péclet number** compares the two transport mechanisms over a length $L$:
+
+$$
+\mathrm{Pe} = \frac{\lvert\boldsymbol a\rvert L}{\nu}
+$$ {#eq-st-pe}
+
+It plays the same role for a scalar as the Reynolds number for momentum; indeed $\mathrm{Re}$ is the Péclet number of momentum, with the kinematic viscosity $\mu/\rho$ as diffusivity. In blood flow the numbers are large. A small molecule has $\nu\approx10^{-9}$ m$^2$/s; with $\lvert\boldsymbol a\rvert=0.1$ m/s over $L=1$ mm, $\mathrm{Pe}\approx10^5$. Transport is almost pure advection, and diffusion matters only in thin layers.
+
+The model problem is steady and one-dimensional, on $0<x<1$:
+
+$$
+a\,u' - \nu\,u'' = 0,\qquad u(0)=0,\quad u(1)=1,
+\qquad
+u(x) = \frac{e^{a x/\nu}-1}{e^{a/\nu}-1}
+$$ {#eq-st-model}
+
+For large $\mathrm{Pe}=a/\nu$ the solution stays near 0 almost everywhere and rises to 1 in a **boundary layer** of width about $\nu/a$ at the outflow end. The flow carries the inflow value downstream; diffusion only has room to act right at the wall where the value is forced to change.
+
+## Galerkin on a coarse mesh
+
+Use linear elements of size $h$. The Galerkin equation for an interior node $i$ (derived like the bar of @sec-weak-form) is
+
+$$
+\frac{a}{2}\left(u_{i+1}-u_{i-1}\right) - \frac{\nu}{h}\left(u_{i+1}-2u_i+u_{i-1}\right) = f\,h
+$$ {#eq-st-galerkin}
+
+which is exactly the **central difference** scheme. Divide by $\nu/h$ and introduce the **element Péclet number**
+
+$$
+\mathrm{Pe}_h = \frac{\lvert a\rvert h}{2\nu}
+$$ {#eq-st-peh}
+
+The stencil becomes $-(1+\mathrm{Pe}_h)\,u_{i-1} + 2u_i - (1-\mathrm{Pe}_h)\,u_{i+1} = fh^2/\nu$. When $\mathrm{Pe}_h>1$ the coefficient of $u_{i+1}$ changes sign, and the solution oscillates.
+
+::: {.callout-note collapse="true"}
+## Derivation: why the nodes alternate when $\mathrm{Pe}_h>1$
+With $f=0$, try $u_i = r^i$ in the stencil:
+$$
+-(1+\mathrm{Pe}_h) + 2r - (1-\mathrm{Pe}_h)\,r^2 = 0 .
+$$
+The roots are $r=1$ and $r=\dfrac{1+\mathrm{Pe}_h}{1-\mathrm{Pe}_h}$, so the discrete solution is $u_i = A + B\left(\dfrac{1+\mathrm{Pe}_h}{1-\mathrm{Pe}_h}\right)^i$, with $A$ and $B$ fixed by the two boundary values.
+
+- For $\mathrm{Pe}_h<1$ the second root is positive and larger than 1: a smooth, growing exponential, a fair copy of $e^{ax/\nu}$.
+- For $\mathrm{Pe}_h>1$ it is **negative**: $r^i$ changes sign at every node. The discrete solution alternates. The wiggles are largest next to the outflow and shrink upstream by the factor $\lvert r\rvert$ per node; for large $\mathrm{Pe}_h$, $r\to-1$ and they hardly shrink at all.
+
+The exact nodal values satisfy $u_i = A + B\,e^{2\mathrm{Pe}_h i}$, since $ah/\nu = 2\mathrm{Pe}_h$. Galerkin replaces $e^{2\mathrm{Pe}_h}$ by $(1+\mathrm{Pe}_h)/(1-\mathrm{Pe}_h)$, which agrees for small $\mathrm{Pe}_h$ (both are $1+2\mathrm{Pe}_h+\dots$) and becomes nonsense once $\mathrm{Pe}_h>1$.
+:::
+
+In plain words: when $\mathrm{Pe}_h>1$, the layer is thinner than one element. The mesh cannot represent it, and the central scheme, which weighs upstream and downstream neighbours equally, turns the unresolved layer into node-to-node noise. The Galerkin method is not wrong; it is being asked to resolve something smaller than its mesh. One cure is to refine until $\mathrm{Pe}_h<1$, that is $h<2\nu/\lvert a\rvert$. With $\mathrm{Pe}\approx10^5$ this would mean tens of thousands of elements per millimetre in every direction. In 3D that is out of reach, so the method itself must change.
+
+## Upwinding and artificial diffusion
+
+Information travels downstream. A scheme that looks **upstream** for its information respects that. The classic finite-difference fix is **upwinding**: approximate $a u'$ by a one-sided difference toward the inflow. In finite element language this is the same as adding an **artificial diffusion**
+
+$$
+\tilde\nu = \frac{\lvert a\rvert h}{2}\,\xi, \qquad 0\le\xi\le1
+$$ {#eq-st-artificial}
+
+to the physical $\nu$. Full upwinding is $\xi=1$: the total diffusion becomes $\nu(1+\mathrm{Pe}_h)$, the new element Péclet number is below 1, and the wiggles disappear. The cost is accuracy. The method is now only first order, and it smears every layer over several elements. Worse, it changes the equation: even the exact solution does not satisfy the modified discrete problem. The method is **not consistent**.
+
+There is a remarkable special value. In 1D, with constant $a$, $\nu$ and $f$ and linear elements, the choice
+
+$$
+\xi(\mathrm{Pe}_h) = \coth\mathrm{Pe}_h - \frac{1}{\mathrm{Pe}_h}
+$$ {#eq-st-xi}
+
+makes the nodal values **exact** for every $h$. Its limits are telling: $\xi\to1$ (full upwind) as $\mathrm{Pe}_h\to\infty$, and $\xi\approx\mathrm{Pe}_h/3\to0$ (plain Galerkin) as $\mathrm{Pe}_h\to0$. The method adds just enough diffusion where the mesh is too coarse, and none where it is fine.
+
+::: {.callout-note collapse="true"}
+## Derivation: the optimal amount of diffusion
+With a total diffusivity $\nu'$ the interior stencil for $f=0$ is
+$$
+-\left(\frac{\nu'}{h}+\frac{a}{2}\right)u_{i-1} + \frac{2\nu'}{h}u_i - \left(\frac{\nu'}{h}-\frac{a}{2}\right)u_{i+1} = 0 .
+$$
+Ask that the exact nodal values $u_i=r^i$ with $r=e^{ah/\nu}=e^{2\mathrm{Pe}_h}$ satisfy it. Writing $s=\nu'/h$ and $b=a/2$:
+$$
+-(s+b) + 2sr - (s-b)r^2 = 0
+\;\Longrightarrow\;
+b\,(r^2-1) = s\,(r-1)^2
+\;\Longrightarrow\;
+s = b\,\frac{r+1}{r-1} = \frac{a}{2}\coth\mathrm{Pe}_h .
+$$
+So $\nu' = \frac{ah}{2}\coth\mathrm{Pe}_h = \nu\,\mathrm{Pe}_h\coth\mathrm{Pe}_h$, and the added part is $\nu'-\nu = \frac{ah}{2}\left(\coth\mathrm{Pe}_h - \frac{1}{\mathrm{Pe}_h}\right)$, which is @eq-st-artificial with @eq-st-xi. For small $\mathrm{Pe}_h$, $\coth x \approx 1/x + x/3$, so $\xi\approx\mathrm{Pe}_h/3$.
+:::
+
+## SUPG: a consistent fix
+
+The **streamline-upwind Petrov–Galerkin** method (Brooks and Hughes 1982) keeps the upwind idea but applies it to the test function, and to the whole residual, instead of to the equation. Define the residual of the strong form, $r(u) = \boldsymbol a\cdot\nabla u - \nu\nabla^2u - f$ (plus $\partial u/\partial t$ in a transient problem). The SUPG equations are
+
+$$
+\underbrace{\int_\Omega \left(w\,\boldsymbol a\cdot\nabla u_h + \nu\nabla w\cdot\nabla u_h - w f\right)\mathrm{d}V}_{\text{Galerkin}}
+\;+\; \sum_e \int_{\Omega_e} \tau\,(\boldsymbol a\cdot\nabla w)\;r(u_h)\,\mathrm{d}V \;=\; 0
+$$ {#eq-st-supg}
+
+Read it term by term:
+
+- The first integral is the ordinary Galerkin form.
+- The added term multiplies the residual by $\tau\,\boldsymbol a\cdot\nabla w$: the test function is effectively $w+\tau\boldsymbol a\cdot\nabla w$, which gives more weight upstream of each node. That is the "streamline upwind, Petrov–Galerkin" (test and trial functions differ).
+- It is integrated element by element, because $\nabla^2u_h$ exists only inside elements.
+- $\tau$ (units of time) sets the amount. In 1D with linear elements the optimal value is $\tau=\frac{h}{2\lvert a\rvert}\,\xi(\mathrm{Pe}_h)$.
+
+Two properties make SUPG the standard:
+
+1. **Consistency.** The exact solution has $r(u)=0$, so it satisfies @eq-st-supg exactly. Galerkin orthogonality survives, and with it the optimal convergence rates as $h\to0$. Artificial diffusion has no such property.
+2. **Diffusion only along streamlines.** The leading added term is $\tau(\boldsymbol a\cdot\nabla w)(\boldsymbol a\cdot\nabla u_h) = \nabla w\cdot(\tau\,\boldsymbol a\otimes\boldsymbol a)\nabla u_h$: a diffusion tensor that acts in the flow direction only. Layers across the flow are not smeared, unlike with isotropic artificial diffusion.
+
+::: {.callout-note collapse="true"}
+## Derivation: SUPG in 1D with linear elements
+In 1D, $\boldsymbol a\cdot\nabla w = a\,w'$. Inside each element $u_h''=0$, so the residual is $a u_h' - f$ and the added term is
+$$
+\sum_e\int_{\Omega_e}\tau\, a\, w'\,(a u_h' - f)\,\mathrm{d}x = \int_0^1 \tau a^2\, w' u_h'\,\mathrm{d}x \;-\; \tau a f\int_0^1 w'\,\mathrm{d}x .
+$$
+The first part is a diffusion term with coefficient $\tau a^2 = \frac{\lvert a\rvert h}{2}\xi$, exactly the artificial diffusion of @eq-st-artificial. For an interior hat function $w=N_i$ and constant $f$, $\int N_i'\,\mathrm{d}x = 0$, so the second part vanishes. Hence, in this simplest setting, SUPG with the optimal $\tau$ coincides with optimal artificial diffusion and is nodally exact. The two differ for variable $f$, higher-order elements, time-dependent problems and in several dimensions, where only SUPG keeps the exact solution as a solution.
+:::
+
+In several dimensions there is no exact optimal $\tau$. Codes use formulas that reproduce the two 1D limits, $\tau\approx h/(2\lvert\boldsymbol a\rvert)$ when advection dominates and $\tau\approx h^2/(12\nu)$ when diffusion dominates (from $\xi\approx\mathrm{Pe}_h/3$), blended smoothly, often with a term $2/\Delta t$ for transient problems. The constants, and the definition of the element length $h$ along the flow, differ from code to code. On a fine enough mesh the differences vanish; on a coarse one they do not.
+
+## PSPG, GLS and the variational multiscale view
+
+The same recipe cures the other failure of plain Galerkin met in @sec-flow: equal-order velocity and pressure (P1–P1, Q1–Q1), which violates the inf–sup condition. **Pressure-stabilizing Petrov–Galerkin (PSPG)** adds the momentum residual, tested with the pressure gradient, to the continuity equation:
+
+$$
+\begin{aligned}
+&\int_\Omega q\,\nabla\cdot\boldsymbol v_h\,\mathrm{d}V \;+\; \sum_e\int_{\Omega_e}\tau\,\nabla q\cdot\boldsymbol r_M(\boldsymbol v_h,p_h)\,\mathrm{d}V = 0,\\
+&\boldsymbol r_M = \rho\left(\partial_t\boldsymbol v_h+\boldsymbol v_h\cdot\nabla\boldsymbol v_h\right)+\nabla p_h-\mu\nabla^2\boldsymbol v_h-\boldsymbol f
+\end{aligned}
+$$ {#eq-st-pspg}
+
+The term $\tau\,\nabla q\cdot\nabla p_h$ inside $\boldsymbol r_M$ fills the zero block of the saddle-point matrix with a pressure Laplacian, which suppresses checkerboard modes. Because $\boldsymbol r_M$ vanishes for the exact solution, the method stays consistent. The idea goes back to Hughes, Franca and Balestra (1986). In practice SUPG on the momentum equation and PSPG on the continuity equation are used together, often with a third "grad-div" term $\tau_c(\nabla\cdot\boldsymbol w)(\nabla\cdot\boldsymbol v_h)$ that improves mass conservation.
+
+**Galerkin/least-squares (GLS)** applies the idea to every term at once: the test function becomes $w+\tau\,\mathcal{L}w$, with $\mathcal{L}$ the full differential operator. For advection–diffusion it differs from SUPG only by a diffusion term in the test function; for Stokes it yields a PSPG-type pressure term.
+
+The **variational multiscale (VMS)** method (Hughes 1995) explains where all of these come from. Split the solution into the part the mesh can resolve and the part it cannot, $u=u_h+u'$. Putting this into the weak form gives an equation for the unresolved scales driven by the residual of the resolved ones, $\mathcal{L}u'=-r(u_h)$. The simplest model of its solution is $u'\approx-\tau\,r(u_h)$: $\tau$ is an approximate inverse of the operator on one element. Substituting this back into the coarse-scale equation produces SUPG, PSPG and their relatives. The same reasoning leads to residual-based turbulence models for large-eddy simulation (Bazilevs et al. 2007). So $\tau$ is not an arbitrary fudge factor; it is a model of what the mesh misses.
+
+## Explore: a boundary layer on a coarse mesh {#sec-st-explore}
+
+The simulation solves the 1D model problem @eq-st-model, or the same equation with a source $f=1$ and both ends at zero, with linear elements. It compares plain Galerkin, full upwinding and SUPG with the optimal $\tau$ against the exact solution. The strip at the top shows the flow and the exact $u$ as colour; its ticks are the nodes. The right panel shows $\xi(\mathrm{Pe}_h)$, with the current mesh as a dot riding the curve.
+
+{{< sim file="supg" height="721" caption="One-dimensional advection–diffusion with linear elements: Galerkin, full upwind and SUPG with the optimal stabilization parameter against the exact solution. Change the Péclet number and the number of elements, or press Sweep to raise Pe from 1 to 1000 and watch the layer sharpen." >}}
+
+What to look for:
+
+1. **The wiggles.** At $\mathrm{Pe}=100$ with 10 elements, $\mathrm{Pe}_h=5$. Galerkin alternates from node to node with an error of about 0.7, far larger than the solution itself away from the layer. Full upwinding is smooth but too diffusive (error about 0.09). SUPG puts every node on the exact curve: its worst nodal error is at round-off level, about $10^{-17}$.
+2. **Crossing $\mathrm{Pe}_h=1$.** Lower $\mathrm{Pe}$, or add elements, until $\mathrm{Pe}_h<1$. The Galerkin wiggles vanish and Galerkin becomes more accurate than full upwinding. The dot on the right slides down the curve: SUPG switches itself off.
+3. **With a source.** Choose $f=1$. Galerkin now overshoots far above the physical maximum (just below 1), which is impossible for the real problem. Full upwinding under-predicts the plateau; SUPG is again nodally exact.
+4. **Exact at the nodes is not exact everywhere.** Even SUPG draws a straight line across the last element, while the true layer is a sharp curve inside it. Quantities that live inside the layer, such as the wall gradient (in blood flow: wall shear stress, or the flux of a drug into a clot), need a mesh that resolves the layer. Stabilization removes the noise; it does not create resolution.
+
+## How to check it
+
+**Compute the element Péclet (or cell Reynolds) number everywhere.** A plot of $\mathrm{Pe}_h=\lvert\boldsymbol a\rvert h/(2\nu)$ over the mesh shows where Galerkin can be trusted ($\mathrm{Pe}_h<1$) and where stabilization is active. If $\mathrm{Pe}_h\gg1$ and the code reports no stabilization, expect wiggles.
+
+**Use the 1D test as a unit test.** With constant $a$, $\nu$, $f$ and linear elements, SUPG with $\tau=\frac{h}{2\lvert a\rvert}(\coth\mathrm{Pe}_h-1/\mathrm{Pe}_h)$ must reproduce the exact solution at the nodes to round-off, for any mesh. A code that fails this has a sign or factor error in $\tau$ or in the stabilization term.
+
+**Check bounds.** Without sources, the exact solution of advection–diffusion lies between its boundary and initial values (maximum principle). Concentrations below zero or above the inflow value mean under-stabilization, or a sharp front that needs additional discontinuity capturing.
+
+**Check consistency with a manufactured solution.** Choose a smooth $u$, compute the matching $f$, and refine the mesh. A consistent method (Galerkin, SUPG, PSPG, GLS) converges at the optimal rate once the layers are resolved, for example slope 2 in $L^2$ for linear elements. A slope of 1 is the signature of an inconsistent method such as full upwinding or artificial diffusion.
+
+**Check sensitivity to $\tau$.** Halve and double $\tau$. If a quantity of interest changes much, the mesh is too coarse there: the answer reflects the stabilization model, not the physics. Refine until it does not matter.
+
+**For flow with equal-order elements**, check that PSPG has removed the pressure checkerboard and that the pressure converges under refinement toward a Taylor–Hood result on the same problem. Check the mass flux balance; PSPG alone does not guarantee mass conservation, and the grad-div term helps.
+
+**For steady states reached by time stepping**, check whether the converged result depends on $\Delta t$. When $\tau$ contains a $2/\Delta t$ term it can, and that dependence is a known artefact.
+
+| Symptom | Likely cause |
+|---|---|
+| node-to-node oscillations upstream of a layer | $\mathrm{Pe}_h>1$ with plain Galerkin: stabilize or refine |
+| layers smeared over many elements; convergence slope 1 | inconsistent artificial diffusion or full upwinding |
+| small overshoots right at a sharp front, even with SUPG | SUPG is not monotone at discontinuities; add discontinuity capturing |
+| results change a lot when $\tau$ is doubled | mesh too coarse in that region |
+| pressure checkerboard with Q1–Q1 or P1–P1 | PSPG missing, or $\tau$ too small |
+| steady solution depends on the time step | $\tau$ includes $\Delta t$ |
+| wall gradient (shear stress, flux) not converging | boundary layer not resolved; stabilization cannot replace resolution |
+
+: Symptoms in advection-dominated problems {#tbl-st-symptoms}
+
+## Summary
+
+|  | **Galerkin** | **Artificial diffusion / full upwind** | **SUPG** | **PSPG / GLS** |
+|---|---|---|---|---|
+| What it changes | nothing | adds diffusion $\tilde\nu=\frac{\lvert a\rvert h}{2}\xi$ | test function $w+\tau\boldsymbol a\cdot\nabla w$ on the residual | adds $\tau\nabla q\cdot\boldsymbol r_M$ (PSPG) or $\tau\mathcal{L}w\cdot r$ (GLS) |
+| Consistent | yes | no | yes | yes |
+| Behaviour for $\mathrm{Pe}_h>1$ | node-to-node wiggles | smooth, smeared | smooth, sharp (nodally exact in 1D) | smooth |
+| Accuracy | optimal when resolved | first order | optimal | optimal |
+| Crosswind smearing | none | yes (isotropic) | no (streamline only) | no |
+| Parameter | none | $\xi$ | $\tau$ | $\tau$ |
+| Used for | diffusion-dominated problems | quick, robust, low accuracy | advection–diffusion, momentum | equal-order velocity–pressure, all terms |
+
+: Galerkin, artificial diffusion and stabilized methods compared {#tbl-st-summary}
+
+::: {.callout-important}
+## Remember
+1. Galerkin is central differencing in disguise: it **oscillates when $\mathrm{Pe}_h=\lvert a\rvert h/(2\nu)>1$**, because the layer is thinner than an element.
+2. Adding diffusion cures the wiggles but **changes the equation** (first order); **SUPG** adds $\tau$ times the **residual** on a streamline-upwinded test function: consistent, accurate, and nodally exact in 1D with $\tau=\frac{h}{2\lvert a\rvert}(\coth\mathrm{Pe}_h-1/\mathrm{Pe}_h)$.
+3. The same residual-based idea stabilizes equal-order flow (**PSPG**), all terms (**GLS**), and the **VMS** view explains $\tau$ as a model of the unresolved scales. Stabilization removes noise; it does **not** resolve layers.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| advection | transport by the flow, $\boldsymbol a\cdot\nabla u$ |
+| Péclet number $\mathrm{Pe}$ | $\lvert\boldsymbol a\rvert L/\nu$: advection compared with diffusion |
+| element Péclet number $\mathrm{Pe}_h$ | $\lvert\boldsymbol a\rvert h/(2\nu)$: the same on one element; Galerkin is safe below 1 |
+| boundary layer | thin region where the solution changes fast, width about $\nu/\lvert a\rvert$ |
+| upwinding | taking information from the upstream side |
+| artificial diffusion | extra diffusion added to the equation; not consistent |
+| consistent method | the exact solution satisfies the discrete equations |
+| SUPG | streamline-upwind Petrov–Galerkin: $\tau(\boldsymbol a\cdot\nabla w)\,r(u_h)$ added element by element |
+| stabilization parameter $\tau$ | weight of the residual term, units of time |
+| PSPG | pressure stabilization: $\tau\nabla q\cdot\boldsymbol r_M$ added to continuity |
+| GLS | Galerkin/least-squares: $\tau\,\mathcal{L}w\cdot r$ for the full operator |
+| variational multiscale (VMS) | view of stabilization as a model $u'\approx-\tau r(u_h)$ of unresolved scales |
+| discontinuity capturing | extra nonlinear diffusion at sharp fronts, on top of SUPG |
+
+## Check yourself
+
+You model a drug released at the surface of a clot. Near the clot the blood speed is $\lvert\boldsymbol a\rvert=0.05$ m/s, the drug diffusivity is $\nu=10^{-9}$ m$^2$/s, and the elements are $h=50\ \mu$m. (a) What is $\mathrm{Pe}_h$, and would plain Galerkin work? (b) What is the SUPG $\tau$? (c) Will the computed flux of drug into the clot be accurate?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) $\mathrm{Pe}_h = \lvert a\rvert h/(2\nu) = 0.05\times5\times10^{-5}/(2\times10^{-9}) = 1250$. Plain Galerkin would oscillate badly. To bring $\mathrm{Pe}_h$ below 1 the elements would have to be smaller than $2\nu/\lvert a\rvert = 4\times10^{-8}$ m = 40 nm, which is out of reach.
+
+(b) With $\mathrm{Pe}_h=1250$, $\xi = \coth 1250 - 1/1250 \approx 0.9992\approx1$, so $\tau\approx h/(2\lvert a\rvert) = 5\times10^{-5}/0.1 = 5\times10^{-4}$ s.
+
+(c) No, not from this mesh. The concentration layer at the clot surface is about $\nu/\lvert a\rvert = 2\times10^{-8}$ m thick, far thinner than one element. SUPG gives a smooth, wiggle-free concentration field away from the wall, but the wall gradient, and hence the flux, is not resolved. It needs a boundary-layer mesh graded toward the surface, an analytical wall model, or at least a mesh refinement study showing that the flux no longer changes.
+:::

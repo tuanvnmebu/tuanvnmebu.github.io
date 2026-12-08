@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A 1D bar by the finite element method</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 9em minmax(0, 1fr) 4em; }
+  .two { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  #bar { display: block; width: 100%; height: auto; margin: 4px 0 2px; }
+  #bar text { font: 600 17px system-ui, sans-serif; fill: #1a1a1a; stroke: none; }
+  .row .gap { width: 8px; }
+</style></head>
+<body>
+<div class="row"><button id="l-u" class="on">Uniform q</button><button id="l-l">Linear q</button><button id="l-s">Sine q</button><button id="l-t">Tip force F only</button></div>
+<div class="row"><button id="b-free" class="on">Right end free</button><button id="b-fix">Right end fixed</button><span class="gap"></span><button id="go">▶ Apply the load</button></div>
+<div class="ctl"><label for="ne">Elements N</label><input type="range" id="ne" min="1" max="20" step="1" value="3"><b id="nv"></b></div>
+<div class="reads"><div id="h1">u(L), finite elements<b id="r1"></b></div><div id="h2">u(L), exact<b id="r2"></b></div><div>energy Π<sub>h</sub> / exact Π<b id="r3"></b></div><div>energy-norm error<b id="r4"></b></div><div>reaction at x = 0: FE / exact<b id="r5"></b></div></div>
+<svg id="bar" viewBox="0 0 640 134" role="img" aria-label="The bar, loaded and stretched; elements coloured by axial force"></svg>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:200px"><svg id="fa" role="img" aria-label="Displacement along the bar"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:200px"><svg id="fb" role="img" aria-label="Axial force along the bar"></svg></div></div>
+</div>
+<div class="leg" id="lc"></div>
+<div class="fig" style="min-height:170px"><svg id="fc" role="img" aria-label="Hat functions scaled by nodal values add up to the finite element solution"></svg></div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Problem: −(EA u′)′ = q on (0, L), u(0) = 0; right end free with EA u′(L) = F, or fixed u(L) = 0. EA = L = 1. ===== */
+const S = { load: 'u', fixed: false, lam: 1, raf: null };
+/* exact solutions: u(x) and axial force N(x) = EA u′(x) */
+const EX = {
+  u: { q: x => 1,                    free: [x => x - x * x / 2,                         x => 1 - x],
+                                      fix:  [x => x * (1 - x) / 2,                      x => .5 - x] },
+  l: { q: x => x,                    free: [x => (x - x ** 3 / 3) / 2,                  x => (1 - x * x) / 2],
+                                      fix:  [x => x * (1 - x * x) / 6,                  x => (1 - 3 * x * x) / 6] },
+  s: { q: x => Math.sin(Math.PI * x), free: [x => (x + Math.sin(Math.PI * x) / Math.PI) / Math.PI, x => (1 + Math.cos(Math.PI * x)) / Math.PI],
+                                      fix:  [x => Math.sin(Math.PI * x) / Math.PI ** 2,  x => Math.cos(Math.PI * x) / Math.PI] },
+  t: { q: x => 0,                    free: [x => x,                                     x => 1] } };
+const F = () => S.load === 't' ? 1 : 0;                     // tip force (only with a free end)
+const ex = () => EX[S.load][S.fixed ? 'fix' : 'free'];
+const GP = [[-.9061798459386640, .2369268850561891], [-.5384693101056831, .4786286704993665], [0, .5688888888888889], [.5384693101056831, .4786286704993665], [.9061798459386640, .2369268850561891]];
+
+/* ===== Finite element solution with N linear elements ===== */
+function solve(N) { const h = 1 / N, q = EX[S.load].q, n = N + 1;
+  const f = new Array(n).fill(0);                            // exact (5-point Gauss) element load vectors, assembled
+  for (let e = 0; e < N; e++) GP.forEach(([s, w]) => { const x = (e + (s + 1) / 2) * h, J = h / 2; f[e] += w * J * q(x) * (1 - s) / 2; f[e + 1] += w * J * q(x) * (1 + s) / 2; });
+  f[N] += F();
+  /* K is tridiagonal: diag 2/h inside, 1/h at a free end; off-diagonal −1/h. Unknowns: nodes 1..N (free) or 1..N−1 (fixed). */
+  const m = S.fixed ? N - 1 : N, a = [], b = [], c = [], d = [];
+  for (let i = 1; i <= m; i++) { a.push(-1 / h); b.push(i === N ? 1 / h : 2 / h); c.push(-1 / h); d.push(f[i]); }
+  for (let i = 1; i < m; i++) { const w = a[i] / b[i - 1]; b[i] -= w * c[i - 1]; d[i] -= w * d[i - 1]; }   // Thomas algorithm
+  const x = new Array(m); for (let i = m - 1; i >= 0; i--) x[i] = (d[i] - (i < m - 1 ? c[i] * x[i + 1] : 0)) / b[i];
+  const u = [0, ...x]; if (S.fixed) u.push(0);
+  const Nel = range(0, N - 1).map(e => (u[e + 1] - u[e]) / h);
+  const R0 = (u[0] - u[1]) / h - f[0];                       // reaction = (K u − f) at node 0
+  return { N, h, u, f, Nel, R0, Pih: -.5 * f.reduce((s, v, i) => s + v * u[i], 0) }; }
+function exactEnergy() { const [U] = ex(), q = EX[S.load].q, M = 400; let s = 0;
+  for (let e = 0; e < M; e++) GP.forEach(([g, w]) => { const x = (e + (g + 1) / 2) / M; s += w / (2 * M) * q(x) * U(x); });
+  return -.5 * (s + F() * U(1)); }                            // Π = −½ ℓ(u)
+
+/* ===== Drawing of the bar ===== */
+const X0 = 54, LP = 470, Y = 64;
+function colorN(v, m) { const t = Math.max(-1, Math.min(1, v / m)); return t >= 0 ? mix('#f1f2f5', C2, t) : mix('#f1f2f5', C1, -t); }
+function drawBar(R) { const [U, NN] = ex(), um = Math.max(...R.u.map(Math.abs), 1e-9), s = Math.min(800, 90 / um) * S.lam;
+  const Nm = Math.max(...range(0, 200).map(i => Math.abs(NN(i / 200))), ...R.Nel.map(Math.abs), 1e-9), xs = i => X0 + LP * i * R.h + s * R.u[i];
+  let g = `<rect x="${X0 - 16}" y="${Y - 34}" width="12" height="68" fill="#d6d1c7"/><line x1="${X0 - 4}" y1="${Y - 34}" x2="${X0 - 4}" y2="${Y + 34}" stroke="#1a1a1a" stroke-width="2"/>`;
+  for (let y = Y - 30; y < Y + 34; y += 9) g += `<line x1="${X0 - 15}" y1="${y + 7}" x2="${X0 - 5}" y2="${y}" stroke="#8d877c"/>`;
+  if (S.fixed) { const xr = X0 + LP + 4; g += `<rect x="${xr + 4}" y="${Y - 34}" width="12" height="68" fill="#d6d1c7"/><line x1="${xr}" y1="${Y - 34}" x2="${xr}" y2="${Y + 34}" stroke="#1a1a1a" stroke-width="2"/>`; }
+  /* load arrows: q(x) above the bar, F at the tip */
+  const q = EX[S.load].q;
+  if (S.load !== 't') for (let i = 0; i < 14; i++) { const x = (i + .5) / 14, L = 26 * q(x) * S.lam, xp = X0 + LP * x + s * U(x) * 0;
+    if (L > 2) g += `<line x1="${xp - L / 2}" y1="${Y - 30}" x2="${xp + L / 2 - 4}" y2="${Y - 30}" stroke="${C2}" stroke-width="2"/><path d="M${xp + L / 2 - 6} ${Y - 34}L${xp + L / 2} ${Y - 30}L${xp + L / 2 - 6} ${Y - 26}Z" fill="${C2}"/>`; }
+  if (S.load !== 't') g += `<text x="${X0 + 6}" y="${Y - 40}">q(x)</text>`;
+  /* elements coloured by their axial force, at deformed node positions */
+  for (let e = 0; e < R.N; e++) g += `<rect x="${xs(e)}" y="${Y - 11}" width="${Math.max(.5, xs(e + 1) - xs(e))}" height="22" fill="${colorN(R.Nel[e] * S.lam, Nm)}" stroke="#2f343b" stroke-width="1.2"/>`;
+  if (F() > 0) { const xe = xs(R.N), L = 46 * S.lam; if (L > 3) g += `<line x1="${xe}" y1="${Y}" x2="${xe + L - 6}" y2="${Y}" stroke="${C2}" stroke-width="3"/><path d="M${xe + L - 8} ${Y - 7}L${xe + L + 2} ${Y}L${xe + L - 8} ${Y + 7}Z" fill="${C2}"/><text x="${xe + L - 4}" y="${Y - 12}">F</text>`; }
+  for (let i = 0; i <= R.N; i++) { g += `<line x1="${X0 + LP * i * R.h}" y1="${Y + 22}" x2="${X0 + LP * i * R.h}" y2="${Y + 30}" stroke="#5c6170" stroke-width="1.5"/>`;
+    g += `<circle cx="${xs(i)}" cy="${Y}" r="3.6" fill="#1a1a1a"/>`; if (R.N <= 10 || i % 2 === 0) g += ``; }
+  g += `<text x="${X0}" y="${Y + 50}">original node positions</text><text x="${X0 + LP}" y="${Y + 50}" text-anchor="end">displacements × ${(s / S.lam || 0).toFixed(0)}</text>`;
+  document.getElementById('bar').innerHTML = g; }
+
+/* ===== Charts ===== */
+let R = solve(3);
+const XS = lin(0, 1, 300);
+const dA = plot('fa', () => { const [U] = ex(), um = Math.max(...XS.map(x => Math.abs(U(x))), ...R.u.map(Math.abs)) * 1.18;
+  return { x: { min: 0, max: 1 }, y: { min: 0, max: um }, xl: 'position x / L', yl: 'u', ml: 50,
+    series: [{ d: XS.map(x => [x, S.lam * U(x)]), c: C3, w: 2.5, dash: '6 4' }, { d: R.u.map((v, i) => [i * R.h, S.lam * v]), c: C1, w: 2.8 }],
+    pts: [{ d: R.u.map((v, i) => [i * R.h, S.lam * v]), c: C1, r: 4.5 }] }; });
+const dB = plot('fb', () => { const [, NN] = ex(), vals = XS.map(x => NN(x)).concat(R.Nel), lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), pad = .15 * (hi - lo || 1);
+  const steps = []; R.Nel.forEach((v, e) => { steps.push([e * R.h, S.lam * v], [(e + 1) * R.h, S.lam * v]); });
+  return { x: { min: 0, max: 1 }, y: { min: (lo - pad) * Math.max(S.lam, .05), max: (hi + pad) * Math.max(S.lam, .05) }, xl: 'position x / L', yl: 'axial force N = EA u′', ml: 50,
+    series: [{ d: XS.map(x => [x, S.lam * NN(x)]), c: C3, w: 2.5, dash: '6 4' }, { d: steps, c: C2, w: 2.8 }],
+    pts: [{ d: R.Nel.map((v, e) => [(e + .5) * R.h, S.lam * v]), c: C2, r: 3.5 }], hl: [{ y: 0 }] }; });
+const dC = plot('fc', () => { const [U] = ex(), um = Math.max(...XS.map(x => Math.abs(U(x))), ...R.u.map(Math.abs)) * 1.18;
+  const hats = R.u.map((v, a) => ({ d: [[Math.max(0, (a - 1) * R.h), a === 0 ? v : 0], [a * R.h, v], [Math.min(1, (a + 1) * R.h), a === R.N ? v : 0]].map(p => [p[0], S.lam * p[1]]), c: a % 2 ? C2 : C1, w: 1.8, op: .75 }));
+  return { x: { min: 0, max: 1 }, y: { min: 0, max: um }, xl: 'position x / L', yl: 'u_a N_a(x)', ml: 50,
+    series: hats.concat([{ d: R.u.map((v, i) => [i * R.h, S.lam * v]), c: INK, w: 3 }, { d: XS.map(x => [x, S.lam * U(x)]), c: C3, w: 2.2, dash: '6 4' }]) }; });
+legend('la', [{ c: C1, t: 'finite elements u_h' }, { c: C3, dash: '6 4', t: 'exact u' }]);
+legend('lb', [{ c: C2, t: 'finite elements (constant per element)' }, { c: C3, dash: '6 4', t: 'exact' }]);
+legend('lc', [{ c: C1, w: 1.8, t: 'each hat function × its nodal value' }, { c: INK, w: 3, t: 'their sum u_h' }, { c: C3, dash: '6 4', t: 'exact' }]);
+
+/* ===== Wiring ===== */
+const f5 = v => Math.abs(v) < 5e-13 ? '0' : v.toPrecision(5);
+function up() { const N = +ne.value; R = solve(N); nv.textContent = N;
+  const [U, NN] = ex(), xr = S.fixed ? .5 : 1, uh = S.fixed ? (N % 2 === 0 ? R.u[N / 2] : (R.u[(N - 1) / 2] + R.u[(N + 1) / 2]) / 2) : R.u[N];
+  h1.firstChild.textContent = (S.fixed ? 'u(L/2)' : 'u(L)') + ', finite elements'; h2.firstChild.textContent = (S.fixed ? 'u(L/2)' : 'u(L)') + ', exact';
+  r1.textContent = f5(uh); r2.textContent = f5(U(xr));
+  const Pi = exactEnergy(), err = Math.sqrt(Math.max(0, 2 * (R.Pih - Pi)) / (-2 * Pi));
+  r3.textContent = f5(R.Pih) + ' / ' + f5(Pi); r4.textContent = (100 * err).toFixed(err < 1e-6 ? 1 : 2) + ' %';
+  r5.textContent = f5(R.R0) + ' / ' + f5(-NN(0));
+  nt.textContent = S.load === 't' ? 'Tip force only: the exact solution is linear, so it lies in the finite element space and one element already gives it exactly, stress included.'
+    : S.fixed && N % 2 ? 'Odd N: x = L/2 is not a node, so the value there is interpolated and not exact. The nodal values (dots) still sit on the exact curve.'
+    : 'The dots (nodal values) sit exactly on the exact curve for every N: a 1D property. Between nodes, and in the stress, the error is real; it falls like h.';
+  drawBar(R); dA(); dB(); dC(); }
+const LB = { u: 'l-u', l: 'l-l', s: 'l-s', t: 'l-t' };
+Object.entries(LB).forEach(([k, id]) => document.getElementById(id).onclick = () => { S.load = k; Object.values(LB).forEach(x => document.getElementById(x).classList.toggle('on', x === id)); up(); });
+function setFix(v) { S.fixed = v; document.getElementById('b-fix').classList.toggle('on', v); document.getElementById('b-free').classList.toggle('on', !v);
+  document.getElementById('l-t').disabled = v; if (v && S.load === 't') { S.load = 'u'; Object.values(LB).forEach(x => document.getElementById(x).classList.toggle('on', x === 'l-u')); } up(); }
+document.getElementById('b-free').onclick = () => setFix(false); document.getElementById('b-fix').onclick = () => setFix(true);
+ne.addEventListener('input', up);
+go.onclick = () => { if (S.raf) return; S.lam = 0; const t0 = performance.now();
+  const loop = now => { S.lam = Math.min(1, (now - t0) / 1400); S.lam = 1 - (1 - S.lam) ** 2; up(); if (S.lam < 1) S.raf = requestAnimationFrame(loop); else S.raf = null; };
+  S.raf = requestAnimationFrame(loop); };
+up();
+}
+</script></body></html>

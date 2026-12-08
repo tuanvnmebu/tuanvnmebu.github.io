@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convergence rates: smooth and singular solutions, uniform, graded and adaptive meshes</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 10.5em minmax(0, 1fr) 5.5em; }
+  .row .gap { width: 8px; }
+  .sub { font-size: 14px; color: var(--mut); margin: 2px 0 0; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+</style></head>
+<body>
+<div class="row"><button id="xs">u = sin πx (smooth)</button><button id="xp" class="on">u = x<sup>α</sup> − x (singular slope)</button><span class="gap"></span><button id="p1" class="on">P1</button><button id="p2">P2</button></div>
+<div class="row"><button id="mu">Uniform</button><button id="mg">Graded</button><button id="ma" class="on">Adaptive (ZZ)</button><span class="gap"></span><button id="rf">Refine once</button><button id="au">▶ Auto-refine</button><button id="rs">Reset</button></div>
+<div class="ctl" id="ca"><label for="sa">Exponent α</label><input type="range" id="sa" min="0.6" max="2.5" step="0.05" value="0.75"><b id="va"></b></div>
+<div class="ctl" id="cn"><label for="sn">Elements N</label><input type="range" id="sn" min="1" max="8" step="1" value="4"><b id="vn"></b></div>
+<div class="reads"><div>elements<b id="r1"></b></div><div>energy error<b id="r2"></b></div><div>L² error<b id="r3"></b></div><div>observed rates: energy, L²<b id="r4"></b></div><div>expected (uniform)<b id="r5"></b></div><div>effectivity η/‖e‖<b id="r6"></b></div></div>
+<div class="two">
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:330px"><svg id="f" role="img" aria-label="Energy and L2 errors against mesh size, log-log"></svg></div></div>
+  <div><p class="sub">Exact solution and finite element solution</p><div class="fig" style="min-height:175px"><svg id="g" role="img" aria-label="Exact and finite element solutions with mesh nodes"></svg></div>
+       <p class="sub">Element error indicators η<sub>e</sub> (ZZ)</p><div class="fig" style="min-height:140px"><svg id="h" role="img" aria-label="Bar chart of element error indicators"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Model problem: -u'' = f on (0,1), u(0) = u(1) = 0, with a known exact solution ===== */
+const S = { ex: 'pow', p: 1, mode: 'ad', ad: null, auto: null };
+const al = () => +sa.value;
+function EX() { if (S.ex === 'sin') return { u: x => Math.sin(Math.PI * x), du: x => Math.PI * Math.cos(Math.PI * x), f: x => Math.PI ** 2 * Math.sin(Math.PI * x), F: x => -Math.cos(Math.PI * x) / Math.PI, sing: false };
+  const a = al(); return { u: x => x ** a - x, du: x => a * x ** (a - 1) - 1, F: x => x ** (a + 1) / (a + 1) - x * x / 2, I2: h => a * a * h ** (2 * a - 1) / (2 * a - 1) - 2 * h ** a + h, sing: true, a }; }
+const G6 = [[-0.9324695142031521, 0.1713244923791704], [-0.6612093864662645, 0.3607615730481386], [-0.2386191860831969, 0.4679139345726910],
+            [0.2386191860831969, 0.4679139345726910], [0.6612093864662645, 0.3607615730481386], [0.9324695142031521, 0.1713244923791704]];
+const SH = { 1: { N: x => [(1 - x) / 2, (1 + x) / 2], dN: x => [-.5, .5], d2: [0, 0] },
+             2: { N: x => [x * (x - 1) / 2, 1 - x * x, x * (x + 1) / 2], dN: x => [x - .5, -2 * x, x + .5], d2: [1, -2, 1] } };
+const nodesOf = (p, e) => p === 1 ? [e, e + 1] : [2 * e, 2 * e + 1, 2 * e + 2];
+
+/* ===== Galerkin solve. Load vector exact: b_a = a(u, N_a), integrated by parts element by element ===== */
+function solve(X, p, E) { const ne = X.length - 1, nn = p * ne + 1, n = nn - 2, bw = p, W = bw + 1, K = new Float64Array(n * W), b = new Float64Array(n), sh = SH[p];
+  for (let e = 0; e < ne; e++) { const xl = X[e], xr = X[e + 1], h = xr - xl, g = nodesOf(p, e), ke = [], be = new Array(p + 1).fill(0);
+    for (let a = 0; a <= p; a++) { ke.push(new Array(p + 1).fill(0)); }
+    G6.slice(0, 3).forEach(() => {});
+    for (const [q, w] of [[-Math.sqrt(.6), 5 / 9], [0, 8 / 9], [Math.sqrt(.6), 5 / 9]]) { const d = sh.dN(q); for (let a = 0; a <= p; a++) for (let c = 0; c <= p; c++) ke[a][c] += d[a] * d[c] * 2 / h * w; }
+    if (E.sing) { const dl = sh.dN(-1), dr = sh.dN(1), ur = E.u(xr), ul = xl > 0 ? E.u(xl) : 0, dF = E.F(xr) - E.F(xl);
+      for (let a = 0; a <= p; a++) be[a] = ur * dr[a] * 2 / h - ul * dl[a] * 2 / h - sh.d2[a] * 4 / (h * h) * dF; }
+    else for (const [q, w] of G6) { const Nq = sh.N(q), fx = E.f(xl + (q + 1) * h / 2) * w * h / 2; for (let a = 0; a <= p; a++) be[a] += fx * Nq[a]; }
+    for (let a = 0; a <= p; a++) { const I = g[a] - 1; if (I < 0 || I >= n) continue; b[I] += be[a];
+      for (let c = 0; c <= p; c++) { const J = g[c] - 1; if (J < 0 || J >= n || J > I) continue; K[I * W + I - J] += ke[a][c]; } } }
+  for (let i = 0; i < n; i++) { const j0 = Math.max(0, i - bw); for (let j = j0; j <= i; j++) { let s = K[i * W + i - j]; for (let k = Math.max(j0, j - bw); k < j; k++) s -= K[i * W + i - k] * K[j * W + j - k];
+      if (j === i) K[i * W] = Math.sqrt(s); else K[i * W + i - j] = s / K[j * W]; } }
+  const y = new Float64Array(n); for (let i = 0; i < n; i++) { let s = b[i]; for (let k = Math.max(0, i - bw); k < i; k++) s -= K[i * W + i - k] * y[k]; y[i] = s / K[i * W]; }
+  for (let i = n - 1; i >= 0; i--) { let s = y[i]; for (let k = i + 1; k <= Math.min(n - 1, i + bw); k++) s -= K[k * W + k - i] * y[k]; y[i] = s / K[i * W]; }
+  const U = new Float64Array(nn); U.set(y, 1); return { X, p, U, ne }; }
+
+/* ===== Finite element solution and its slope inside element e at reference point q ===== */
+const uh = (s, e, q) => { const N = SH[s.p].N(q); return nodesOf(s.p, e).reduce((t, g, a) => t + N[a] * s.U[g], 0); };
+const duh = (s, e, q) => { const d = SH[s.p].dN(q), h = s.X[e + 1] - s.X[e]; return nodesOf(s.p, e).reduce((t, g, a) => t + d[a] * s.U[g] * 2 / h, 0); };
+
+/* ===== Errors in the energy norm and L2 norm (care near the singular point x = 0) ===== */
+function gaussOn(a, b, fn) { let s = 0; for (const [q, w] of G6) s += fn(a + (q + 1) * (b - a) / 2) * w * (b - a) / 2; return s; }
+function errors(s, E) { let e2 = 0, l2 = 0; const per = [];
+  for (let e = 0; e < s.ne; e++) { const xl = s.X[e], xr = s.X[e + 1], h = xr - xl, q = x => 2 * (x - xl) / h - 1;
+    const de = x => E.du(x) - duh(s, e, q(x)), le = x => E.u(x) - uh(s, e, q(x)); let ee = 0, ll = 0;
+    if (E.sing && xl === 0) {                    /* first element: exact integral of (u' - c0 - c1 x)^2, geometric pieces for L2 */
+      const c0 = duh(s, e, -1), c1 = (duh(s, e, 1) - c0) / h, a = E.a, uR = E.u(h);
+      ee = E.I2(h) - 2 * (c0 * uR + c1 * (h * uR - E.F(h))) + c0 * c0 * h + c0 * c1 * h * h + c1 * c1 * h ** 3 / 3;
+      for (let k = 0, t = h; k < 130; k++, t *= .8) ll += gaussOn(.8 * t, t, x => le(x) ** 2); }
+    else { const m = E.sing ? Math.max(1, Math.ceil(Math.log(xr / xl) / Math.log(1.25))) : 1, r = (xr / xl) ** (1 / m);
+      for (let k = 0; k < m; k++) { const a = m === 1 ? xl : xl * r ** k, b = m === 1 ? xr : (k === m - 1 ? xr : xl * r ** (k + 1)); ee += gaussOn(a, b, x => de(x) ** 2); ll += gaussOn(a, b, x => le(x) ** 2); } }
+    e2 += Math.max(ee, 0); l2 += ll; per.push(Math.max(ee, 0)); }
+  return { E: Math.sqrt(e2), L: Math.sqrt(l2), per }; }
+
+/* ===== Zienkiewicz-Zhu indicator: smoothed slope sigma* minus the finite element slope ===== */
+function zz(s) { const ne = s.ne, X = s.X, eta = [];
+  if (s.p === 1) {        /* P1: slopes are exact-ish at element midpoints; sigma* = linear through the midpoint values */
+    const m = [], v = []; for (let e = 0; e < ne; e++) { m.push((X[e] + X[e + 1]) / 2); v.push(duh(s, e, 0)); }
+    const at = x => { let k = 0; while (k < ne - 2 && x > m[k + 1]) k++; return v[k] + (v[k + 1] - v[k]) * (x - m[k]) / (m[k + 1] - m[k]); };
+    const nod = X.map(x => ne > 1 ? at(x) : v[0]);
+    for (let e = 0; e < ne; e++) { const h = X[e + 1] - X[e]; let t = 0; for (const [q, w] of G6) { const sg = nod[e] * (1 - q) / 2 + nod[e + 1] * (1 + q) / 2; t += (sg - v[e]) ** 2 * w * h / 2; } eta.push(t); } }
+  else {                  /* P2: slopes are superconvergent at the 2 Gauss points; sigma* = quadratic through the element's own 2 Gauss-point
+                             values and the nearest one of its larger neighbour (the smoother side, away from a singularity) */
+    const g = 1 / Math.sqrt(3), gx = [], gv = [], hh = e => X[e + 1] - X[e];
+    for (let e = 0; e < ne; e++) for (const q of [-g, g]) { gx.push(X[e] + (q + 1) * (X[e + 1] - X[e]) / 2); gv.push(duh(s, e, q)); }
+    const at = (x, e) => { if (ne < 2) return duh(s, 0, 2 * x - 1);
+      const right = e === 0 || (e < ne - 1 && hh(e + 1) >= hh(e - 1)), i = right ? 2 * e : 2 * e - 1;
+      const [a, b, c] = [gx[i], gx[i + 1], gx[i + 2]]; return gv[i] * (x - b) * (x - c) / ((a - b) * (a - c)) + gv[i + 1] * (x - a) * (x - c) / ((b - a) * (b - c)) + gv[i + 2] * (x - a) * (x - b) / ((c - a) * (c - b)); };
+    for (let e = 0; e < ne; e++) { const h = X[e + 1] - X[e]; let t = 0;
+      for (const [q, w] of G6) { const x = X[e] + (q + 1) * h / 2; t += (at(x, e) - duh(s, e, q)) ** 2 * w * h / 2; } eta.push(t); } }
+  return { per: eta, tot: Math.sqrt(eta.reduce((a, b) => a + b, 0)) }; }
+
+/* ===== Meshes ===== */
+const uni = N => Array.from({ length: N + 1 }, (_, i) => i / N);
+function grading() { const E = EX(); if (!E.sing) return 1; const g = S.p / (E.a - .5); return g <= 1 ? 1 : Math.min(6, g); }
+const graded = N => { const g = grading(); return Array.from({ length: N + 1 }, (_, i) => (i / N) ** g); };
+function run(X) { const E = EX(), s = solve(X, S.p, E), er = errors(s, E), z = zz(s); return { s, N: X.length - 1, E: er.E, L: er.L, per: er.per, eta: z.per, est: z.tot }; }
+const NS = [2, 4, 8, 16, 32, 64, 128, 256];
+let SEQ = {};
+function sequences() { SEQ.u = NS.map(N => run(uni(N))); SEQ.g = NS.map(N => run(graded(N))); }
+function adaptStep() { const A = S.ad, cur = A.hist[A.hist.length - 1], mx = Math.max(...cur.eta), X = [cur.s.X[0]];
+  for (let e = 0; e < cur.N; e++) { if (cur.eta[e] >= .3 * mx) X.push((cur.s.X[e] + cur.s.X[e + 1]) / 2); X.push(cur.s.X[e + 1]); }
+  A.hist.push(run(X)); }
+function resetAd() { S.ad = { hist: [run(uni(4))] }; }
+
+/* ===== Rates: least-squares slope of log(error) against log(h = 1/N) over the last points ===== */
+function slope(pts) { const P = pts.slice(-4).map(r => [Math.log(1 / r[0]), Math.log(r[1])]); if (P.length < 2) return NaN;
+  const mx = P.reduce((a, q) => a + q[0], 0) / P.length, my = P.reduce((a, q) => a + q[1], 0) / P.length;
+  return P.reduce((a, q) => a + (q[0] - mx) * (q[1] - my), 0) / P.reduce((a, q) => a + (q[0] - mx) ** 2, 0); }
+const expected = () => { const E = EX(), p = S.p; if (!E.sing) return [p, p + 1]; return [Math.min(p, E.a - .5), Math.min(p + 1, E.a + .5)]; };
+
+/* ===== Charts ===== */
+const GR = '#2f6b4f';
+function current() { if (S.mode === 'ad') return S.ad.hist[S.ad.hist.length - 1]; const k = +sn.value - 1; return S.mode === 'u' ? SEQ.u[k] : SEQ.g[k]; }
+function lineSet() { return S.mode === 'u' ? null : S.mode === 'g' ? SEQ.g : S.ad.hist; }
+const drawF = plot('f', () => { const set = lineSet(), c = current(), all = SEQ.u.concat(set || []);
+  const lo = Math.min(...all.map(r => r.L)), hi = Math.max(...all.map(r => r.E)), y0 = 10 ** Math.floor(Math.log10(lo) - .3), y1 = 10 ** Math.ceil(Math.log10(hi) + .2);
+  const ex = expected(), last = SEQ.u[SEQ.u.length - 1], ref = (r, v) => [[1 / 2, v * (2 * (1 / last.N)) ** -r * 1], [1 / last.N, v]];
+  const ser = [{ d: SEQ.u.map(r => [1 / r.N, r.E]), c: C1, w: 2.5 }, { d: SEQ.u.map(r => [1 / r.N, r.L]), c: C1, w: 2.5, dash: '7 5' }];
+  const pts = [{ d: SEQ.u.map(r => [1 / r.N, r.E]), c: C1, r: 3.5 }, { d: SEQ.u.map(r => [1 / r.N, r.L]), c: C1, r: 3.5 }];
+  if (set) { const col = S.mode === 'g' ? C2 : GR; ser.push({ d: set.map(r => [1 / r.N, r.E]), c: col, w: 2.5 }, { d: set.map(r => [1 / r.N, r.L]), c: col, w: 2.5, dash: '7 5' }); pts.push({ d: set.map(r => [1 / r.N, r.E]), c: col, r: 3.5 }, { d: set.map(r => [1 / r.N, r.L]), c: col, r: 3.5 }); }
+  pts.push({ d: [[1 / c.N, c.E], [1 / c.N, c.L]], c: INK, r: 6 });
+  const rl = (r, v, t, dy) => { const h1 = 1 / last.N, h0 = .5; return { line: { d: [[h0, v * (h0 / h1) ** r], [h1, v]], c: C3, w: 1.5, dash: '3 4' }, note: { x: 1 / 64, y: v * ((1 / 64) / h1) ** r, dy, dx: 6, t } }; };
+  const a = rl(S.p, last.E / 4, 'slope ' + S.p, 16), b = rl(S.p + 1, last.L / 4, 'slope ' + (S.p + 1), 16);
+  ser.push(a.line, b.line);
+  return { x: { min: 2e-3, max: 1, log: true }, y: { min: y0, max: y1, log: true }, xl: 'mesh size h = 1/N', yl: 'error', series: ser, pts }; });
+const drawG = plot('g', () => { const c = current(), E = EX(), xs = lin(0, 1, 400), ys = xs.map(E.u), lo = Math.min(0, ...ys), hi = Math.max(...ys), pad = .08 * (hi - lo);
+  const fe = []; for (let e = 0; e < c.N; e++) for (let k = 0; k <= 8; k++) { const q = -1 + k / 4; fe.push([c.s.X[e] + (q + 1) * (c.s.X[e + 1] - c.s.X[e]) / 2, uh(c.s, e, q)]); }
+  return { x: { min: 0, max: 1 }, y: { min: lo - pad, max: hi + pad }, xl: '', ml: 46, series: [{ d: xs.map((x, i) => [x, ys[i]]), c: C3, w: 5, op: .6 }, { d: fe, c: C1, w: 2 }],
+    pts: [{ d: c.s.X.map((x, i) => [x, c.s.U[S.p * i]]), c: C1, r: c.N > 60 ? 2 : 3.5 }] }; });
+const drawH = plot('h', () => { const c = current(), v = c.eta.map(Math.sqrt), mx = Math.max(...v), mn = Math.max(mx * 1e-6, Math.min(...v.filter(x => x > 0)));
+  const y0 = 10 ** Math.floor(Math.log10(mn)), y1 = 10 ** Math.ceil(Math.log10(mx) + .05);
+  return { x: { min: 0, max: 1 }, y: { min: y0, max: y1, log: true }, xl: 'x', ml: 46,
+    extra: (X, Y) => c.s.X.slice(0, -1).map((x, e) => { const a = X(x), b = X(c.s.X[e + 1]), t = Y(Math.max(v[e], y0)), bt = Y(y0);
+      return `<rect x="${a}" y="${t}" width="${Math.max(b - a - .6, .6)}" height="${bt - t}" fill="${S.mode === 'ad' ? GR : S.mode === 'g' ? C2 : C1}" opacity=".75"/>`; }).join('') }; });
+
+/* ===== Wiring ===== */
+function legendNow() { const it = [{ c: C1, t: 'uniform: energy' }, { c: C1, dash: '7 5', t: 'uniform: L²' }];
+  if (S.mode === 'g') it.push({ c: C2, t: 'graded: energy' }, { c: C2, dash: '7 5', t: 'graded: L²' });
+  if (S.mode === 'ad') it.push({ c: GR, t: 'adaptive: energy' }, { c: GR, dash: '7 5', t: 'adaptive: L²' });
+  it.push({ dot: 1, c: INK, t: 'current mesh' }, { c: C3, w: 1.5, dash: '3 4', t: `reference slopes ${S.p} and ${S.p + 1}` }); legend('lg', it); }
+function up() { const E = EX(), c = current(), set = lineSet() || SEQ.u, ex = expected();
+  va.textContent = al().toFixed(2); vn.textContent = 2 ** +sn.value; ca.style.display = E.sing ? '' : 'none'; cn.style.display = S.mode === 'ad' ? 'none' : ''; [rf, au, rs].forEach(b => b.disabled = S.mode !== 'ad');
+  r1.textContent = c.N; r2.innerHTML = c.E.toExponential(2); r3.innerHTML = c.L.toExponential(2);
+  const sE = slope(set.map(r => [r.N, r.E])), sL = slope(set.map(r => [r.N, r.L])); r4.textContent = sE.toFixed(2) + ', ' + sL.toFixed(2);
+  r5.textContent = ex[0].toFixed(2) + ', ' + ex[1].toFixed(2); r6.textContent = (c.est / c.E).toFixed(2);
+  const g = grading();
+  nt.textContent = !E.sing ? `Smooth solution: the energy error falls like h${sup(S.p)} and the L² error like h${sup(S.p + 1)}. Grading or adapting cannot beat these rates, only improve the constant.`
+    : S.mode === 'u' ? `Singular slope at x = 0: with a uniform mesh the energy error falls only like h to the power ${ex[0].toFixed(2)}, whatever the degree (try P2). The first element holds most of the error.`
+    : S.mode === 'g' ? `Graded mesh x_i = (i/N) to the power g = ${g.toFixed(2)} (g = p/(α − 1/2), capped at 6): small elements near x = 0 restore the rate in the energy norm, up to min(p, g(α − 1/2)) = ${Math.min(S.p, g * (al() - .5)).toFixed(2)}.`
+    : `Adaptive: each step splits the elements whose ZZ indicator is at least 30% of the largest. At first only the element at x = 0 is split (the L² error waits); once the errors are balanced, the optimal rate returns, measured against the number of elements.`;
+  legendNow(); drawF(); drawG(); drawH(); }
+function recompute() { stopAuto(); sequences(); resetAd(); for (let k = 0; k < 45 && S.ad.hist[S.ad.hist.length - 1].N < 120; k++) adaptStep(); up(); }
+function stopAuto() { if (S.auto) { clearInterval(S.auto); S.auto = null; au.textContent = '▶ Auto-refine'; } }
+const grp = (bs, f) => bs.forEach((b, i) => b.onclick = () => { bs.forEach(x => x.classList.toggle('on', x === b)); f(i); });
+grp([xs, xp], i => { S.ex = ['sin', 'pow'][i]; recompute(); }); grp([p1, p2], i => { S.p = i + 1; recompute(); });
+grp([mu, mg, ma], i => { stopAuto(); S.mode = ['u', 'g', 'ad'][i]; up(); });
+sa.addEventListener('input', () => { va.textContent = al().toFixed(2); }); sa.addEventListener('change', recompute);
+sn.addEventListener('input', up);
+rf.onclick = () => { stopAuto(); if (S.ad.hist[S.ad.hist.length - 1].N < 400) adaptStep(); up(); };
+rs.onclick = () => { stopAuto(); resetAd(); up(); };
+au.onclick = () => { if (S.auto) { stopAuto(); return; } resetAd(); up(); au.textContent = '■ Stop';
+  S.auto = setInterval(() => { adaptStep(); up(); const c = S.ad.hist[S.ad.hist.length - 1]; if (c.N > 250 || S.ad.hist.length > 50) stopAuto(); }, 300); };
+window.__cv = { solve, errors, run, uni, graded, zz, SEQ: () => SEQ, S };
+recompute();
+}
+</script></body></html>

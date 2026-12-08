@@ -1,0 +1,291 @@
+# Time integration {#sec-time-integration}
+
+A finite element mesh turns a time-dependent problem into a large set of ordinary differential equations in time: $\mathbf{M}\dot{\mathbf{y}} + \mathbf{K}\mathbf{y} = \mathbf{f}$ for heat or drug transport, $\mathbf{M}\ddot{\mathbf{u}} + \mathbf{C}\dot{\mathbf{u}} + \mathbf{K}\mathbf{u} = \mathbf{f}$ for a vibrating structure. A time integrator marches these equations forward in steps of size $\Delta t$. A bad choice either explodes, or runs stably but quietly damps or slows the motion. **Which time-stepping scheme stays stable, how much does it distort the motion, and how large may the time step be?**
+
+## One question, two kinds of scheme
+
+Every time integrator replaces a time derivative by a difference over one step. They differ in one decision: may the update use the **unknown new state**, or only the known old one?
+
+{{< sim file="map-integrators" height="525" caption="Concept map: the family of time integrators. Explicit schemes use only the known state; implicit schemes put the unknown state on both sides and solve for it. Newmark, HHT-alpha and the trapezoidal rule are all members of the generalized-alpha family. On the website, click a box to open its chapter." >}}
+
+::: {.callout-tip}
+## Same or different?
+All schemes are judged by the same four properties: **stability** (does the solution stay bounded?), **order of accuracy** (how fast does the error fall with $\Delta t$?), **numerical damping** (does the amplitude decay when it should not?) and **period error** (does the oscillation run fast or slow?). Explicit and implicit schemes differ in cost per step and in how large a step they tolerate.
+:::
+
+## Two model problems
+
+The analysis never needs the full finite element system. Here is why. For a linear system, the eigenvectors of $\mathbf{M}^{-1}\mathbf{K}$ decouple the equations into independent **modes** (@sec-dynamics). Any linear time integrator commutes with this change of variables, so applying it to the whole system is the same as applying it to each mode separately. The system is stable if and only if every mode is stable, and the worst mode is the one with the largest eigenvalue.
+
+Each mode obeys one of two scalar equations:
+
+$$
+\dot y = \lambda\,y, \qquad y(0)=y_0, \qquad\text{exact: } y(t) = y_0\,e^{\lambda t}
+$$ {#eq-ti-test}
+
+$$
+\ddot u + 2\zeta\omega\,\dot u + \omega^2 u = 0
+$$ {#eq-ti-osc}
+
+In @eq-ti-test, a real negative $\lambda$ is a decaying mode, as in diffusion; for a heat-conduction mesh $\lambda = -k_i/m_i$, an eigenvalue of $-\mathbf{M}^{-1}\mathbf{K}$. @eq-ti-osc is one vibration mode with natural frequency $\omega$ and damping ratio $\zeta$. Written as a first-order system, the undamped oscillator has $\lambda = \pm i\omega$: pure oscillation sits on the imaginary axis.
+
+A one-step scheme applied to @eq-ti-test gives $y_{n+1} = A(z)\,y_n$ with $z = \lambda\Delta t$. The number $A$ is the **amplification factor**. After $n$ steps $y_n = A^n y_0$, so the scheme is **stable** when $\lvert A\rvert \le 1$. For schemes that carry several values per step (displacement, velocity, acceleration), $A$ becomes an **amplification matrix** and the condition is on its **spectral radius** $\rho$, the largest modulus of its eigenvalues.
+
+## Explicit and implicit Euler
+
+The simplest choice evaluates the right-hand side at the start of the step:
+
+$$
+y_{n+1} = y_n + \Delta t\,\lambda\,y_n
+\qquad\Longrightarrow\qquad A = 1 + z
+$$ {#eq-ti-fe}
+
+This is **explicit (forward) Euler**. Evaluating at the end of the step instead gives **implicit (backward) Euler**:
+
+$$
+y_{n+1} = y_n + \Delta t\,\lambda\,y_{n+1}
+\qquad\Longrightarrow\qquad A = \frac{1}{1 - z}
+$$ {#eq-ti-be}
+
+Both are first order: the error after a fixed time is proportional to $\Delta t$. Their stability is very different.
+
+- **Explicit Euler** is stable inside the disk $\lvert 1+z\rvert\le1$. For a decaying mode ($\lambda<0$) that means $\Delta t \le 2/\lvert\lambda\rvert$. For an oscillation ($z = i\omega\Delta t$), $\lvert A\rvert = \sqrt{1+(\omega\Delta t)^2} > 1$ for **every** $\Delta t$: the amplitude grows every step.
+- **Implicit Euler** is stable for every $z$ in the left half-plane, whatever $\Delta t$. A scheme with this property is called **A-stable**. The price shows on oscillations: $\lvert A\rvert = 1/\sqrt{1+(\omega\Delta t)^2} < 1$, so the motion dies out even when nothing in the physics damps it.
+
+## Stiffness: why explicit steps get tiny
+
+A problem is **stiff** when its modes span very different time scales and the fastest ones carry almost no physics. Finite element meshes are stiff by construction, because the fastest mode is set by the smallest element:
+
+- **Diffusion.** On a 1D mesh with lumped mass, $\lvert\lambda_{\max}\rvert \approx 4D/h^2$, so explicit Euler needs $\Delta t \le h^2/(2D)$. Halving $h$ divides the allowed step by four. For a small molecule diffusing in plasma ($D\approx10^{-9}$ m$^2$/s) on a 10 $\mu$m mesh this gives 0.05 s; on a 1 $\mu$m mesh, 0.5 ms.
+- **Waves and vibration.** $\omega_{\max}\approx 2c/h$, with $c$ the wave speed, so explicit steps scale like $h/c$ (@sec-dynamics).
+
+An implicit scheme removes the stability limit. Its step is then chosen for **accuracy** of the modes that matter, which can be thousands of times larger. Each step costs a linear (or Newton) solve, so the trade is fewer, more expensive steps.
+
+## The trapezoidal rule (Crank–Nicolson)
+
+Averaging the two Euler choices gives the **trapezoidal rule**, called **Crank–Nicolson** for diffusion problems:
+
+$$
+y_{n+1} = y_n + \frac{\Delta t}{2}\,\lambda\,(y_n + y_{n+1})
+\qquad\Longrightarrow\qquad
+A = \frac{1 + z/2}{1 - z/2}
+$$ {#eq-ti-cn}
+
+It is second order and A-stable, and on the imaginary axis $\lvert A\rvert = 1$ exactly: oscillations keep their amplitude. Its weak point is the other end. As $z\to-\infty$, $A\to-1$: very stiff modes are not damped, they flip sign every step. In a heat problem started from a sharp initial profile this shows up as a checkerboard ripple in time. The **$\theta$-method**, $y_{n+1} = y_n + \Delta t\,\lambda\,[(1-\theta)y_n + \theta y_{n+1}]$, contains all three: $\theta = 0$ (explicit Euler), $\tfrac12$ (trapezoidal), $1$ (implicit Euler). It is unconditionally stable for $\theta\ge\tfrac12$.
+
+## Newmark's family for structural dynamics
+
+For $\mathbf{M}\ddot{\mathbf{u}} + \mathbf{C}\dot{\mathbf{u}} + \mathbf{K}\mathbf{u} = \mathbf{f}$ it is natural to step displacement $\mathbf{u}$, velocity $\mathbf{v}$ and acceleration $\mathbf{a}$ together. **Newmark** (1959) assumed a blend of the old and new accelerations inside the step:
+
+$$
+\begin{aligned}
+\mathbf{u}_{n+1} &= \mathbf{u}_n + \Delta t\,\mathbf{v}_n + \frac{\Delta t^2}{2}\big[(1-2\beta)\,\mathbf{a}_n + 2\beta\,\mathbf{a}_{n+1}\big] \\
+\mathbf{v}_{n+1} &= \mathbf{v}_n + \Delta t\,\big[(1-\gamma)\,\mathbf{a}_n + \gamma\,\mathbf{a}_{n+1}\big] \\
+\mathbf{M}\mathbf{a}_{n+1} &+ \mathbf{C}\mathbf{v}_{n+1} + \mathbf{K}\mathbf{u}_{n+1} = \mathbf{f}_{n+1}
+\end{aligned}
+$$ {#eq-ti-newmark}
+
+The two parameters say how much of the new acceleration enters the displacement ($\beta$) and the velocity ($\gamma$) updates.
+
+::: {.callout-note collapse="true"}
+## Derivation: one Newmark step as a linear solve
+Split each update into a part that is already known and a part proportional to $\mathbf{a}_{n+1}$. The **predictors** are
+$$
+\tilde{\mathbf{u}} = \mathbf{u}_n + \Delta t\,\mathbf{v}_n + \tfrac{\Delta t^2}{2}(1-2\beta)\,\mathbf{a}_n,
+\qquad
+\tilde{\mathbf{v}} = \mathbf{v}_n + \Delta t\,(1-\gamma)\,\mathbf{a}_n,
+$$
+so that $\mathbf{u}_{n+1} = \tilde{\mathbf{u}} + \beta\Delta t^2\mathbf{a}_{n+1}$ and $\mathbf{v}_{n+1} = \tilde{\mathbf{v}} + \gamma\Delta t\,\mathbf{a}_{n+1}$. Put these into the equation of motion at $t_{n+1}$:
+$$
+\underbrace{\left(\mathbf{M} + \gamma\Delta t\,\mathbf{C} + \beta\Delta t^2\,\mathbf{K}\right)}_{\text{effective matrix}}\mathbf{a}_{n+1}
+= \mathbf{f}_{n+1} - \mathbf{C}\tilde{\mathbf{v}} - \mathbf{K}\tilde{\mathbf{u}} .
+$$
+Solve for $\mathbf{a}_{n+1}$, then **correct** $\mathbf{u}_{n+1}$ and $\mathbf{v}_{n+1}$. With $\beta = 0$, a lumped (diagonal) $\mathbf{M}$ and a diagonal or zero $\mathbf{C}$, the effective matrix is diagonal and no system is solved: the scheme is explicit. For a nonlinear problem the same structure appears inside each Newton iteration (@sec-newton), with $\mathbf{K}$ replaced by the tangent.
+:::
+
+Three members are worth knowing by name:
+
+| Member | $\beta$ | $\gamma$ | Type | Stability (undamped) |
+|---|:---:|:---:|---|---|
+| central difference | $0$ | $\tfrac12$ | explicit | $\omega\Delta t \le 2$ |
+| linear acceleration | $\tfrac16$ | $\tfrac12$ | implicit | $\omega\Delta t \le \sqrt{12}\approx3.46$ |
+| average acceleration (trapezoidal) | $\tfrac14$ | $\tfrac12$ | implicit | any $\Delta t$ |
+
+: Named members of the Newmark family {#tbl-ti-newmark}
+
+The general rules, for the undamped case:
+
+- **Accuracy.** The scheme is second order only if $\gamma = \tfrac12$. Any $\gamma > \tfrac12$ adds numerical damping to *all* frequencies and drops to first order.
+- **Unconditional stability** holds when $2\beta \ge \gamma \ge \tfrac12$.
+- **Conditional stability.** When $\gamma\ge\tfrac12$ but $\beta < \gamma/2$, the step must satisfy
+
+$$
+\omega_{\max}\,\Delta t \;\le\; \Omega_{\mathrm{crit}} = \left(\frac{\gamma}{2} - \beta\right)^{-1/2}
+$$ {#eq-ti-crit}
+
+For central difference this gives the famous $\Delta t \le 2/\omega_{\max}$.
+
+### Period error
+
+A stable scheme can still get the **period** wrong. Writing $\Omega = \omega\Delta t$, the two second-order members behave oppositely:
+
+$$
+\text{central difference: } \frac{\bar T}{T} \approx 1 - \frac{\Omega^2}{24},
+\qquad
+\text{average acceleration: } \frac{\bar T}{T} \approx 1 + \frac{\Omega^2}{12}
+$$ {#eq-ti-period}
+
+Here $\bar T$ is the period of the numerical solution. The amplitude of the average acceleration scheme is exact, but its oscillation runs slow, and the phase error accumulates: after many periods the numerical and exact curves are out of step even though both look perfect.
+
+::: {.callout-note collapse="true"}
+## Derivation: amplitude and period of average acceleration
+For the undamped oscillator, eliminate $a_n = -\omega^2u_n$ from @eq-ti-newmark with $\beta=\tfrac14$, $\gamma=\tfrac12$. The two eigenvalues of the amplification matrix are
+$$
+\lambda_{1,2} = \frac{1 - \Omega^2/4 \pm i\,\Omega}{1 + \Omega^2/4}.
+$$
+Their modulus is exactly 1: no growth, no decay. Their phase is the angle $\theta$ the numerical solution turns per step. From $\cos\theta = \frac{1-\Omega^2/4}{1+\Omega^2/4}$ one finds $\tan(\theta/2) = \Omega/2$, so
+$$
+\theta = 2\arctan\frac{\Omega}{2} = \Omega - \frac{\Omega^3}{12} + \dots
+$$
+The exact solution turns by $\Omega$ per step, so $\bar T/T = \Omega/\theta \approx 1 + \Omega^2/12$.
+
+For central difference, $u_{n+1} - 2u_n + u_{n-1} = -\Omega^2u_n$ gives eigenvalues $e^{\pm i\theta}$ with $\cos\theta = 1 - \Omega^2/2$ while $\Omega\le2$. Then $\theta = 2\arcsin(\Omega/2) \approx \Omega + \Omega^3/24$, a slightly *short* period. For $\Omega>2$ the eigenvalues become real with modulus above 1: the instability.
+:::
+
+A practical rule follows: to resolve a mode, take 10 to 20 steps per period. At 20 steps, $\Omega = 2\pi/20\approx0.31$ and the average acceleration period error is about $0.8\%$.
+
+## Numerical damping: HHT-$\alpha$ and generalized-$\alpha$
+
+Average acceleration keeps every mode forever, including the highest ones. On a finite element mesh those are not physical: their frequencies are badly wrong (@sec-dynamics), and in contact, impact or fluid–structure problems they show up as high-frequency noise in stresses and pressures. The goal is a scheme that **damps high frequencies** ($\rho<1$ for large $\omega\Delta t$) while staying **second-order accurate** and nearly undamped for the low frequencies. Newmark with $\gamma>\tfrac12$ does the first but fails the second.
+
+**HHT-$\alpha$** (Hilber, Hughes and Taylor, 1977) keeps the Newmark updates but evaluates the stiffness, damping and load terms partly at the old time. In the convention used here, with $\alpha\ge0$ measuring the dissipation,
+
+$$
+\mathbf{M}\mathbf{a}_{n+1} + (1-\alpha)\big(\mathbf{C}\mathbf{v}_{n+1} + \mathbf{K}\mathbf{u}_{n+1}\big) + \alpha\big(\mathbf{C}\mathbf{v}_n + \mathbf{K}\mathbf{u}_n\big) = (1-\alpha)\,\mathbf{f}_{n+1} + \alpha\,\mathbf{f}_n
+$$ {#eq-ti-hht}
+
+with $\beta = (1+\alpha)^2/4$, $\gamma = \tfrac12 + \alpha$ and $0\le\alpha\le\tfrac13$. Hilber, Hughes and Taylor wrote the same scheme with a parameter of the opposite sign, between $-\tfrac13$ and $0$; codes use both conventions, so check which one a manual means. The high-frequency limit of the spectral radius is $\rho_\infty = (1-\alpha)/(1+\alpha)$, from 1 (no damping, $\alpha=0$) down to $\tfrac12$.
+
+**Generalized-$\alpha$** (Chung and Hulbert, 1993) shifts the inertia term too. In their convention, with $\mathbf{x}_{n+1-\alpha} = (1-\alpha)\,\mathbf{x}_{n+1} + \alpha\,\mathbf{x}_n$,
+
+$$
+\mathbf{M}\mathbf{a}_{n+1-\alpha_m} + \mathbf{C}\mathbf{v}_{n+1-\alpha_f} + \mathbf{K}\mathbf{u}_{n+1-\alpha_f} = \mathbf{f}(t_{n+1-\alpha_f})
+$$ {#eq-ti-genalpha}
+
+together with the Newmark updates. All four parameters follow from one user choice, $\rho_\infty\in[0,1]$:
+
+$$
+\alpha_m = \frac{2\rho_\infty - 1}{\rho_\infty + 1},\qquad
+\alpha_f = \frac{\rho_\infty}{\rho_\infty + 1},\qquad
+\gamma = \frac12 - \alpha_m + \alpha_f,\qquad
+\beta = \frac14\left(1 - \alpha_m + \alpha_f\right)^2
+$$ {#eq-ti-rhoinf}
+
+These choices keep second order and minimise the low-frequency damping for a given high-frequency damping. The family contains the others: $\alpha_m=\alpha_f=0$ is Newmark, $\alpha_m=0$ is HHT-$\alpha$, and $\rho_\infty=1$ gives $\alpha_m=\alpha_f=\tfrac12$, $\beta=\tfrac14$, $\gamma=\tfrac12$, which is the trapezoidal rule again. Jansen, Whiting and Hulbert (2000) extended the method to first-order systems such as the Navier–Stokes equations, which is why it is common in fluid and fluid–structure codes.
+
+::: {.callout-warning}
+## Pitfall: loads and initial acceleration
+In generalized-$\alpha$ the load is evaluated at $t_{n+1-\alpha_f}$, not at $t_{n+1}$. Evaluating it at the wrong time, or starting from $\mathbf{a}_0 = \mathbf{0}$ instead of $\mathbf{a}_0 = \mathbf{M}^{-1}(\mathbf{f}_0 - \mathbf{C}\mathbf{v}_0 - \mathbf{K}\mathbf{u}_0)$, silently reduces the scheme to first order.
+:::
+
+## Energy behaviour
+
+For the undamped oscillator define the discrete energy $E_n = \tfrac12 v_n^2 + \tfrac12\omega^2u_n^2$. The schemes then separate cleanly:
+
+- explicit Euler multiplies $E$ by $1+\Omega^2$ each step: unbounded growth;
+- implicit Euler divides it by $1+\Omega^2$: artificial decay;
+- average acceleration keeps it **exactly** constant (for linear problems);
+- central difference keeps a slightly modified energy constant, so $E_n$ oscillates but stays bounded while $\Omega\le2$;
+- HHT-$\alpha$ and generalized-$\alpha$ lose energy, mostly from the high modes.
+
+For nonlinear elastodynamics the trapezoidal rule loses its energy property and can become unstable even below any linear limit; energy-conserving schemes (Simo and Tarnow, 1992) or dissipative ones such as generalized-$\alpha$ are the usual cures.
+
+## Explore: one oscillator, six schemes {#sec-ti-explore}
+
+The simulation integrates $\ddot u + 2\zeta\omega\dot u + \omega^2u = 0$ with $\omega = 2\pi$ (period $T=1$), $u(0)=1$, $\dot u(0)=0$, over six periods. The blue block is the numerical solution, the dashed outline the exact one. The fourth chart plots the spectral radius $\rho$ against $\omega\Delta t$ for the chosen scheme, from the eigenvalues of its amplification matrix; the orange dot is the current step.
+
+{{< sim file="time-stepping" height="865" caption="A mass–spring–damper integrated by explicit Euler, implicit Euler, central difference, average acceleration, HHT-alpha and generalized-alpha. Change the step size, the damping ratio and the dissipation parameter; press Play to watch the mass and the curves evolve together." >}}
+
+What to look for:
+
+1. **Average acceleration** at $\omega\Delta t = 0.8$ (about 8 steps per period): the energy line is perfectly flat and $\rho=1$, yet the curve drifts behind the exact one. The period error readout, 5.1%, matches $\Omega^2/12 = 5.3\%$. Reduce $\omega\Delta t$ to 0.3 and the drift almost vanishes.
+2. **Central difference**: the period is now slightly short. Drag $\omega\Delta t$ past 2: the spectral radius leaves 1, the verdict turns red and the solution explodes within a few steps.
+3. **Explicit Euler**: the energy grows exponentially even at small steps; $\rho = \sqrt{1+(\omega\Delta t)^2}$. **Implicit Euler** is the mirror image: the mass stops although $\zeta = 0$.
+4. **HHT-$\alpha$**: the $\rho$ curve bends down only at large $\omega\Delta t$, to $\rho_\infty = (1-\alpha)/(1+\alpha)$. At $\alpha = 1/3$ it reaches $\tfrac12$.
+5. **Generalized-$\alpha$ versus HHT at the same $\rho_\infty$.** Set generalized-$\alpha$ to $\rho_\infty = 0.8$, read $E/E_0$ after six periods (about 0.98 at $\omega\Delta t=0.8$), then HHT with $\alpha\approx0.11$, which has the same $\rho_\infty$: about 0.72. Same damping of the high frequencies, much less damping of the mode you care about.
+6. **Physical damping**: with $\zeta>0$ the exact energy also decays; a good scheme follows the dashed curve, it does not add its own decay on top.
+
+## How to check it
+
+**Test the integrator on one oscillator first.** Before trusting a large dynamic run, integrate a single-degree-of-freedom oscillator with the same scheme, parameters and $\Delta t$ ratio, and compare amplitude and period with the exact solution over 10 to 100 periods.
+
+**Measure the order.** Halve $\Delta t$ and compare the error at a fixed time. A second-order scheme (central difference, average acceleration, HHT-$\alpha$, generalized-$\alpha$) must reduce it by about 4; a first-order one by 2. Seeing 2 with a "second-order" scheme points to a wrong initial acceleration or a load evaluated at the wrong time.
+
+**Check the energy.** For a linear, undamped, unforced model: average acceleration conserves energy to round-off; central difference keeps it within a small oscillation; HHT and generalized-$\alpha$ lose it slowly. Energy that **grows** means an instability or a bug. With loads and damping, check the balance: change in energy = work of the loads minus physical dissipation minus numerical dissipation.
+
+**Respect the explicit limit, with a margin.** Estimate $\omega_{\max}$ from the largest element: the maximum over elements of the element eigenvalue bounds $\omega_{\max}$ of the mesh from above. Use $\Delta t \approx 0.8$–$0.9$ times $2/\omega_{\max}$; the limit shrinks when elements distort or the material stiffens during the run.
+
+**Pick the implicit step for accuracy.** 10 to 20 steps per period of the highest mode of interest; much larger steps keep the solution stable but wrong in period.
+
+| Symptom | Likely cause |
+|---|---|
+| solution grows and flips sign every step | explicit step above $2/\omega_{\max}$; or $\theta$-method with $\theta<\tfrac12$ |
+| amplitude decays although nothing damps it | implicit Euler, $\gamma>\tfrac12$, or a small $\rho_\infty$ |
+| phase drifts slowly behind a reference | period elongation of average acceleration; reduce $\Delta t$ |
+| high-frequency noise in stresses or pressures | no numerical damping; use generalized-$\alpha$ with $\rho_\infty<1$ |
+| sign-alternating ripple in a heat problem with sharp data | Crank–Nicolson on stiff modes; start with a few implicit Euler steps |
+| first-order convergence from a second-order scheme | wrong $\mathbf{a}_0$, or loads at $t_{n+1}$ instead of $t_{n+1-\alpha_f}$ |
+| explicit run blows up later, not at the start | elements distorted or stiffened, so $\omega_{\max}$ grew |
+
+: Symptoms of time-integration problems {#tbl-ti-symptoms}
+
+## Summary
+
+|  | **Explicit Euler** | **Implicit Euler** | **Central difference** | **Average acceleration** | **HHT-$\alpha$ / generalized-$\alpha$** |
+|---|---|---|---|---|---|
+| Type | explicit | implicit | explicit (lumped $\mathbf{M}$) | implicit | implicit |
+| Order | 1 | 1 | 2 | 2 | 2 |
+| Stability | never, for oscillations | any $\Delta t$ | $\omega\Delta t\le2$ | any $\Delta t$ | any $\Delta t$ |
+| $\rho_\infty$ | — | 0 | — | 1 | chosen, $\tfrac12$ to 1 (HHT), 0 to 1 (gen-$\alpha$) |
+| Energy | grows | decays | bounded | conserved (linear) | decays in high modes |
+| Period | long | long | short, $-\Omega^2/24$ | long, $+\Omega^2/12$ | long |
+| Typical use | none for dynamics | robust start-up, stiff decay | waves, impact, crash | structural dynamics | dynamics, FSI, contact |
+
+: Time integrators compared side by side {#tbl-ti-summary}
+
+::: {.callout-important}
+## Remember
+1. Stability is decided **mode by mode** by the amplification factor; an explicit scheme must satisfy $\Delta t\le2/\omega_{\max}$, and the smallest element sets $\omega_{\max}$.
+2. **Average acceleration** is unconditionally stable and conserves energy, but stretches the period by about $(\omega\Delta t)^2/12$: choose $\Delta t$ for accuracy, 10 to 20 steps per period that matters.
+3. **Generalized-$\alpha$** (with HHT and Newmark as special cases) damps the unresolved high frequencies through $\rho_\infty<1$ while keeping second order for the low ones.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| explicit scheme | new state computed from known values only; no system solve |
+| implicit scheme | new state appears on both sides; one solve per step |
+| amplification factor $A$ / matrix | maps the state at step $n$ to step $n+1$ |
+| spectral radius $\rho$ | largest eigenvalue modulus of the amplification matrix; stable if $\rho\le1$ |
+| A-stable | stable for every decaying or oscillating mode, any $\Delta t$ |
+| stiff problem | time scales so different that stability, not accuracy, limits explicit steps |
+| Newmark $\beta,\gamma$ | weights of the new acceleration in the displacement and velocity updates |
+| critical step $\Delta t_{\mathrm{cr}}$ | largest stable explicit step, $2/\omega_{\max}$ for central difference |
+| period elongation | numerical oscillation slower than the exact one |
+| numerical damping | amplitude loss caused by the scheme, not the physics |
+| $\rho_\infty$ | spectral radius as $\omega\Delta t\to\infty$; how strongly high modes are damped |
+| generalized-$\alpha$ | one-parameter family containing Newmark, HHT-$\alpha$ and the trapezoidal rule |
+
+## Check yourself
+
+A finite element model of an artery segment has a highest frequency $\omega_{\max} = 2\times10^{6}$ rad/s. The lowest mode you care about vibrates at 50 Hz. (a) What is the largest stable step for central difference? (b) With average acceleration and 20 steps per period of the 50 Hz mode, what is $\Delta t$, and what period error do you expect? (c) What happens to the highest modes at that step, and why might you use generalized-$\alpha$ with $\rho_\infty = 0.8$ instead?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) $\Delta t_{\mathrm{cr}} = 2/\omega_{\max} = 2/(2\times10^6) = 10^{-6}$ s.
+
+(b) The period is $T = 1/50 = 0.02$ s, so $\Delta t = 0.02/20 = 10^{-3}$ s, a thousand times the explicit limit. Then $\Omega = \omega\Delta t = 2\pi\cdot50\cdot10^{-3}\approx0.31$ and the period error is about $\Omega^2/12\approx0.8\%$.
+
+(c) For the highest mode $\omega_{\max}\Delta t = 2000$. Average acceleration is still stable but keeps $\rho = 1$: those unresolved modes ring forever and pollute stresses. Generalized-$\alpha$ with $\rho_\infty=0.8$ multiplies their amplitude by about 0.8 per step (about $0.1$ after ten steps) while the 50 Hz mode, at $\Omega\approx0.31$, loses almost nothing and stays second-order accurate.
+:::

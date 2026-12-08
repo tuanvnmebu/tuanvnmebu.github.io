@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Advection–diffusion in 1D: Galerkin, upwind and SUPG</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .row .gap { width: 8px; }
+  .ctl { grid-template-columns: 9.5em minmax(0, 1fr) 4em; }
+  #strip { width: 100%; height: auto; display: block; margin: 2px 0 6px; }
+  #strip text { font: 500 14px system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  button.tog.on { background: var(--ink); border-color: var(--ink); }
+</style></head>
+<body>
+<div class="row"><button id="p0" class="on">f = 0, u(0) = 0, u(1) = 1</button><button id="p1">f = 1, u(0) = u(1) = 0</button><span class="gap"></span><button id="sw">▶ Sweep Pe from 1 to 1000</button></div>
+<div class="row"><span>Show:</span><button id="tg" class="tog on">Galerkin</button><button id="tu" class="tog on">Full upwind</button><button id="ts" class="tog on">SUPG</button></div>
+<div class="ctl"><label for="pe">Péclet Pe = aL/ν</label><input type="range" id="pe" min="0" max="3" step="0.01" value="2"><b id="pev"></b></div>
+<div class="ctl"><label for="ne">Elements N</label><input type="range" id="ne" min="4" max="40" step="1" value="10"><b id="nev"></b></div>
+<svg id="strip" viewBox="0 0 700 58" role="img" aria-label="The flow carries the quantity u to the right; colour shows the exact u"></svg>
+<div class="reads"><div>element Péclet Pe<sub>h</sub><b id="r1"></b></div><div>SUPG added diffusion τa²/ν<b id="r2"></b></div><div>worst nodal error: Galerkin<b id="r3"></b></div><div>full upwind<b id="r4"></b></div><div>SUPG<b id="r5"></b></div></div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:270px"><svg id="fa" role="img" aria-label="Solution u against x"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:270px"><svg id="fb" role="img" aria-label="Optimal stabilization parameter against element Peclet number"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Problem: a u' - nu u'' = f on (0, 1), a = 1, nu = 1/Pe. Linear elements on a uniform mesh.
+   Galerkin, full upwind (added diffusion a h / 2) and SUPG with the optimal tau = (h / 2a)(coth Peₕ - 1/Peₕ). ===== */
+const S = { prob: 0, show: { gal: true, up: true, supg: true }, sweep: null, ph: 0 };
+const xi = (m, p) => m === 'gal' ? 0 : m === 'up' ? 1 : (p < 1e-3 ? p / 3 : 1 / Math.tanh(p) - 1 / p);
+function fe(N, Pe, m) {
+  const a = 1, nu = 1 / Pe, h = 1 / N, peh = a * h / (2 * nu), tau = xi(m, peh) * h / (2 * a), nt = nu + tau * a * a;
+  const f = S.prob ? 1 : 0, uR = S.prob ? 0 : 1, n = N - 1;
+  /* interior node i:  (-nt/h - a/2) u_{i-1} + (2 nt/h) u_i + (-nt/h + a/2) u_{i+1} = f h   (tridiagonal) */
+  const A = -nt / h - a / 2, B0 = 2 * nt / h, C = -nt / h + a / 2, B = new Float64Array(n).fill(B0), d = new Float64Array(n).fill(f * h);
+  d[n - 1] -= C * uR;
+  for (let k = 1; k < n; k++) { const q = A / B[k - 1]; B[k] -= q * C; d[k] -= q * d[k - 1]; }
+  const u = new Float64Array(N + 1); u[N] = uR; u[n] = d[n - 1] / B[n - 1];
+  for (let k = n - 2; k >= 0; k--) u[k + 1] = (d[k] - C * u[k + 2]) / B[k];
+  return { u, peh, tau };
+}
+const ex = (x, Pe) => { const q = (Math.exp(Pe * (x - 1)) - Math.exp(-Pe)) / (1 - Math.exp(-Pe)); return S.prob ? x - q : q; };
+const M = { gal: { c: C2, t: 'Galerkin' }, up: { c: '#6b6f7b', t: 'full upwind', dash: '7 5' }, supg: { c: C1, t: 'SUPG' } };
+const P = () => ({ Pe: 10 ** +pe.value, N: +ne.value });
+const sci = v => { if (v < 1e-99) return '0'; const e = Math.floor(Math.log10(v)), m = v / 10 ** e; return e > -3 ? v.toFixed(3) : m.toFixed(1) + '×10' + sup(e); };
+
+/* ===== Charts ===== */
+const drawA = plot('fa', () => { const { Pe, N } = P(), xs = lin(0, 1, 600), ser = [{ d: xs.map(x => [x, ex(x, Pe)]), c: INK, w: 2 }], pts = [];
+  ['gal', 'up', 'supg'].forEach(m => { if (!S.show[m]) return; const r = fe(N, Pe, m), d = Array.from(r.u, (u, i) => [i / N, u]);
+    ser.push({ d, c: M[m].c, w: 2.6, dash: M[m].dash }); pts.push({ d, c: M[m].c, r: 3.8 }); });
+  const y = S.prob ? { min: -.4, max: 2 } : { min: -1, max: 1.6 };
+  return { x: { min: 0, max: 1, ticks: [0, .25, .5, .75, 1] }, y, xl: 'position x', yl: 'u', series: ser, pts, hl: [{ y: 0, t: '' }] }; });
+const drawB = plot('fb', () => { const { Pe, N } = P(), peh = Pe / (2 * N), ps = lsp(.01, 100, 300);
+  return { x: { min: .01, max: 100, log: true }, y: { min: 0, max: 1.15, ticks: [0, .5, 1] }, xl: 'element Péclet number Peₕ', yl: 'ξ = 2|a|τ / h',
+    series: [{ d: ps.map(p => [p, xi('supg', p)]), c: C1, w: 3 }, { d: ps.map(p => [p, 1]), c: '#6b6f7b', w: 2.2, dash: '7 5' }, { d: ps.map(p => [p, 0.004]), c: C2, w: 2.2, dash: '7 5' }],
+    pts: [{ d: [[peh, xi('supg', peh)]], c: C1, r: 7 }], vl: [{ x: 1, t: '', c: C3 }],
+    notes: [{ x: .012, y: 1, dy: -8, t: 'full upwind' }, { x: .012, y: 0, dy: -8, t: 'Galerkin' }, { x: 1, y: .12, dx: 5, t: 'Peₕ = 1' }] }; });
+legend('la', [{ c: INK, w: 2, t: 'exact' }, ...['gal', 'up', 'supg'].map(m => ({ c: M[m].c, dash: M[m].dash, t: M[m].t }))]);
+legend('lb', [{ c: C1, t: 'optimal: coth Peₕ − 1/Peₕ' }, { dot: 1, c: C1, t: 'current mesh' }]);
+
+/* ===== The flow strip: colour = exact u, chevrons drift with the flow, ticks = mesh nodes ===== */
+function strip() { const { Pe, N } = P(), x0 = 8, L = 684, y0 = 22, H = 26; let s = '<defs><linearGradient id="gu" x1="0" x2="1" y1="0" y2="0">';
+  for (let k = 0; k <= 60; k++) { const x = k / 60, u = Math.max(0, Math.min(1, ex(x, Pe))); s += `<stop offset="${x}" stop-color="${mix('#ffffff', '#1d4ed8', u)}"/>`; }
+  s += `</linearGradient></defs><rect x="${x0}" y="${y0}" width="${L}" height="${H}" rx="4" fill="url(#gu)" stroke="#3b4149" stroke-width="1.2"/>`;
+  for (let k = 0; k < 14; k++) { const x = x0 + ((k / 14 + S.ph) % 1) * L; s += `<path d="M${x - 5} ${y0 + 7}l7 6l-7 6" fill="none" stroke="#3b4149" stroke-width="1.8" opacity=".55"/>`; }
+  for (let i = 0; i <= N; i++) { const x = x0 + i / N * L; s += `<line x1="${x}" x2="${x}" y1="${y0 + H}" y2="${y0 + H + 6}" stroke="${INK}" stroke-width="1.4"/>`; }
+  s += `<text x="${x0}" y="15" fill="${INK}">flow a = 1 →   colour: exact u (white 0, blue 1)   ticks: nodes</text>`;
+  document.getElementById('strip').innerHTML = s; }
+let last = performance.now();
+const anim = t => { const { Pe } = P(); S.ph = (S.ph + (t - last) / 1000 * .12) % 1; last = t; strip(); requestAnimationFrame(anim); };
+
+/* ===== Wiring ===== */
+function up() { const { Pe, N } = P(), r = {};
+  ['gal', 'up', 'supg'].forEach(m => { const s = fe(N, Pe, m); let e = 0; s.u.forEach((u, i) => e = Math.max(e, Math.abs(u - ex(i / N, Pe)))); r[m] = { e, s }; });
+  const peh = r.supg.s.peh;
+  pev.textContent = Pe >= 100 ? Pe.toFixed(0) : Pe.toFixed(1); nev.textContent = N;
+  r1.textContent = peh.toFixed(2); r2.textContent = (r.supg.s.tau * Pe).toFixed(2);
+  r3.innerHTML = sci(r.gal.e); r4.innerHTML = sci(r.up.e); r5.innerHTML = sci(r.supg.e);
+  nt.textContent = peh > 1 ? `Peₕ = ${peh.toFixed(1)} > 1: the layer is thinner than an element. Galerkin wiggles from node to node; full upwind is smooth but too diffusive; SUPG puts every node on the exact curve.`
+    : `Peₕ = ${peh.toFixed(2)} ≤ 1: the mesh resolves the layer. Galerkin is fine (and the most accurate); upwinding now only adds error. SUPG switches itself off as Peₕ → 0.`;
+  drawA(); drawB(); strip(); }
+[pe, ne].forEach(e => e.addEventListener('input', () => { stop(); up(); }));
+const tog = (b, m) => b.onclick = () => { S.show[m] = !S.show[m]; b.classList.toggle('on', S.show[m]); up(); };
+tog(tg, 'gal'); tog(tu, 'up'); tog(ts, 'supg');
+[p0, p1].forEach((b, i) => b.onclick = () => { S.prob = i; p0.classList.toggle('on', !i); p1.classList.toggle('on', !!i); up(); });
+function stop() { if (S.sweep) { clearInterval(S.sweep); S.sweep = null; sw.textContent = '▶ Sweep Pe from 1 to 1000'; } }
+sw.onclick = () => { if (S.sweep) { stop(); return; } pe.value = 0; sw.textContent = '■ Stop'; up();
+  S.sweep = setInterval(() => { const v = +pe.value + .02; pe.value = Math.min(3, v); up(); if (v >= 3) stop(); }, 40); };
+up(); requestAnimationFrame(anim);
+}
+</script></body></html>

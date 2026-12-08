@@ -1,0 +1,235 @@
+# Locking and mixed methods {#sec-locking}
+
+Blood clots, arterial walls, rubber and most soft tissue are nearly incompressible: their Poisson's ratio is 0.49 or higher. Valve leaflets and vessel walls are thin and bend. In both situations the simplest elements, the bilinear Q1 quadrilateral and the linear tetrahedron, can be far too stiff: the mesh converges, the code runs without complaint, and the displacements are wrong by a factor of two or ten. This is **locking**. **Why do some elements become far too stiff, and which cures remove the stiffness without breaking something else?**
+
+## One root cause, two symptoms
+
+A displacement element has a fixed number of ways to deform. Some physical limits impose a constraint on the strain: near incompressibility demands $\operatorname{tr}\boldsymbol\varepsilon\approx0$; a thin beam in bending demands almost zero transverse shear strain $\gamma$. If the element is asked to satisfy the constraint at too many points, the only displacement fields that satisfy it everywhere are the ones that hardly deform at all. The element "locks".
+
+{{< sim file="map-locking" height="582" caption="Concept map: volumetric and shear locking share one root cause, too many constraints per element; every cure imposes the constraint fewer times per element. Reduced integration risks hourglass modes; mixed elements must satisfy the inf–sup condition. On the website, click a box to open its chapter." >}}
+
+::: {.callout-tip}
+## Same or different?
+Volumetric locking and shear locking are the **same disease** in different organs: a constraint ($\operatorname{tr}\boldsymbol\varepsilon = 0$ or $\gamma = 0$) enforced more often than the element's displacement modes can bear. That is why the cures are the same family too: impose the constraint **fewer times per element**, or give the element **more modes**.
+:::
+
+## Volumetric locking
+
+Split the strain into a volume change and a change of shape, $\boldsymbol\varepsilon = \operatorname{dev}\boldsymbol\varepsilon + \tfrac13(\operatorname{tr}\boldsymbol\varepsilon)\mathbf{I}$. For an isotropic linear material the stored energy splits the same way:
+
+$$
+W = \mu\,\operatorname{dev}\boldsymbol\varepsilon : \operatorname{dev}\boldsymbol\varepsilon + \frac{K}{2}\left(\operatorname{tr}\boldsymbol\varepsilon\right)^2,
+\qquad
+\frac{K}{\mu} = \frac{2(1+\nu)}{3(1-2\nu)}
+$$ {#eq-lk-energy}
+
+The ratio of bulk to shear modulus explodes as $\nu\to0.5$: about 2.2 at $\nu=0.3$, 50 at $\nu=0.49$, 500 at $\nu=0.499$ and 5000 at $\nu=0.4999$. The second term then acts as a **penalty**: any volume change costs hundreds or thousands of times more energy than a change of shape, so the solution is pushed towards $\operatorname{tr}\boldsymbol\varepsilon = 0$.
+
+The exact solution has no trouble with that: real incompressible bodies deform freely at constant volume. The discrete solution does, because the penalty acts at every **quadrature point**. A Q1 element integrated with $2\times2$ Gauss points must keep $\operatorname{tr}\boldsymbol\varepsilon_h = 0$ at four points, and its bilinear displacement field cannot do that and still bend.
+
+**Counting constraints.** A simple heuristic (Hughes, 2000) compares, for a large mesh, the number of displacement unknowns per element with the number of volume constraints per element:
+
+$$
+r = \frac{\text{displacement unknowns per element}}{\text{volume constraints per element}}
+$$ {#eq-lk-ratio}
+
+The continuum has two equilibrium equations and one constraint in 2D, so $r=2$ is ideal; $r<1$ predicts severe locking. On a large quadrilateral mesh there is about one node per element, so two unknowns per element for Q1, and about four nodes (eight unknowns) per element for the 9-node Q2.
+
+| Element (2D) | Volume constraints per element | $r$ | Prediction |
+|---|:---:|:---:|---|
+| Q1, full $2\times2$ | 4 | 0.5 | locks |
+| Q1, one point (reduced or selective) | 1 | 2 | optimal |
+| P1 triangle | 1 | 1 | locks |
+| Q2 (9 nodes), full $3\times3$ | 9 | 0.89 | locks mildly |
+| Q2 (9 nodes), $2\times2$ on the volumetric part | 4 | 2 | optimal |
+
+: Constraint counting for nearly incompressible 2D elements {#tbl-lk-count}
+
+The count is crude, but it predicts the trend well. In 3D the ideal ratio is 3; the linear tetrahedron, with five to six elements per node, has well under one unknown per constraint and locks badly.
+
+**Plane stress does not lock volumetrically.** In plane stress the out-of-plane strain is free, so the sheet can thicken or thin to keep its volume. Volumetric locking is a problem of plane strain, axisymmetry and 3D.
+
+## Shear locking
+
+Shear locking appears in bending, even with $\nu = 0.3$. Bend a Q1 element. The exact bending field has $u = \kappa xy$ and $v = -\tfrac12\kappa x^2$: the axial displacement is bilinear, but the deflection is a **parabola**, which a bilinear element cannot represent. Its best attempt keeps $u = \kappa xy$ and a straight $v$, and so produces a transverse shear strain $\gamma = \kappa x$ that the real beam does not have. This **parasitic shear** absorbs energy and stiffens the element.
+
+::: {.callout-note collapse="true"}
+## Derivation: how much stiffer a bent Q1 element is
+Take one element $[-a,a]\times[-b,b]$ (length $2a$, height $2b$) in pure bending with curvature $\kappa$, plane stress and, for simplicity, the Poisson effect neglected. The Q1 field $u = \kappa xy$, $v=$ constant gives $\varepsilon_{xx} = \kappa y$ and $\gamma_{xy} = \kappa x$. Per unit thickness,
+$$
+U_{bend} = \tfrac12\int E\,\kappa^2y^2\,\mathrm{d}A = \tfrac12 E\kappa^2\,\tfrac{4ab^3}{3},
+\qquad
+U_{shear} = \tfrac12\int G\,\kappa^2x^2\,\mathrm{d}A = \tfrac12 G\kappa^2\,\tfrac{4a^3b}{3}.
+$$
+The exact field has only $U_{bend}$. Under a given moment the element bends less, by the factor
+$$
+\frac{\kappa_h}{\kappa} = \frac{U_{bend}}{U_{bend}+U_{shear}} = \left(1 + \frac{G}{E}\,\frac{a^2}{b^2}\right)^{-1} = \left(1 + \frac{(a/b)^2}{2(1+\nu)}\right)^{-1}.
+$$
+For square elements and $\nu=0.3$ that is 0.72: 28 % too stiff. For elements twice as long as they are high it is 0.39. Refining helps only slowly, and elongated elements in the bending direction are the worst.
+:::
+
+The same disease affects plate and shell elements based on Reissner–Mindlin theory, where the transverse shear strain must vanish as the thickness goes to zero. Thin vessel walls and valve leaflets are modelled with shells, and shell elements in commercial and research codes all contain a cure for it (reduced integration of the shear terms, or assumed shear strains such as the MITC elements of Bathe and co-workers).
+
+## The cures
+
+### Reduced and selective integration
+
+Fewer quadrature points mean fewer constraint points. **Uniform reduced integration** evaluates the whole Q1 stiffness at the single centre point. It removes both kinds of locking at once, but it also removes stiffness the element needs: one point sees only three strain components, so the element stiffness has rank 3, while a Q1 element has $8-3 = 5$ deformation modes. The two missing ones are **hourglass modes**: zig-zag patterns that cost no energy at the centre point. Neighbouring elements can line them up into a mechanism. Codes that use one-point elements (common in explicit dynamics) add **hourglass control**, a small artificial stiffness or viscosity on those modes (Flanagan and Belytschko, 1981).
+
+**Selective integration** is the safer version: integrate the deviatoric part of the energy with the full $2\times2$ rule (no hourglass modes) and only the volumetric part at the centre (one constraint per element). It cures volumetric locking but not shear locking, since the shear terms are still integrated fully.
+
+### B-bar and F-bar
+
+The **B-bar** method (Hughes, 1980) achieves the same thing more generally. It replaces the volumetric part of the strain–displacement matrix by its average over the element:
+
+$$
+\bar{\mathbf{B}} = \mathbf{B}_{dev} + \tfrac13\,\mathbf{m}\,\bar{\mathbf{b}}^{T},
+\qquad
+\bar{\mathbf{b}} = \frac{1}{V_e}\int_{\Omega_e}\mathbf{b}\,\mathrm{d}V
+$$ {#eq-lk-bbar}
+
+where $\mathbf{b}^T\mathbf{u}^e = \operatorname{tr}\boldsymbol\varepsilon = \nabla\cdot\boldsymbol u$ and $\mathbf{m} = (1,1,1,0,0,0)^T$ in Voigt notation. The deviatoric strain is computed as usual at every point; the volume change is only seen through its element mean, so the volume constraint is imposed **once** per element. For linear isotropic elasticity, B-bar with a one-point mean is exactly selective integration.
+
+For large deformations the same idea is applied to the deformation gradient. The **F-bar** method (de Souza Neto and co-workers, 1996) replaces the volumetric part of $\boldsymbol F$ by the one at the element centre,
+
+$$
+\bar{\boldsymbol F} = \left(\frac{J_0}{J}\right)^{1/3}\boldsymbol F,
+\qquad J = \det\boldsymbol F,\quad J_0 = \det\boldsymbol F\big|_{\text{centre}}
+$$ {#eq-lk-fbar}
+
+which keeps the shape change of $\boldsymbol F$ and takes the volume change from the centre point. Its consistent tangent is not symmetric.
+
+### Mixed displacement–pressure formulation
+
+The cleanest view is to make the pressure an unknown of its own. Define $p = -K\,\nabla\cdot\boldsymbol u$ (positive in compression) and write the stress as $\boldsymbol\sigma = 2\mu\operatorname{dev}\boldsymbol\varepsilon - p\,\mathbf{I}$. The weak form now has two equations, tested with $\boldsymbol v$ and with a pressure test function $q$:
+
+$$
+\begin{aligned}
+\int_\Omega 2\mu\,\operatorname{dev}\boldsymbol\varepsilon(\boldsymbol u):\operatorname{dev}\boldsymbol\varepsilon(\boldsymbol v)\,\mathrm{d}V - \int_\Omega p\,\nabla\cdot\boldsymbol v\,\mathrm{d}V &= \ell(\boldsymbol v)\\
+-\int_\Omega q\,\nabla\cdot\boldsymbol u\,\mathrm{d}V - \int_\Omega \frac{p\,q}{K}\,\mathrm{d}V &= 0
+\end{aligned}
+$$ {#eq-lk-mixed}
+
+where $\ell(\boldsymbol v) = \int_\Omega\boldsymbol b\cdot\boldsymbol v\,\mathrm{d}V + \int_{\Gamma_N}\bar{\boldsymbol t}\cdot\boldsymbol v\,\mathrm{d}A$ is the virtual work of the loads, as in @sec-elasticity-fem. With separate shape functions for $\boldsymbol u$ and $p$ this gives the block system
+
+$$
+\begin{bmatrix}\mathbf{K}_{dev} & \mathbf{G}\\ \mathbf{G}^{T} & -\mathbf{C}\end{bmatrix}
+\begin{bmatrix}\mathbf{u}\\ \mathbf{p}\end{bmatrix}
+=
+\begin{bmatrix}\mathbf{f}\\ \mathbf{0}\end{bmatrix},
+\qquad \mathbf{C} = \frac{1}{K}\int_\Omega \mathbf{N}_p^{T}\mathbf{N}_p\,\mathrm{d}V
+$$ {#eq-lk-saddle}
+
+Nothing is large any more: $K$ appears only as $1/K$, which goes to zero. For an exactly incompressible material $\mathbf{C}=\mathbf{0}$ and the matrix is a **saddle-point** system: symmetric but indefinite, with positive and negative eigenvalues. Cholesky factorisation and the conjugate gradient method do not apply; one needs an $\mathbf{LDL}^T$ factorisation with pivoting, MINRES or GMRES with a block preconditioner (@sec-linear-systems).
+
+If the pressure is discontinuous between elements, each element's pressures can be eliminated locally from the second row. What remains is a displacement-only element. Malkus and Hughes (1978) showed that a constant pressure per element gives exactly B-bar, and that reduced or selective integration is a mixed method in disguise. All the cures are, at bottom, one idea.
+
+## The inf–sup condition
+
+Making the pressure an unknown does not solve everything. The pressure space must not be too rich for the displacement space. If there is a pressure field $q^*$ for which $\int q^*\,\nabla\cdot\boldsymbol v_h\,\mathrm{d}V = 0$ for every discrete displacement $\boldsymbol v_h$, then $q^*$ is invisible to the equilibrium equations: it can be added to any solution without changing anything. It shows up as a spurious oscillation, often the **checkerboard** of alternating positive and negative element pressures. The condition that rules this out, uniformly as the mesh is refined, is the **inf–sup** (or LBB, after Ladyzhenskaya, Babuška and Brezzi) condition:
+
+$$
+\inf_{q_h\neq0}\;\sup_{\boldsymbol v_h\neq\boldsymbol0}\;\frac{\displaystyle\int_\Omega q_h\,\nabla\cdot\boldsymbol v_h\,\mathrm{d}V}{\lVert q_h\rVert_{L^2}\,\lVert\boldsymbol v_h\rVert_{H^1}} \;\ge\; \beta > 0
+$$ {#eq-lk-infsup}
+
+with $\beta$ independent of $h$. In words: every discrete pressure must be "seen" by some discrete displacement, with a strength that does not fade as the mesh is refined.
+
+- **Stable pairs:** Taylor–Hood (Q2–Q1 or P2–P1: quadratic displacement, continuous linear pressure), the MINI element (P1 enriched with a cubic bubble, with P1 pressure), Q2 with a discontinuous linear pressure.
+- **Unstable pairs:** equal order (Q1–Q1, P1–P1) and, on structured meshes with confined boundaries, Q1–P0, the pair hidden inside B-bar. Its displacements are usually fine, but its pressure can show a checkerboard when the body is enclosed by prescribed displacements.
+
+Exactly the same condition governs incompressible flow, where the velocity takes the place of the displacement (@sec-flow). Equal-order pairs can be rescued by adding a pressure-stabilizing term (@sec-stabilization).
+
+### Higher order and enhanced strains
+
+**Quadratic elements** (Q2, P2) represent bending exactly, so they have no shear locking, and they lock far less volumetrically. The 9-node Q2 with a full $3\times3$ rule is still slightly over-constrained ($r = 0.89$ in @tbl-lk-count) and loses a few percent near $\nu = 0.5$; with a reduced rule on the volumetric part, or as a Taylor–Hood pair, it is free of locking. **Enhanced assumed strain** elements (Simo and Rifai, 1990) take another route: they add internal strain modes to Q1, which are condensed out element by element, and cure both kinds of locking.
+
+## Explore: a cantilever near incompressibility
+
+The simulation solves a plane-strain cantilever, length 10 and height 1, clamped on the left and loaded at the right end, with four elements: Q1 with full $2\times2$ integration, Q1 with B-bar (@eq-lk-bbar), Q1 with one-point reduced integration, and the 9-node Q2 with full $3\times3$ integration. The tip deflection is divided by the plane-strain Timoshenko beam value $\delta = PL^3/(3E'I) + PL/(\kappa_s GA)$ with $E' = E/(1-\nu^2)$. A converged elasticity solution sits slightly below 1 (dashed curve), because the fully clamped end is stiffer than beam theory assumes. Colours show the pressure at each quadrature point used for the volume term.
+
+{{< sim file="locking" height="945" caption="Plane-strain cantilever (L = 10, H = 1, E = 1) solved live with four elements. Slide the Poisson ratio towards 0.5 and watch Q1 lock and its pressure turn into a checkerboard. The dashed curve is a converged solution (Q2 and B-bar on 160 × 16 meshes, computed offline for this page). The point load excites hourglass modes of the one-point element." >}}
+
+What to look for:
+
+1. **Q1 full, two kinds of locking.** At $\nu = 0.3$ on the 20 × 2 mesh it gives 0.87 of beam theory: shear locking. With one element through the thickness it gives 0.76, and 0.64 with square elements (10 × 1). As $\nu$ rises it collapses: 0.62 at $\nu = 0.45$, 0.24 at 0.49, 0.04 at 0.499. The pressure becomes a red–blue checkerboard with values far beyond the physical range: the element is trying, and failing, to keep its volume at four points.
+2. **B-bar.** The curve is flat in $\nu$: no volumetric locking, and the pressure is smooth, varying linearly through the thickness as in beam theory. On this coarse mesh it is even 8 % too **flexible**, and with one element through the thickness about 80 % too flexible: the volume is only controlled on average, so inside an element it can grow on one side and shrink on the other. With $n_y = 4$ it gives 0.95 and with 40 × 4 elements 1.003, converging to the dashed curve.
+3. **Reduced integration.** No locking, but 33 % too flexible on the 20 × 2 mesh. Set $n_y = 1$: the stiffness matrix is singular, the mesh is a mechanism. Choose the point load: the elements near the load twist into the zig-zag shape of the hourglass modes.
+4. **Q2.** Accurate in bending at any mesh (0.995 at $\nu=0.3$). Near $\nu = 0.5$ it loses a few percent (0.952 on 20 × 2 at $\nu = 0.4999$, against 0.984 for the converged solution) and its pressure oscillates inside each element: the mild over-constraint predicted by $r = 0.89$.
+5. **Sweep.** Press Sweep with Q1 full selected and watch the deformed shape freeze while the pressure pattern flickers into the checkerboard.
+
+## How to check it
+
+**Sweep Poisson's ratio.** Run the same problem at $\nu = 0.3$, 0.49, 0.499 and 0.4999 (or bulk-to-shear ratios 2, 50, 500, 5000). A locking-free formulation approaches a finite limit; the answer at 0.499 and 0.4999 should agree to a percent. If the displacements keep falling roughly in proportion to $1-2\nu$, the elements lock.
+
+**Look at the raw pressure.** Plot the pressure at the quadrature points or per element, not after averaging to the nodes: averaging hides a checkerboard. Smooth pressure means the volumetric part is under control; a checkerboard means locking or an inf–sup violation.
+
+**A bending patch.** Model a cantilever with one, two and four elements through the thickness and compare with beam theory. Q1 with full integration and one element through the thickness gives roughly 0.6 to 0.8 of beam theory, worse for longer elements; a shear-locking-free element should be within a few percent with two elements.
+
+**Count zero-energy modes.** Compute the eigenvalues of one unconstrained element stiffness matrix. In 2D there must be exactly 3 zero eigenvalues (two translations, one rotation); in 3D exactly 6. More zeros are spurious modes: a one-point Q1 has 5 in 2D, a one-point 8-node hexahedron has 18 (12 of them hourglass modes).
+
+**Watch the hourglass energy.** In codes with hourglass control, the hourglass energy should stay a small fraction of the internal energy (a common rule of thumb is below 5 to 10 %).
+
+**Use the right solver for mixed systems.** The matrix of @eq-lk-saddle is indefinite: a Cholesky factorisation fails or a CG solver stalls, which is the symptom, not a bug. If every boundary has a prescribed displacement and the material is fully incompressible, the pressure is defined only up to a constant: fix its mean or one value.
+
+**Check the volume.** The computed $\operatorname{tr}\boldsymbol\varepsilon$ (or $J-1$) should be small, of order $p/K$. If it is essentially zero everywhere while the displacements are tiny, the mesh has locked.
+
+| Symptom | Likely cause |
+|---|---|
+| Displacements fall as $\nu\to0.5$, pressure checkerboard | volumetric locking (Q1 full, linear tetrahedra) |
+| Too stiff in bending even at $\nu = 0.3$; worse for long, thin elements | shear locking of Q1 |
+| Zig-zag displacement pattern, very flexible, or a singular matrix | hourglass modes of one-point integration |
+| Smooth displacements but checkerboard pressure | inf–sup violation (Q1–P0 confined, equal-order without stabilization) |
+| Cholesky fails or CG stalls on the mixed system | saddle-point matrix is indefinite: use $\mathbf{LDL}^T$, MINRES or GMRES |
+| Pressure drifts by a constant | pressure null space with all-Dirichlet boundaries; fix the mean |
+| Q2 slightly too stiff near $\nu = 0.5$ | mild over-constraint of the full $3\times3$ rule; use Taylor–Hood or reduced volumetric integration |
+
+: Symptoms of locking and of unstable mixed elements {#tbl-lk-symptoms}
+
+## Summary
+
+|  | **Q1, full $2\times2$** | **Q1, B-bar (selective)** | **Q1, one point** | **Q2 (9 nodes), full** | **Taylor–Hood Q2–Q1** |
+|---|---|---|---|---|---|
+| Volume constraints per element | 4 | 1 | 1 | 9 | continuous linear pressure |
+| Volumetric locking | severe | none | none | mild | none |
+| Shear locking in bending | yes | yes | no | no | no |
+| Spurious modes | none | pressure checkerboard possible (Q1–P0) | hourglass, 2 per element | none | none (inf–sup stable) |
+| Pressure | oscillates wildly | smooth per element | one value per element | oscillates mildly | continuous, smooth |
+| In the simulation, $\nu = 0.4999$, 20 × 2 mesh | 0.01 | 1.08 | 1.33 | 0.95 | (not shown) |
+
+: Elements for nearly incompressible solids compared; the last row is the tip deflection divided by beam theory (converged value 0.98) {#tbl-lk-summary}
+
+::: {.callout-important}
+## Remember
+1. Locking is **too many constraints per element**: $\operatorname{tr}\boldsymbol\varepsilon = 0$ near incompressibility, $\gamma = 0$ in thin bending. The mesh converges, but to a far too stiff answer for any practical mesh.
+2. Every cure imposes the constraint **fewer times per element** or adds modes: selective integration, B-bar and F-bar, mixed $u$–$p$, higher order, enhanced strains. Selective integration, B-bar and mixed elements with element-wise pressure are the same method.
+3. Each cure has its own failure: one-point integration brings **hourglass modes**, and a mixed element must satisfy the **inf–sup condition** or its pressure shows a checkerboard.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| locking | spurious over-stiffness caused by an over-constrained discrete space |
+| volumetric locking | locking from $\operatorname{tr}\boldsymbol\varepsilon\to0$ as $\nu\to0.5$ |
+| shear locking | locking from parasitic shear strain in bending |
+| bulk-to-shear ratio $K/\mu$ | $2(1+\nu)/(3(1-2\nu))$; the penalty that enforces incompressibility |
+| constraint ratio $r$ | displacement unknowns per volume constraint; ideal 2 in 2D, 3 in 3D |
+| reduced / selective integration | fewer quadrature points for all / only the volumetric terms |
+| hourglass mode | zero-energy deformation mode left by under-integration |
+| B-bar, F-bar | element-averaged volumetric strain / volumetric part of $\boldsymbol F$ |
+| mixed $u$–$p$ formulation | pressure as an independent unknown; saddle-point system |
+| inf–sup (LBB) condition | every discrete pressure must be controlled by some displacement, uniformly in $h$ |
+| checkerboard | spurious alternating pressure of an unstable pair or a locked element |
+| Taylor–Hood, MINI | inf–sup stable velocity (displacement)–pressure pairs |
+| enhanced assumed strain | extra internal strain modes, condensed per element |
+
+## Check yourself
+
+1. A clot is modelled with $\nu = 0.499$ on a $40\times40$ mesh of Q1 elements with full integration. The displacements are 30 % smaller than with a Q2 mesh, and the element pressures alternate in sign. Explain what happens using $K/\mu$ and the constraint ratio, name two cures, and say which test would confirm the diagnosis.
+2. How many zero-energy modes does an 8-node hexahedron with one-point integration have, and how many of them are spurious?
+
+::: {.callout-tip collapse="true"}
+## Show answers
+1. At $\nu = 0.499$, $K/\mu = 2(1.499)/(3\times0.002)\approx500$, so the volumetric term acts as a stiff penalty on $\operatorname{tr}\boldsymbol\varepsilon$. Full $2\times2$ integration imposes that penalty at four points per element, while a Q1 mesh has only about two displacement unknowns per element ($r = 0.5$): the discrete fields that keep their volume at all those points barely deform. That is volumetric locking, and the alternating pressure is its fingerprint. Cures: B-bar or F-bar (or selective integration) on the same Q1 mesh, or a mixed Taylor–Hood Q2–Q1 formulation. To confirm, repeat at $\nu = 0.49$ and $0.4999$: the locked Q1 answer changes strongly with $\nu$, the cured one hardly at all, and its pressure is smooth.
+2. The element has $8\times3 = 24$ displacement unknowns. One point gives 6 independent strain components, so the stiffness has rank 6 and $24-6 = 18$ zero-energy modes. Six are the rigid-body modes; the other **12 are hourglass modes**.
+:::

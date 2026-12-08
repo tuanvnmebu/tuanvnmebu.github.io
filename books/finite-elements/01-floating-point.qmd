@@ -1,0 +1,274 @@
+# Numbers on a computer {#sec-floating-point}
+
+Every finite element result is a long chain of additions and multiplications done with numbers that carry about sixteen significant digits. Most of the time those digits are plenty. Sometimes they are not: a strain computed from two nearly equal positions, a finite-difference check of a tangent stiffness, a solver asked to converge further than the matrix allows. This chapter explains where digits are lost and how to tell round-off from a real bug. **How many digits of a computed answer can be trusted, and what decides it?**
+
+## Where errors come from
+
+A computed result differs from the exact answer for several reasons. They have different causes, scale differently, and are cured differently, so it pays to name them.
+
+{{< sim file="map-errors" height="465" caption="Concept map: the five sources of error in a computed result. Data and round-off errors are amplified by the condition number of the problem; truncation and round-off together give the V-curve of this chapter. On the website, click a box to open its chapter." >}}
+
+::: {.callout-tip}
+## Same or different?
+All five are measured the same way, as a **relative error** $\lvert \hat{y} - y\rvert / \lvert y\rvert$. They differ in how they react to refinement: truncation error **falls** as the step $h$ shrinks, round-off error **grows**, and model error does not move at all.
+:::
+
+This chapter is about round-off, about how it meets truncation error, and about conditioning, which decides how much any input error is magnified. Discretisation error is the subject of @sec-convergence; iteration error of @sec-linear-systems and @sec-newton.
+
+## How a double is stored
+
+A computer stores a real number in **floating-point** form, like scientific notation in base 2. The standard format in scientific computing is the IEEE 754 **double**, 64 bits long:
+
+$$
+x = (-1)^{s}\,(1.f)_2 \times 2^{\,e-1023}
+$$ {#eq-fp-double}
+
+- $s$ is one **sign** bit.
+- $e$ is an 11-bit **exponent**, which sets the scale. It covers about $10^{-308}$ to $10^{308}$.
+- $f$ is a 52-bit **fraction** (the mantissa without its leading 1). It sets the precision: $53$ binary digits, about $15$ to $16$ decimal digits.
+
+The key fact is that the numbers a double can represent are **not evenly spaced**. Between 1 and 2 there are $2^{52}$ of them, spaced $2^{-52}$ apart. Between 1024 and 2048 there are also $2^{52}$, spaced $1024$ times wider. The **relative** spacing is the same everywhere. This is why round-off is always discussed as a relative error.
+
+The gap between 1 and the next larger double is the **machine epsilon**:
+
+$$
+\varepsilon_{\mathrm{mach}} = 2^{-52} \approx 2.2\times10^{-16}
+$$ {#eq-fp-eps}
+
+Single precision (32 bits: 1 sign, 8 exponent, 23 fraction bits) has $\varepsilon_{\mathrm{mach}} = 2^{-23}\approx1.2\times10^{-7}$, about seven digits. GPUs are fast in single precision, and "mixed precision" solvers use it on purpose; it is worth knowing which one a code uses.
+
+Besides ordinary numbers there are special values: $\pm\infty$ (overflow, or division of a nonzero number by zero) and **NaN**, "not a number" (from $0/0$, $\sqrt{-1}$ or $\ln(-1)$). A NaN spreads: any operation that touches it gives NaN. One NaN in one element can fill a whole solution vector after a single solve.
+
+## The rounding model
+
+A real number $x$ in range is stored as the nearest double, $\mathrm{fl}(x)$. The error is at most half a gap, so
+
+$$
+\mathrm{fl}(x) = x\,(1+\delta), \qquad \lvert\delta\rvert \le u = \tfrac12\varepsilon_{\mathrm{mach}} \approx 1.1\times10^{-16}
+$$ {#eq-fp-round}
+
+$u$ is the **unit round-off**. IEEE arithmetic guarantees the same for each basic operation: the computed $a+b$, $a-b$, $a\times b$ or $a/b$ is the exact result rounded, $\mathrm{fl}(a\circ b) = (a\circ b)(1+\delta)$ with $\lvert\delta\rvert\le u$.
+
+So each operation on its own is nearly perfect. The trouble comes from what happens to those tiny relative errors along a chain of operations. Two consequences are worth seeing once:
+
+- $0.1 + 0.2$ gives $0.30000000000000004$, because none of the three numbers is exactly representable in base 2.
+- Addition is **not associative**: $(1 + 10^{-16}) - 1 = 0$, but $1 + (10^{-16} - 1) \approx 1.1\times10^{-16}$. The order of a sum changes its last digits. A parallel code that adds element contributions in a different order on 4 or 64 processes will give results that differ in the last digits. That is normal.
+
+## Cancellation: where digits disappear
+
+Subtracting two nearly equal numbers is exact as an operation, but it exposes the errors the two numbers already carried. Suppose $a$ and $b$ each have a relative error of about $u$. Then
+
+$$
+\frac{\lvert(\hat a - \hat b) - (a - b)\rvert}{\lvert a - b\rvert} \;\le\; u\,\frac{\lvert a\rvert + \lvert b\rvert}{\lvert a - b\rvert}
+$$ {#eq-fp-cancel}
+
+The factor $(\lvert a\rvert + \lvert b\rvert)/\lvert a-b\rvert$ is the amplification. If $a$ and $b$ agree in their first 10 digits, the difference keeps only about 6 correct digits. The leading digits cancel; what is left is mostly the rounding noise of the inputs. This is **catastrophic cancellation**.
+
+It appears in mechanics more often than one expects:
+
+- **Strain from positions.** If a code stores current positions $x = X + u$ rather than displacements, a small strain is computed as a difference of two large, nearly equal coordinates. A body that has translated a long way loses digits in every strain.
+- **Volume change.** For a nearly incompressible material $J = \det\boldsymbol{F}$ is close to 1, and $J - 1$ or $\ln J$ carry the physics. Computing $J$ first and then subtracting 1 throws away digits; formulas that compute the volumetric strain directly do better.
+- **Textbook formulas.** $1-\cos x$ for small $x$ (use $2\sin^2(x/2)$), the quadratic formula when $b^2 \gg 4ac$, and $e^{x}-1$ for small $x$ (use a dedicated `expm1` function).
+
+The cure is never "use more digits" first. It is to rearrange the formula so the large equal parts cancel analytically, before any rounding.
+
+## Truncation error
+
+Most numerical methods replace an infinite process (a derivative, an integral, a series) by a finite one. The part that is thrown away is the **truncation error**. The derivative is the cleanest example. From the Taylor series,
+
+$$
+f(x+h) = f(x) + h f'(x) + \tfrac{h^2}{2}f''(x) + \tfrac{h^3}{6}f'''(x) + \dots
+$$ {#eq-fp-taylor}
+
+Dividing by $h$ gives the **forward difference** and its error:
+
+$$
+\frac{f(x+h)-f(x)}{h} = f'(x) + \underbrace{\tfrac{h}{2}f''(x)}_{\text{truncation}} + O(h^2)
+$$ {#eq-fp-forward}
+
+The error is proportional to $h$: the method is **first order**. Subtracting the series for $f(x-h)$ cancels the even terms and gives the **central difference**, which is **second order**:
+
+$$
+\frac{f(x+h)-f(x-h)}{2h} = f'(x) + \tfrac{h^2}{6}f'''(x) + O(h^4)
+$$ {#eq-fp-central}
+
+Halving $h$ halves the first error and quarters the second. The same idea, "error $\propto h^p$, with $p$ the order", returns for interpolation (@sec-interpolation), time stepping (@sec-time-integration) and finite elements (@sec-convergence).
+
+## The total error: a V-shaped curve
+
+On paper, the truncation error goes to zero as $h\to0$. On a computer it cannot, because $f(x+h)$ and $f(x)$ become nearly equal and the subtraction in @eq-fp-forward cancels digits. Each function value carries a round-off error of about $u\lvert f\rvert$, so the numerator is wrong by up to about $\varepsilon_{\mathrm{mach}}\lvert f\rvert$, and dividing by $h$ blows that up. The total error of the forward difference is therefore about
+
+$$
+E(h) \approx \underbrace{\frac{h}{2}\,\lvert f''\rvert}_{\text{falls with } h} \;+\; \underbrace{\frac{\varepsilon_{\mathrm{mach}}\,\lvert f\rvert}{h}}_{\text{grows as } h\to0}
+$$ {#eq-fp-total}
+
+On log–log axes the first term is a straight line of slope $+1$ and the second a line of slope $-1$. Their sum is a V. The bottom of the V is the best that the method can do.
+
+::: {.callout-note collapse="true"}
+## Derivation: the best step and the smallest error
+Set $\mathrm{d}E/\mathrm{d}h = 0$ in @eq-fp-total:
+$$
+\frac{\lvert f''\rvert}{2} - \frac{\varepsilon_{\mathrm{mach}}\lvert f\rvert}{h^2} = 0
+\quad\Longrightarrow\quad
+h^{*} = \sqrt{\frac{2\,\varepsilon_{\mathrm{mach}}\lvert f\rvert}{\lvert f''\rvert}},
+\qquad
+E(h^{*}) = \sqrt{2\,\varepsilon_{\mathrm{mach}}\lvert f\rvert\,\lvert f''\rvert}.
+$$
+When $f$, $f'$ and $f''$ are all of order one (as for $e^x$ at $x=1$), $h^*\approx\sqrt{2\varepsilon_{\mathrm{mach}}}\approx 2\times10^{-8}$ and the relative error is also about $2\times10^{-8}$: only **half** of the sixteen digits survive.
+
+For the central difference, $E(h)\approx \frac{h^2}{6}\lvert f'''\rvert + \frac{\varepsilon_{\mathrm{mach}}\lvert f\rvert}{2h}$. Setting the derivative to zero gives $h^{*3} = \frac{3\varepsilon_{\mathrm{mach}}\lvert f\rvert}{2\lvert f'''\rvert}$, so $h^*\approx 7\times10^{-6}$ and $E\approx 2\times10^{-11}$: about **two thirds** of the digits.
+
+In general: best $h \approx \varepsilon_{\mathrm{mach}}^{1/(p+1)}$ and best error $\approx \varepsilon_{\mathrm{mach}}^{p/(p+1)}$ for a method of order $p$, both scaled by the size of $x$ and of the derivatives.
+:::
+
+There is a way to escape the V for derivatives of smooth functions: the **complex step**. Evaluate $f$ at the complex point $x + ih$. The Taylor series gives $f(x+ih) = f(x) + ih f'(x) - \tfrac{h^2}{2}f''(x) - i\tfrac{h^3}{6}f'''(x)+\dots$, so
+
+$$
+f'(x) = \frac{\operatorname{Im} f(x+ih)}{h} + O(h^2)
+$$ {#eq-fp-complex}
+
+There is no subtraction, hence no cancellation, and $h$ can be as small as $10^{-20}$. The price is that the function must be written with complex arithmetic throughout. Automatic differentiation goes further and gives derivatives exact to round-off with no step at all.
+
+## Explore: the V-curve, measured {#sec-fp-explore}
+
+The simulation computes the derivative of $f$ at $x=1$ with the browser's own floating-point arithmetic: the black points are real measured errors, not a model. The dashed lines are the two terms of @eq-fp-total (or its central and complex-step versions). The box above the chart shows the two function values to all their digits, with the digits that cancel struck out.
+
+{{< sim file="fd-error" height="820" caption="Derivative of e^x or sin x at x = 1 by forward, central and complex-step differences, in double or single precision. The points are errors computed live in your browser; the dashed lines are the truncation and round-off models. Press Sweep to watch the V form as h shrinks." >}}
+
+What to look for:
+
+1. **The two branches.** With the forward difference, the right branch has slope 1 (truncation). Move $h$ below about $10^{-8}$ and the error turns around and grows with slope $-1$ (round-off). The left branch is ragged: rounding errors are erratic, and only their size follows the model.
+2. **The digits box.** At $h=10^{-5}$ the two values share their first five digits, and the difference keeps only about 11 of 16. At $h=10^{-12}$ only four digits survive. At $h<10^{-16}$ the two values are identical and the computed derivative is exactly zero.
+3. **Central difference.** The right branch now has slope 2, so the V is deeper and its bottom moves to $h\approx10^{-5}$, with an error near $10^{-11}$.
+4. **Single precision.** Everything moves up by nine orders of magnitude: the best forward difference gives only about four correct digits. This is what a finite-difference check in a single-precision GPU kernel faces.
+5. **Complex step.** The left branch disappears. Below $h\approx10^{-8}$ the error sits at round-off level for every $h$.
+
+## Conditioning and stability
+
+Round-off in one operation is tiny; what matters is how much a computation **amplifies** the errors in its inputs. Two separate questions decide it.
+
+**Conditioning belongs to the problem.** Perturb the input $x$ by a small relative amount and ask how much the exact output $f(x)$ changes, relatively. The ratio is the **condition number**:
+
+$$
+\kappa_f(x) = \left\lvert \frac{x\,f'(x)}{f(x)} \right\rvert
+$$ {#eq-fp-kappa-f}
+
+For $f(x)=\sqrt{x}$, $\kappa = 1/2$: well conditioned. For $f(x) = x - 1$ near $x=1$, $\kappa = \lvert x\rvert/\lvert x-1\rvert$, which is huge: cancellation is simply the ill-conditioning of subtraction. Since every input carries at least a round-off error $u$, a problem with condition number $\kappa$ loses about $\log_{10}\kappa$ digits **whatever algorithm is used**.
+
+**Stability belongs to the algorithm.** An algorithm is **backward stable** if its computed answer is the exact answer to a slightly perturbed input, with a perturbation of order $u$. Then
+
+$$
+\text{relative forward error} \;\lesssim\; \kappa \times u
+$$ {#eq-fp-forward-error}
+
+and that is the best one can hope for. An unstable algorithm can ruin a well-conditioned problem. A classic example: computing $e^{-20}\approx2.1\times10^{-9}$ by summing its Taylor series $\sum(-20)^k/k!$. The largest terms are about $4\times10^{7}$ with alternating signs; each carries a round-off error near $4\times10^{7}u\approx5\times10^{-9}$, larger than the answer itself. Computing $e^{20}$ first and then $1/e^{20}$ is stable and gives all digits. Same problem, same arithmetic, different algorithm. Gaussian elimination without pivoting is the matrix version of the same story (@sec-linear-systems).
+
+### The condition number of a matrix
+
+For a linear system $\mathbf{A}\mathbf{x}=\mathbf{b}$, the condition number is
+
+$$
+\kappa(\mathbf{A}) = \lVert\mathbf{A}\rVert\,\lVert\mathbf{A}^{-1}\rVert,
+\qquad
+\kappa(\mathbf{A}) = \frac{\lambda_{\max}}{\lambda_{\min}} \ \text{ for a symmetric positive-definite } \mathbf{A}
+$$ {#eq-fp-kappa-A}
+
+It bounds how much a relative error in $\mathbf{b}$ (or a residual) is amplified in $\mathbf{x}$:
+
+$$
+\frac{\lVert\delta\mathbf{x}\rVert}{\lVert\mathbf{x}\rVert} \;\le\; \kappa(\mathbf{A})\,\frac{\lVert\delta\mathbf{b}\rVert}{\lVert\mathbf{b}\rVert}
+$$ {#eq-fp-amplify}
+
+::: {.callout-note collapse="true"}
+## Derivation: error amplification in a linear system
+Let $\mathbf{A}\mathbf{x}=\mathbf{b}$ and $\mathbf{A}(\mathbf{x}+\delta\mathbf{x})=\mathbf{b}+\delta\mathbf{b}$. Subtracting, $\mathbf{A}\,\delta\mathbf{x}=\delta\mathbf{b}$, so $\delta\mathbf{x}=\mathbf{A}^{-1}\delta\mathbf{b}$ and $\lVert\delta\mathbf{x}\rVert\le\lVert\mathbf{A}^{-1}\rVert\,\lVert\delta\mathbf{b}\rVert$. From $\mathbf{b}=\mathbf{A}\mathbf{x}$, $\lVert\mathbf{b}\rVert\le\lVert\mathbf{A}\rVert\,\lVert\mathbf{x}\rVert$, that is $1/\lVert\mathbf{x}\rVert\le\lVert\mathbf{A}\rVert/\lVert\mathbf{b}\rVert$. Multiply the two inequalities to get @eq-fp-amplify.
+
+The same argument with $\delta\mathbf{b} = \mathbf{b} - \mathbf{A}\hat{\mathbf{x}}$ (the residual of an approximate solution $\hat{\mathbf{x}}$) shows that the relative **error** can be up to $\kappa$ times the relative **residual**. A small residual does not mean a small error when $\kappa$ is large.
+:::
+
+Finite element matrices are ill-conditioned in a predictable way:
+
+- **Mesh refinement.** For second-order problems (heat conduction, elasticity) on a uniform mesh, $\kappa(\mathbf{K}) \sim h^{-2}$. A 1D bar with $n$ equal elements and both ends fixed has $\kappa \approx 4n^2/\pi^2$: about $4\times10^5$ for $n=1000$, so about six digits are lost and ten remain.
+- **Material contrast.** A soft clot (kPa) next to a vessel wall (MPa) or a metal stent (GPa) multiplies $\kappa$ by the stiffness ratio.
+- **Near-incompressibility.** The ratio of bulk to shear modulus, $K/\mu = \frac{2(1+\nu)}{3(1-2\nu)}$, enters $\kappa$: about 500 at $\nu=0.499$ and $5\times10^4$ at $\nu=0.49999$ (@sec-locking).
+- **Poor scaling of units.** Mixing pressures in Pa with displacements in m, or very different element sizes, adds to $\kappa$ without any physical reason.
+
+In double precision a condition number of $10^{8}$ is still fine for a direct solver (eight digits left), but it slows iterative solvers badly (@sec-linear-systems).
+
+## How to check it
+
+**Know the precision.** Find out whether each part of the code runs in double ($\varepsilon_{\mathrm{mach}}\approx2.2\times10^{-16}$) or single ($\approx1.2\times10^{-7}$). Results that agree with a reference to exactly seven digits, or residuals that stall near $10^{-7}$, are the signature of single precision.
+
+**Choose tolerances the arithmetic can reach.** A relative residual below about $\kappa\,u$ is not reachable. Asking for $10^{-14}$ with $\kappa=10^{8}$ makes the iteration stall forever. Practical tolerances are $10^{-8}$ to $10^{-10}$ relative, and the iteration error only needs to be well below the discretisation error.
+
+**Check derivatives with a sweep, not one step.** To verify a tangent stiffness or any analytical derivative against finite differences:
+
+1. Perturb along a random direction with steps $h = 10^{-1}, 10^{-2},\dots,10^{-12}$, scaled by the size of the variable.
+2. Plot the difference between the analytical and finite-difference results against $h$ on log–log axes.
+3. A correct derivative gives the V of this chapter: slope 1 (forward) or 2 (central) on the right branch, a minimum near $10^{-7}$ to $10^{-8}$ (forward) or $10^{-10}$ (central).
+4. A **flat** line well above that level, independent of $h$, means the analytical derivative is wrong. A slope of 1 with a central difference means a term is missing at first order.
+
+**Recover known limits.** A difference quotient at $h=10^{-5}$ for $e^x$ at $x=1$ must agree with $e$ to about five digits (forward) or ten (central); if not, the test itself is broken.
+
+**Hunt NaN at its source.** Stop at the first NaN or Inf and find the element where it appeared. Typical sources: $\ln J$ or $\sqrt{\cdot}$ of a negative number in an inverted element, $0/0$ in a degenerate element, overflow after a time-step instability.
+
+**Expect small differences between runs.** Different process counts or compilers reorder sums and change results by $10^{-12}$ to $10^{-15}$ relative. That is round-off. A difference of $10^{-3}$ is a bug, an ill-conditioned problem, or a physically unstable (chaotic) flow; tell them apart by refining the tolerance and the mesh.
+
+| Symptom | Likely cause |
+|---|---|
+| Iterative solver stalls at $10^{-7}$ relative residual | single precision somewhere, or $\kappa\,u$ floor reached |
+| Finite-difference check never better than $10^{-3}$ for any $h$ | analytical derivative wrong |
+| Finite-difference check good at $h=10^{-6}$, bad at $10^{-12}$ | round-off branch of the V; nothing wrong |
+| Noisy strains in a body that mostly translated or rotated | cancellation: strains computed from positions, not displacements |
+| NaN after a few steps, first in one element | inverted element ($J\le0$) or unstable time step |
+| Small residual, but solution far from reference | ill-conditioned matrix: error $\le\kappa\times$ residual |
+| Results differ in the 13th digit between 4 and 64 processes | summation order; normal |
+
+: Symptoms of round-off and conditioning problems {#tbl-fp-symptoms}
+
+## Summary
+
+|  | **Round-off** | **Truncation** | **Ill-conditioning** |
+|---|---|---|---|
+| Source | finite number of digits | finite step $h$, finite series | the problem itself |
+| Size | $u\approx10^{-16}$ per operation | $\propto h^p$ | amplifies input errors by $\kappa$ |
+| As $h\to0$ | grows (like $1/h$ in a difference) | falls | grows (FE: $\kappa\sim h^{-2}$) |
+| Made worse by | subtracting nearly equal numbers | low order $p$, rough $f$ | stiffness contrast, $\nu\to0.5$, poor scaling |
+| Cured by | rearranging formulas, complex step, higher precision | smaller $h$, higher order | reformulation, scaling, preconditioning |
+| Signature | ragged left branch of the V | straight line of slope $p$ | small residual, large error |
+
+: Round-off, truncation and ill-conditioning compared {#tbl-fp-summary}
+
+::: {.callout-important}
+## Remember
+1. A double carries about **16 significant digits**; each operation is exact to $u\approx1.1\times10^{-16}$ relative, but **subtracting nearly equal numbers** exposes the round-off of its inputs.
+2. Truncation error falls with $h$ while round-off grows, so their sum is a **V**: a forward difference cannot beat about $10^{-8}$, a central one about $10^{-11}$.
+3. A problem with condition number $\kappa$ loses about **$\log_{10}\kappa$ digits** whatever the algorithm; a **stable** algorithm loses no more than that.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| floating-point number | sign, exponent and fraction; relative spacing constant |
+| machine epsilon $\varepsilon_{\mathrm{mach}}$ | gap between 1 and the next number: $2.2\times10^{-16}$ (double) |
+| unit round-off $u$ | largest relative rounding error, $\varepsilon_{\mathrm{mach}}/2$ |
+| round-off error | error from storing and operating with finitely many digits |
+| catastrophic cancellation | loss of leading digits when nearly equal numbers are subtracted |
+| truncation error | error from cutting an infinite process to a finite one, $\propto h^p$ |
+| order of accuracy $p$ | exponent in error $\propto h^p$; the slope on log–log axes |
+| complex step | $f'\approx\operatorname{Im}f(x+ih)/h$; derivative without cancellation |
+| condition number $\kappa$ | amplification of relative input error into relative output error |
+| backward stable | gives the exact answer to a slightly perturbed problem |
+| NaN, Inf | special values for undefined results and overflow |
+
+## Check yourself
+
+You verify the tangent stiffness of a new material model by central differences in double precision. With a relative step $h=10^{-10}$ the analytical and finite-difference tangents agree only to $10^{-5}$. A colleague says the tangent must be wrong. What do you do, and what result would show that the tangent is correct?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+The step is far too small for a central difference. Its round-off term is about $\varepsilon_{\mathrm{mach}}\lvert f\rvert/(2h)\approx 2.2\times10^{-16}/(2\times10^{-10})\approx10^{-6}$ relative, and with function values somewhat larger than the derivative, $10^{-5}$ is just what round-off predicts. The test sits on the left branch of the V.
+
+Repeat the comparison for $h = 10^{-2}, 10^{-3},\dots,10^{-12}$ and plot the difference against $h$. If the tangent is correct, the difference falls with slope 2 as $h$ decreases from $10^{-2}$, reaches a minimum of about $10^{-10}$ near $h\approx10^{-5}$ (that is $\varepsilon_{\mathrm{mach}}^{1/3}$), then rises again with slope $-1$. If instead the difference stays near $10^{-5}$ or larger for every $h$, the tangent is wrong.
+:::

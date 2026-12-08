@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finite-difference derivative: truncation and round-off</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .dig { font: 16px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 6px 0 8px; overflow-x: auto; }
+  .dig .lab { display: inline-block; width: 8.5em; color: var(--mut); font-family: system-ui, sans-serif; font-size: 15px; }
+  .dig .cx { background: #f7d9cf; color: #7a2a10; text-decoration: line-through; text-decoration-thickness: 1.5px; }
+  .dig .ok { color: var(--c1); font-weight: 700; }
+  .dig .msg { font-family: system-ui, sans-serif; font-size: 15px; color: var(--ink); }
+  .row .gap { width: 10px; }
+  .ctl { grid-template-columns: 10em minmax(0, 1fr) 7.5em; }
+</style></head>
+<body>
+<div class="row"><button id="fe" class="on">f(x) = eˣ</button><button id="fs">f(x) = sin x</button><span class="gap"></span>
+  <button id="sf" class="on">Forward difference</button><button id="sc">Central difference</button><button id="sx">Complex step</button></div>
+<div class="row"><button id="pd" class="on">Double (64-bit)</button><button id="ps">Single (32-bit)</button><span class="gap"></span><button id="sw">▶ Sweep h from 1 down to 10⁻¹⁶</button></div>
+<div class="ctl"><label for="lh">Step h at x = 1</label><input type="range" id="lh" min="-16" max="0" step="0.1" value="-5"><b id="hv"></b></div>
+<div class="reads"><div>computed f′(1)<b id="r1"></b></div><div>exact f′(1)<b id="r2"></b></div><div>relative error<b id="r3"></b></div><div>correct digits<b id="r4"></b></div><div>best h (model)<b id="r5"></b></div></div>
+<div class="dig" id="dg"></div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:300px"><svg id="f" role="img" aria-label="Relative error of the derivative against step size, log-log"></svg></div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== State ===== */
+const S = { fn: 'exp', sch: 'fwd', single: false, sweep: null, shown: 999 };
+const X = 1;
+const FN = { exp: { f: Math.exp, d: [Math.exp, Math.exp, Math.exp], cs: (x, h) => Math.exp(x) * Math.sin(h) },
+             sin: { f: Math.sin, d: [Math.cos, x => -Math.sin(x), x => -Math.cos(x)], cs: (x, h) => Math.cos(x) * Math.sinh(h) } };
+const EPS = () => S.single ? 2 ** -23 : 2 ** -52;           // machine epsilon
+const R = v => S.single ? Math.fround(v) : v;                // round every operation to the chosen precision
+const HS = range(0, 160).map(k => 10 ** (-16 + k / 10));      // h = 1e-16 ... 1
+
+/* ===== The three formulas, evaluated in real floating-point arithmetic ===== */
+function deriv(h) { const F = FN[S.fn], x = R(X), hh = R(h);
+  if (S.sch === 'fwd') { const a = R(F.f(R(x + hh))), b = R(F.f(x)); return { v: R(R(a - b) / hh), a, b }; }
+  if (S.sch === 'cen') { const a = R(F.f(R(x + hh))), b = R(F.f(R(x - hh))); return { v: R(R(a - b) / R(2 * hh)), a, b }; }
+  const im = S.fn === 'exp' ? R(R(Math.exp(x)) * R(Math.sin(hh))) : R(R(Math.cos(x)) * R(Math.sinh(hh)));   // Im f(x + i h)
+  return { v: R(im / hh), a: im, b: null }; }
+const exact = () => FN[S.fn].d[0](X);
+const relerr = h => Math.abs(deriv(h).v - exact()) / Math.abs(exact());
+
+/* ===== Error model: truncation + round-off (relative to |f'|) ===== */
+function model(h) { const F = FN[S.fn], f = Math.abs(F.f(X)), d1 = Math.abs(F.d[0](X)), d2 = Math.abs(F.d[1](X)), d3 = Math.abs(F.d[2](X)), e = EPS();
+  if (S.sch === 'fwd') return { tr: h * d2 / (2 * d1), ro: e * f / (h * d1) };
+  if (S.sch === 'cen') return { tr: h * h * d3 / (6 * d1), ro: e * f / (2 * h * d1) };
+  return { tr: h * h * d3 / (6 * d1), ro: e / 2 }; }
+function best() { if (S.sch === 'cs') { const F = FN[S.fn]; return { h: Math.sqrt(3 * EPS() * Math.abs(F.d[0](X) / F.d[2](X))), cs: true }; }
+  let hb = 1, eb = 1e99; lsp(1e-16, 1, 800).forEach(h => { const m = model(h), t = m.tr + m.ro; if (t < eb) { eb = t; hb = h; } }); return { h: hb, e: eb }; }
+
+/* ===== Formatting ===== */
+const sci = v => { if (v === 0) return '0'; const e = Math.floor(Math.log10(Math.abs(v))), m = v / 10 ** e; return (Math.abs(m - 1) < .05 ? '' : m.toFixed(1) + '×') + '10' + sup(e); };
+function digits(a, b) {            /* highlight the leading digits that a and b share: they cancel in a − b */
+  const P = S.single ? 9 : 17, A = a.toPrecision(P), B = b.toPrecision(P); let k = 0, n = 0;
+  while (k < A.length && A[k] === B[k]) { if (/\d/.test(A[k])) n++; k++; }
+  const show = s => `<span class="cx">${s.slice(0, k)}</span><span class="ok">${s.slice(k)}</span>`;
+  return { A: show(A), B: show(B), n }; }
+
+/* ===== Chart ===== */
+const NAME = { fwd: 'forward', cen: 'central', cs: 'complex step' };
+const draw = plot('f', () => { const h = 10 ** +lh.value, hs = lsp(1e-16, 1, 300), b = best();
+  const meas = HS.slice(HS.length - 1 - Math.min(S.shown, 160)).map(x => [x, Math.max(relerr(x), 1e-17)]);
+  return { x: { min: 1e-16, max: 1, log: true }, y: { min: 1e-17, max: 10, log: true }, xl: 'step size h', yl: 'relative error of f′',
+    series: [{ d: hs.map(x => { const m = model(x); return [x, m.tr + m.ro]; }), c: C3, w: 6, op: .45 },
+             { d: hs.map(x => [x, model(x).tr]), c: C1, w: 2.5, dash: '7 5' }, { d: hs.map(x => [x, model(x).ro]), c: C2, w: 2.5, dash: '7 5' }],
+    pts: [{ d: meas, c: INK, r: 3 }, { d: [[h, Math.max(relerr(h), 1e-17)]], c: C2, r: 7 }],
+    vl: [{ x: b.h, t: b.cs ? 'any h below this' : 'best h', c: C3, dy: 16, left: !!b.cs }],
+    hl: [{ y: EPS(), t: 'machine ε', c: C3 }] }; });
+legend('lg', [{ dot: 1, c: INK, t: 'measured error (computed here)' }, { c: C1, dash: '7 5', t: 'truncation model' }, { c: C2, dash: '7 5', t: 'round-off model' }, { c: C3, w: 6, t: 'model total' }, { dot: 1, c: C2, t: 'current h' }]);
+
+/* ===== Wiring ===== */
+function up() { const h = 10 ** +lh.value, d = deriv(h), ex = exact(), er = Math.abs(d.v - ex) / Math.abs(ex), b = best();
+  hv.innerHTML = sci(h); r1.textContent = d.v.toPrecision(S.single ? 8 : 16); r2.textContent = ex.toPrecision(16);
+  r3.innerHTML = er === 0 ? '0' : sci(er); r4.textContent = er === 0 ? (S.single ? '7+' : '16') : Math.max(0, -Math.log10(er)).toFixed(1);
+  r5.innerHTML = (b.cs ? '≤ ' : '') + sci(b.h);
+  const tot = S.single ? 7 : 16;
+  if (d.b === null) dg.innerHTML = `<div><span class="lab">Im f(1 + ih)</span><span class="ok">${d.a.toExponential(S.single ? 8 : 16)}</span></div><div class="msg">No subtraction, so no digits cancel: dividing by h keeps all about ${tot} digits.</div>`;
+  else { const D = digits(d.a, d.b), kept = d.a === d.b ? 0 : Math.max(0, Math.log10(Math.abs(d.a - d.b) / (EPS() * Math.abs(d.a))));
+    dg.innerHTML = `<div><span class="lab">f(1 + h)</span>${D.A}</div><div><span class="lab">${S.sch === 'fwd' ? 'f(1)' : 'f(1 − h)'}</span>${D.B}</div>`
+      + `<div class="msg">${d.a === d.b ? 'The two values are identical: the difference is exactly 0 and all digits are lost.' : `The shared leading digits (struck out) cancel in the subtraction; the difference keeps only about <b>${kept.toFixed(0)}</b> of ${tot} digits.`}</div>`; }
+  nt.textContent = S.sch === 'cs' ? 'Complex step: truncation falls like h² and there is no cancellation, so the error stays at round-off level for every small h.'
+    : `Right branch: truncation error, slope ${S.sch === 'fwd' ? 1 : 2}. Left branch: round-off, slope −1, ragged because rounding is erratic. The bottom of the V is the best you can do with a ${NAME[S.sch]} difference.`;
+  draw(); }
+lh.addEventListener('input', () => { stop(); up(); });
+const group = (ids, key, vals) => ids.forEach((b, i) => b.onclick = () => { stop(); S[key] = vals[i]; ids.forEach(x => x.classList.toggle('on', x === b)); S.shown = 999; up(); });
+group([fe, fs], 'fn', ['exp', 'sin']); group([sf, sc, sx], 'sch', ['fwd', 'cen', 'cs']); group([pd, ps], 'single', [false, true]);
+function stop() { if (S.sweep) { clearInterval(S.sweep); S.sweep = null; sw.textContent = '▶ Sweep h from 1 down to 10⁻¹⁶'; S.shown = 999; } }
+sw.onclick = () => { if (S.sweep) { stop(); up(); return; } S.shown = 0; sw.textContent = '■ Stop'; lh.value = 0; up();
+  S.sweep = setInterval(() => { S.shown++; lh.value = (-S.shown / 10).toFixed(1); if (S.shown >= 160) { clearInterval(S.sweep); S.sweep = null; sw.textContent = '▶ Sweep h from 1 down to 10⁻¹⁶'; } up(); }, 45); };
+up();
+}
+</script></body></html>

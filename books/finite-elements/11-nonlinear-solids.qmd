@@ -1,0 +1,269 @@
+# Nonlinear solids {#sec-nonlinear-solids}
+
+Linear finite elements (@sec-weak-form to @sec-dynamics) rest on four quiet assumptions: displacements are small, so equilibrium can be written on the undeformed shape; strains are small; the material is linear; and the boundary conditions do not change as the body moves. A blood clot stretched by 50 %, a heart-valve leaflet that swings through 60°, an artery wall inflated by blood pressure break all four. The finite element pipeline survives. What changes is that the internal force becomes a nonlinear function of the displacement, so every analysis turns into the nonlinear problem $\mathbf{R}(\mathbf{u})=\mathbf{0}$ of @sec-newton. **What changes in the finite element method when deformations are large, and which tangent makes Newton's method converge quadratically again?**
+
+## Three sources of nonlinearity
+
+A solid problem can be nonlinear for three independent reasons. A real simulation often has all three at once.
+
+{{< sim file="map-nonlinear" height="592" caption="Concept map: three reasons why the residual is nonlinear, one way to handle them. Each source changes the internal force; all are written as a weak form on a reference configuration, linearised into a tangent stiffness and solved by Newton's method with load steps. On the website, click a box to open its chapter." >}}
+
+- **Geometric nonlinearity.** The body moves so much that equilibrium must be written on the deformed shape, and the strain measure must not mistake a rigid rotation for a deformation. It appears with large rotations (slender beams, shells, valve leaflets) and with large strains (rubber, clots, soft tissue).
+- **Material nonlinearity.** The stress is a nonlinear or history-dependent function of the strain: hyperelastic (rubber, fibrin networks), plastic (a metal stent being crimped), viscoelastic (polymers, clots). The models themselves are the subject of the [Hyperelasticity](https://tuanvnmebu.github.io/hyperelasticity/) and [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/) books.
+- **Boundary nonlinearity.** The boundary conditions depend on the solution: contact between a stent and the artery wall, a pressure that always acts normal to the moving surface (a **follower load**), or the traction from a surrounding fluid in [fluid–structure interaction](https://tuanvnmebu.github.io/fsi/).
+
+::: {.callout-tip}
+## Same or different?
+The **pipeline is the same** as in linear analysis: weak form, shape functions, element integrals, assembly. What differs is only that the internal force $\mathbf{f}_{int}(\mathbf{u})$ is no longer $\mathbf{K}\mathbf{u}$, so the global equations are solved by Newton's method, and the matrix of each Newton step, the **tangent stiffness**, gains a new part that depends on the current stress.
+:::
+
+## Why the small strain fails under rotation
+
+The small strain $\boldsymbol\varepsilon = \tfrac12(\nabla\boldsymbol u + \nabla\boldsymbol u^{T})$ is a linearisation. It is fine as long as rotations are small; for large rotations it reports strain where there is none. Rotate a bar of length $L$ lying along $X$ rigidly by an angle $\theta$ about its left end. The displacement of its right end is $u_X = L(\cos\theta - 1)$, so the small strain along the bar is
+
+$$
+\varepsilon_{XX} = \cos\theta - 1 \approx -\frac{\theta^2}{2}
+$$ {#eq-ns-rot}
+
+For $\theta = 10°$ this is $-1.5\,\%$: a steel bar that has not been deformed at all would carry a computed stress of about 3 GPa. Large-deformation analysis therefore uses strain measures built from the **deformation gradient**
+
+$$
+\boldsymbol F = \frac{\partial \boldsymbol x}{\partial \boldsymbol X} = \mathbf{I} + \nabla_{X}\boldsymbol u,
+\qquad J = \det\boldsymbol F > 0,
+$$ {#eq-ns-F}
+
+which maps a small material fibre $\mathrm{d}\boldsymbol X$ in the reference configuration to its current form $\mathrm{d}\boldsymbol x = \boldsymbol F\,\mathrm{d}\boldsymbol X$. The **Green–Lagrange strain** compares squared lengths:
+
+$$
+\boldsymbol E = \tfrac12\left(\boldsymbol F^{T}\boldsymbol F - \mathbf{I}\right) = \tfrac12\left(\nabla_X\boldsymbol u + \nabla_X\boldsymbol u^{T} + \nabla_X\boldsymbol u^{T}\,\nabla_X\boldsymbol u\right)
+$$ {#eq-ns-green}
+
+For a rigid rotation $\boldsymbol F$ is a rotation matrix, $\boldsymbol F^T\boldsymbol F = \mathbf{I}$ and $\boldsymbol E = \boldsymbol 0$ exactly, whatever the angle. The quadratic term $\nabla_X\boldsymbol u^{T}\nabla_X\boldsymbol u$ is what cancels the spurious $-\theta^2/2$. For small displacement gradients it is negligible and $\boldsymbol E \to \boldsymbol\varepsilon$.
+
+## Stress measures and the material law
+
+Force and area can each be measured in the reference or in the current configuration, so there are several stress tensors. Three matter:
+
+- the **Cauchy stress** $\boldsymbol\sigma$: current force per current area, the "true" stress, symmetric;
+- the **first Piola–Kirchhoff stress** $\boldsymbol P = J\boldsymbol\sigma\boldsymbol F^{-T}$: current force per reference area, the engineering (nominal) stress, not symmetric;
+- the **second Piola–Kirchhoff stress** $\boldsymbol S = \boldsymbol F^{-1}\boldsymbol P$: a symmetric tensor that lives entirely on the reference configuration.
+
+Each stress is paired with a strain (rate) so that their product is the stored or dissipated power per volume: $\boldsymbol S$ with $\boldsymbol E$, $\boldsymbol P$ with $\boldsymbol F$, $\boldsymbol\sigma$ with the rate of deformation $\boldsymbol d$. These pairs are called **work conjugate**, and only conjugate pairs may appear together in a weak form.
+
+The simplest large-deformation material is the **St. Venant–Kirchhoff** law, the linear law written with $\boldsymbol S$ and $\boldsymbol E$:
+
+$$
+\boldsymbol S = \lambda_L\,(\operatorname{tr}\boldsymbol E)\,\mathbf{I} + 2\mu\,\boldsymbol E
+$$ {#eq-ns-svk}
+
+($\lambda_L$ is the Lamé constant, written with a subscript to avoid confusion with the load factor $\lambda$.) It handles large rotations with small strains perfectly. It fails in strong compression: in one dimension, with stretch $s=\ell/L$, the nominal stress is $P = E\,s(s^2-1)/2$, which reaches its most negative value at $s = 1/\sqrt3\approx0.58$ and then goes back towards zero as the bar is crushed. A bar compressed beyond that point gets *softer*, which no real material does. For rubber, clots and tissue, hyperelastic laws with a proper volumetric term are used instead ([Hyperelasticity](https://tuanvnmebu.github.io/hyperelasticity/)).
+
+## Total and updated Lagrangian
+
+The equations of motion can be written on any configuration that is known. Two choices are common:
+
+- **Total Lagrangian (TL):** everything refers to the initial, undeformed configuration $\Omega_0$. Integrals are over $\Omega_0$, derivatives are with respect to $\boldsymbol X$, and the natural pair is $\boldsymbol S$ and $\boldsymbol E$. Shape-function gradients on the reference mesh never change.
+- **Updated Lagrangian (UL):** everything refers to the current (last converged) configuration $\Omega$. Integrals are over the deformed mesh and the natural pair is $\boldsymbol\sigma$ and $\boldsymbol d$. It suits materials that flow, codes that remesh, and arbitrary Lagrangian–Eulerian (ALE) meshes in FSI.
+
+Done consistently, the two give the **same** discrete solution: they are the same equations seen from different frames. The choice is about convenience and about which stress the material law is written in. This chapter uses TL.
+
+## The total Lagrangian weak form
+
+Equilibrium in the reference configuration reads $\nabla_X\cdot\boldsymbol P + \rho_0\boldsymbol b = \boldsymbol 0$ in $\Omega_0$, with traction $\bar{\boldsymbol T}$ (force per reference area) on the Neumann boundary. Multiplying by a test function $\delta\boldsymbol u$ and integrating by parts exactly as in @sec-weak-form gives the **principle of virtual work**:
+
+$$
+\int_{\Omega_0}\boldsymbol S : \delta\boldsymbol E \,\mathrm{d}V
+= \int_{\Omega_0}\rho_0\,\boldsymbol b\cdot\delta\boldsymbol u\,\mathrm{d}V + \int_{\Gamma_{N0}}\bar{\boldsymbol T}\cdot\delta\boldsymbol u\,\mathrm{d}A
+$$ {#eq-ns-weak}
+
+with the **virtual strain** $\delta\boldsymbol E = \operatorname{sym}(\boldsymbol F^{T}\nabla_X\delta\boldsymbol u)$, the change of $\boldsymbol E$ caused by the virtual displacement. The left side is the internal virtual work. Since $\boldsymbol S:\delta\boldsymbol E = \boldsymbol P : \nabla_X\delta\boldsymbol u$, it can be written with either stress. With $\boldsymbol u_h = \sum_a N_a\mathbf{u}_a$ the discrete equations are
+
+$$
+\mathbf{R}(\mathbf{u}) = \mathbf{f}_{int}(\mathbf{u}) - \lambda\,\mathbf{f}_{ext} = \mathbf{0},
+\qquad
+\mathbf{f}_{int,a} = \int_{\Omega_0}\boldsymbol P\,\nabla_X N_a\,\mathrm{d}V
+$$ {#eq-ns-residual}
+
+where $\lambda$ is the load factor that scales the external load from 0 to 1. Compare with linear elasticity (@sec-elasticity-fem): there $\mathbf{f}_{int} = \mathbf{K}\mathbf{u}$. Here $\boldsymbol P$ depends on $\boldsymbol F$, which depends on $\mathbf{u}$, both through the kinematics and through the material law.
+
+## Linearisation: the tangent stiffness
+
+Newton's method needs the derivative of $\mathbf{R}$ with respect to $\mathbf{u}$. For functions of fields the clean tool is the **directional derivative**: how much a quantity changes when the displacement is pushed a little in the direction $\Delta\boldsymbol u$,
+
+$$
+\mathrm{D}G(\boldsymbol u)[\Delta\boldsymbol u] = \left.\frac{\mathrm{d}}{\mathrm{d}\epsilon}\, G(\boldsymbol u + \epsilon\,\Delta\boldsymbol u)\right|_{\epsilon=0}
+$$ {#eq-ns-dirder}
+
+Applied to the internal virtual work $G = \int_{\Omega_0}\boldsymbol S:\delta\boldsymbol E\,\mathrm{d}V$, it splits into two terms:
+
+$$
+\mathrm{D}G[\Delta\boldsymbol u]
+= \underbrace{\int_{\Omega_0}\delta\boldsymbol E:\mathbb{C}:\Delta\boldsymbol E\,\mathrm{d}V}_{\text{material stiffness}}
++ \underbrace{\int_{\Omega_0}\boldsymbol S : \left(\nabla_X\delta\boldsymbol u^{T}\,\nabla_X\Delta\boldsymbol u\right)\mathrm{d}V}_{\text{geometric stiffness}}
+$$ {#eq-ns-lin}
+
+with $\mathbb{C} = \partial\boldsymbol S/\partial\boldsymbol E$ the material tangent and $\Delta\boldsymbol E = \operatorname{sym}(\boldsymbol F^{T}\nabla_X\Delta\boldsymbol u)$.
+
+::: {.callout-note collapse="true"}
+## Derivation: material and geometric stiffness
+The internal virtual work is $G = \int_{\Omega_0}\boldsymbol S:\delta\boldsymbol E\,\mathrm{d}V$. The test function $\delta\boldsymbol u$ and the reference domain do not depend on $\boldsymbol u$, so only $\boldsymbol S$ and $\delta\boldsymbol E$ change, and the product rule gives
+$$
+\mathrm{D}G[\Delta\boldsymbol u] = \int_{\Omega_0}\mathrm{D}\boldsymbol S[\Delta\boldsymbol u]:\delta\boldsymbol E\,\mathrm{d}V + \int_{\Omega_0}\boldsymbol S:\mathrm{D}(\delta\boldsymbol E)[\Delta\boldsymbol u]\,\mathrm{d}V .
+$$
+**First term.** $\boldsymbol F(\boldsymbol u+\epsilon\Delta\boldsymbol u) = \boldsymbol F + \epsilon\nabla_X\Delta\boldsymbol u$, so $\mathrm{D}\boldsymbol E[\Delta\boldsymbol u] = \tfrac12(\boldsymbol F^T\nabla_X\Delta\boldsymbol u + \nabla_X\Delta\boldsymbol u^T\boldsymbol F) = \Delta\boldsymbol E$. By the chain rule $\mathrm{D}\boldsymbol S[\Delta\boldsymbol u] = \mathbb{C}:\Delta\boldsymbol E$. This is the material stiffness: the linear stiffness evaluated with the current $\boldsymbol F$ inside $\delta\boldsymbol E$ and $\Delta\boldsymbol E$.
+
+**Second term.** $\delta\boldsymbol E = \operatorname{sym}(\boldsymbol F^T\nabla_X\delta\boldsymbol u)$ depends on $\boldsymbol u$ through $\boldsymbol F$ only, so $\mathrm{D}(\delta\boldsymbol E)[\Delta\boldsymbol u] = \operatorname{sym}(\nabla_X\Delta\boldsymbol u^T\nabla_X\delta\boldsymbol u)$. Because $\boldsymbol S$ is symmetric, $\boldsymbol S:\operatorname{sym}(\mathbf{A}) = \boldsymbol S:\mathbf{A}$, which gives the second term of @eq-ns-lin.
+
+**Discrete form.** Insert $\delta\boldsymbol u = N_a\,\delta\mathbf{u}_a$ and $\Delta\boldsymbol u = N_b\,\Delta\mathbf{u}_b$. The geometric term becomes
+$$
+\mathbf{K}_{geo,ab} = \left(\int_{\Omega_0}\nabla_X N_a\cdot\boldsymbol S\,\nabla_X N_b\,\mathrm{d}V\right)\mathbf{I},
+$$
+a scalar times the identity in the displacement components. It contains the stress but not the material constants.
+:::
+
+So the tangent stiffness has two parts,
+
+$$
+\mathbf{K}_T = \frac{\partial\mathbf{R}}{\partial\mathbf{u}} = \mathbf{K}_{mat} + \mathbf{K}_{geo}\;\;(+\,\mathbf{K}_{load})
+$$ {#eq-ns-KT}
+
+and a third one, $\mathbf{K}_{load} = -\lambda\,\partial\mathbf{f}_{ext}/\partial\mathbf{u}$, when the load follows the deformation. A blood pressure acting normal to a moving artery wall is such a follower load; its load stiffness is in general **not symmetric**.
+
+::: {.callout-tip}
+## Physical meaning: the geometric stiffness
+A guitar string has no bending stiffness, yet it resists a sideways push: the tension $N$ gives it a lateral stiffness $N/\ell$. That is $\mathbf{K}_{geo}$. **Tension adds stiffness, compression removes it.** A compressed column loses lateral stiffness as the load grows; when $\mathbf{K}_T$ stops being positive definite the column buckles. This is why $\mathbf{K}_{geo}$ is also called the **initial-stress stiffness**, and why a code without it cannot predict buckling.
+:::
+
+## Worked example: a total Lagrangian bar
+
+A two-node bar shows every piece with no matrices larger than $2\times2$. Let the bar have reference length $L$, area $A$, modulus $E$; in the current state its end-to-end vector is $\mathbf{x}_{21} = \mathbf{x}_2 - \mathbf{x}_1$ with length $\ell$.
+
+**Strain and stress.** Along the bar, @eq-ns-green reduces to
+
+$$
+E_{11} = \frac{\ell^{2}-L^{2}}{2L^{2}}, \qquad S = E\,E_{11}
+$$ {#eq-ns-bar-strain}
+
+**Internal force.** The virtual strain is $\delta E_{11} = \mathbf{x}_{21}\cdot(\delta\mathbf{u}_2-\delta\mathbf{u}_1)/L^2$, so the internal virtual work $A L\,S\,\delta E_{11}$ gives
+
+$$
+\mathbf{f}_{int,2} = -\mathbf{f}_{int,1} = \frac{A S}{L}\,\mathbf{x}_{21} = N\,\mathbf{n},
+\qquad N = \frac{A S\,\ell}{L},\quad \mathbf{n} = \frac{\mathbf{x}_{21}}{\ell}
+$$ {#eq-ns-bar-force}
+
+The nodal force is the axial force $N$ along the **current** direction of the bar: equilibrium on the deformed shape.
+
+**Tangent.** Differentiating @eq-ns-bar-force with respect to $\mathbf{u}_2$ ($\partial S/\partial\mathbf{u}_2 = E\,\mathbf{x}_{21}/L^2$):
+
+$$
+\mathbf{k}^{e} = \begin{bmatrix}\mathbf{k} & -\mathbf{k}\\ -\mathbf{k} & \mathbf{k}\end{bmatrix},
+\qquad
+\mathbf{k} = \underbrace{\frac{EA}{L^{3}}\,\mathbf{x}_{21}\mathbf{x}_{21}^{T}}_{\text{material}} + \underbrace{\frac{A S}{L}\,\mathbf{I}}_{\text{geometric}}
+$$ {#eq-ns-bar-k}
+
+Three checks show it is right. In the undeformed state $\mathbf{x}_{21} = L\mathbf{n}_0$ and $S=0$, so $\mathbf{k} = (EA/L)\,\mathbf{n}_0\mathbf{n}_0^{T}$: the ordinary truss stiffness. After a rigid rotation $S=0$ again and the material part points along the new direction. Under tension the geometric part adds the lateral stiffness $AS/L\approx N/\ell$ of the guitar string.
+
+## Newton's method with load steps
+
+The full load is rarely applied in one go. The **incremental–iterative** scheme applies it in steps and runs Newton's method (@sec-newton) inside each one:
+
+1. Start from $\mathbf{u}_0 = \mathbf{0}$, $\lambda_0 = 0$. Choose load steps $\lambda_1 < \lambda_2 < \dots < \lambda_N = 1$.
+2. For step $n$, start from the last converged displacement $\mathbf{u}_{n-1}$.
+3. Assemble $\mathbf{R}(\mathbf{u}) = \mathbf{f}_{int}(\mathbf{u}) - \lambda_n\mathbf{f}_{ext}$ and $\mathbf{K}_T(\mathbf{u})$; stop if $\lVert\mathbf{R}\rVert \le \text{tol}\,\lVert\mathbf{f}_{ext}\rVert$.
+4. Solve $\mathbf{K}_T\,\Delta\mathbf{u} = -\mathbf{R}$ (a linear solve, @sec-linear-systems), update $\mathbf{u}\leftarrow\mathbf{u}+\Delta\mathbf{u}$, go to 3.
+5. If the iteration does not converge within about 10 to 20 iterations, cut the step (halve $\lambda_n - \lambda_{n-1}$) and retry.
+
+For an elastic material with dead loads the final answer does not depend on the steps; they only help Newton's method stay inside its region of fast convergence. For plasticity, contact with friction or viscoelasticity the answer depends on the load path, and the steps are part of the physics. Near a limit point, load control fails and an arc-length method is needed (@sec-newton).
+
+Quadratic convergence requires the **consistent tangent**: the exact derivative of the residual as it is actually computed. For plasticity this is the derivative of the discrete stress-update algorithm (the "algorithmic" tangent of Simo and Taylor, 1985), not the continuum elastoplastic modulus.
+
+## Explore: a lattice cantilever under a large tip load
+
+The simulation solves a slender cantilever built from 20 square bays of total Lagrangian bars (@eq-ns-bar-force and @eq-ns-bar-k). Its bending stiffness is that of the two chords, $EI = EA\,H^2/2$, and the load is given as $k = PL^2/EI$. As an independent reference the page also solves the **elastica**, the exact large-deflection equation of a continuous inextensible beam, $\theta'' = -k\cos\theta$ along the arc length, by a shooting method.
+
+{{< sim file="large-deflection" height="1040" caption="A lattice cantilever (20 bays, every bar EA = 1, St. Venant–Kirchhoff law; illustrative units) under a dead tip load. Red bars are in tension, blue in compression; dashed: linear theory; dotted: the continuous elastica computed in the page. Press Apply to watch every Newton iteration; drop K_geo to see convergence degrade." >}}
+
+What to look for:
+
+1. **Linear and nonlinear part ways.** At $k = 0.5$ the tip deflections differ by 3 % (0.169 L linear, 0.164 L nonlinear). At $k = 2$ the linear answer is 0.68 L and the nonlinear one 0.50 L. The linear lattice moves straight down, so its bars visibly lengthen: linear theory cannot rotate.
+2. **The structure stiffens.** As the beam turns, the moment arm of a vertical load shrinks, so the load–deflection curve bends upward. The lattice follows the elastica to within about 1 %; the small excess comes from the shear and axial flexibility of the bars, which the elastica ignores.
+3. **Quadratic convergence.** In each step the first residual jumps (the predictor from the previous tangent overshoots), then the number of correct digits roughly doubles per iteration, for example $10^{-2}$, $10^{-3}$, $10^{-8}$, $10^{-11}$. Five or six iterations per step.
+4. **Drop $\mathbf{K}_{geo}$.** The residual now falls by a nearly constant factor per iteration: linear convergence, three to four times more iterations, about 70 for a single step at $k=2.5$. The converged shape is **exactly the same**: the tangent decides how fast Newton gets there, the residual decides where "there" is.
+5. **One load step.** With the full tangent this problem still converges in one step (about 9 iterations). Do not rely on that: snap-through, contact or softening materials need small steps or an arc-length method.
+
+## How to check it
+
+**The small-load limit.** At a load 100 times smaller, the nonlinear and linear solutions must agree to a relative difference proportional to the load; here $k=0.01$ gives $3.38467\times10^{-3}$ L against $3.38489\times10^{-3}$ L, a difference of $6\times10^{-5}$. A nonlinear code that disagrees with its own linear solution at tiny loads has a bug in the residual.
+
+**The rigid-rotation test.** Prescribe a rigid rotation of the whole body, say 90°, through the boundary conditions. All stresses must stay at round-off level. A formulation that leaks small-strain terms gives stresses of order $\theta^2/2$ times the modulus (@eq-ns-rot).
+
+**The tangent check.** Compare $\mathbf{K}_T\,\Delta\mathbf{u}$ with $[\mathbf{R}(\mathbf{u}+h\Delta\mathbf{u})-\mathbf{R}(\mathbf{u}-h\Delta\mathbf{u})]/(2h)$ for a random state and direction, over a sweep of $h$ (@sec-floating-point). For the bar element of this chapter the difference falls as $h^2$, from $6\times10^{-5}$ at $h=10^{-2}$ to $6\times10^{-9}$ at $h=10^{-4}$, then rises again with round-off. A difference that stays flat as $h$ shrinks means a missing or wrong term.
+
+**The convergence rate.** In the last iterations of a step, $\lVert\mathbf{R}_{k+1}\rVert/\lVert\mathbf{R}_k\rVert^2$ should be roughly constant. A constant ratio $\lVert\mathbf{R}_{k+1}\rVert/\lVert\mathbf{R}_k\rVert$ instead means linear convergence: the tangent is inconsistent.
+
+**Path independence.** For elastic materials with dead loads, 1, 5 and 20 load steps must give the same final answer to the solver tolerance.
+
+**Known solutions.** The large-deflection cantilever (the elastica, tabulated by Bisshopp and Drucker in 1945), uniaxial stretching against the analytical stress–stretch curve, and inflation of a thick cylinder are standard benchmarks. Here the shooting solution gives $v/L = 0.302$ at $k=1$ and $0.493$ at $k=2$.
+
+**Physical bounds.** $J>0$ at every quadrature point; total volume change consistent with the bulk modulus; for conservative loads, the work done equals the stored energy.
+
+| Symptom | Likely cause |
+|---|---|
+| Residual falls by a constant factor (linear convergence) | inconsistent tangent: missing $\mathbf{K}_{geo}$, continuum instead of algorithmic tangent, follower load not linearised |
+| Same answer with or without $\mathbf{K}_{geo}$, just slower without | normal: the tangent affects the path, the residual the answer |
+| Different answers with 1 and 20 load steps (elastic problem) | not converged in some steps, or a path-dependent bug |
+| Stresses appear under pure rigid rotation | small-strain terms in a large-deformation code |
+| Newton diverges, $J\le0$ in some elements | load step too large, mesh too distorted; cut the step or use a line search |
+| Iterations explode near a peak load | limit point: switch to arc-length control (@sec-newton) |
+| Nonsymmetric solver needed only when pressure loads are on | follower-load stiffness is nonsymmetric; expected |
+
+: Symptoms in nonlinear solid analysis {#tbl-ns-symptoms}
+
+## Summary
+
+|  | **Linear** | **Geometrically nonlinear (TL)** | **Plus nonlinear material** | **Plus contact or follower loads** |
+|---|---|---|---|---|
+| Strain | $\boldsymbol\varepsilon$ | $\boldsymbol E = \tfrac12(\boldsymbol F^T\boldsymbol F-\mathbf{I})$ | $\boldsymbol E$ (or $\boldsymbol F$) | $\boldsymbol E$ (or $\boldsymbol F$) |
+| Stress | $\boldsymbol\sigma = \mathbb{C}:\boldsymbol\varepsilon$ | $\boldsymbol S = \mathbb{C}:\boldsymbol E$ (St. Venant–Kirchhoff) | $\boldsymbol S(\boldsymbol E)$ from a hyperelastic or inelastic law | as before |
+| Equilibrium on | undeformed shape | reference, exactly mapped | reference | reference, with moving boundary |
+| Tangent | $\mathbf{K}$, constant | $\mathbf{K}_{mat}+\mathbf{K}_{geo}$ | same, with $\mathbb{C}$ (algorithmic for plasticity) | $+\,\mathbf{K}_{load}$ or contact terms, often nonsymmetric |
+| Solution | one linear solve | Newton, load steps | Newton, load steps follow the history | Newton, small steps, active-set changes |
+| Superposition | yes | no | no | no |
+
+: Linear and nonlinear solid analysis compared {#tbl-ns-summary}
+
+::: {.callout-important}
+## Remember
+1. Large deformation keeps the finite element pipeline but makes the internal force nonlinear: equilibrium on the deformed shape, a strain $\boldsymbol E$ that ignores rigid rotation, and a work-conjugate stress $\boldsymbol S$.
+2. The consistent tangent is **material + geometric** stiffness (plus load stiffness for follower loads). With it Newton converges quadratically; without it, convergence is linear or fails, but the converged answer is fixed by the residual alone.
+3. Check a nonlinear code with the **small-load limit**, a **rigid-rotation** test, a **finite-difference tangent** check and the **quadratic rate** of the residual.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| geometric nonlinearity | large displacements or rotations; equilibrium on the deformed shape |
+| material nonlinearity | stress a nonlinear or history-dependent function of strain |
+| follower load | load that depends on the deformation, e.g. pressure normal to a moving surface |
+| deformation gradient $\boldsymbol F$ | $\partial\boldsymbol x/\partial\boldsymbol X$; maps reference fibres to current ones |
+| Green–Lagrange strain $\boldsymbol E$ | $\tfrac12(\boldsymbol F^T\boldsymbol F-\mathbf{I})$; zero for any rigid motion |
+| Piola–Kirchhoff stresses $\boldsymbol P$, $\boldsymbol S$ | nominal stress; symmetric stress on the reference configuration |
+| work conjugate | stress–strain pair whose product is power per volume |
+| St. Venant–Kirchhoff law | $\boldsymbol S = \lambda_L\operatorname{tr}\boldsymbol E\,\mathbf{I} + 2\mu\boldsymbol E$; large rotation, small strain |
+| total / updated Lagrangian | equations referred to the initial / current configuration |
+| directional derivative | change of a quantity when $\boldsymbol u$ is pushed in a direction $\Delta\boldsymbol u$ |
+| consistent tangent $\mathbf{K}_T$ | exact derivative of the computed residual |
+| geometric (initial-stress) stiffness | stress-dependent part of $\mathbf{K}_T$; tension stiffens, compression softens |
+| load step | fraction of the load applied before iterating to equilibrium |
+
+## Check yourself
+
+1. A bar of length $L=1$ is rotated rigidly by 30° about one end. Compute the small strain along its original axis and the Green–Lagrange strain $E_{11}$.
+2. A Newton iteration in a large-deformation run gives the residual norms $10^{-1}$, $2\times10^{-2}$, $4\times10^{-3}$, $8\times10^{-4}$. What is wrong, is the final answer still trustworthy, and how would you find the cause?
+
+::: {.callout-tip collapse="true"}
+## Show answers
+1. The end moves from $(1,0)$ to $(\cos30°,\sin30°) = (0.866, 0.5)$. The small strain along the original axis is $\varepsilon_{XX} = \cos30° - 1 = -0.134$: a 13 % compression in a bar that has not been deformed. The current length is still $\ell = 1$, so $E_{11} = (\ell^2-L^2)/(2L^2) = 0$, as it must be.
+2. Each residual is 0.2 times the previous one: linear convergence. With a consistent tangent the digits would double near the solution, e.g. $10^{-1}$, $10^{-2}$, $10^{-4}$, $10^{-8}$. The tangent is inconsistent: typically a missing geometric stiffness, a continuum tangent used with a plasticity update, or a follower load that was not linearised. The converged answer is still trustworthy **if** the iteration is continued until the residual meets the tolerance, because the answer is defined by $\mathbf{R}=\mathbf{0}$, not by the tangent. To find the cause, run a finite-difference check of $\mathbf{K}_T$ against $\mathbf{R}$, one term at a time.
+:::

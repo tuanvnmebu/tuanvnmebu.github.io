@@ -1,0 +1,263 @@
+# Linear elasticity in 2D and 3D {#sec-elasticity-fem}
+
+@sec-weak-form and @sec-assembly built the finite element method for a scalar field: one temperature per node, one row of the matrix per node. A solid needs a displacement **vector** at every node, a strain **tensor** instead of a gradient, and Hooke's law instead of a conductivity. Almost nothing else changes. This chapter shows exactly what changes, writes the element stiffness matrix of 2D and 3D elasticity, and solves a real cantilever in the browser. **How does the scalar machinery become a solver for an elastic body, and how do we know its displacements and stresses are right?**
+
+## Same pipeline, new ingredients
+
+{{< sim file="map-elasticity" height="595" caption="Concept map: heat conduction and elasticity share the whole pipeline of Chapters 6 and 7. They differ in the unknown per node, the gradient operator, the zero-energy modes, the element matrix and the material matrix. Within elasticity, plane stress, plane strain and 3D differ only in the D matrix. On the website, click a box to open its chapter." >}}
+
+::: {.callout-tip}
+## Same or different?
+The weak form, the shape functions, the mapping, the quadrature and the assembly are **the same** as for heat conduction. What is **different** is bookkeeping: two or three unknowns per node, the matrix $\mathbf{B}$ that turns nodal displacements into strains, and the matrix $\mathbf{D}$ of Hooke's law. The element stiffness $\int\mathbf{B}^T\mathbf{D}\mathbf{B}\,\mathrm{d}V$ is the elastic twin of $\int\nabla N^T k\,\nabla N\,\mathrm{d}V$.
+:::
+
+## Strong form and virtual work
+
+A body $\Omega$ in equilibrium under body force $\boldsymbol{b}$ (per volume), with displacements prescribed on $\Gamma_D$ and tractions on $\Gamma_N$, satisfies
+
+$$
+\begin{aligned}
+\nabla\cdot\boldsymbol{\sigma} + \boldsymbol{b} &= \boldsymbol{0} && \text{in } \Omega,\\
+\boldsymbol{u} &= \bar{\boldsymbol{u}} && \text{on } \Gamma_D,\\
+\boldsymbol{\sigma}\boldsymbol{n} &= \bar{\boldsymbol{t}} && \text{on } \Gamma_N,\\
+\boldsymbol{\sigma} = \mathbb{C}:\boldsymbol{\varepsilon},\quad
+\boldsymbol{\varepsilon} &= \tfrac12\left(\nabla\boldsymbol{u} + \nabla\boldsymbol{u}^T\right)
+\end{aligned}
+$$ {#eq-el-strong}
+
+These are the equations of [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/) with small strains and a linear material. As in @sec-weak-form, we multiply by a test function, here a **virtual displacement** $\delta\boldsymbol{u}$ that vanishes on $\Gamma_D$, integrate, and move one derivative onto the test function. The result is the **principle of virtual work**: find $\boldsymbol{u}$ with $\boldsymbol{u}=\bar{\boldsymbol{u}}$ on $\Gamma_D$ such that
+
+$$
+\int_\Omega \boldsymbol{\sigma}(\boldsymbol{u}) : \boldsymbol{\varepsilon}(\delta\boldsymbol{u})\,\mathrm{d}V
+= \int_\Omega \boldsymbol{b}\cdot\delta\boldsymbol{u}\,\mathrm{d}V + \int_{\Gamma_N}\bar{\boldsymbol{t}}\cdot\delta\boldsymbol{u}\,\mathrm{d}A
+$$ {#eq-el-weak}
+
+for every virtual displacement $\delta\boldsymbol{u}$ with $\delta\boldsymbol{u}=\boldsymbol{0}$ on $\Gamma_D$. In words: for every admissible virtual motion, the internal virtual work (stress times virtual strain) equals the external virtual work (forces times virtual displacement).
+
+::: {.callout-note collapse="true"}
+## Derivation: from equilibrium to virtual work
+Take the dot product of the equilibrium equation with $\delta\boldsymbol{u}$ and integrate over $\Omega$:
+$$
+\int_\Omega (\nabla\cdot\boldsymbol{\sigma})\cdot\delta\boldsymbol{u}\,\mathrm{d}V + \int_\Omega \boldsymbol{b}\cdot\delta\boldsymbol{u}\,\mathrm{d}V = 0 .
+$$
+The product rule gives $(\nabla\cdot\boldsymbol{\sigma})\cdot\delta\boldsymbol{u} = \nabla\cdot(\boldsymbol{\sigma}\,\delta\boldsymbol{u}) - \boldsymbol{\sigma}:\nabla\delta\boldsymbol{u}$ (using the symmetry of $\boldsymbol{\sigma}$). The divergence theorem turns the first term into $\int_{\partial\Omega}(\boldsymbol{\sigma}\boldsymbol{n})\cdot\delta\boldsymbol{u}\,\mathrm{d}A$. On $\Gamma_D$, $\delta\boldsymbol{u}=\boldsymbol{0}$; on $\Gamma_N$, $\boldsymbol{\sigma}\boldsymbol{n}=\bar{\boldsymbol{t}}$. Finally, because $\boldsymbol{\sigma}$ is symmetric, only the symmetric part of $\nabla\delta\boldsymbol{u}$ survives the double contraction: $\boldsymbol{\sigma}:\nabla\delta\boldsymbol{u} = \boldsymbol{\sigma}:\boldsymbol{\varepsilon}(\delta\boldsymbol{u})$. Rearranging gives @eq-el-weak.
+
+The Dirichlet condition went into the space of trial and test functions (essential); the traction condition appeared by itself in the equation (natural), exactly as in the 1D bar.
+:::
+
+## Voigt notation
+
+Stress and strain are symmetric tensors, so a 2D problem has three independent components and a 3D problem six. Codes store them as column vectors, the **Voigt notation**. In 2D:
+
+$$
+\boldsymbol{\varepsilon} = \begin{bmatrix}\varepsilon_{xx}\\ \varepsilon_{yy}\\ \gamma_{xy}\end{bmatrix}
+= \begin{bmatrix}\partial u_x/\partial x\\ \partial u_y/\partial y\\ \partial u_x/\partial y + \partial u_y/\partial x\end{bmatrix},
+\qquad
+\boldsymbol{\sigma} = \begin{bmatrix}\sigma_{xx}\\ \sigma_{yy}\\ \sigma_{xy}\end{bmatrix}
+$$ {#eq-el-voigt}
+
+With these vectors the double contraction becomes a plain dot product, $\boldsymbol{\sigma}:\boldsymbol{\varepsilon} = \boldsymbol{\sigma}^T\boldsymbol{\varepsilon}$. The shear entry of the strain vector is the **engineering shear strain** $\gamma_{xy} = 2\varepsilon_{xy}$. The factor 2 is what makes the plain dot product $\boldsymbol{\sigma}^T\boldsymbol{\varepsilon}$ equal the tensor contraction $\boldsymbol{\sigma}:\boldsymbol{\varepsilon}$, which counts $\sigma_{xy}\varepsilon_{xy}$ twice. In 3D the order is usually $xx, yy, zz, yz, xz, xy$, but codes differ in the order of the three shear components; check it before reading a stress output or writing a material routine.
+
+## The material matrix D
+
+Hooke's law in Voigt form is $\boldsymbol{\sigma} = \mathbf{D}\boldsymbol{\varepsilon}$. In 3D, for an isotropic material with Lamé constants $\lambda = \frac{E\nu}{(1+\nu)(1-2\nu)}$ and $\mu = \frac{E}{2(1+\nu)}$,
+
+$$
+\mathbf{D}_{3D} = \begin{bmatrix}
+\lambda+2\mu & \lambda & \lambda & 0 & 0 & 0\\
+\lambda & \lambda+2\mu & \lambda & 0 & 0 & 0\\
+\lambda & \lambda & \lambda+2\mu & 0 & 0 & 0\\
+0 & 0 & 0 & \mu & 0 & 0\\
+0 & 0 & 0 & 0 & \mu & 0\\
+0 & 0 & 0 & 0 & 0 & \mu
+\end{bmatrix}
+$$ {#eq-el-D3}
+
+A 2D model needs an assumption about the third direction, and the two classical choices give different $\mathbf{D}$:
+
+$$
+\begin{aligned}
+\mathbf{D}_{\text{stress}} &= \frac{E}{1-\nu^2}\begin{bmatrix}1&\nu&0\\ \nu&1&0\\ 0&0&\frac{1-\nu}{2}\end{bmatrix},\\[4pt]
+\mathbf{D}_{\text{strain}} &= \frac{E}{(1+\nu)(1-2\nu)}\begin{bmatrix}1-\nu&\nu&0\\ \nu&1-\nu&0\\ 0&0&\frac{1-2\nu}{2}\end{bmatrix}
+\end{aligned}
+$$ {#eq-el-D2}
+
+- **Plane stress** ($\sigma_{zz}=0$): a thin plate loaded in its plane, free to thin out. The thickness strain is $\varepsilon_{zz} = -\frac{\nu}{1-\nu}(\varepsilon_{xx}+\varepsilon_{yy})$.
+- **Plane strain** ($\varepsilon_{zz}=0$): a long body whose cross-section does not change along its length: a dam, a tunnel, the cross-section of a long vessel segment. The out-of-plane stress is $\sigma_{zz} = \nu(\sigma_{xx}+\sigma_{yy})$, not zero.
+
+Plane strain is always stiffer. For a state close to uniaxial stress it behaves as if Young's modulus were $E/(1-\nu^2)$: 10% stiffer at $\nu = 0.3$, 25% at $\nu=0.45$. Note also the factor $1/(1-2\nu)$: as $\nu\to0.5$ the plane-strain and 3D matrices blow up. That is the origin of volumetric locking (@sec-locking).
+
+## The B matrix
+
+The displacement inside an element is interpolated from its nodal values exactly as before, now for each component: $\boldsymbol{u}_h = \sum_a N_a\,\boldsymbol{u}_a$ with $\boldsymbol{u}_a = [u_{ax},\,u_{ay}]^T$. Differentiating and arranging the result in Voigt form gives the strain from the nodal displacements:
+
+$$
+\boldsymbol{\varepsilon}_h = \sum_a \mathbf{B}_a\,\boldsymbol{u}_a = \mathbf{B}\,\mathbf{u}^e,
+\qquad
+\mathbf{B}_a = \begin{bmatrix}
+\partial N_a/\partial x & 0\\
+0 & \partial N_a/\partial y\\
+\partial N_a/\partial y & \partial N_a/\partial x
+\end{bmatrix}
+$$ {#eq-el-B}
+
+$\mathbf{B} = [\mathbf{B}_1\ \mathbf{B}_2\ \cdots]$ is $3\times 2n_{en}$ in 2D ($n_{en}$ nodes per element) and $6\times3n_{en}$ in 3D. The shape-function derivatives come from the isoparametric map exactly as in @sec-assembly: $\nabla_x N_a = \mathbf{J}^{-T}\nabla_\xi N_a$. Each row of $\mathbf{B}$ is one strain component; each pair (or triple) of columns is one node.
+
+## Element stiffness and load vectors
+
+Insert the interpolation of $\boldsymbol{u}_h$ and of $\delta\boldsymbol{u}_h$ into @eq-el-weak. Element by element, the internal virtual work becomes $\delta\mathbf{u}^{eT}\,\mathbf{k}^e\,\mathbf{u}^e$ with
+
+$$
+\begin{aligned}
+\mathbf{k}^e &= \int_{\Omega^e}\mathbf{B}^T\mathbf{D}\,\mathbf{B}\,t\,\mathrm{d}A\\
+&\approx \sum_{q} \mathbf{B}^T(\boldsymbol\xi_q)\,\mathbf{D}\,\mathbf{B}(\boldsymbol\xi_q)\;t\,\det\mathbf{J}(\boldsymbol\xi_q)\;w_q
+\end{aligned}
+$$ {#eq-el-ke}
+
+($t$ is the thickness in 2D; in 3D the integral is over the volume and $t$ disappears). The external virtual work gives the element load vector, one $2\times1$ block per node:
+
+$$
+\mathbf{f}^e_a = \int_{\Omega^e} N_a\,\boldsymbol{b}\,t\,\mathrm{d}A + \int_{\Gamma_N^e} N_a\,\bar{\boldsymbol{t}}\,t\,\mathrm{d}s
+$$ {#eq-el-fe}
+
+Assembly, Dirichlet conditions and the solve are unchanged from @sec-assembly and @sec-linear-systems. The sizes grow quickly: a bilinear quadrilateral (Q1) gives an $8\times8$ element matrix, a 9-node quadratic quadrilateral (Q2) $18\times18$, an 8-node hexahedron $24\times24$, a 10-node tetrahedron $30\times30$.
+
+::: {.callout-note collapse="true"}
+## Derivation: why the stiffness is $\int\mathbf{B}^T\mathbf{D}\mathbf{B}$
+With $\boldsymbol{\varepsilon}_h=\mathbf{B}\mathbf{u}^e$ and $\boldsymbol{\varepsilon}(\delta\boldsymbol{u}_h)=\mathbf{B}\,\delta\mathbf{u}^e$, the integrand of the internal virtual work is
+$$
+\boldsymbol{\sigma}^T\boldsymbol{\varepsilon}(\delta\boldsymbol{u}_h) = (\mathbf{D}\mathbf{B}\mathbf{u}^e)^T(\mathbf{B}\,\delta\mathbf{u}^e) = \delta\mathbf{u}^{eT}\,\mathbf{B}^T\mathbf{D}\mathbf{B}\,\mathbf{u}^e ,
+$$
+using the symmetry of $\mathbf{D}$. The external work is $\delta\mathbf{u}^{eT}\mathbf{f}^e$ with @eq-el-fe. Summing over elements (assembly) gives $\delta\mathbf{u}^T(\mathbf{K}\mathbf{u}-\mathbf{f})=0$ for every admissible $\delta\mathbf{u}$, hence $\mathbf{K}\mathbf{u}=\mathbf{f}$ on the free degrees of freedom. $\mathbf{K}$ is symmetric because $\mathbf{D}$ is, and positive definite once rigid motions are prevented, because $\boldsymbol{\varepsilon}^T\mathbf{D}\boldsymbol{\varepsilon}$ is the strain energy density.
+:::
+
+**Consistent nodal loads.** @eq-el-fe says how a distributed load must be shared among nodes, and the answer is not always "equally". For a uniform traction on an element edge:
+
+| Edge | Share of the total edge load per node |
+|---|---|
+| 2-node linear edge (Q1, P1) | $\tfrac12,\ \tfrac12$ |
+| 3-node quadratic edge (Q2, P2) | $\tfrac16,\ \tfrac23,\ \tfrac16$ (end, middle, end) |
+| 8-node serendipity face (hex20) | $-\tfrac1{12}$ at each corner, $\tfrac13$ at each mid-side |
+
+: Consistent nodal loads for a uniform traction {#tbl-el-loads}
+
+The negative corner loads of the 8-node face look wrong but are correct: they are what the shape functions require. Spreading a load "by hand" equally over the nodes of a quadratic element is a classic error.
+
+**Point loads.** A concentrated force on a 2D or 3D continuum gives an infinite displacement under the load (logarithmic in 2D, like $1/r$ in 3D). The finite element displacement there keeps growing as the mesh is refined. Apply loads as tractions over a small area, and never read the stress at a point load.
+
+## Supports and rigid-body modes
+
+Without supports, an elastic body can translate and rotate without any strain. These **rigid-body modes** have zero strain energy, so they are in the null space of $\mathbf{K}$: three of them in 2D (two translations, one rotation) and six in 3D. The same is true of every element matrix: the unconstrained $\mathbf{k}^e$ of a Q1 element has exactly 3 zero eigenvalues and 5 positive ones; an 8-node hexahedron has 6 zero and 18 positive. More zero eigenvalues mean spurious zero-energy modes, such as the hourglass modes of under-integrated elements (@sec-locking).
+
+The supports must remove all rigid-body modes, and should do no more than that unless the physics really clamps the body. Pinning one node in 2D removes both translations but leaves a free rotation; the stiffness matrix stays singular. Clamping a whole face, as in the cantilever below, is a strong idealisation: with $\nu\neq0$ it prevents the natural lateral contraction at the face and creates singular stresses at its corners. On a plane of symmetry the correct condition is zero normal displacement with free tangential sliding.
+
+## Stress recovery
+
+The displacements are continuous across elements; their derivatives are not. The stress $\boldsymbol{\sigma}_h = \mathbf{D}\mathbf{B}\mathbf{u}^e$ is computed inside each element and **jumps** between elements. Three practical facts:
+
+1. **Stresses are less accurate than displacements**, by one order of $h$ (@sec-convergence): an error of 1% in displacement often comes with 5–10% in stress.
+2. **The Gauss points are the best places to sample.** For many elements the stress at the quadrature points is more accurate than anywhere else in the element (they are close to the "superconvergent" points). Nodal values are obtained by extrapolating from the Gauss points of each element.
+3. **Nodal averaging** gives the smooth contour plots most codes show: each node takes the mean of the values that its neighbouring elements give there. It hides the jumps, but the size of the hidden jumps is itself an error indicator, and it is the basis of the Zienkiewicz–Zhu estimate in @sec-convergence.
+
+At a re-entrant corner, a crack tip, the corner of a clamped face, a point load or the sharp edge of a stiff inclusion, the exact stress is **infinite**. The computed peak there grows with every refinement and has no meaning; read stresses a little away from such points, or use quantities that stay finite (forces, energies, averaged stresses).
+
+## Explore: a cantilever solved live {#sec-el-explore}
+
+The simulation solves a plane-stress cantilever with the full machinery of this chapter: $\mathbf{B}$ and $\mathbf{D}$ at Gauss points, element stiffness by @eq-el-ke, consistent loads for a parabolic shear traction at the free end (total $P$), assembly, elimination of the clamped degrees of freedom and a banded Cholesky solve. The tip deflection is compared with **Timoshenko beam theory**, which adds a shear term to the Euler–Bernoulli result,
+
+$$
+\delta = \frac{PL^3}{3EI} + \frac{PL}{\kappa_s G A},
+\qquad \kappa_s = \tfrac56 \ \text{for a rectangle},
+$$ {#eq-el-beam}
+
+and the stress at mid-span on the top surface with $Mc/I = 6P(L/2)/H^2$ (unit thickness). Beam theory is itself a model: the converged 2D answer with a fully clamped end differs from @eq-el-beam by about 0.2% at $L/H=10$ and 1% at $L/H=2$. The lower chart repeats the solve on a sequence of meshes, from one element through the depth to eight, for both element types.
+
+{{< sim file="cantilever-fe" height="960" caption="A plane-stress cantilever solved live in the browser with Q1 or Q2 elements: deformed mesh coloured by stress, tip deflection against Timoshenko beam theory, and the convergence of both element types. The clamp reaction is computed from the element forces. Values are illustrative (E = 1000, H = 1, P = 1)." >}}
+
+What to look for:
+
+1. **Q1 is too stiff in bending.** With 10 × 2 Q1 elements the tip moves only 71% of the beam value, and the mid-span stress is 22 instead of 30. Refining helps slowly: even 80 × 8 elements stay 1% short. This is **shear locking**, the subject of @sec-locking.
+2. **Displacement-based elements converge from below.** Every point on the Q1 and Q2 curves lies under the converged value: the Galerkin solution minimises the potential energy (@sec-weak-form), and a discrete model can only be stiffer than the continuum.
+3. **Q2 is accurate with one element through the depth.** Switch to Q2: the deflection is within 0.5% on the coarsest mesh, and the mid-span stress matches $Mc/I$ to three digits.
+4. **Equilibrium holds on every mesh.** The clamp reaction equals $P$ and $PL$ even for the worst mesh. Global equilibrium is built into the method; it checks the loads and supports, not the accuracy.
+5. **Stress jumps and hot spots.** With Q1 the colour jumps from element to element. Switch to von Mises: the largest values sit at the two clamped corners, where the exact solution is singular. Refine and watch the peak grow instead of settling.
+6. **Short beams shear.** Set $L/H = 2$: shear now accounts for 16% of the beam deflection, and beam theory and the 2D solution differ by 1%.
+
+## How to check it
+
+**Patch test.** Mesh a small block with distorted elements, impose on its boundary a displacement field that is linear in $x$ and $y$, and solve. Every element must reproduce the corresponding constant strain and stress to round-off. Failure points to a wrong $\mathbf{B}$, a wrong Jacobian, or too few quadrature points (@sec-convergence explains why this test is necessary for convergence).
+
+**Rigid-body test.** Compute the eigenvalues of one unconstrained element matrix: exactly 3 zeros in 2D, 6 in 3D. Then apply a rigid translation to a whole unconstrained model: all stresses must vanish. (A small rigid rotation also gives zero strain in linear theory, but a large one does not; that is a reason for nonlinear kinematics, @sec-nonlinear-solids.)
+
+**Symmetry and sign.** $\mathbf{K}$ must be symmetric to round-off and have positive diagonal entries. A negative $\det\mathbf{J}$ at any Gauss point means an inverted element or wrong node ordering.
+
+**Global equilibrium.** The sum of the reaction forces must equal minus the sum of the applied loads, component by component, and the moments must balance too. This catches wrong load magnitudes, wrong units and missing tractions, on any mesh.
+
+**Known solutions.** Before a new geometry, reproduce one with a known answer:
+
+- the cantilever of this chapter against @eq-el-beam (converges from below; 2D and beam theory agree to about 1% for $L/H\ge 4$);
+- a small circular hole in a large plate under uniaxial tension: the peak hoop stress is $3\sigma_\infty$ (Kirsch);
+- a thick-walled cylinder under internal pressure $p$ (Lamé), a good test for vessel models: the hoop stress at the inner radius $a$ is $p\,(b^2+a^2)/(b^2-a^2)$ for outer radius $b$.
+
+**Orders of magnitude.** Linear elasticity assumes small strains and rotations. If the computed strains exceed a few percent, or the structure rotates by more than a few degrees, the linear answer is not trustworthy (@sec-nonlinear-solids). Soft tissues have moduli in kPa, metals in GPa; mixing kPa and MPa silently scales every displacement by 1000.
+
+| Symptom | Likely cause |
+|---|---|
+| Direct solver reports a zero pivot or singular matrix | rigid-body mode not removed by the supports |
+| Huge displacements, nearly zero stresses | mechanism: e.g. a single pinned node in 2D leaves a rotation free |
+| Displacements 10–25% off, independent of the mesh | plane stress and plane strain mixed up, or wrong $\nu$ or units |
+| Q1 bending far too stiff, slowly improving with refinement | shear locking (@sec-locking); use Q2 or a remedy |
+| Peak stress at a corner or under a point load grows with refinement | stress singularity; read stresses away from it |
+| Non-uniform stress in a uniformly loaded block | load shared "equally" over a quadratic edge instead of consistently |
+| Patch test fails on distorted elements | wrong Jacobian or $\mathbf{B}$, or too few Gauss points |
+| Reactions do not balance the loads | load or boundary condition applied wrongly, or a unit error |
+
+: Symptoms of common mistakes in elasticity models {#tbl-el-symptoms}
+
+## Summary
+
+|  | **Heat (scalar)** | **Plane stress** | **Plane strain** | **3D solid** |
+|---|---|---|---|---|
+| Unknowns per node | 1 | 2 | 2 | 3 |
+| Gradient / strain components | 2 or 3 | 3 ($\varepsilon_{xx},\varepsilon_{yy},\gamma_{xy}$) | 3 | 6 |
+| Material matrix | $k$ | $\frac{E}{1-\nu^2}[\dots]$ | $\frac{E}{(1+\nu)(1-2\nu)}[\dots]$ | $\lambda$, $\mu$, $6\times6$ |
+| Out-of-plane assumption | none | $\sigma_{zz}=0$ | $\varepsilon_{zz}=0$ | none |
+| Zero-energy modes | 1 (constant) | 3 rigid | 3 rigid | 6 rigid |
+| Q1 / hex8 element matrix | $4\times4$ / $8\times8$ | $8\times8$ | $8\times8$ | $24\times24$ |
+| Typical use | heat, diffusion | thin plates, membranes | long bodies, vessel cross-sections | everything else |
+
+: Scalar problems and the three elasticity models compared {#tbl-el-summary}
+
+::: {.callout-important}
+## Remember
+1. Elasticity runs on the **same pipeline** as heat conduction: the unknown becomes a vector, $\nabla N$ becomes $\mathbf{B}$, $k$ becomes $\mathbf{D}$, and the element stiffness is $\int\mathbf{B}^T\mathbf{D}\mathbf{B}\,\mathrm{d}V$.
+2. Plane stress, plane strain and 3D differ **only in $\mathbf{D}$**. The supports must remove every rigid-body mode, and the reactions must balance the loads.
+3. **Displacements converge faster than stresses.** Stresses are best at Gauss points, jump between elements, and are singular at corners and point loads: never trust the peak value there.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| principle of virtual work | weak form of equilibrium: internal virtual work = external virtual work |
+| Voigt notation | symmetric tensors stored as vectors of 3 (2D) or 6 (3D) components |
+| engineering shear strain $\gamma_{xy}$ | $2\varepsilon_{xy}$; makes $\boldsymbol{\sigma}^T\boldsymbol{\varepsilon}=\boldsymbol{\sigma}:\boldsymbol{\varepsilon}$ |
+| $\mathbf{D}$ matrix | Hooke's law in Voigt form, $\boldsymbol{\sigma}=\mathbf{D}\boldsymbol{\varepsilon}$ |
+| $\mathbf{B}$ matrix | strain–displacement matrix, $\boldsymbol{\varepsilon}=\mathbf{B}\mathbf{u}^e$ |
+| plane stress / plane strain | 2D models with $\sigma_{zz}=0$ / $\varepsilon_{zz}=0$ |
+| consistent nodal loads | nodal forces $\int N_a\bar{\boldsymbol{t}}$ that do the same virtual work as the distributed load |
+| rigid-body modes | motions without strain; zero eigenvalues of an unsupported $\mathbf{K}$ |
+| stress recovery | computing stresses from displacements, at Gauss points or by nodal averaging |
+| stress singularity | point where the exact stress is infinite: corner, crack, point load |
+| Timoshenko beam | beam theory including shear deformation, $\delta = PL^3/3EI + PL/\kappa_sGA$ |
+
+## Check yourself
+
+A block of 9-node (Q2) elements carries a uniform pressure on its top edge. On one element edge of length 2 mm the pressure gives a total force of 600 N, and the model applies it as 200 N on each of the three edge nodes. What is wrong, what are the correct nodal forces, and how would you notice the mistake in the results?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+The nodal forces must be the consistent loads $\int N_a\bar{t}\,\mathrm{d}s$, which for a uniform traction on a 3-node quadratic edge are $\tfrac16,\ \tfrac23,\ \tfrac16$ of the total: **100 N, 400 N, 100 N** (end, middle, end). Equal shares of 200 N describe a different load, with too much force at the corners and too little in the middle.
+
+The total force is right, so the reactions still balance and stresses far from the loaded edge are almost correct (Saint-Venant's principle). The error shows near the edge: the stress under a uniform pressure should be uniform, $\sigma_{yy}=-p$, but the model gives a wavy stress pattern with peaks at the element corners that repeats from element to element. A one-element patch test with uniform pressure exposes it at once.
+:::

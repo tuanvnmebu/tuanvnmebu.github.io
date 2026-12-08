@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steepest descent and conjugate gradients: the energy bowl and a large system</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  h4 { margin: 4px 0 6px; font-size: 15.5px; color: var(--ink); }
+  .two .ctl { grid-template-columns: 7.2em minmax(0, 1fr) 4.6em; }
+  .two > div { min-width: 0; }
+  #fa { cursor: crosshair; }
+  .maps { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; margin-top: 4px; }
+  .maps div { font-size: 14px; color: var(--mut); text-align: center; }
+  .maps canvas { display: block; width: 92px; height: 92px; border: 1px solid #9aa0ab; image-rendering: pixelated; }
+</style></head>
+<body>
+<div class="two">
+ <div>
+  <h4>1. Two unknowns: the energy bowl</h4>
+  <div class="ctl"><label for="lk">Condition κ</label><input type="range" id="lk" min="0" max="2.3" step="0.05" value="1"><b id="kv"></b></div>
+  <div class="ctl"><label for="th">Tilt of bowl</label><input type="range" id="th" min="0" max="90" step="1" value="30"><b id="tv"></b></div>
+  <div class="row"><button id="go1">▶ Step through</button><span class="note" style="margin:0">Click the plot to move the start.</span></div>
+  <div class="reads"><div>SD steps to 10⁻⁶<b id="a1"></b></div><div>CG steps<b id="a2"></b></div><div>SD factor / bound<b id="a3"></b></div></div>
+  <div class="leg" id="la"></div>
+  <div class="fig" style="min-height:300px"><svg id="fa" role="img" aria-label="Contours of a quadratic energy with steepest descent and conjugate gradient paths"></svg></div>
+ </div>
+ <div>
+  <h4>2. Many unknowns: a 2D conduction matrix</h4>
+  <div class="ctl"><label for="ln">Grid N × N</label><input type="range" id="ln" min="3" max="6" step="1" value="5"><b id="nv"></b></div>
+  <div class="ctl"><label for="lc">Inclusion stiffer by</label><input type="range" id="lc" min="0" max="4" step="1" value="0"><b id="cv"></b></div>
+  <div class="row"><button id="go2">▶ Iterate</button></div>
+  <div class="reads"><div>κ (from CG)<b id="b1"></b></div><div>CG<b id="b2"></b></div><div>Jacobi-PCG<b id="b3"></b></div><div>SD<b id="b4"></b></div></div>
+  <div class="leg" id="lb"></div>
+  <div class="fig" style="min-height:250px"><svg id="fb" role="img" aria-label="Relative residual against iteration for steepest descent, conjugate gradients and Jacobi-preconditioned conjugate gradients"></svg></div>
+  <div class="maps"><div><canvas id="cs" width="64" height="64"></canvas>SD after <b id="k1">0</b></div><div><canvas id="cc" width="64" height="64"></canvas>CG after <b id="k2">0</b></div><div><canvas id="cx" width="64" height="64"></canvas>exact</div></div>
+ </div>
+</div>
+<p class="note" id="nt">Steepest descent always steps straight downhill and zig-zags across a narrow valley; CG picks directions that never undo earlier progress and reaches the bottom of a 2-unknown bowl in exactly 2 steps.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const C4 = '#2f6b4f';
+/* ================= Part 1: the 2D bowl  phi(x) = 1/2 x^T A x, minimum at 0 ================= */
+const B = { start: [-0.95, -0.62], shown: 999, anim: null, rng: null };
+function Amat() { const k = 10 ** +lk.value, t = +th.value * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+  return { a: c * c + k * s * s, b: (1 - k) * c * s, d: s * s + k * c * c, k, c, s }; }   /* A = Q diag(1, k) Q^T */
+const mul = (A, x) => [A.a * x[0] + A.b * x[1], A.b * x[0] + A.d * x[1]];
+const dot = (x, y) => x[0] * y[0] + x[1] * y[1];
+const En = (A, x) => Math.sqrt(dot(x, mul(A, x)));                                   /* energy norm of the error */
+function paths() { const A = Amat(), e0 = En(A, B.start);
+  const sd = [B.start.slice()]; let x = B.start.slice();
+  for (let k = 0; k < 2000 && En(A, x) > 1e-6 * e0; k++) { const g = mul(A, x), al = dot(g, g) / dot(g, mul(A, g)); x = [x[0] - al * g[0], x[1] - al * g[1]]; sd.push(x); }
+  const cg = [B.start.slice()]; x = B.start.slice(); let r = mul(A, x).map(v => -v), p = r.slice();
+  for (let k = 0; k < 2; k++) { const Ap = mul(A, p), rr = dot(r, r); if (rr < 1e-30) break; const al = rr / dot(p, Ap);
+    x = [x[0] + al * p[0], x[1] + al * p[1]]; r = [r[0] - al * Ap[0], r[1] - al * Ap[1]]; const be = dot(r, r) / rr; p = [r[0] + be * p[0], r[1] + be * p[1]]; cg.push(x); }
+  return { A, sd, cg, e0 }; }
+const ML = 44;
+const drawA = plot('fa', () => { const P = paths(), A = P.A, svg = document.getElementById('fa');
+  const pw = Math.max(50, svg.clientWidth - ML - 14), ph = Math.max(50, svg.clientHeight - 14 - 44), xr = 1.2, yr = xr * ph / pw;
+  B.rng = { xr, yr, pw, ph };
+  const lev = range(0, 7).map(i => 1.15 * 0.68 ** i), ser = lev.map(s => ({ d: lin(0, 2 * Math.PI, 120).map(t => { const u = s * Math.cos(t), w = s / Math.sqrt(A.k) * Math.sin(t); return [u * A.c - w * A.s, u * A.s + w * A.c]; }), c: '#9fb3d9', w: 1.3 }));
+  const n = B.shown, sd = P.sd.slice(0, Math.min(P.sd.length, n + 1)), cg = P.cg.slice(0, Math.min(P.cg.length, n + 1));
+  ser.push({ d: sd, c: C2, w: 2.2 }, { d: cg, c: C1, w: 3.4 });
+  return { ml: ML, x: { min: -xr, max: xr, ticks: [-1, 0, 1] }, y: { min: -yr, max: yr, ticks: [-1, 0, 1].filter(v => Math.abs(v) <= yr) }, xl: 'x₁', yl: 'x₂', series: ser,
+    pts: [{ d: sd, c: C2, r: 3.2 }, { d: cg, c: C1, r: 4.5 }, { d: [B.start], c: INK, r: 5.5 }],
+    notes: [{ x: 0, y: 0, t: '+', a: 'middle', dy: 6, cl: 'tl' }] }; });
+document.getElementById('fa').addEventListener('click', ev => { const svg = ev.currentTarget, R = svg.getBoundingClientRect(), g = B.rng; if (!g) return;
+  const x = -g.xr + (ev.clientX - R.left - ML) / g.pw * 2 * g.xr, y = g.yr - (ev.clientY - R.top - 14) / g.ph * 2 * g.yr;
+  if (Math.abs(x) > g.xr || Math.abs(y) > g.yr || Math.hypot(x, y) < .05) return; B.start = [x, y]; stop1(); up1(); });
+legend('la', [{ c: '#9fb3d9', t: 'energy contours' }, { c: C2, t: 'steepest descent' }, { c: C1, t: 'conjugate gradients' }, { dot: 1, c: INK, t: 'start' }]);
+function up1() { const P = paths(), k = P.A.k, nsd = P.sd.length - 1;
+  kv.textContent = fT(k); tv.textContent = th.value + '°';
+  a1.textContent = nsd >= 2000 ? '> 2000' : nsd; a2.textContent = P.cg.length - 1;
+  const fac = nsd > 0 ? (En(P.A, P.sd[nsd]) / P.e0) ** (1 / nsd) : 0;
+  a3.textContent = (nsd > 0 ? fac.toFixed(3) : '–') + ' / ' + ((k - 1) / (k + 1)).toFixed(3); drawA(); }
+function stop1() { if (B.anim) { clearInterval(B.anim); B.anim = null; go1.textContent = '▶ Step through'; } B.shown = 999; }
+go1.onclick = () => { if (B.anim) { stop1(); up1(); return; } B.shown = 0; go1.textContent = '■ Stop'; up1();
+  B.anim = setInterval(() => { B.shown++; if (B.shown > Math.min(40, paths().sd.length)) { stop1(); } drawA(); }, 380); };
+[lk, th].forEach(e => e.addEventListener('input', () => { stop1(); up1(); }));
+
+/* ================= Part 2: conduction matrix on an N x N grid (5-point stencil), uniform source ================= */
+const G = { hist: null, k: null, anim: null };
+function system(N, cst) { const n = N * N, h = 1 / (N + 1), c = new Float64Array(n), d = new Float64Array(n), kE = new Float64Array(n), kN = new Float64Array(n);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (i + 1) * h, y = (j + 1) * h; c[j * N + i] = (x > .3 && x < .7 && y > .3 && y < .7) ? cst : 1; }
+  const hm = (a, b) => 2 * a * b / (a + b);                                          /* harmonic mean of the two node conductivities */
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const p = j * N + i;
+    const e = i < N - 1 ? hm(c[p], c[p + 1]) : c[p], w = i > 0 ? hm(c[p], c[p - 1]) : c[p], nn = j < N - 1 ? hm(c[p], c[p + N]) : c[p], s = j > 0 ? hm(c[p], c[p - N]) : c[p];
+    d[p] = e + w + nn + s; kE[p] = i < N - 1 ? e : 0; kN[p] = j < N - 1 ? nn : 0; }
+  const mv = (x, y) => { for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const p = j * N + i; let v = d[p] * x[p];
+      if (i < N - 1) v -= kE[p] * x[p + 1]; if (i > 0) v -= kE[p - 1] * x[p - 1]; if (j < N - 1) v -= kN[p] * x[p + N]; if (j > 0) v -= kN[p - N] * x[p - N]; y[p] = v; } };
+  const b = new Float64Array(n).fill(h * h);
+  return { N, n, d, mv, b, c }; }
+const vdot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
+function solve(S, method, maxit, keep) {        /* returns relative residual history and stored iterates */
+  const n = S.n, x = new Float64Array(n), r = Float64Array.from(S.b), z = new Float64Array(n), p = new Float64Array(n), q = new Float64Array(n);
+  const nb = Math.sqrt(vdot(S.b, S.b)), hist = [1], snaps = [Float32Array.from(x)], al = [], be = [];
+  const prec = method === 'pcg' ? (v, o) => { for (let i = 0; i < n; i++) o[i] = v[i] / S.d[i]; } : (v, o) => o.set(v);
+  prec(r, z); p.set(z); let rz = vdot(r, z);
+  for (let k = 0; k < maxit; k++) {
+    if (method === 'sd') { S.mv(r, q); const a = vdot(r, r) / vdot(r, q); for (let i = 0; i < n; i++) { x[i] += a * r[i]; r[i] -= a * q[i]; } }
+    else { S.mv(p, q); const a = rz / vdot(p, q); for (let i = 0; i < n; i++) { x[i] += a * p[i]; r[i] -= a * q[i]; }
+      prec(r, z); const rz1 = vdot(r, z), bb = rz1 / rz; for (let i = 0; i < n; i++) p[i] = z[i] + bb * p[i]; al.push(a); be.push(bb); rz = rz1; }
+    const rel = Math.sqrt(vdot(r, r)) / nb; hist.push(rel); if (k < keep) snaps.push(Float32Array.from(x)); if (rel < 1e-8) break; }
+  return { hist, snaps, al, be, x }; }
+function lanczosKappa(al, be) {                  /* extreme eigenvalues of the CG tridiagonal matrix, by Sturm bisection */
+  const m = al.length; if (m < 2) return NaN; const D = [], E = [];
+  for (let k = 0; k < m; k++) { D.push(1 / al[k] + (k ? be[k - 1] / al[k - 1] : 0)); if (k < m - 1) E.push(Math.sqrt(be[k]) / al[k]); }
+  const cnt = x => { let c = 0, q = D[0] - x; if (q < 0) c++; for (let k = 1; k < m; k++) { q = D[k] - x - E[k - 1] * E[k - 1] / (q === 0 ? 1e-300 : q); if (q < 0) c++; } return c; };
+  let lo = 0, hi = Math.max(...D.map((v, k) => v + (k ? E[k - 1] : 0) + (k < m - 1 ? E[k] : 0)));
+  const eig = idx => { let a = lo, b = hi; for (let it = 0; it < 200; it++) { const c = (a + b) / 2; if (cnt(c) > idx) b = c; else a = c; } return (a + b) / 2; };
+  return eig(m - 1) / eig(0); }
+const COLS = ['#f7fbff', '#c6dbef', '#6baed6', '#2171b5', '#08306b'];
+function paint(id, v, N, vmax, c) { const cv = document.getElementById(id); cv.width = N; cv.height = N; const ctx = cv.getContext('2d'), im = ctx.createImageData(N, N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const t = Math.max(0, Math.min(1, v[j * N + i] / vmax)) * (COLS.length - 1), k = Math.min(COLS.length - 2, Math.floor(t)), f = t - k;
+    const h = s => [1, 3, 5].map(o => parseInt(s.slice(o, o + 2), 16)), A = h(COLS[k]), Bc = h(COLS[k + 1]), o = 4 * ((N - 1 - j) * N + i);
+    for (let q = 0; q < 3; q++) im.data[o + q] = A[q] + (Bc[q] - A[q]) * f; im.data[o + 3] = 255;
+    if (c && c[j * N + i] !== 1 && (i === 0 || j === 0 || c[j * N + i - 1] === 1 || c[(j - 1) * N + i] === 1 || i === N - 1 || c[j * N + i + 1] === 1 || j === N - 1 || c[(j + 1) * N + i] === 1)) { im.data[o] = 217; im.data[o + 1] = 72; im.data[o + 2] = 31; } }
+  ctx.putImageData(im, 0, 0); }
+function compute() { const N = 2 ** +ln.value, cst = 10 ** +lc.value, S = system(N, cst);
+  const cg = solve(S, 'cg', 3000, 4000), pcg = solve(S, 'pcg', 3000, 0), xmax = Math.max(40, Math.ceil(2.6 * Math.max(cg.hist.length, pcg.hist.length) / 10) * 10);
+  const sd = solve(S, 'sd', 6000, xmax);
+  G.hist = { S, cg, pcg, sd, xmax, kap: lanczosKappa(cg.al, cg.be), vmax: Math.max(...cg.x) }; G.k = xmax; }
+const drawB = plot('fb', () => { if (!G.hist) return { x: { min: 0, max: 1 }, y: { min: 0, max: 1 } }; const H = G.hist, k = G.k;
+  const cut = a => a.slice(0, k + 1).map((v, i) => [i, Math.max(v, 1e-12)]);
+  return { ml: 56, x: { min: 0, max: H.xmax }, y: { min: 1e-9, max: 10, log: true, ticks: [1e-8, 1e-6, 1e-4, 1e-2, 1] }, xl: 'iteration', yl: 'relative residual',
+    series: [{ d: cut(H.sd.hist), c: C2, w: 2.2 }, { d: cut(H.cg.hist), c: C1, w: 2.8 }, { d: cut(H.pcg.hist), c: C4, w: 2.8, dash: '7 4' }],
+    hl: [{ y: 1e-8, t: 'tolerance 10⁻⁸', c: C3 }], vl: k < H.xmax ? [{ x: k, t: 'k = ' + k, c: C3 }] : [] }; });
+legend('lb', [{ c: C2, t: 'steepest descent' }, { c: C1, t: 'CG' }, { c: C4, dash: '7 4', t: 'Jacobi-preconditioned CG' }]);
+function show() { const H = G.hist, N = H.S.N, k = G.k, ks = Math.min(k, H.sd.snaps.length - 1), kc = Math.min(k, H.cg.snaps.length - 1);
+  paint('cs', H.sd.snaps[ks], N, H.vmax, H.S.c); paint('cc', H.cg.snaps[kc], N, H.vmax, H.S.c); paint('cx', H.cg.x, N, H.vmax, H.S.c);
+  k1.textContent = ks; k2.textContent = kc; drawB(); }
+function up2() { compute(); const H = G.hist, its = h => h.hist.length - 1;
+  nv.textContent = H.S.N + ' (' + H.S.n + ')'; cv.textContent = '×' + (10 ** +lc.value);
+  b1.textContent = fT(H.kap); b2.textContent = its(H.cg) + ' its'; b3.textContent = its(H.pcg) + ' its'; b4.textContent = H.sd.hist[H.sd.hist.length - 1] > 1e-8 ? '> 6000 its' : its(H.sd) + ' its';
+  show(); }
+function stop2() { if (G.anim) { clearInterval(G.anim); G.anim = null; go2.textContent = '▶ Iterate'; } }
+go2.onclick = () => { if (G.anim) { stop2(); G.k = G.hist.xmax; show(); return; } G.k = 0; go2.textContent = '■ Stop'; show();
+  const dk = Math.max(1, Math.round(G.hist.xmax / 120));
+  G.anim = setInterval(() => { G.k = Math.min(G.hist.xmax, G.k + dk); show(); if (G.k >= G.hist.xmax) stop2(); }, 40); };
+ln.addEventListener('input', () => { nv.textContent = 2 ** +ln.value; }); lc.addEventListener('input', () => { cv.textContent = '×' + (10 ** +lc.value); });
+[ln, lc].forEach(e => e.addEventListener('change', () => { stop2(); up2(); }));
+up1(); up2();
+}
+</script></body></html>

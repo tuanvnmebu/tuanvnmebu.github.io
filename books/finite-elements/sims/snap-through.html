@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snap-through of a shallow two-bar truss: load control and arc-length</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 12.5em minmax(0, 1fr) 4em; }
+  #tr text { stroke: none; }
+  .st { font-size: 15px; color: var(--ink); margin: 2px 0 6px; min-height: 1.5em; }
+</style></head>
+<body>
+<div class="row"><button id="m1" class="on">Load control, full Newton</button><button id="m2">Load control, modified Newton</button><button id="m3">Arc-length</button></div>
+<div class="ctl"><label for="ns">Load steps up to 2 P<sub>max</sub></label><input type="range" id="ns" min="6" max="30" step="1" value="18"><b id="nsv"></b></div>
+<div class="ctl"><label for="la">Arc-length step Δs</label><input type="range" id="la" min="0.05" max="0.45" step="0.01" value="0.2"><b id="lav"></b></div>
+<div class="row"><button id="run">▶ Run</button><button id="clr">Clear paths</button></div>
+<div class="reads"><div>load P / P<sub>max</sub><b id="r1"></b></div><div>deflection v / H<b id="r2"></b></div><div>Newton iterations<b id="r3"></b></div><div>tangent K<sub>T</sub><b id="r4"></b></div></div>
+<p class="st" id="st"></p>
+<div class="two">
+  <div><svg id="tr" viewBox="0 0 340 204" width="100%" role="img" aria-label="Shallow two-bar truss under a vertical load at its apex"></svg></div>
+  <div><div class="leg" id="lr"></div><div class="fig" style="min-height:200px"><svg id="fr" role="img" aria-label="Residual against Newton iteration, log scale"></svg></div></div>
+</div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:290px"><svg id="fp" role="img" aria-label="Load against apex deflection: exact equilibrium path and computed points"></svg></div>
+<p class="note">Two elastic bars, half-span a = 1, rise H = 0.2a, axial stiffness EA. Load and deflection are scaled by the limit load P<sub>max</sub> ≈ 0.00296 EA and by H. In the drawing the vertical scale is doubled.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== The von Mises truss: P(v) = 2 EA y (1/L − 1/L0), y = H − v, L = sqrt(a² + y²); K_T = dP/dv = 2 EA (1/L0 − a²/L³) ===== */
+const a = 1, H = 0.2, EA = 1, L0 = Math.hypot(a, H);
+const Pv = v => { const y = H - v, L = Math.hypot(a, y); return 2 * EA * y * (1 / L - 1 / L0); };
+const Kv = v => { const L = Math.hypot(a, H - v); return 2 * EA * (1 / L0 - a * a / L ** 3); };
+const vs = H - Math.sqrt(Math.cbrt(a * a * L0) ** 2 - a * a), PM = Pv(vs);           /* first limit point: L³ = a² L0 */
+const pw = w => Pv(w * H) / PM, kt = w => Kv(w * H) * H / PM;                          /* scaled: w = v/H, p = P/Pmax */
+const PUR = '#7b4fb0', COL = { full: C2, mod: PUR, arc: C1 }, NAME = { full: 'load control, full Newton', mod: 'load control, modified Newton', arc: 'arc-length' };
+const S = { mode: 'full', runs: [], view: null, anim: null };
+
+/* ===== Solvers ===== */
+function runLoad(mod) { const n = +ns.value, steps = []; let w = 0;
+  for (let k = 1; k <= n; k++) { const pt = 2 * k / n, K0 = kt(w), it = [[w, pt]], hist = []; let wi = w, ok = false;
+    for (let i = 0; i < (mod ? 60 : 30); i++) { const R = pw(wi) - pt; hist.push(Math.abs(R)); if (Math.abs(R) < 1e-12) { ok = true; break; }
+      wi -= R / (mod ? K0 : kt(wi)); if (!isFinite(wi) || Math.abs(wi) > 1e9) break; it.push([wi, pt]); }
+    steps.push({ w: wi, p: pt, it, hist, ok, jump: ok && wi - w > 0.8 }); if (!ok) break; w = wi; }
+  return { mode: mod ? 'mod' : 'full', steps }; }
+function arcStep(w, p, tp, ds) { let t = [1, kt(w)]; const nt = Math.hypot(t[0], t[1]); t = [t[0] / nt, t[1] / nt]; if (t[0] * tp[0] + t[1] * tp[1] < 0) t = [-t[0], -t[1]];
+  let W = w + ds * t[0], P = p + ds * t[1]; const it = [[W, P]], hist = [];
+  for (let i = 0; i < 30; i++) { const F1 = pw(W) - P, F2 = ((W - w) ** 2 + (P - p) ** 2 - ds * ds) / ds, r = Math.hypot(F1, F2); hist.push(r);
+    if (r < 1e-12) return { ok: true, W, P, it, hist };
+    const a11 = kt(W), a12 = -1, a21 = 2 * (W - w) / ds, a22 = 2 * (P - p) / ds, det = a11 * a22 - a12 * a21;
+    W += (-F1 * a22 + a12 * F2) / det; P += (-a11 * F2 + a21 * F1) / det; if (!isFinite(W) || Math.abs(W) > 60) break; it.push([W, P]); }
+  return { ok: false, W, P, it, hist }; }
+function runArc() { const steps = []; let w = 0, p = 0, tp = [1, 0];
+  for (let n = 0; n < 200 && w < 2.45 && p < 2.45; n++) { let ds = +la.value, cuts = 0, r = arcStep(w, p, tp, ds);
+    while (!r.ok && cuts < 4) { ds /= 2; cuts++; r = arcStep(w, p, tp, ds); }
+    steps.push({ w: r.W, p: r.P, it: r.it, hist: r.hist, ok: r.ok, cuts }); if (!r.ok) break; tp = [r.W - w, r.P - p]; w = r.W; p = r.P; }
+  return { mode: 'arc', steps }; }
+const solve = m => m === 'arc' ? runArc() : runLoad(m === 'mod');
+
+/* ===== Drawing of the truss (vertical scale x2) ===== */
+const TX = x => 170 + 130 * x, TY = y => 98 - 260 * y;
+function drawTruss(w, p) { const y = H - w * H, ax = TX(0), ay = TY(y), L = Math.hypot(a, y), eps = (L - L0) / L0;
+  const col = mix('#8a8f9c', eps < 0 ? '#1d4ed8' : '#d9481f', Math.min(1, Math.abs(eps) / 0.02));
+  let s = '';
+  [-1, 1].forEach(sx => { const x = TX(sx), y0 = TY(0);
+    s += `<path d="M${x} ${y0}l-11 18h22z" fill="#d6d1c7" stroke="#3b4149" stroke-width="1.2"/><line x1="${x - 18}" y1="${y0 + 18}" x2="${x + 18}" y2="${y0 + 18}" stroke="#3b4149" stroke-width="2"/>`;
+    for (let k = -16; k <= 12; k += 7) s += `<line x1="${x + k}" y1="${y0 + 26}" x2="${x + k + 6}" y2="${y0 + 19}" stroke="#8d877c"/>`;
+    s += `<line x1="${x}" y1="${y0}" x2="${ax}" y2="${ay}" stroke="${col}" stroke-width="6" stroke-linecap="round"/><circle cx="${x}" cy="${y0}" r="4" fill="#fff" stroke="#3b4149" stroke-width="1.6"/>`; });
+  s += `<line x1="${TX(-1)}" y1="${TY(H)}" x2="${TX(1)}" y2="${TY(H)}" stroke="#9aa0ab" stroke-dasharray="3 4"/><text x="${TX(1) + 4}" y="${TY(H) + 4}" font-size="14" fill="#2f3340">start</text>`;
+  s += `<circle cx="${ax}" cy="${ay}" r="5.5" fill="#fff" stroke="#111" stroke-width="2"/>`;
+  const len = Math.abs(p) < 0.02 ? 0 : Math.min(34, 10 + 11 * Math.abs(p)), dn = p >= 0;
+  if (len > 2) { const y1 = dn ? ay - 9 - len : ay + 9 + len, y2 = dn ? ay - 9 : ay + 9;
+    s += `<line x1="${ax}" y1="${y1}" x2="${ax}" y2="${y2 + (dn ? -7 : 7)}" stroke="#d9481f" stroke-width="3.5"/><path d="M${ax - 7} ${y2 + (dn ? -9 : 9)}L${ax} ${y2}L${ax + 7} ${y2 + (dn ? -9 : 9)}Z" fill="#d9481f"/>`;
+    s += `<text x="${ax + 10}" y="${(y1 + y2) / 2 + 5}" font-size="15" font-weight="600" fill="#d9481f">P</text>`; }
+  s += `<text x="6" y="199" font-size="14" fill="#2f3340">bars: blue compressed, red stretched</text>`;
+  tr.innerHTML = s; }
+
+/* ===== Charts ===== */
+const WX = lin(-0.05, 2.6, 400);
+const drawP = plot('fp', () => { const ser = [{ d: WX.map(w => [w, pw(w)]), c: C3, w: 2, dash: '5 5' }], pts = [];
+  let ex = '';
+  S.runs.forEach((r, ri) => { const lim = S.view && ri === S.runs.length - 1 ? S.view.k : r.steps.length, c = COL[r.mode];
+    const ok = r.steps.slice(0, lim).filter(s => s.ok); let prev = [0, 0], seg = [[0, 0]];
+    ok.forEach(s => { if (s.jump) { ser.push({ d: seg, c, w: 2.4 }); ser.push({ d: [prev, [s.w, s.p]], c, w: 2, dash: '2 5' }); seg = []; } seg.push([s.w, s.p]); prev = [s.w, s.p]; });
+    ser.push({ d: seg, c, w: 2.4 }); pts.push({ d: ok.map(s => [s.w, s.p]), c, r: 3.6 });
+    const bad = r.steps.slice(0, lim).filter(s => !s.ok); if (bad.length) ex += `M`;
+  });
+  const v = S.view; let newton = null;
+  if (v && S.anim) { const st = S.runs[S.runs.length - 1].steps[v.k], it = st.it.slice(0, v.i + 1);
+    if (S.runs[S.runs.length - 1].mode === 'arc') newton = { d: it, c: INK, w: 1.4 };
+    else { const z = []; it.forEach((q, j) => { z.push([q[0], pw(q[0])]); if (j < it.length - 1) z.push([it[j + 1][0], q[1]]); }); newton = { d: [[it[0][0], q0(st)]].concat(z), c: INK, w: 1.4 }; } }
+  if (newton) { ser.push(newton); pts.push({ d: newton.d, c: INK, r: 2.4 }); }
+  if (v) pts.push({ d: [[v.w, v.p]], c: INK, r: 6 });
+  return { x: { min: -0.05, max: 2.6 }, y: { min: -1.35, max: 2.55, ticks: [-1, 0, 1, 2] }, xl: 'apex deflection v / H', yl: 'load P / Pmax', series: ser, pts,
+    hl: [{ y: 1, c: C3 }, { y: -1, c: C3 }], vl: [{ x: vs / H, t: 'limit point', c: C3, dy: 16 }], notes: [{ x: 1.0, y: 1, dy: 20, t: 'P = Pmax' }, { x: 0.3, y: -1, dy: -8, t: 'P = −Pmax' }],
+    extra: (X, Y) => S.runs.map((r, ri) => { const lim = S.view && ri === S.runs.length - 1 ? S.view.k + 1 : r.steps.length;
+      return r.steps.slice(0, lim).filter(s => !s.ok).map(s => { const w = Math.max(-0.05, Math.min(2.58, s.w)), p = Math.max(-1.3, Math.min(2.5, s.p)); return `<path d="M${X(w) - 7} ${Y(p) - 7}l14 14m0 -14l-14 14" stroke="${COL[r.mode]}" stroke-width="3"/>`; }).join(''); }).join('') }; });
+const q0 = st => st.it.length ? pw(st.it[0][0]) : 0;
+const drawR = plot('fr', () => { const r = S.runs[S.runs.length - 1]; if (!r) return { x: { min: 0, max: 8 }, y: { min: 1e-16, max: 10, log: true } };
+  const lim = S.view ? S.view.k : r.steps.length - 1, mx = Math.min(30, Math.max(7, ...r.steps.slice(0, lim + 1).map(s => s.hist.length)));
+  const ser = r.steps.slice(0, lim + 1).map((s, j) => { const n = S.view && j === lim ? S.view.i + 1 : s.hist.length;
+    return { d: s.hist.slice(0, n).map((h, i) => [i, Math.max(h, 1e-16)]), c: j === lim ? COL[r.mode] : '#b9bec8', w: j === lim ? 3 : 1.4 }; });
+  return { ml: 56, x: { min: 0, max: mx }, y: { min: 1e-16, max: 100, log: true, ticks: [1e-15, 1e-10, 1e-5, 1] }, xl: 'Newton iteration', yl: 'residual', series: ser, pts: [{ d: ser.length ? ser[ser.length - 1].d : [], c: COL[r.mode], r: 3 }] }; });
+legend('lg', [{ c: C3, dash: '5 5', t: 'exact equilibrium path' }, { c: C2, t: NAME.full }, { c: PUR, t: NAME.mod }, { c: C1, t: NAME.arc }, { c: INK, w: 1.4, t: 'Newton iterates' }]);
+legend('lr', [{ c: C2, w: 3, t: 'current step' }, { c: '#b9bec8', t: 'earlier steps' }]);
+
+/* ===== State display ===== */
+function show() { const r = S.runs[S.runs.length - 1]; if (!r) { drawTruss(0, 0); drawP(); drawR(); return; }
+  const v = S.view || { k: r.steps.length - 1 }, st = r.steps[v.k], cur = S.view && S.anim ? st.it[Math.min(v.i, st.it.length - 1)] : [st.w, st.p];
+  const w = cur[0], p = r.mode === 'arc' ? cur[1] : st.p, K = kt(w);
+  if (S.view) { S.view.w = w; S.view.p = r.mode === 'arc' ? p : pw(w); }
+  drawTruss(Math.max(-0.5, Math.min(3, w)), p);
+  r1.textContent = p.toFixed(3); r2.textContent = w.toFixed(3); r3.textContent = st.hist.length - 1 + (st.ok ? '' : ' (no conv.)');
+  r4.textContent = Math.abs(K) < 1e-3 ? '≈ 0: limit' : K > 0 ? '> 0: stable' : '< 0: unstable';
+  let msg = `Step ${v.k + 1} of ${r.steps.length}, ${NAME[r.mode]}. `;
+  if (!S.anim || v.done) { const f = r.steps.find(s => !s.ok), j = r.steps.find(s => s.jump), cuts = r.steps.reduce((t, s) => t + (s.cuts || 0), 0);
+    msg += f ? 'Newton failed to converge near the limit point: the run stops.' : j ? `Past the limit load the solver jumped from v/H ≈ ${(r.steps[r.steps.indexOf(j) - 1] || { w: 0 }).w.toFixed(2)} to ${j.w.toFixed(2)}: the snap-through is skipped, not traced.`
+      : r.mode === 'arc' ? `Whole path traced, through both limit points${cuts ? `; the step was cut in half ${cuts} time${cuts > 1 ? 's' : ''} where Newton failed` : ''}.` : 'Converged at every step.'; }
+  st_.textContent = msg; drawP(); drawR(); }
+const st_ = document.getElementById('st');
+function stop() { if (S.anim) { clearInterval(S.anim); S.anim = null; } run.textContent = '▶ Run'; }
+run.onclick = () => { if (S.anim) { stop(); S.view = null; show(); return; }
+  const r = solve(S.mode); S.runs = S.runs.filter(q => q.mode !== S.mode).concat([r]); S.view = { k: 0, i: 0, pause: 0 }; run.textContent = '■ Stop';
+  S.anim = setInterval(() => { const st = r.steps[S.view.k];
+    if (S.view.i < st.it.length - 1) S.view.i++; else if (S.view.pause < 2) S.view.pause++;
+    else if (S.view.k < r.steps.length - 1) { S.view.k++; S.view.i = 0; S.view.pause = 0; } else { stop(); S.view = null; }
+    show(); }, 120); show(); };
+clr.onclick = () => { stop(); S.runs = []; S.view = null; show(); };
+const btns = { full: m1, mod: m2, arc: m3 };
+Object.entries(btns).forEach(([k, b]) => b.onclick = () => { stop(); S.mode = k; S.view = null; Object.values(btns).forEach(x => x.classList.toggle('on', x === b)); legend('lr', [{ c: COL[k], w: 3, t: 'current step' }, { c: '#b9bec8', t: 'earlier steps' }]);
+  const r = S.runs.find(q => q.mode === k) || solve(k); S.runs = S.runs.filter(q => q !== r).concat([r]); show(); });
+ns.addEventListener('input', () => { nsv.textContent = ns.value; }); la.addEventListener('input', () => { lav.textContent = (+la.value).toFixed(2); });
+[ns, la].forEach(e => e.addEventListener('change', () => { stop(); S.view = null; S.runs = S.runs.map(r => solve(r.mode)); show(); }));
+nsv.textContent = ns.value; lav.textContent = (+la.value).toFixed(2);
+S.runs = [solve('arc'), solve('full')];       /* first view: arc-length path and the load-control jump */
+show();
+}
+</script></body></html>

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assembly, shape functions and the isoparametric map</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 10em minmax(0, 1fr) 4.5em; }
+  h3 { font: 700 16px system-ui, sans-serif; margin: 10px 0 6px; color: var(--ink); }
+  h3.sep { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 14px; }
+  svg.dr { display: block; width: 100%; height: auto; }
+  svg.dr text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 3.5px; stroke-linejoin: round; }
+  svg.dr .el { cursor: pointer; }
+  .bad { color: #b42318 !important; } .good { color: #1e7b45 !important; }
+  .row .gap { width: 8px; }
+</style></head>
+<body>
+<h3>1. Assembly: element matrices into the global matrix</h3>
+<div class="row"><button id="go">▶ Assemble element by element</button><button id="nxb" class="on">Number along x</button><button id="nyb">Number along y</button><button id="nrb">Scrambled</button><span class="gap"></span><button id="dir">Fix the left edge</button></div>
+<div class="reads"><div>elements assembled<b id="a1"></b></div><div>nonzero entries<b id="a2"></b></div><div>bandwidth<b id="a3"></b></div><div>unknowns<b id="a4"></b></div><div>sum of any row<b id="a5"></b></div></div>
+<svg id="asm" class="dr" viewBox="0 0 640 342" role="img" aria-label="A mesh of 6 by 3 square elements, the 4 by 4 element matrix, and the 28 by 28 global matrix filling up as elements are assembled"></svg>
+<p class="note" id="na">Click an element to see where its 16 entries go. Laplace (heat) problem, k = 1, unit square elements.</p>
+<h3 class="sep">2. Shape functions and the isoparametric map</h3>
+<div class="row"><button id="tp1">P1 triangle</button><button id="tq1" class="on">Q1 quadrilateral</button><button id="tq2">Q2 (9 nodes)</button><span class="gap"></span><button id="nn">Next node ▸</button></div>
+<div class="ctl"><label for="dx">Move node 3: Δx</label><input type="range" id="dx" min="-1.8" max="1" step="0.05" value="0.4"><b id="dxv"></b></div>
+<div class="ctl"><label for="dy">Move node 3: Δy</label><input type="range" id="dy" min="-1.8" max="1" step="0.05" value="0.2"><b id="dyv"></b></div>
+<div class="reads"><div>N<sub>a</sub> at its own node<b id="s1"></b></div><div>Σ N<sub>a</sub> at a random point<b id="s2"></b></div><div>det J at Gauss points<b id="s3"></b></div><div>Σ w det J / true area<b id="s4"></b></div><div>element<b id="s5"></b></div></div>
+<svg id="shp" class="dr" viewBox="0 0 640 300" role="img" aria-label="Shape function of one node on the reference element and on the mapped physical element, with Gauss points coloured by the sign of det J"></svg>
+<p class="note" id="nb"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* =================== Panel 1: assembly =================== */
+const NX = 6, NY = 3, NN = (NX + 1) * (NY + 1), NE = NX * NY;
+const KE = [[4, -1, -2, -1], [-1, 4, -1, -2], [-2, -1, 4, -1], [-1, -2, -1, 4]].map(r => r.map(v => v / 6));   // Q1 Laplace, unit square, nodes counter-clockwise
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const SCR = range(0, NN - 1); for (let i = NN - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [SCR[i], SCR[j]] = [SCR[j], SCR[i]]; }
+const A = { num: 'x', fix: false, done: NE, sel: 8, fly: null, K: null };
+const gid = (i, j) => A.num === 'x' ? j * (NX + 1) + i : A.num === 'y' ? i * (NY + 1) + j : SCR[j * (NX + 1) + i];
+const conn = e => { const i = e % NX, j = Math.floor(e / NX); return [gid(i, j), gid(i + 1, j), gid(i + 1, j + 1), gid(i, j + 1)]; };
+function assembleUpTo(n) { const K = Array.from({ length: NN }, () => new Float64Array(NN)), C = Array.from({ length: NN }, () => new Uint8Array(NN));
+  for (let e = 0; e < n; e++) { const c = conn(e); for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) { K[c[a]][c[b]] += KE[a][b]; C[c[a]][c[b]] = 1; } } return { K, C }; }
+/* geometry of the drawing */
+const MX = 14, MY = 42, EL = 46, GX = 354, GY = 26, GS = 278, CS = GS / NN, TX = 72, TY = 236, TC = 25;
+const nodeXY = (i, j) => [MX + i * EL, MY + (NY - j) * EL];
+const cellXY = (I, J) => [GX + J * CS, GY + I * CS];
+const tabXY = (a, b) => [TX + b * TC, TY + a * TC];
+const fixedNode = g => { if (!A.fix) return false; for (let j = 0; j <= NY; j++) if (gid(0, j) === g) return true; return false; };
+function colorK(v, I, J) { if (Math.abs(v) < 1e-12) return null; return I === J ? mix('#fde9e1', C2, Math.min(1, v / (8 / 3))) : mix('#e3ebfb', C1, Math.min(1, -v / (1 / 3))); }
+function drawAsm() { const { K, C } = A.K; let s = '';
+  /* mesh */
+  for (let e = 0; e < NE; e++) { const i = e % NX, j = Math.floor(e / NX), [x, y] = nodeXY(i, j + 1);
+    const st = e === A.sel ? `fill="${mix('#ffffff', C2, .35)}" stroke="${C2}" stroke-width="2.6"` : e < A.done ? `fill="#eef1f6" stroke="#5c6170" stroke-width="1.2"` : `fill="#ffffff" stroke="#9aa0ab" stroke-width="1.2" stroke-dasharray="4 3"`;
+    s += `<rect class="el" data-e="${e}" x="${x}" y="${y}" width="${EL}" height="${EL}" ${st}/>`; }
+  for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) { const [x, y] = nodeXY(i, j), g = gid(i, j), fx = fixedNode(g);
+    s += fx ? `<path d="M${x} ${y}l-7 11h14z" fill="#5c6170"/>` : `<circle cx="${x}" cy="${y}" r="3.5" fill="#1a1a1a"/>`;
+    s += `<text x="${x + 4}" y="${y - 5}" font-size="15" font-weight="700" fill="${C1}">${g + 1}</text>`; }
+  s += `<text x="${MX}" y="16" font-size="15" font-weight="700" fill="#1a1a1a">mesh, global node numbers</text>`;
+  /* element matrix table with local → global numbers */
+  const c = conn(A.sel);
+  s += `<text x="${MX}" y="${TY - 32}" font-size="15" font-weight="700" fill="#1a1a1a">element ${A.sel + 1}: kᵉ × 6</text>`;
+  for (let a = 0; a < 4; a++) { const [x, y] = tabXY(a, 0), [xc, yc] = tabXY(0, a);
+    s += `<text x="${x - 6}" y="${y + 18}" text-anchor="end" font-size="14" fill="#2f3340">${a + 1}→${c[a] + 1}</text>`;
+    s += `<text x="${xc + TC / 2}" y="${yc - 5}" text-anchor="middle" font-size="13" fill="#2f3340">${c[a] + 1}</text>`;
+    for (let b = 0; b < 4; b++) { const [u, v] = tabXY(a, b), val = KE[a][b] * 6;
+      s += `<rect x="${u}" y="${v}" width="${TC}" height="${TC}" fill="${a === b ? mix('#fde9e1', C2, .55) : mix('#e3ebfb', C1, Math.abs(val) / 2.2)}" stroke="#fff" stroke-width="1.5"/><text x="${u + TC / 2}" y="${v + 18}" text-anchor="middle" font-size="14" font-weight="600" fill="#1a1a1a" style="stroke:none">${val}</text>`; } }
+  /* global matrix */
+  s += `<text x="${GX}" y="16" font-size="15" font-weight="700" fill="#1a1a1a">global K, ${NN} × ${NN}</text>`;
+  s += `<rect x="${GX}" y="${GY}" width="${GS}" height="${GS}" fill="#fff" stroke="#8b8f99" stroke-width="1.2"/>`;
+  for (let I = 0; I < NN; I++) for (let J = 0; J < NN; J++) if (C[I][J]) { const col = colorK(K[I][J], I, J), [x, y] = cellXY(I, J); if (col) s += `<rect x="${x + .5}" y="${y + .5}" width="${CS - 1}" height="${CS - 1}" fill="${col}"/>`; }
+  if (A.fix) for (let g = 0; g < NN; g++) if (fixedNode(g)) { const [x, y] = cellXY(g, 0), [x2, y2] = cellXY(0, g);
+    s += `<rect x="${GX}" y="${y}" width="${GS}" height="${CS}" fill="#5c6170" opacity=".38"/><rect x="${x2}" y="${GY}" width="${CS}" height="${GS}" fill="#5c6170" opacity=".38"/>`; }
+  const bw = bandwidth(); if (bw > 0 && bw < NN - 1) { const [x0, y0] = cellXY(0, bw), [x1, y1] = cellXY(NN - bw, NN); const [x2, y2] = cellXY(bw, 0), [x3, y3] = cellXY(NN, NN - bw);
+    s += `<path d="M${x0} ${y0}L${x1} ${y1}M${x2} ${y2}L${x3} ${y3}" stroke="${C2}" stroke-width="1.6" stroke-dasharray="5 4"/>`; }
+  c.forEach(I => c.forEach(J => { const [x, y] = cellXY(I, J); s += `<rect x="${x}" y="${y}" width="${CS}" height="${CS}" fill="none" stroke="#1a1a1a" stroke-width="1.6"/>`; }));
+  [1, 7, 14, 21, 28].forEach(k => { const [x, y] = cellXY(k - 1, k - 1); s += `<text x="${x + CS / 2}" y="${GY + GS + 17}" text-anchor="middle" font-size="13" fill="#2f3340">${k}</text><text x="${GX - 4}" y="${y + CS - 1}" text-anchor="end" font-size="13" fill="#2f3340">${k}</text>`; });
+  /* flying entries */
+  if (A.fly) { const f = A.fly, t = f.t, ease = t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2, cc = conn(f.e);
+    for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) { const [u, v] = tabXY(a, b), [x, y] = cellXY(cc[a], cc[b]), X = u + (x - u) * ease, Y = v + (y - v) * ease, w = TC + (CS - TC) * ease;
+      s += `<rect x="${X}" y="${Y}" width="${w}" height="${w}" fill="${a === b ? C2 : C1}" opacity=".8" stroke="#fff" stroke-width=".8"/>`; } }
+  const svg = document.getElementById('asm'); svg.innerHTML = s;
+  svg.querySelectorAll('.el').forEach(r => r.onclick = () => { if (A.fly) return; A.sel = +r.dataset.e; refresh(); }); }
+function bandwidth() { const { C } = A.K; let b = 0; for (let I = 0; I < NN; I++) for (let J = 0; J < NN; J++) if (C[I][J]) b = Math.max(b, Math.abs(I - J)); return b; }
+function refresh() { A.K = assembleUpTo(A.done); const { K, C } = A.K; let nz = 0; C.forEach(r => r.forEach(v => nz += v));
+  const rs = Math.max(...K.map(r => Math.abs(r.reduce((s, v) => s + v, 0))));
+  a1.textContent = A.done + ' / ' + NE; a2.textContent = nz; a3.textContent = bandwidth(); a4.textContent = A.fix ? NN - (NY + 1) + ' (' + (NY + 1) + ' fixed)' : NN;
+  a5.textContent = A.done === NE ? (rs < 1e-12 ? '0' : rs.toExponential(1)) : '—'; drawAsm(); }
+go.onclick = () => { if (A.fly) return; A.done = 0; A.sel = 0; refresh(); let e = 0, t0 = performance.now(); const D = 520;
+  const loop = now => { const t = (now - t0) / D; if (t >= 1) { A.fly = null; A.done = e + 1; e++; t0 = now; if (e >= NE) { A.sel = 8; refresh(); return; } A.sel = e; refresh(); }
+    else { A.fly = { e, t }; A.sel = e; drawAsm(); } requestAnimationFrame(loop); };
+  requestAnimationFrame(loop); };
+const NB = { x: nxb, y: nyb, r: nrb }; Object.entries(NB).forEach(([k, b]) => b.onclick = () => { if (A.fly) return; A.num = k; Object.values(NB).forEach(x => x.classList.toggle('on', x === b)); refresh(); });
+dir.onclick = () => { A.fix = !A.fix; dir.classList.toggle('on', A.fix); refresh(); };
+
+/* =================== Panel 2: shape functions and mapping =================== */
+const B = { type: 'q1', a: 0 };
+const l1 = [s => s * (s - 1) / 2, s => 1 - s * s, s => s * (s + 1) / 2];          // 1D quadratic Lagrange at −1, 0, 1
+const REF = { p1: [[0, 0], [1, 0], [0, 1]], q1: [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+  q2: [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [1, 0], [0, 1], [-1, 0], [0, 0]] };
+function Nf(type, a, x, y) { const r = REF[type][a];
+  if (type === 'p1') return [1 - x - y, x, y][a];
+  if (type === 'q1') return (1 + r[0] * x) * (1 + r[1] * y) / 4;
+  const k = v => v + 1; return l1[k(r[0])](x) * l1[k(r[1])](y); }
+/* geometry: corners of the physical element; node 3 (index 2 for quads, index 2 for the triangle's top vertex) moved by (Δx, Δy) */
+function corners() { const d = [+dx.value, +dy.value];
+  return B.type === 'p1' ? [[0, 0], [2, 0], [0 + d[0], 2 + d[1]]] : [[0, 0], [2, 0], [2 + d[0], 2 + d[1]], [0, 2]]; }
+function mapX(x, y) { const c = corners();      /* x(ξ): linear for the triangle, bilinear for quads (exact for Q2 too, nodes on straight edges) */
+  if (B.type === 'p1') return [c[0][0] * (1 - x - y) + c[1][0] * x + c[2][0] * y, c[0][1] * (1 - x - y) + c[1][1] * x + c[2][1] * y];
+  const N = REF.q1.map(r => (1 + r[0] * x) * (1 + r[1] * y) / 4); return [N.reduce((s, n, i) => s + n * c[i][0], 0), N.reduce((s, n, i) => s + n * c[i][1], 0)]; }
+function detJ(x, y) { const c = corners();
+  if (B.type === 'p1') return (c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (c[1][1] - c[0][1]);
+  let xs = 0, xe = 0, ys = 0, ye = 0; REF.q1.forEach((r, i) => { const dNs = r[0] * (1 + r[1] * y) / 4, dNe = r[1] * (1 + r[0] * x) / 4; xs += dNs * c[i][0]; xe += dNe * c[i][0]; ys += dNs * c[i][1]; ye += dNe * c[i][1]; });
+  return xs * ye - xe * ys; }
+const G2 = 1 / Math.sqrt(3), G3 = Math.sqrt(.6);
+const GAUSS = { p1: [[1 / 3, 1 / 3, .5]], q1: [[-G2, -G2, 1], [G2, -G2, 1], [G2, G2, 1], [-G2, G2, 1]],
+  q2: [-G3, 0, G3].flatMap((x, i) => [-G3, 0, G3].map((y, j) => [x, y, [5 / 9, 8 / 9, 5 / 9][i] * [5 / 9, 8 / 9, 5 / 9][j]])) };
+const RX = (x, y) => B.type === 'p1' ? [34 + x * 212, 262 - y * 212] : [34 + (x + 1) * 106, 262 - (y + 1) * 106];
+const PX = (x, y) => [392 + 74 * x, 262 - 74 * y];
+function colN(v) { return v >= 0 ? mix('#ffffff', C2, Math.min(1, v)) : mix('#ffffff', C1, Math.min(1, -v / .2)); }
+function drawShp() { const T = B.type, nodes = REF[T], n = T === 'p1' ? 18 : 22; let s = '', p = '';
+  const cells = [];
+  if (T === 'p1') { for (let i = 0; i < n; i++) for (let j = 0; i + j < n; j++) { const h = 1 / n;
+      cells.push([[i * h, j * h], [(i + 1) * h, j * h], [i * h, (j + 1) * h]]); if (i + j < n - 1) cells.push([[(i + 1) * h, j * h], [(i + 1) * h, (j + 1) * h], [i * h, (j + 1) * h]]); } }
+  else { const h = 2 / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const x = -1 + i * h, y = -1 + j * h; cells.push([[x, y], [x + h, y], [x + h, y + h], [x, y + h]]); } }
+  cells.forEach(cl => { const cx = cl.reduce((s, q) => s + q[0], 0) / cl.length, cy = cl.reduce((s, q) => s + q[1], 0) / cl.length, col = colN(Nf(T, B.a, cx, cy));
+    s += `<path d="M${cl.map(q => RX(...q).map(v => v.toFixed(1)).join(' ')).join('L')}Z" fill="${col}" stroke="${col}" stroke-width=".6"/>`;
+    const neg = detJ(cx, cy) <= 0;
+    p += `<path d="M${cl.map(q => PX(...mapX(...q)).map(v => v.toFixed(1)).join(' ')).join('L')}Z" fill="${neg ? '#b42318' : col}" fill-opacity="${neg ? .55 : 1}" stroke="${neg ? '#b42318' : col}" stroke-width=".6"/>`; });
+  /* grid lines of constant ξ and η, in both panels */
+  const lines = T === 'p1' ? [.25, .5, .75].flatMap(v => [[[v, 0], [v, 1 - v]], [[0, v], [1 - v, v]]]) : [-.5, 0, .5].flatMap(v => [[[v, -1], [v, 1]], [[-1, v], [1, v]]]);
+  lines.forEach(([a, b]) => { const pts = lin(0, 1, 24).map(t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    s += `<path d="M${pts.map(q => RX(...q).map(v => v.toFixed(1)).join(' ')).join('L')}" fill="none" stroke="#5c6170" stroke-width=".9" opacity=".7"/>`;
+    p += `<path d="M${pts.map(q => PX(...mapX(...q)).map(v => v.toFixed(1)).join(' ')).join('L')}" fill="none" stroke="#5c6170" stroke-width=".9" opacity=".7"/>`; });
+  const outline = T === 'p1' ? [[0, 0], [1, 0], [0, 1]] : [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  s += `<path d="M${outline.map(q => RX(...q).join(' ')).join('L')}Z" fill="none" stroke="#1a1a1a" stroke-width="1.8"/>`;
+  p += `<path d="M${outline.map(q => PX(...mapX(...q)).join(' ')).join('L')}Z" fill="none" stroke="#1a1a1a" stroke-width="1.8"/>`;
+  /* Gauss points */
+  GAUSS[T].forEach(([x, y]) => { const [u, v] = RX(x, y), [U, V] = PX(...mapX(x, y)), ok = detJ(x, y) > 0;
+    s += `<circle cx="${u}" cy="${v}" r="4" fill="#fff" stroke="#1a1a1a" stroke-width="1.5"/>`;
+    p += `<circle cx="${U}" cy="${V}" r="5" fill="${ok ? '#1e7b45' : '#b42318'}" stroke="#fff" stroke-width="1.5"/>`; });
+  /* nodes with numbers */
+  nodes.forEach((r, a) => { const [u, v] = RX(...r), [U, V] = PX(...mapX(...r)), on = a === B.a;
+    [[u, v], [U, V]].forEach(([X, Y], k) => { s += ''; const t = `<circle cx="${X}" cy="${Y}" r="${on ? 7 : 4.5}" fill="${on ? C2 : '#1a1a1a'}" stroke="#fff" stroke-width="1.5"/><text x="${X + 7}" y="${Y - 7}" font-size="15" font-weight="700" fill="${on ? C2 : '#1a1a1a'}">${a + 1}</text>`; if (k) p += t; else s += t; }); });
+  s += `<text x="34" y="22" font-size="15" font-weight="700" fill="#1a1a1a">reference element (ξ, η)</text>`;
+  p += `<text x="392" y="22" font-size="15" font-weight="700" fill="#1a1a1a">physical element (x, y)</text>`;
+  const arrow = `<path d="M268 150H352" stroke="#5c6170" stroke-width="2"/><path d="M352 144L362 150L352 156Z" fill="#5c6170"/><text x="314" y="140" text-anchor="middle" font-size="15" font-style="italic" fill="#1a1a1a">x(ξ)</text>`;
+  document.getElementById('shp').innerHTML = s + p + arrow; }
+function shpReads() { const T = B.type, nodes = REF[T], r = nodes[B.a];
+  s1.textContent = Nf(T, B.a, r[0], r[1]).toFixed(3);
+  let px = .37, py = -.21; if (T === 'p1') { px = .23; py = .41; } s2.textContent = nodes.reduce((s, _, a) => s + Nf(T, a, px, py), 0).toFixed(6);
+  const dj = GAUSS[T].map(([x, y]) => detJ(x, y)), mn = Math.min(...dj), mx = Math.max(...dj);
+  s3.textContent = T === 'p1' ? mn.toFixed(3) : mn.toFixed(3) + ' … ' + mx.toFixed(3); s3.className = mn <= 0 ? 'bad' : '';
+  const c = corners(), area = Math.abs(c.reduce((s, q, i) => { const w = c[(i + 1) % c.length]; return s + q[0] * w[1] - w[0] * q[1]; }, 0)) / 2 * Math.sign(c.reduce((s, q, i) => { const w = c[(i + 1) % c.length]; return s + q[0] * w[1] - w[0] * q[1]; }, 0) || 1);
+  const integ = GAUSS[T].reduce((s, [x, y, w]) => s + w * detJ(x, y), 0); s4.textContent = integ.toFixed(3) + ' / ' + area.toFixed(3);
+  let dmin = Infinity; for (let i = 0; i <= 40; i++) for (let j = 0; j <= 40; j++) { const x = T === 'p1' ? i / 40 : -1 + i / 20, y = T === 'p1' ? j / 40 : -1 + j / 20; if (T === 'p1' && x + y > 1 + 1e-12) continue; dmin = Math.min(dmin, detJ(x, y)); }
+  const tol = 1e-9 * Math.abs(mx || 1);
+  s5.textContent = mn <= tol ? 'inverted at a Gauss point' : dmin < -tol ? 'folded between Gauss points!' : dmin <= tol ? 'degenerate corner (det J = 0)' : 'valid';
+  s5.className = dmin <= tol ? 'bad' : 'good';
+  dxv.textContent = (+dx.value).toFixed(2); dyv.textContent = (+dy.value).toFixed(2);
+  nb.textContent = T === 'q2' ? 'Q2: nine nodes, products of 1D quadratics. Corner functions dip below zero (blue) between nodes; the sum of all nine is still exactly 1. Mid-side nodes sit on straight edges, so the map stays bilinear.'
+    : T === 'p1' ? 'P1: N = 1 − ξ − η, ξ, η. The map is linear, so det J is the same everywhere: twice the area. Drag node 3 below the bottom edge and the triangle turns inside out.'
+    : 'Q1: N = ¼(1 ± ξ)(1 ± η). Drag node 3 inward past the diagonal: the element becomes non-convex and det J turns negative (red), first near node 3, possibly between the Gauss points.'; }
+function upShp() { drawShp(); shpReads(); }
+const TB = { p1: tp1, q1: tq1, q2: tq2 }; Object.entries(TB).forEach(([k, b]) => b.onclick = () => { B.type = k; B.a = 0; Object.values(TB).forEach(x => x.classList.toggle('on', x === b)); upShp(); });
+nn.onclick = () => { B.a = (B.a + 1) % REF[B.type].length; upShp(); };
+[dx, dy].forEach(e => e.addEventListener('input', upShp));
+refresh(); upShp();
+}
+</script></body></html>
