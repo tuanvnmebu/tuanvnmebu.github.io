@@ -49,6 +49,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - One combined simulation per chapter, in the `## Explore: …` section (move it earlier if it fits better next to one section), plus a summary table that compares the cases side by side.
 - Remove the "Draft" callout and the stub comments when a chapter is written.
 - One concept tree per chapter (`sims/map-<topic>.html`, embedded with the `sim` shortcode at the start of `## Summary`): show how the chapter's ideas connect and what is the same or different between the cases (tags `same` / `differs` or a short custom tag). A second tree may go inside the chapter when a comparison is the point of a section. Keep trees to at most 4 columns and lines short, so text stays at least 14 px.
+- Before `## Summary`, a `## How to check it` section (4–6 bullets): limits the result must recover, balance or convergence checks, expected magnitudes with numbers, typical mistakes and their symptoms.
 - End every chapter with a "Remember" callout (3 ideas), a "Key terms" table, a short "Further reading" paragraph citing `references.bib`, and a "Check yourself" question with a collapsed answer callout.
 - Box key equations with `\boxed{...}`, and give the symbolic and index forms side by side where both help, as in `main.pdf`.
 

@@ -70,7 +70,7 @@ Illustrative material values used across the notes (mark them as illustrative in
 
 **Length target:** a chapter page is 1 500–3 000 words plus tables. Keep the book's style: short sentences, plain words first, then the equation, then the simulation. Do not copy every table of the source; choose what teaches the idea, and add the plain-words explanation the LaTeX often leaves out.
 
-**Every chapter has, in this order:** an opening line with the key question in **bold** → sections → one combined simulation → summary table (compare cases side by side) → `Remember` callout (3 ideas) → `Key terms` table → `Further reading` → `Check yourself` with a collapsed answer. Worked examples from the source go in the section where they belong (see the box mapping in `CLAUDE.md`).
+**Every chapter has, in this order:** an opening line with the key question in **bold** → sections → one combined simulation → `How to check it` (limits, balance checks, magnitudes, typical mistakes) → concept tree and summary table (compare cases side by side) → `Remember` callout (3 ideas) → `Key terms` table → `Further reading` → `Check yourself` with a collapsed answer. Worked examples from the source go in the section where they belong (see the box mapping in `CLAUDE.md`).
 
 ---
 
