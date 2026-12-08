@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A crack in a clot: Griffith fracture and fatigue</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 10.5em minmax(0, 1fr) 6.2em; }
+  .mode { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .mode button.on { background: var(--ink); border-color: var(--ink); }
+  .pic svg { width: 100%; height: auto; display: block; }
+  .note b { color: var(--ink); }
+  .warn { color: #b02020; font-weight: 600; }
+</style></head>
+<body>
+<!-- 1. Mode -->
+<div class="row mode"><button id="mA" class="on">Griffith: will the crack run?</button><button id="mB">Fatigue: how many cycles?</button></div>
+
+<!-- ============ Mode A: Griffith ============ -->
+<div id="pA">
+  <div class="row"><button id="kF" class="on">Fresh clot</button><button id="kR">Retracted clot</button><button id="kG">Glass</button><button id="kB">Cortical bone</button></div>
+  <div class="ctl"><label for="sg">Applied stress σ</label><input type="range" id="sg" min="0" max="15" step="0.01" value="2"><b id="vsg"></b></div>
+  <div class="ctl"><label for="la">Crack half-length a</label><input type="range" id="la" min="-1" max="1" step="0.001" value="0.301"><b id="vla"></b></div>
+  <div class="row"><button id="go">▶ Pull until it breaks</button><button id="rs">Reset</button></div>
+  <div class="reads"><div>K = σ√(πa)<b id="rK"></b></div><div>G = K²/E<b id="rG"></b></div><div>G<sub>c</sub><b id="rGc"></b></div><div>σ<sub>f</sub> at this a<b id="rsf"></b></div><div>a<sub>c</sub> at this σ<b id="rac"></b></div></div>
+  <div class="two">
+    <div class="pic"><svg id="dA" viewBox="0 0 400 300" role="img" aria-label="A sheet held in two grips and pulled; a central crack opens, its tips glow with concentrated stress, and fibrin fibres bridge the crack"></svg></div>
+    <div><div class="leg" id="lgA"></div><div class="fig" style="min-height:280px"><svg id="cA" role="img" aria-label="Failure stress against crack half-length on log scales"></svg></div></div>
+  </div>
+  <p class="note" id="nA"></p>
+</div>
+
+<!-- ============ Mode B: fatigue ============ -->
+<div id="pB" hidden>
+  <div class="row"><button id="p1" class="on">Worked example</button><button id="p2">Found earlier: a₀ = 0.5 mm</button><button id="p3">Higher stress: Δσ = 150 MPa</button></div>
+  <div class="ctl"><label for="ds">Stress range Δσ</label><input type="range" id="ds" min="40" max="200" step="5" value="100"><b id="vds"></b></div>
+  <div class="ctl"><label for="a0">Initial crack a₀</label><input type="range" id="a0" min="-1" max="0.699" step="0.001" value="0.301"><b id="va0"></b></div>
+  <div class="row"><button id="run">▶ Run the cycles</button></div>
+  <div class="reads"><div>ΔK at the start<b id="rdK"></b></div><div>critical length a<sub>c</sub><b id="rac2"></b></div><div>cycles to failure N<sub>f</sub><b id="rN"></b></div><div>as heartbeats (70 per min)<b id="rY"></b></div><div>life spent while a &lt; 2a₀<b id="rS"></b></div></div>
+  <div class="two">
+    <div class="pic"><svg id="dB" viewBox="0 0 400 320" role="img" aria-label="A steel plate with an edge crack under cyclic tension; the crack grows with the number of cycles"></svg></div>
+    <div><div class="leg" id="lgB"></div><div class="fig" style="min-height:280px"><svg id="cB" role="img" aria-label="Crack length against number of cycles, log scale"></svg></div></div>
+  </div>
+  <p class="note" id="nB"></p>
+</div>
+<p class="note">Illustrative values. Clots: E = 10 kPa and G<sub>c</sub> = 5 J/m² (fresh), 40 kPa and 10 J/m² (retracted); glass 70 GPa and 8 J/m²; cortical bone 18 GPa and 500 J/m². Plane stress, E′ = E. Fatigue: steel plate of the worked example, edge crack (Y = 1.12), Paris C = 10⁻¹¹ m/cycle (MPa√m)⁻³, m = 3, K<sub>Ic</sub> = 50 MPa√m, σ<sub>max</sub> = 2Δσ.</p>
+
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+bioDefs();
+document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <radialGradient id="tipglow"><stop offset="0" stop-color="#fff3b0"/><stop offset=".35" stop-color="#ffb020" stop-opacity=".85"/><stop offset="1" stop-color="#ff5a1f" stop-opacity="0"/></radialGradient>
+  <linearGradient id="glassS" gradientUnits="userSpaceOnUse" x1="50" y1="52" x2="350" y2="248"><stop offset="0" stop-color="#eef7fb"/><stop offset=".5" stop-color="#cfe6f0"/><stop offset="1" stop-color="#a9cfe0"/></linearGradient>
+  <linearGradient id="boneS" gradientUnits="userSpaceOnUse" x1="0" y1="52" x2="0" y2="248"><stop offset="0" stop-color="#fbf6ea"/><stop offset=".55" stop-color="#e6dcc3"/><stop offset="1" stop-color="#bfb08c"/></linearGradient>
+  <linearGradient id="clotS" gradientUnits="userSpaceOnUse" x1="0" y1="52" x2="0" y2="248"><stop offset="0" stop-color="#a51d27"/><stop offset=".55" stop-color="#6d0d15"/><stop offset="1" stop-color="#4a070d"/></linearGradient>
+  <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef1f4"/><stop offset=".5" stop-color="#c4cbd3"/><stop offset="1" stop-color="#9aa3ad"/></linearGradient>
+</defs></svg>`);
+const el = id => document.getElementById(id);
+
+/* ===================== Mode A: Griffith =====================
+   Central crack 2a in a large sheet under remote tension sigma (plane stress, E' = E):
+   K = sigma sqrt(pi a), G = K^2/E = pi sigma^2 a / E, the crack runs when G >= Gc:
+   sigma_f = sqrt(E Gc / (pi a)), a_c = E Gc / (pi sigma^2). Opening of the faces: 2 (2 sigma/E) sqrt(a^2 - x^2). */
+const MAT = {
+  F: { n: 'fresh clot', E: 10e3, Gc: 5, u: 1e3, us: 'kPa', smax: 15e3, clot: true, ku: 1, kus: 'Pa√m' },
+  R: { n: 'retracted clot', E: 40e3, Gc: 10, u: 1e3, us: 'kPa', smax: 40e3, clot: true, ku: 1, kus: 'Pa√m' },
+  G: { n: 'glass', E: 70e9, Gc: 8, u: 1e6, us: 'MPa', smax: 60e6, clot: false, fill: 'glassS', ku: 1e6, kus: 'MPa√m' },
+  B: { n: 'cortical bone', E: 18e9, Gc: 500, u: 1e6, us: 'MPa', smax: 200e6, clot: false, fill: 'boneS', ku: 1e6, kus: 'MPa√m' } };
+const A = { k: 'F', run: null, broken: false, aRun: null, sep: 0 };
+const S = 7.5, CX = 200, CY = 150, X0 = 50, X1 = 350, Y0 = 52, Y1 = 248;      // 7.5 px per mm; sheet 40 mm wide
+const sig = () => +el('sg').value * MAT[A.k].u, aIn = () => 10 ** +el('la').value * 1e-3;
+const sfOf = (a, m = MAT[A.k]) => Math.sqrt(m.E * m.Gc / (Math.PI * a));
+const netA = bioNetwork(X0, Y0, X1 - X0, Y1 - Y0, 17, 41), R0 = bioRng(9), cellsA = [];
+while (cellsA.length < 22) cellsA.push([X0 + 8 + (X1 - X0 - 16) * R0(), Y0 + 8 + (Y1 - Y0 - 16) * R0()]);
+legend('lgA', [{ c: C1, t: 'failure stress σf = √(E Gc / πa)' }, { c: '#b02020', fill: true, t: 'breaks' }, { c: INK, dot: true, t: 'now' }]);
+
+function drawA() {
+  const m = MAT[A.k], s = sig(), aTrue = A.aRun ?? aIn(), aP = Math.min(150, aTrue * 1e3 * S), Kc = Math.sqrt(m.E * m.Gc), K = s * Math.sqrt(Math.PI * aTrue);
+  // half-opening of the faces at the centre: true size for clots, exaggerated (and labelled) for stiff solids
+  let w0 = m.clot ? 2 * s * aTrue / m.E * 1e3 * S : 7 * Math.min(1.3, s / sfOf(aTrue)) * Math.sqrt(Math.min(1, aTrue / 2e-3));
+  w0 = Math.min(28, w0) + (A.broken ? 0 : 0);
+  const open = x => { const xi = (x - CX) / Math.max(aP, .5); return Math.abs(xi) < 1 ? w0 * Math.sqrt(1 - xi * xi) : 0; };
+  const sep = A.sep;                                                // separation of the two halves after fracture
+  const map = (x, y) => { const o = open(x), dec = Math.exp(-Math.abs(y - CY) / (0.8 * aP + 6)); return [x, y + (y < CY ? -1 : 1) * o * dec + (y < CY ? -sep : 0)]; };
+  let g = '';
+  // grips and the pulling stress
+  const gT = Y0 - sep, ar = Math.min(10 + 30 * Math.min(1.2, s / m.smax * 1.6), gT - 30);
+  g += `<rect x="${X0 - 10}" y="${gT - 26}" width="${X1 - X0 + 20}" height="22" rx="3" fill="url(#steel)" stroke="#3b4149" stroke-width="1.2"/><rect x="${X0 - 10}" y="${Y1 + 4}" width="${X1 - X0 + 20}" height="22" rx="3" fill="url(#steel)" stroke="#3b4149" stroke-width="1.2"/>`;
+  [120, 200, 280].forEach(x => { g += bioArrow(x, gT - 26, x, gT - 26 - ar, 'F', 2.8) + bioArrow(x, Y1 + 26, x, Y1 + 26 + ar, 'F', 2.8); });
+  g += bioText(110, Y1 + 30 + ar * .6, 'σ', 'tl', `text-anchor="end" fill="${BIO.force}"`);
+  // the sheet: two halves (upper, lower) so that it can come apart
+  const half = up => { const pts = []; const yE = up ? Y0 : Y1;
+    for (let x = X0; x <= X1; x += 5) pts.push(map(x, yE));
+    for (let x = X1; x >= X0; x -= 3) { const o = open(x), yy = CY + (up ? -1 : 1) * (A.broken || Math.abs(x - CX) < aP ? Math.max(o, .2) : 0); pts.push([x, yy + (up ? -sep : 0)]); }
+    if (!up) pts.reverse(); return pts; };
+  const crossing = (p, q) => { const a = netA.nodes[p], b = netA.nodes[q]; if ((a[1] - CY) * (b[1] - CY) > 0) return false;
+    const t = (CY - a[1]) / (b[1] - a[1] || 1e-9), xc = a[0] + t * (b[0] - a[0]); return A.broken || Math.abs(xc - CX) < aP; };
+  const net = { nodes: netA.nodes, edges: netA.edges.filter(([p, q]) => !crossing(p, q)) };
+  const H2 = [half(true), half(false)];
+  g += `<g filter="url(#sh)">${H2.map(p => `<path d="${pathOf(p, true)}" fill="#6b6b6b"/>`).join('')}</g>`;   // one shadow for both halves: no seam
+  H2.forEach((pts, j) => { const up = j === 0;
+    if (m.clot) g += bioClot(pts, net, map, cellsA.filter(c => up ? c[1] < CY - 5 : c[1] > CY + 5), { fill: 'clotS', fw: 1.1, r: 4.4, id: 'A' + j, shadow: false }).replace(/stroke="#3d050a" stroke-width="1"/, `stroke="${A.broken ? '#3d050a' : 'none'}" stroke-width="1"`);
+    else g += `<path d="${pathOf(pts, true)}" fill="url(#${m.fill})" stroke="${A.broken ? '#5c6470' : 'none'}" stroke-width="1.2"/>`; });
+  if (!A.broken) { const out = [map(X0, Y0), map(X1, Y0), map(X1, Y1), map(X0, Y1)]; g += `<path d="${pathOf(out, true)}" fill="none" stroke="${m.clot ? '#3d050a' : '#5c6470'}" stroke-width="1.2"/>`;
+    if (aP > 0) { let d = ''; for (let x = CX - aP; x <= CX + aP + .01; x += 2) d += (d ? 'L' : 'M') + f1(x) + ' ' + f1(CY - open(x)); for (let x = CX + aP; x >= CX - aP - .01; x -= 2) d += 'L' + f1(x) + ' ' + f1(CY + open(x));
+      g += `<path d="${d}Z" fill="#fbf5ef" stroke="${m.clot ? '#2a0306' : '#3b4149'}" stroke-width="1.4"/>`; } }
+  // fibrin fibres still bridging the crack just behind each tip (clots only)
+  if (m.clot && !A.broken && aP > 3) [-1, 1].forEach(sd => { [0.72, 0.84, 0.93].forEach((xi, j) => { const x = CX + sd * xi * aP, o = open(x); if (o > 0.6) g += bioFibre(x - sd * 2, CY - o - 1, x + sd * 2, CY + o + 1, 1.3, 0); }); });
+  // stress concentrated at the tips
+  if (!A.broken && aP > 0) [-1, 1].forEach(sd => { const f = Math.min(1.2, K / Kc); g += `<circle cx="${CX + sd * aP}" cy="${CY}" r="${f1(10 + 26 * f)}" fill="url(#tipglow)" opacity="${f1(.25 + .7 * Math.min(1, f))}"/>`; });
+  // labels and scale
+  if (!A.broken) g += `<path d="M${f1(CX - aP)} ${CY + 30}H${f1(CX + aP)}M${f1(CX - aP)} ${CY + 24}v12M${f1(CX + aP)} ${CY + 24}v12" stroke="${m.clot ? '#fff' : INK}" stroke-width="1.6" fill="none"/>` + bioText(CX, CY + 50, `2a = ${(2 * aTrue * 1e3).toFixed(aTrue < 1e-3 ? 2 : 1)} mm`, 'tl', 'text-anchor="middle"');
+  g += `<path d="M${X0} 292h${S * 10}" stroke="${INK}" stroke-width="3"/>` + bioText(X0 + S * 10 + 8, 297, '10 mm', 'tl');
+  if (!m.clot && !A.broken) g += bioText(X1 + 8, 14, 'opening exaggerated', 'tk', 'text-anchor="end"');
+  if (A.broken) g += bioText(CX, CY + 6 - sep / 2, m.clot ? 'Broken: in a vessel, the loose piece is an embolus' : 'Broken in two', 'tl', `text-anchor="middle" fill="${m.clot ? BIO.clot : INK}"`);
+  el('dA').innerHTML = g;
+}
+const drawCA = plot('cA', () => { const m = MAT[A.k], as = lsp(0.1, 10, 80), sf = as.map(a => [a, sfOf(a * 1e-3) / m.u]);
+  const lo = 10 ** Math.floor(Math.log10(sf[sf.length - 1][1] / 2)), hi = 10 ** Math.ceil(Math.log10(sf[0][1] * 1.5));
+  const fail = sf.concat([[10, hi], [0.1, hi]]), s = sig() / m.u, a = (A.aRun ?? aIn()) * 1e3, lc = m.Gc / m.E * 1e3;
+  return { x: { min: 0.1, max: 10, log: true }, y: { min: lo, max: hi, log: true }, xl: 'crack half-length a (mm)', yl: `stress (${m.us})`,
+    series: [{ d: fail, c: '#b02020', w: 0.01, fill: '#b02020', fo: .07, close: true }, { d: sf, c: C1, w: 3 }],
+    pts: s > 0 ? [{ d: [[Math.min(10, a), Math.max(lo * 1.01, s)]], c: A.broken ? '#b02020' : INK, r: 5.5 }] : [],
+    vl: lc >= 0.1 && lc <= 10 ? [{ x: lc, t: 'Gc/E', c: '#5b3fa0' }] : [],
+    notes: [{ x: 3, y: hi / 2.2, t: 'breaks', cl: 'tl' }, { x: 0.13, y: lo * 1.6, t: 'safe', cl: 'tl' }, { x: 0.13, y: sf[0][1] * 1.25, t: 'slope −1/2', cl: 'tk' }] }; });
+const fmtS = (v, m) => (v / m.u >= 100 ? (v / m.u).toFixed(0) : (v / m.u).toFixed(v / m.u >= 10 ? 1 : 2)) + ' ' + m.us;
+function readA() {
+  const m = MAT[A.k], s = sig(), a = A.aRun ?? aIn(), K = s * Math.sqrt(Math.PI * a), G = K * K / m.E, ac = s > 0 ? m.E * m.Gc / (Math.PI * s * s) : Infinity, lc = m.Gc / m.E;
+  el('vsg').textContent = fmtS(s, m); el('vla').textContent = (aIn() * 1e3).toFixed(aIn() < 1e-3 ? 2 : 1) + ' mm';
+  el('rK').textContent = fT(K / m.ku) + ' ' + m.kus; el('rG').textContent = fT(G) + ' J/m²'; el('rGc').textContent = m.Gc + ' J/m²';
+  el('rsf').textContent = fmtS(sfOf(a), m); el('rac').textContent = isFinite(ac) ? (ac * 1e3 >= 1000 ? '> 1 m' : fT(ac * 1e3) + ' mm') : '∞';
+  let t;
+  if (A.broken) t = `<span class="warn">G reached G<sub>c</sub>: the crack ran.</span> At fixed stress, G = πσ²a/E grows as the crack grows, so once it starts it does not stop. Press Reset.`;
+  else t = `G/G<sub>c</sub> = <b>${(G / m.Gc).toFixed(2)}</b>. ` + (G / m.Gc > .8 ? 'Close to failure: a little more stress, or a slightly longer crack, and it runs. ' : '') + 'A crack four times longer halves the failure stress (slope −1/2).';
+  if (m.clot && a < lc) t += ` <b>a &lt; G<sub>c</sub>/E = ${(lc * 1e3).toFixed(2)} mm</b>: Griffith would need a strain above 50 %, so a real clot fails by its own strength first; such small flaws hardly weaken it.`;
+  el('nA').innerHTML = t;
+}
+function upA() { const m = MAT[A.k], s = sig(), a = aIn();
+  if (!A.broken && !A.run && s > 0 && s >= sfOf(a)) startRun();
+  drawA(); drawCA(); readA(); }
+function startRun() { if (A.run) cancelAnimationFrame(A.run); A.aRun = aIn();
+  const loop = () => { if (!A.broken) { A.aRun *= 1.07; if (A.aRun * 1e3 * S >= 150) { A.broken = true; A.aRun = 150 / S / 1e3; } }
+    else A.sep = Math.min(18, A.sep + 0.8);
+    drawA(); drawCA(); readA();
+    A.run = A.broken && A.sep >= 18 ? null : requestAnimationFrame(loop); };
+  A.run = requestAnimationFrame(loop); }
+function resetA() { if (A.run) cancelAnimationFrame(A.run); A.run = null; A.broken = false; A.aRun = null; A.sep = 0; }
+el('sg').addEventListener('input', upA); el('la').addEventListener('input', () => { if (!A.broken) upA(); else el('la').value = Math.log10(A.aRun * 1e3); });
+el('rs').onclick = () => { resetA(); upA(); };
+el('go').onclick = () => { if (A.broken || A.run) return; const tick = () => { if (A.broken || A.run) return; const mx = +el('sg').max; el('sg').value = Math.min(mx, +el('sg').value + mx / 300); upA();
+  if (!A.run && +el('sg').value < mx) requestAnimationFrame(tick); }; requestAnimationFrame(tick); };
+['F', 'R', 'G', 'B'].forEach(k => el('k' + k).onclick = () => { resetA(); A.k = k; ['F', 'R', 'G', 'B'].forEach(q => el('k' + q).classList.toggle('on', q === k));
+  const m = MAT[k], mx = m.smax / m.u; el('sg').max = mx; el('sg').step = mx / 1500; el('sg').value = +(0.4 * sfOf(aIn(), m) / m.u).toPrecision(2); upA(); });
+
+/* ===================== Mode B: fatigue (Paris law) =====================
+   Edge crack, K = Y sigma sqrt(pi a), Y = 1.12. da/dN = C dK^m with C = 1e-11, m = 3 (dK in MPa sqrt(m), a in m).
+   Closed form for m != 2:  a^(1-m/2) = a0^(1-m/2) - (m/2 - 1) C (Y dS sqrt(pi))^m N.
+   Failure when K_max = Y sigma_max sqrt(pi a) = K_Ic, with sigma_max = 2 dS:  a_c = (K_Ic / (Y sigma_max))^2 / pi. */
+const Y = 1.12, CP = 1e-11, MP = 3, KIC = 50, KTH = 3, BEATS = 70 * 60 * 24 * 365;
+const B = { N: 0, raf: null };
+const ds = () => +el('ds').value, a0 = () => 10 ** +el('a0').value * 1e-3;
+const ac = () => (KIC / (Y * 2 * ds())) ** 2 / Math.PI;
+const Bk = () => (Y * ds() * Math.sqrt(Math.PI)) ** MP;
+const Nab = (a1, a2) => (a1 ** (1 - MP / 2) - a2 ** (1 - MP / 2)) / ((MP / 2 - 1) * CP * Bk());
+const aOfN = N => { const v = a0() ** (1 - MP / 2) - (MP / 2 - 1) * CP * Bk() * N; return v > 0 ? v ** (1 / (1 - MP / 2)) : Infinity; };
+const dK0 = () => Y * ds() * Math.sqrt(Math.PI * a0());
+legend('lgB', [{ c: C1, t: 'crack length a(N)' }, { c: '#b02020', dash: '3 4', t: 'critical length ac' }]);
+const sci = v => { if (!isFinite(v)) return '∞'; const e = Math.floor(Math.log10(v)), mnt = v / 10 ** e; return mnt.toFixed(1) + ' × 10' + sup(e); };
+function drawB(phase = 0) {
+  const Nf = Nab(a0(), ac()), grow = dK0() >= KTH, N = Math.min(B.N, Nf), a = grow ? Math.min(aOfN(N), ac()) : a0(), broken = grow && B.N >= Nf && B.N > 0;
+  const s = 6, px = 60, py = 62, W = 280, H = 160, cy = py + H / 2, aP = broken ? W : Math.min(W, a * 1e3 * s), amp = 3 * Math.sin(phase);   // 6 px per mm, plate 46 mm wide
+  let g = `<rect x="${px - 8}" y="${py - 28 - amp}" width="${W + 16}" height="22" rx="3" fill="url(#steel)" stroke="#3b4149" stroke-width="1.2"/><rect x="${px - 8}" y="${py + H + 6 + amp}" width="${W + 16}" height="22" rx="3" fill="url(#steel)" stroke="#3b4149" stroke-width="1.2"/>`;
+  const L = 16 + 10 * (1 + Math.sin(phase)) / 2 * ds() / 100;
+  [110, 200, 290].forEach(x => { g += bioArrow(x, py - 28 - amp, x, py - 28 - amp - L, 'F', 2.8) + bioArrow(x, py + H + 28 + amp, x, py + H + 28 + amp + L, 'F', 2.8); });
+  const o = broken ? 10 : 1.5 + 3 * a / ac();                                 // half-opening at the mouth, drawn
+  g += `<g filter="url(#sh)"><path d="M${px} ${py - amp * .3}H${px + W}V${py + H + amp * .3}H${px}V${cy + o}L${f1(px + aP)} ${cy}L${px} ${cy - o}Z" fill="url(#plate)" stroke="#4b5563" stroke-width="1.3"/></g>`;
+  if (!broken) { const f = Math.min(1.2, Y * 2 * ds() * Math.sqrt(Math.PI * a) / KIC); g += `<circle cx="${f1(px + aP)}" cy="${cy}" r="${f1(8 + 20 * f)}" fill="url(#tipglow)" opacity="${f1(.3 + .6 * Math.min(1, f))}"/>`; }
+  g += `<path d="M${px} ${cy + 26}H${f1(px + aP)}M${px} ${cy + 20}v12M${f1(px + aP)} ${cy + 20}v12" stroke="${INK}" stroke-width="1.5" fill="none"/>` + bioText(px + Math.max(aP, 70) / 2 + 4, cy + 46, `a = ${(a * 1e3).toFixed(2)} mm`, 'tl', 'text-anchor="middle"');
+  g += bioText(px + W, py + H - 10, 'steel plate or stent strut', 'tk', 'text-anchor="end"');
+  const days = N / (70 * 60 * 24);
+  g += bioText(px, 312, `N = ${B.N > 0 ? sci(N) : '0'} cycles` + (B.N > 0 ? `  ≈ ${days < 1 ? (days * 24).toFixed(1) + ' hours' : days < 365 ? days.toFixed(1) + ' days' : (days / 365).toFixed(1) + ' years'} of heartbeats` : ''), 'tl');
+  if (broken) g += bioText(px + W / 2, py + 26, 'Kmax reached KIc: the plate breaks', 'tl', 'text-anchor="middle" fill="#b02020"');
+  el('dB').innerHTML = g;
+}
+const drawCB = plot('cB', () => { const Nf = Nab(a0(), ac()), grow = dK0() >= KTH, top = ac() * 1e3 * 1.15;
+  if (!grow) return { x: { min: 1e3, max: 1e9, log: true }, y: { min: 0, max: top }, xl: 'number of cycles N', yl: 'a (mm)', series: [{ d: [[1e3, a0() * 1e3], [1e9, a0() * 1e3]], c: C1, w: 3 }], hl: [{ y: ac() * 1e3, c: '#b02020', t: 'ac' }] };
+  const xmax = 10 ** Math.ceil(Math.log10(Nf * 1.5)), Ns = lsp(1e3, Nf, 160).concat([Nf]);
+  return { x: { min: 1e3, max: xmax, log: true }, y: { min: 0, max: top }, xl: 'number of cycles N', yl: 'crack length a (mm)',
+    series: [{ d: Ns.map(N => [N, Math.min(aOfN(N), ac()) * 1e3]), c: C1, w: 3 }], hl: [{ y: ac() * 1e3, c: '#b02020', t: `a_c = ${(ac() * 1e3).toFixed(1)} mm`.replace('a_c', 'ac') }],
+    vl: [{ x: Nf, t: 'Nf', c: '#b02020', left: true, dy: 70 }], pts: B.N > 1e3 ? [{ d: [[Math.min(B.N, Nf), Math.min(aOfN(Math.min(B.N, Nf)), ac()) * 1e3]], c: INK, r: 5.5 }] : [] }; });
+function readB() {
+  const Nf = Nab(a0(), ac()), grow = dK0() >= KTH;
+  el('vds').textContent = ds() + ' MPa'; el('va0').textContent = (a0() * 1e3).toFixed(2) + ' mm';
+  el('rdK').textContent = dK0().toFixed(2) + ' MPa√m'; el('rac2').textContent = (ac() * 1e3).toFixed(1) + ' mm';
+  el('rN').textContent = grow ? sci(Nf) : '∞'; const d = Nf / (70 * 60 * 24);
+  el('rY').textContent = grow ? (d < 365 ? d.toFixed(1) + ' days' : (d / 365).toFixed(1) + ' years') : '∞';
+  el('rS').textContent = grow && 2 * a0() < ac() ? (100 * Nab(a0(), 2 * a0()) / Nf).toFixed(0) + ' %' : '–';
+  el('nB').innerHTML = !grow ? `ΔK = ${dK0().toFixed(2)} MPa√m is below the threshold ΔK<sub>th</sub> ≈ ${KTH} MPa√m (illustrative): the crack does not grow. Designs that see a load at every heartbeat aim for this.`
+    : a0() >= ac() ? '<span class="warn">The initial crack is already longer than a<sub>c</sub>: it fails at the first cycle.</span>'
+    : `Most of the life is spent while the crack is short: the curve is flat for a long time, then shoots up. A crack in a part loaded at every heartbeat (about 3.7 × 10⁷ cycles a year) must stay below the threshold, or the part lasts days, not years.`;
+}
+function upB() { if (B.raf) cancelAnimationFrame(B.raf); B.raf = null; B.N = 0; drawB(); drawCB(); readB(); }
+['ds', 'a0'].forEach(i => el(i).addEventListener('input', () => { ['p1', 'p2', 'p3'].forEach(q => el(q).classList.remove('on')); upB(); }));
+const PRE = { p1: [100, 2], p2: [100, 0.5], p3: [150, 2] };
+Object.keys(PRE).forEach(k => el(k).onclick = () => { el('ds').value = PRE[k][0]; el('a0').value = Math.log10(PRE[k][1]); Object.keys(PRE).forEach(q => el(q).classList.toggle('on', q === k)); upB(); });
+el('run').onclick = () => { if (B.raf) return; const Nf = Nab(a0(), ac()), grow = dK0() >= KTH, end = grow ? Nf : 1e9; let k = 0;
+  const loop = () => { k++; B.N = 1e3 * (end / 1e3) ** Math.min(1, k / 240); drawB(k * 0.9); drawCB(); readB();
+    B.raf = k >= 240 ? null : requestAnimationFrame(loop); if (!B.raf) drawB(0); };
+  B.raf = requestAnimationFrame(loop); };
+
+/* ===================== modes ===================== */
+function mode(m) { el('pA').hidden = m !== 'A'; el('pB').hidden = m !== 'B'; el('mA').classList.toggle('on', m === 'A'); el('mB').classList.toggle('on', m === 'B');
+  if (m === 'A') upA(); else { drawB(); drawCB(); readB(); } }
+el('mA').onclick = () => mode('A'); el('mB').onclick = () => mode('B');
+mode('A');
+}
+</script></body></html>
