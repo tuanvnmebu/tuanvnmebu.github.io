@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stress element and Mohr's circle: artery wall and clot</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 7.4em minmax(0, 1fr) 6.2em; }
+  .reads b { font-size: 17px; }
+  #f { overflow: hidden; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="pU">Uniaxial</button><button id="pS">Pure shear</button><button id="pE">Equibiaxial</button><button id="pH">Hydrostatic (2D)</button><button id="pA" class="on">Artery wall</button><button id="pC">Clot under wall shear</button></div>
+<div class="ctl"><label for="sx">σ<sub>xx</sub></label><input type="range" id="sx" min="-100" max="100" step="1"><b id="vx"></b></div>
+<div class="ctl"><label for="sy">σ<sub>yy</sub></label><input type="range" id="sy" min="-100" max="100" step="1"><b id="vy"></b></div>
+<div class="ctl"><label for="txy">τ<sub>xy</sub></label><input type="range" id="txy" min="-100" max="100" step="1"><b id="vt"></b></div>
+<div class="ctl"><label for="th">Cut angle θ</label><input type="range" id="th" min="0" max="180" step="1" value="0"><b id="vth"></b></div>
+<!-- 2. Live readouts -->
+<div class="reads"><div>σ₁<b id="r1"></b></div><div>σ₂<b id="r2"></b></div><div>principal angle θ<sub>p</sub><b id="rp"></b></div><div>τ<sub>max</sub> (in-plane)<b id="rt"></b></div><div>von Mises σ<sub>e</sub><b id="re"></b></div><div>σ<sub>h</sub> = ⅓ tr σ<b id="rh"></b></div></div>
+<!-- 3. Drawing and chart -->
+<div class="two">
+  <div class="fig" style="min-height:340px"><svg id="f" viewBox="-200 -190 400 380" role="img" aria-label="A small square element cut from the material at angle theta, with the normal and shear stresses on its faces"></svg></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:315px"><svg id="g" role="img" aria-label="Mohr's circle with the points of the two rotated faces"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 4. State and maths (plane stress, tension positive).
+   Faces of the element turned by θ:  σx'x' = c + a cos2θ + τ sin2θ,  σy'y' = c − a cos2θ − τ sin2θ,
+   τx'y' = −a sin2θ + τ cos2θ, with c = (σxx + σyy)/2, a = (σxx − σyy)/2.
+   Mohr's circle: centre c, radius R = √(a² + τ²); σ1,2 = c ± R; θp = ½ atan2(2τ, σxx − σyy).
+   Plane stress (σ3 = 0): σe = √(σ1² − σ1σ2 + σ2²), σh = (σ1 + σ2)/3.
+   The circle is drawn with τ positive DOWNWARD, so the face point turns the same way as the element (2θ). */
+bioDefs();
+const el = id => document.getElementById(id);
+const PRE = {
+  pU: { v: [80, 0, 0], u: 'MPa', mat: 'steel' }, pS: { v: [0, 0, 50], u: 'MPa', mat: 'steel' },
+  pE: { v: [60, 60, 0], u: 'MPa', mat: 'steel' }, pH: { v: [-60, -60, 0], u: 'MPa', mat: 'steel' },
+  pA: { v: [89, 44, 0], u: 'kPa', mat: 'artery' }, pC: { v: [0, 0, 30], u: 'Pa', mat: 'clot' }
+};
+let UNIT = 'kPa', MAT = 'artery', PK = 'pA';
+const st = () => ({ sx: +el('sx').value, sy: +el('sy').value, t: +el('txy').value, th: +el('th').value * Math.PI / 180 });
+function mohr(s) { const c = (s.sx + s.sy) / 2, a = (s.sx - s.sy) / 2, R = Math.hypot(a, s.t), c2 = Math.cos(2 * s.th), s2 = Math.sin(2 * s.th);
+  return { c, a, R, s1: c + R, s2: c - R, tp: .5 * Math.atan2(2 * s.t, s.sx - s.sy), xx: c + a * c2 + s.t * s2, yy: c - a * c2 - s.t * s2, xy: -a * s2 + s.t * c2 }; }
+const fs = v => { const r = Math.round((Math.abs(v) < .05 ? 0 : v) * 10) / 10; return (Math.abs(r) >= 100 || r % 1 === 0 ? r.toFixed(0) : r.toFixed(1)) + ' ' + UNIT; };
+
+/* 5a. Drawing of the element: the material texture stays fixed; the cut (the square) turns by θ */
+const net = bioNetwork(-120, -120, 240, 240, 26, 31), R0 = bioRng(17), CELLS = [];
+while (CELLS.length < 14) CELLS.push([-95 + 190 * R0(), -95 + 190 * R0()]);
+function texture(A) {
+  let s = '';
+  if (MAT === 'artery') {                       // smooth muscle and collagen, wavy fibres along the hoop direction (x)
+    s += `<rect x="-130" y="-130" width="260" height="260" fill="url(#vwallT)"/>`;
+    for (let k = -5; k <= 5; k++) s += bioFibre(-130, 22 * k + 6, 130, 22 * k + 6, 1.6, 3.2, 7).replace(/#f6e3c8/g, '#fbe3e3').replace(/#b98a5c/g, '#b86a6a');
+  } else if (MAT === 'clot') {
+    s += `<rect x="-130" y="-130" width="260" height="260" fill="url(#clotr)"/>`;
+    CELLS.forEach((c, i) => { s += bioRBC(c[0], c[1], 6, (i * 41) % 180, .9); });
+    s += bioFibres(net, (x, y) => [x, y], 1.3, .8);
+  } else s += `<rect x="-130" y="-130" width="260" height="260" fill="url(#steel)"/>`;
+  return s;
+}
+function inset() {
+  if (MAT === 'artery') {                       // where the element comes from: the wall of an artery under pressure
+    let s = `<g transform="translate(-188 -178)"><text x="0" y="12" class="tl">cut from the artery wall</text>`;
+    s += `<rect x="8" y="22" width="112" height="44" fill="url(#vwallT)" stroke="${BIO.wallDark}" stroke-width="1.2"/><ellipse cx="120" cy="44" rx="9" ry="22" fill="#f2c4c4" stroke="${BIO.wallDark}" stroke-width="1.2"/><ellipse cx="120" cy="44" rx="5" ry="15" fill="#fdf3e6"/>`;
+    s += `<rect x="52" y="33" width="20" height="20" fill="none" stroke="${INK}" stroke-width="2"/>`;
+    return s + '</g>';
+  }
+  if (MAT === 'clot') {
+    let s = `<g transform="translate(-188 -178)"><text x="0" y="12" class="tl">cut from the surface of a clot</text>`;
+    s += bioVessel(4, 140, 30, 74, 6);
+    const p = []; for (let i = 0; i <= 20; i++) { const a = Math.PI * i / 20; p.push([72 - 26 * Math.cos(a), 74 - 22 * Math.sin(a)]); }
+    s += `<path d="M${p.map(q => q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('L')}Z" fill="url(#clotg)" stroke="#3d050a" stroke-width=".8"/>`;
+    s += `<rect x="66" y="50" width="12" height="12" fill="none" stroke="#fff" stroke-width="2"/>` + bioArrow(14, 40, 44, 40, 'V', 2.2);
+    return s + '</g>';
+  }
+  return '';
+}
+function drawEl(s, M) {
+  const a = 62, deg = s.th * 180 / Math.PI, Smax = Math.max(1e-9, Math.abs(M.c) + M.R), L = v => 16 + 58 * Math.abs(v) / Smax, small = v => Math.abs(v) < .01 * Smax;
+  const rot = (x, y) => [x * Math.cos(s.th) - y * Math.sin(s.th), -(x * Math.sin(s.th) + y * Math.cos(s.th))];   // element coords (y up), turned by θ → SVG (y down)
+  const col = v => v >= 0 ? BIO.force : C1, kind = v => v >= 0 ? 'F' : 'V';
+  let o = '';
+  // fixed axes x, y (grey)
+  const xl = MAT === 'artery' ? 'x: hoop θ' : MAT === 'clot' ? 'x: flow' : 'x', yl = MAT === 'artery' ? 'y: axial z' : MAT === 'clot' ? 'y: normal to wall' : 'y';
+  o += `<line x1="-185" y1="0" x2="185" y2="0" stroke="#c9ccd4" stroke-width="1.3"/><line x1="0" y1="-185" x2="0" y2="185" stroke="#c9ccd4" stroke-width="1.3"/>`;
+  o += bioText(184, -8, xl, 'tk', 'text-anchor="end"') + bioText(8, -176, yl, 'tk');
+  // the element: fixed texture clipped by the turned square
+  o += `<clipPath id="sq"><rect x="${-a}" y="${-a}" width="${2 * a}" height="${2 * a}" transform="rotate(${-deg})"/></clipPath>`;
+  o += `<g filter="url(#sh)"><rect x="${-a}" y="${-a}" width="${2 * a}" height="${2 * a}" transform="rotate(${-deg})" fill="#fff"/></g><g clip-path="url(#sq)">${texture()}</g>`;
+  o += `<rect x="${-a}" y="${-a}" width="${2 * a}" height="${2 * a}" transform="rotate(${-deg})" fill="none" stroke="${INK}" stroke-width="2"/>`;
+  // turned axes x', y' and the angle θ
+  const ex = rot(1, 0), ey = rot(0, 1);
+  o += `<line x1="0" y1="0" x2="${(170 * ex[0]).toFixed(1)}" y2="${(170 * ex[1]).toFixed(1)}" stroke="${INK}" stroke-width="1.2" stroke-dasharray="5 4"/><line x1="0" y1="0" x2="${(170 * ey[0]).toFixed(1)}" y2="${(170 * ey[1]).toFixed(1)}" stroke="${INK}" stroke-width="1.2" stroke-dasharray="5 4"/>`;
+  if (deg > 2) o += `<path d="M48 0A48 48 0 0 0 ${(48 * ex[0]).toFixed(1)} ${(48 * ex[1]).toFixed(1)}" fill="none" stroke="${INK}" stroke-width="1.6"/>` + bioText(54 * Math.cos(s.th / 2) + 4, -54 * Math.sin(s.th / 2) + 4, 'θ', 'tl');
+  // normal stresses on the four faces (outward = tension)
+  [[1, M.xx], [-1, M.xx]].forEach(([sd, v]) => { if (small(v)) return; const l = L(v), p0 = rot(sd * (a + 6), 0), p1 = rot(sd * (a + 6 + l), 0);
+    o += v >= 0 ? bioArrow(p0[0], p0[1], p1[0], p1[1], kind(v), 3.2) : bioArrow(p1[0], p1[1], p0[0], p0[1], kind(v), 3.2); });
+  [[1, M.yy], [-1, M.yy]].forEach(([sd, v]) => { if (small(v)) return; const l = L(v), p0 = rot(0, sd * (a + 6)), p1 = rot(0, sd * (a + 6 + l));
+    o += v >= 0 ? bioArrow(p0[0], p0[1], p1[0], p1[1], kind(v), 3.2) : bioArrow(p1[0], p1[1], p0[0], p0[1], kind(v), 3.2); });
+  // shear stresses: on the +x' face along +y' when τ > 0 (and opposite on the opposite face)
+  if (!small(M.xy)) { const h = Math.min(a - 4, L(M.xy) / 2 + 6), g = a + 13, sg = Math.sign(M.xy);
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([fx, fy]) => { let p0, p1;
+      if (fx) { p0 = rot(fx * g, -fx * sg * h); p1 = rot(fx * g, fx * sg * h); } else { p0 = rot(-fy * sg * h, fy * g); p1 = rot(fy * sg * h, fy * g); }
+      o += bioArrow(p0[0], p0[1], p1[0], p1[1], 'K', 2.6).replace(/#1a1a1a/g, '#5b3fa0'); }); }
+  // values on the turned faces, listed in the lower-left corner
+  o += `<rect x="-196" y="112" width="168" height="74" rx="6" fill="#fff" opacity=".88"/>`;
+  o += bioText(-188, 132, `σx′x′ = ${fs(M.xx)}`, 'tl', `style="fill:${col(M.xx)}"`) + bioText(-188, 155, `σy′y′ = ${fs(M.yy)}`, 'tl', `style="fill:${col(M.yy)}"`) + bioText(-188, 178, `τx′y′ = ${fs(M.xy)}`, 'tl', 'style="fill:#5b3fa0"');
+  o += inset();
+  el('f').innerHTML = o;
+}
+
+/* 5b. Mohr's circle, equal scales on both axes, τ positive downward */
+legend('lg', [{ c: BIO.force, dot: true, t: 'x′ face (σx′x′, τx′y′)' }, { c: C1, dot: true, t: 'y′ face' }, { c: INK, t: 'circle' }]);
+const drawG = plot('g', () => {
+  const s = st(), M = mohr(s), svg = el('g'), W = svg.clientWidth || 360, H = svg.clientHeight || 300;
+  const ml = W < 420 ? 44 : 56, pw = W - ml - 14, ph = H - 14 - 44;
+  const lo = Math.min(0, M.s2), hi = Math.max(0, M.s1), R = Math.max(M.R, 1e-6), span = Math.max(hi - lo, 1), sx = span * 1.25, sy = Math.max(2 * R * 1.35, span * .3);
+  const k = Math.min(pw / sx, ph / sy), mid = (hi + lo) / 2, xh = pw / (2 * k), yh = ph / (2 * k);
+  const circ = lin(0, 2 * Math.PI, 120).map(a => [M.c + M.R * Math.cos(a), M.R * Math.sin(a)]);
+  const X = [M.xx, M.xy], Y = [M.yy, -M.xy], X0 = [s.sx, s.t];
+  // arc 2θ traced from the θ = 0 point to the current x′ point (angles measured in the τ-down picture)
+  const ang = p => Math.atan2(p[1], p[0] - M.c), a0 = ang(X0), arc = lin(0, 1, 40).map(u => { const a = a0 - 2 * s.th * u; return [M.c + .32 * M.R * Math.cos(a), .32 * M.R * Math.sin(a)]; });
+  return { x: { min: mid - xh, max: mid + xh }, y: { min: yh, max: -yh, ticks: nice(-yh, yh, 4) }, xl: `normal stress σ (${UNIT})`, yl: `τ (${UNIT}), positive down`,
+    series: [{ d: circ, c: INK, w: 2.4 }, { d: [X, Y], c: '#6b7080', w: 2, dash: '5 4' }].concat(s.th > .01 && M.R > 1e-6 ? [{ d: arc, c: '#5b3fa0', w: 2.2 }, { d: [[M.c, 0], X0], c: '#9aa0ab', w: 1.4, dash: '2 4' }] : []),
+    pts: [{ d: [[M.s1, 0], [M.s2, 0]], c: '#2f6b4f', r: 5 }, { d: [Y], c: C1, r: 6 }, { d: [X], c: BIO.force, r: 6.5 }],
+    hl: [{ y: 0 }], vl: [{ x: 0, c: '#b9bdc7', t: '' }],
+    extra: (Xp, Yp) => { let e = '';
+      if (M.R > 1e-6) { e += bioText(Xp(M.s1) + 6, Yp(0) - 8, 'σ₁', 'tl', 'style="fill:#2f6b4f"') + bioText(Xp(M.s2) - 6, Yp(0) - 8, 'σ₂', 'tl', 'text-anchor="end" style="fill:#2f6b4f"');
+        e += `<circle cx="${Xp(M.c)}" cy="${Yp(-M.R)}" r="3.5" fill="#5b3fa0"/>` + bioText(Xp(M.c), Yp(-M.R) - 9, 'τmax', 'tk', 'text-anchor="middle"');
+        if (s.th > .02) e += bioText(Xp(M.c) + 10, Yp(0) + 22, '2θ', 'tl', 'style="fill:#5b3fa0"'); }
+      else e += bioText(Xp(M.c), Yp(0) - 12, 'circle shrinks to a point', 'tl', 'text-anchor="middle"');
+      return e; } };
+});
+
+/* 6. Readouts and wiring */
+function up() {
+  const s = st(), M = mohr(s);
+  el('vx').textContent = fs(s.sx); el('vy').textContent = fs(s.sy); el('vt').textContent = fs(s.t); el('vth').textContent = el('th').value + '°';
+  const se = Math.sqrt(M.s1 * M.s1 - M.s1 * M.s2 + M.s2 * M.s2);
+  el('r1').textContent = fs(M.s1); el('r2').textContent = fs(M.s2); el('rp').textContent = M.R < 1e-9 ? 'any' : (M.tp * 180 / Math.PI).toFixed(1) + '°';
+  el('rt').textContent = fs(M.R); el('re').textContent = fs(se); el('rh').textContent = fs((M.s1 + M.s2) / 3);
+  drawEl(s, M); drawG();
+  let t = 'Turn the cut with θ: the face point runs round the circle through 2θ. At θ = θp the shear vanishes and the faces carry the principal stresses σ₁, σ₂.';
+  if (PK === 'pA') t = 'Artery wall at 100 mmHg (R = 2 mm, h = 0.3 mm): hoop stress σθ = pR/h ≈ 89 kPa, axial σz = pR/2h ≈ 44 kPa, no shear on these planes, so x and y are already principal. The largest in-plane shear, 22.5 kPa, acts on cuts at θ = 45°.';
+  else if (PK === 'pC') t = 'Clot surface sheared by the flow in a narrowed artery: τ = 30 Pa. The principal stresses ±30 Pa act at 45°: the clot is stretched along one diagonal and squeezed along the other. Blood pressure (about 13 kPa) also acts, equally on every face: it only shifts the circle along the σ axis and does not deform the nearly incompressible clot.';
+  else if (PK === 'pH') t = 'Equal compression in both directions: every cut carries the same normal stress and no shear, so the circle is a point. (In 3D a true hydrostatic pressure would also act on the third face; here σ₃ = 0, so σe is not zero.)';
+  else if (PK === 'pE') t = 'Equibiaxial tension: the circle is a point, no in-plane shear on any cut. The largest shear, 30 MPa, lies out of the plane, between σ₁ = 60 and σ₃ = 0.';
+  else if (PK === 'pS') t = 'Pure shear: the circle is centred at the origin. At θ = 45° the shear vanishes and the faces carry σ₁ = +50 and σ₂ = −50: tension along one diagonal, compression along the other. σe = √3 τ.';
+  else if (PK === 'pU') t = 'Uniaxial tension: the circle passes through the origin. The largest shear, σ/2, acts on cuts at 45°, which is why ductile metals slip along 45° bands.';
+  el('nt').textContent = t;
+}
+function setP(k) { PK = k; const p = PRE[k]; UNIT = p.u; MAT = p.mat; el('sx').value = p.v[0]; el('sy').value = p.v[1]; el('txy').value = p.v[2]; el('th').value = 0;
+  Object.keys(PRE).forEach(q => el(q).classList.toggle('on', q === k)); up(); }
+['sx', 'sy', 'txy'].forEach(i => el(i).addEventListener('input', () => { PK = null; Object.keys(PRE).forEach(q => el(q).classList.remove('on')); up(); }));
+el('th').addEventListener('input', up);
+Object.keys(PRE).forEach(k => el(k).onclick = () => setP(k));
+setP('pA');
+}
+</script></body></html>
