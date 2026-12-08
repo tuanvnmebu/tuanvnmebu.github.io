@@ -31,13 +31,46 @@ This file is the single source of truth for what each chapter contains. Each cha
 | 12 | `12-energy-methods.qmd` | Energy methods | ch19 | `ritz-cantilever` |
 | 13 | `13-classical-solutions.qmd` | Classical elastic solutions | ch20 | `lame-kirsch` |
 | 14 | `14-beams-buckling.qmd` | Beams and buckling | ch21 §1–2, 4; ch23 §1–2 | `beam-axial` |
+| **D** | | **Further solid mechanics** (added 2026-12-08) | `main.pdf` (no `.tex`) | |
+| 15 | `15-plates-shells.qmd` | Plates, membranes and shells | ch22 (pp. 164–166) | `laplace-aneurysm` |
+| 16 | `16-waves.qmd` | Vibrations and waves | ch24 (pp. 171–173) | `pulse-wave` |
+| 17 | `17-contact.qmd` | Contact, friction and cohesive zones | ch17 (pp. 140–144) | `clot-adhesion` |
+| 18 | `18-fracture.qmd` | Fracture and fatigue | ch25 (pp. 174–177) | `clot-crack` |
+| 19 | `19-plasticity.qmd` | Plasticity | ch15 (pp. 132–135) | `stent-plasticity` |
+| 20 | `20-poroelasticity.qmd` | Poroelasticity | ch18 (pp. 145–151) | `clot-consolidation` |
+| — | `references.qmd` | References (from `references.bib`) | — | — |
 | App. | `authoring-guide.qmd` | Authoring guide | — | — |
 
-Out of scope for now (possible Part D later): dimensional analysis (ch05), transforms (ch04), hyperelasticity (ch12), viscoelasticity, plasticity, FEM chapters. Mention them only as "further reading" pointers, never as cross-references.
+Out of scope: hyperelasticity and viscoelasticity (the owner has separate notes on them), dimensional analysis (ch05), transforms (ch04), creep and damage (ch16), FEM chapters. Mention them only as "further reading" pointers, never as cross-references.
+
+## Running example: blood, clots and vessels (added 2026-12-08)
+
+Every simulation is staged in a blood-and-clot scene, drawn in the realistic style of the viscoelasticity notes (gradients, soft shadows, fibrin network, red cells, vessel walls), with the shared helpers in `sims/lib/bio.js`. The mathematics, controls and readouts of each spec below stay as written; only the scene changes:
+
+| Ch | Simulation | Scene |
+|---|---|---|
+| 1 | `tensor-map` | a round clot sample with 12 marked fibrin fibres; $\boldsymbol A$ maps each fibre $\boldsymbol n$ to $\boldsymbol A\boldsymbol n$ |
+| 2 | `divergence-flux` | velocity fields in blood, red cells advected along the field: *Poiseuille flow in a vessel* (shear), *ADP released by a platelet* (source), *plasma drawn into a contracting clot* (sink + drift), *recirculation behind a stenosis* (vortex) |
+| 3 | `spring-stiffness` | wall – fibrin – platelet – fibrin – platelet – fibrin – wall; stiff/soft contrast as "a clot on a stent" |
+| 4 | `galerkin-bar` | a clot plug anchored at the upstream end of a vessel: *uniform* = drag of plasma seeping through the clot, *linear*, *tip* = pressure on the clot face |
+| 5 | `deformation-grid` | a clot sample with fibrin network and red cells: tensile test (uniaxial), rheometer (simple shear), pure shear, a clot tumbling in the flow (rigid rotation) |
+| 6 | `mohr-circle` | the stress element is cut from an artery wall or from a clot; extra presets *Artery wall* ($\sigma_\theta=pR/h$, $\sigma_z=pR/2h$) and *Clot under wall shear* |
+| 7 | `hanging-bar` | drawn as a thrombus tail anchored at an injury site and dragged by the flow (same mathematics as self-weight); the tip load is the drag on the clot head |
+| 8 | `constitutive-checks` | spring = fibrin, dashpot = plasma, Kelvin–Voigt = clot; rigid rotation = a stretched fibrin fibre carried round by a tumbling clot |
+| 9 | `elastic-cube` | extra presets *Blood clot*, *Fibrin fibre*, *Artery wall*, *Cortical bone*; the face is drawn as clot or tissue for the biological presets |
+| 10 | `thermal-bar` | second mode *Clot retraction between vessel walls*: platelet contraction as an eigenstrain in a clot held by the walls (same mathematics as cooling a bar between walls) |
+| 11 | `cubic-modulus` | second mode *Flow-aligned fibrin network* (transversely isotropic): polar plot of $E(\theta)$ from $1/E=\cos^4\theta/E_L+\sin^4\theta/E_T+(1/G_{LT}-2\nu_{LT}/E_L)\sin^2\theta\cos^2\theta$ |
+| 12 | `ritz-cantilever` | the cantilever is a thrombus attached to a stent strut, bent by the flow: *uniform q* = drag along it, *tip P* = drag on a bulbous head |
+| 13 | `lame-kirsch` | the thick cylinder is an artery under blood pressure; the plate with a hole is a vessel wall with a side-branch opening, extra preset *Vessel wall 2:1* ($K_t=2.5$) |
+| 14 | `beam-axial` | the beam is a fibrin fibre: tension = fibre stretched in a loaded clot (string regime), compression = fibre buckling during clot contraction |
+
+Illustrative material values used across the notes (mark them as illustrative in each simulation): fresh clot $E\approx10$ kPa, retracted clot $E\approx40$ kPa (as in the viscoelasticity notes), clot $\nu\approx0.45$–$0.49$; single fibrin fibre $E\approx$ a few MPa; artery wall $E\approx0.4$ MPa (young) to $1.5$ MPa (stiff, aged); blood density 1060 kg/m³, plasma viscosity 1.2 mPa·s, whole blood about 3.5 mPa·s; clot permeability $k\approx10^{-14}$–$10^{-12}$ m²; cortical bone $E\approx18$ GPa; stent steel 316L $E=193$ GPa, $\sigma_Y\approx300$ MPa; CoCr L605 $E\approx243$ GPa, $\sigma_Y\approx500$ MPa.
+
+**Further reading.** Every chapter ends its main text with a short *Further reading* paragraph that cites `references.bib` with `@key` (textbooks first, then one or two papers on clots or vessels where they help). Only cite keys that exist in `references.bib`.
 
 **Length target:** a chapter page is 1 500–3 000 words plus tables. Keep the book's style: short sentences, plain words first, then the equation, then the simulation. Do not copy every table of the source; choose what teaches the idea, and add the plain-words explanation the LaTeX often leaves out.
 
-**Every chapter has, in this order:** an opening line with the key question in **bold** → sections → one combined simulation → summary table (compare cases side by side) → `Remember` callout (3 ideas) → `Key terms` table → `Check yourself` with a collapsed answer. Worked examples from the source go in the section where they belong (see the box mapping in `CLAUDE.md`).
+**Every chapter has, in this order:** an opening line with the key question in **bold** → sections → one combined simulation → summary table (compare cases side by side) → `Remember` callout (3 ideas) → `Key terms` table → `Further reading` → `Check yourself` with a collapsed answer. Worked examples from the source go in the section where they belong (see the box mapping in `CLAUDE.md`).
 
 ---
 
@@ -363,3 +396,140 @@ Simulation `beam-axial` (height ≈ 620)
 Summary table: member type — governing equation — stiffness — failure mode.
 Key terms: Euler–Bernoulli beam, bending stiffness EI, Timoshenko beam, bending length, Euler buckling load, effective length factor, geometric stiffness.
 Check yourself: why does fixing both ends quadruple the Euler load? (ch23 Q1)
+
+---
+
+## Part D. Further solid mechanics (added 2026-12-08)
+
+Source: `_source/main.pdf` only (these chapters have no `.tex` in `_source/chapters/`); extract the text with `pdftotext -layout -f <first> -l <last> _source/main.pdf out.txt` and look at the page images for the figures. The source chapters are short (800–2 000 words), so add the plain-words explanations and the clot/vessel applications; keep the same length target and chapter structure as Parts A–C. Hyperelasticity and viscoelasticity are not covered here (separate notes).
+
+### 15. Plates, membranes and shells `{#sec-plates}`
+
+**Key question:** *how do thin bodies carry load by bending and by stretching, and why does a bulging vessel get more dangerous as it grows?*
+
+Sections
+1. **Plates** — Kirchhoff assumptions; flexural rigidity $D=Eh^3/12(1-\nu^2)$; $D\nabla^4w=p$ (keybox); circular plate under uniform pressure, clamped and simply supported (table: $w_{max}$, $\sigma_{max}$); bending stress $6M/h^2$.
+2. **Membranes** — carry load by tension only; Laplace law $p=T(1/R_1+1/R_2)$ (keybox); thin cylinder $\sigma_\theta=pR/h$, $\sigma_z=pR/2h$; sphere $\sigma=pR/2h$.
+3. **Shells** — membrane action plus bending near edges and loads; bending boundary layer of length $\sim\sqrt{Rh}$; why curved shells are so efficient (intbox).
+4. **Application: vessels and aneurysms** — wall stress in an artery; an aneurysm grows, its radius rises and its wall thins, so the wall stress rises: Laplace's law explains why large aneurysms rupture (appbox).
+5. **Worked example** — from ch22.
+
+Simulation `laplace-aneurysm` (height ≈ 640), two modes:
+- *Vessel and aneurysm*: an artery of radius $R$ and wall $h$ with a bulge of radius $R_a$; blood flowing (red cells); wall coloured by stress. Controls: blood pressure $p$ (80–200 mmHg), bulge size $R_a/R$ (1–3), toggle *wall thins as it bulges* ($h_a=hR/R_a$, constant wall area per length). Chart: wall stress vs $R_a/R$ (sphere $pR_a/2h_a$; cylinder hoop $pR/h$ as reference). Readouts: $\sigma_\theta$ and $\sigma_z$ of the vessel, stress in the bulge, ratio bulge/vessel.
+- *Circular plate*: clamped vs simply supported circular plate (radius $a$, thickness $h$, $\nu$) under uniform $p$. Chart: $w(r)$ for both supports, $w=\frac{p}{64D}(a^2-r^2)^2$ (clamped) and $w=\frac{p}{64D}(a^2-r^2)\big(\frac{5+\nu}{1+\nu}a^2-r^2\big)$ (simply supported). Readouts: $w_{max}$, $w_{max}/h$, maximum bending stress; note "when $w_{max}$ approaches $h$, stretching takes over and plate theory alone is not enough".
+- Check: $R=3$ mm, $h=0.6$ mm, $p=120$ mmHg $=16.0$ kPa gives $\sigma_\theta=80$ kPa.
+
+Summary table: plate vs membrane vs shell (carries load by, stiffness scaling, governing equation, example).
+Key terms: flexural rigidity, Kirchhoff plate, membrane, Laplace law, hoop stress, shell, bending boundary layer.
+Check yourself: an aneurysm doubles its radius while its wall area per unit length stays fixed. By what factor does the wall stress grow compared with the original sphere? (factor 4: $R$ doubles and $h$ halves.)
+
+### 16. Vibrations and waves `{#sec-waves}`
+
+**Key question:** *what changes when inertia matters, and how fast does a disturbance travel through a solid or along an artery?*
+
+Sections
+1. **Modal analysis** — $\mathbf M\ddot{\mathbf u}+\mathbf K\mathbf u=\mathbf 0$, $(\mathbf K-\omega^2\mathbf M)\boldsymbol\phi=\mathbf 0$ (keybox); orthogonality of modes; link to the Rayleigh quotient (@sec-linalg).
+2. **Continuous systems** — table: string, bar, beam natural frequencies.
+3. **Damping and resonance** — damping ratio $\zeta$, peak amplification $\approx1/2\zeta$.
+4. **Elastic waves** — $c_P=\sqrt{(\lambda+2\mu)/\rho}$, $c_S=\sqrt{\mu/\rho}$, bar $c=\sqrt{E/\rho}$ (keybox); impedance $Z=\rho c$ and reflection coefficient $\Gamma=(Z_2-Z_1)/(Z_2+Z_1)$.
+5. **Application: the pulse wave** — Moens–Korteweg $c=\sqrt{Eh/2\rho R}$ (keybox); pulse wave velocity as a clinical measure of arterial stiffness; reflections at bifurcations and at an occluding clot; shear-wave elastography measures clot stiffness through $c_S=\sqrt{G/\rho}$ (appbox).
+6. **Worked examples** — from ch24.
+
+Simulation `pulse-wave` (height ≈ 640)
+- Drawing: an artery segment (0.5 m, drawn compressed) with a pressure pulse travelling from the heart side (left); the wall bulges where the pulse passes; red cells flow. Termination at the right: *Matched (no reflection)*, *Bifurcation* ($\Gamma\approx0.2$), *Occluding clot* ($\Gamma\approx1$, closed end); the reflected pulse travels back and adds to the incoming one.
+- Controls: wall modulus $E$ (0.2–2 MPa) with presets *Young artery* 0.4 MPa and *Stiff artery* 1.5 MPa, $h/R$ (0.05–0.2), play/pause.
+- Chart: pressure vs time at a proximal and a distal probe, transit time marked.
+- Readouts: $c$, transit time over the segment, wavelength at 1.2 Hz, $\Gamma$.
+- Check: $E=0.4$ MPa, $h/R=0.1$, $\rho=1060$ kg/m³ gives $c=4.3$ m/s; $E=1.6$ MPa gives $8.7$ m/s.
+
+Summary table: wave or vibration type, speed or frequency formula, example.
+Key terms: natural frequency, mode shape, damping ratio, resonance, P-wave, S-wave, impedance, reflection coefficient, pulse wave velocity.
+Check yourself: pulse wave velocity rises from 6 to 12 m/s with age. By what factor has $Eh/R$ grown? (4.)
+
+### 17. Contact, friction and cohesive zones `{#sec-contact}`
+
+**Key question:** *how do loads pass between two bodies that touch, and what holds a clot on a vessel wall?*
+
+Sections
+1. **Contact conditions** — gap $g\ge0$, pressure $p\ge0$, $g\,p=0$ (keybox).
+2. **Hertz contact** — sphere on a flat: $a=(3FR/4E^*)^{1/3}$, $\delta=a^2/R$, $p_0=3F/2\pi a^2$, $F=\tfrac43E^*\sqrt R\,\delta^{3/2}$, $1/E^*=(1-\nu_1^2)/E_1+(1-\nu_2^2)/E_2$ (keybox); indentation measures the modulus of a clot or a cell (appbox).
+3. **Friction** — Coulomb's law, stick and slip.
+4. **Enforcing contact in finite elements** — penalty vs Lagrange multipliers (short).
+5. **Cohesive zone models** — traction–separation law, peak traction, fracture energy $G_c$ = area under the curve (keybox); a clot detaching from the wall becomes an embolus (appbox).
+6. **Worked example** — from ch17.
+
+Simulation `clot-adhesion` (height ≈ 660), two modes:
+- *Indenting a clot (Hertz)*: a rigid spherical tip (radius $R$) pressed into a clot block (fibrin network, red cells); contact radius and the pressure $p(r)=p_0\sqrt{1-r^2/a^2}$ drawn as arrows. Controls: depth $\delta$, tip radius $R$, clot preset (fresh / retracted). Chart: $F$ vs $\delta$ with the current point. Readouts: $a$, $F$, $p_0$, $E^*$.
+- *Peeling a clot off the wall (cohesive zone)*: an elastic clot strip bonded to the wall by a bilinear cohesive layer, pulled along the wall at its free end (lap shear). 1D shear-lag model solved incrementally (about 80 elements, displacement control). Drawing: strip with interface springs coloured intact / softening / broken; Chart: pull force vs end displacement (rise, peak, debond). Readouts: peak force, debonded length, $G_c$. Check: steady debond force per unit width $P_c=\sqrt{2E t\,G_c}$.
+
+Summary table: Hertz contact / Coulomb friction / cohesive zone: law, parameters, where used.
+Key terms: gap, contact conditions, Hertz contact, effective modulus, Coulomb friction, stick–slip, penalty method, cohesive zone, traction–separation law, fracture energy.
+Check yourself: double the indentation depth. By what factor does the force grow, and why not 2? ($2^{3/2}\approx2.83$: the contact area grows too.)
+
+### 18. Fracture and fatigue `{#sec-fracture}`
+
+**Key question:** *when does a crack grow, and how many load cycles does it take?*
+
+Sections
+1. **Energy: Griffith and the energy release rate** — $G=-\partial\Pi/\partial A$, $G=\pi\sigma^2a/E'$ for a central crack, growth when $G=G_c$, $\sigma_f=\sqrt{E'G_c/\pi a}$ (keybox).
+2. **Stress intensity factors** — $\sigma_{ij}=K/\sqrt{2\pi r}\,f_{ij}(\theta)$; $K_I=Y\sigma\sqrt{\pi a}$; $G=K^2/E'$ (keybox); small-scale yielding and the process zone size $\sim(K/\sigma_Y)^2/\pi$; table of $K_{Ic}$ or $G_c$ (glass, bone, steel, clot).
+3. **Fatigue** — S–N curve, endurance limit; Paris law $\mathrm da/\mathrm dN=C\,\Delta K^m$ and the cycles to failure by integration (derivbox); a heart beats about $4\times10^7$ times a year, so stents and valves are designed for $4\times10^8$ cycles.
+4. **Application: clot rupture and embolization** (appbox).
+5. **Worked examples** — from ch25.
+
+Simulation `clot-crack` (height ≈ 660), two modes:
+- *Griffith*: a clot sheet with a central crack $2a$ under remote tension $\sigma$ (grips); crack opening drawn (exaggerated), stress concentrated at the tips (colour), fibrin fibres bridging behind the tips; the crack runs when $G\ge G_c$. Controls: $a$, $\sigma$, presets (fresh clot, retracted clot, glass, bone). Chart: $\sigma_f$ vs $a$ (log–log, slope $-1/2$) with the current point. Readouts: $K$, $G$, $G_c$, $\sigma_f$ at this $a$, critical length $a_c$ at this $\sigma$.
+- *Fatigue*: Paris-law growth $a(N)$ under cyclic $\Delta\sigma$ (presets: stent strut steel, bone); chart $a$ vs $N$ (log $N$); readouts: cycles to failure and the equivalent years at 70 beats per minute.
+
+Summary table: energy ($G$, $G_c$) vs stress intensity ($K$, $K_c$) vs fatigue ($\Delta K$, Paris law).
+Key terms: energy release rate, fracture energy, Griffith criterion, stress intensity factor, fracture toughness, small-scale yielding, process zone, fatigue, Paris law, endurance limit.
+Check yourself: a crack grows to four times its length. What happens to the failure stress? (halves: $\sigma_f\propto a^{-1/2}$.)
+
+### 19. Plasticity `{#sec-plasticity}`
+
+**Key question:** *when does deformation become permanent, and how do we model it?*
+
+Sections
+1. **One dimension first** — $\varepsilon=\varepsilon^e+\varepsilon^p$, yield stress, hardening modulus, loading and unloading, isotropic vs kinematic hardening, Bauschinger effect (keybox).
+2. **Yield criteria in 3D** — von Mises and Tresca; independence of pressure (intbox); plane-stress yield loci.
+3. **Flow rule and hardening** — associated flow (normality), plastic incompressibility, loading/unloading (KKT) conditions (keybox).
+4. **Finite-strain plasticity** — $\boldsymbol F=\boldsymbol F^e\boldsymbol F^p$ in one paragraph.
+5. **Plasticity in a finite element code** — radial return (keybox, steps).
+6. **Application: expanding a stent** — the struts yield so the stent stays open; elastic recoil on deflation (appbox).
+7. **Worked example** — from ch15.
+
+Simulation `stent-plasticity` (height ≈ 660)
+- Drawing: cross-section of an artery (wall, plaque or clot) with a stent ring of zig-zag struts on a balloon; buttons *Expand* (balloon inflates, ring opens), *Release* (balloon deflates, ring recoils elastically), *Reset*; strut hinges coloured by plastic strain.
+- Chart 1: $\sigma$–$\varepsilon$ traced live for the strut material (1D, with isotropic or kinematic hardening, optional reverse loading to show the Bauschinger effect).
+- Chart 2: plane-stress yield loci in $(\sigma_1,\sigma_2)$: von Mises ellipse and Tresca hexagon, load path for a ratio $\sigma_2/\sigma_1$ (slider $-1$ to 1) with the first-yield points.
+- Controls: material (316L, CoCr L605), maximum strain, hardening type.
+- Readouts: current yield stress, plastic strain, elastic recoil, energy dissipated.
+
+Summary table: elastic, perfectly plastic, isotropic hardening, kinematic hardening (law, unloading, reverse loading).
+Key terms: yield stress, hardening, Bauschinger effect, von Mises criterion, Tresca criterion, flow rule, normality, consistency condition, return mapping, springback.
+Check yourself: why does a hydrostatic pressure not make a metal yield?
+
+### 20. Poroelasticity `{#sec-poro}`
+
+**Key question:** *how does a solid skeleton filled with fluid deform, and why does it take time?*
+
+Sections
+1. **Two phases, one point** — porosity, effective stress $\boldsymbol\sigma'=\boldsymbol\sigma+\alpha p\boldsymbol I$ (keybox).
+2. **Biot's linear poroelasticity** — constitutive equations, Darcy's law $\boldsymbol q=-(k/\mu)\nabla p$ (keybox), storage.
+3. **Drained and undrained limits** — fast loading: fluid trapped, nearly incompressible; slow loading: fluid escapes (table).
+4. **Consolidation and the poroelastic time** — diffusion of pore pressure, $c=kM/\mu$, $\tau=H^2/c$ (keybox); Terzaghi's solution.
+5. **Large deformation and swelling gels** — one paragraph and a pointer to further reading.
+6. **Finite elements for poroelasticity** — $\boldsymbol u$–$p$ formulation, short.
+7. **Application: a clot is a poroelastic sponge** — compression and contraction expel serum; permeability controls how fast drugs reach the fibrin (appbox).
+8. **Worked example** — from ch18.
+
+Simulation `clot-consolidation` (height ≈ 660)
+- Drawing: confined compression; a clot cylinder in a rigid cup under a porous piston; plasma droplets leave through the piston; the clot shortens with the settlement $s(t)$; pore pressure as colour.
+- Controls: load $\sigma_0$, height $H$ (1–10 mm), permeability $k$ ($10^{-15}$–$10^{-12}$ m², log), constrained modulus $M$, play/pause.
+- Chart 1: isochrones $p(z,t)/\sigma_0$ with the current one bold (Terzaghi series, drained top, sealed bottom). Chart 2: $s(t)/s_\infty$ vs $\log t$ with $\tau$ marked.
+- Readouts: $c$, $\tau=H^2/c$, $t_{50}\approx0.197\,H^2/c$, final strain $\sigma_0/M$, current degree of consolidation $U$.
+- Check: $H=5$ mm, $k=10^{-13}$ m², $\mu=1.2$ mPa·s, $M=10$ kPa gives $c=8.3\times10^{-7}$ m²/s and $\tau=30$ s.
+
+Summary table: drained vs undrained vs transient (who carries the load, apparent $\nu$, time scale).
+Key terms: porosity, effective stress, Biot coefficient, Darcy's law, permeability, drained, undrained, consolidation, poroelastic time.
+Check yourself: double the clot thickness. How does the consolidation time change? (×4.)

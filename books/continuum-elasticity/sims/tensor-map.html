@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A tensor as a linear map: fibres in a clot</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 7.2em minmax(0, 1fr) 3.6em; }
+  .mats { display: flex; flex-wrap: wrap; gap: 10px 26px; margin: 8px 0 4px; font-size: 14.5px; color: var(--mut); }
+  .mats > div { display: flex; flex-direction: column; gap: 4px; }
+  .mat { display: inline-grid; grid-template-columns: auto auto; gap: 2px 16px; padding: 3px 10px; border-left: 2.5px solid var(--ink); border-right: 2.5px solid var(--ink); border-radius: 7px; font: 700 17px/1.35 system-ui, sans-serif; color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; }
+  .mat .off { color: #b45309; }
+  #warn { color: #b02020; font-weight: 600; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="pS" class="on">Stretch (symmetric)</button><button id="pH">Simple shear</button><button id="pR">Rotation 30°</button><button id="pW">Skew</button></div>
+<div class="two">
+  <div>
+    <div class="ctl"><label for="a11">A₁₁</label><input type="range" id="a11" min="-2" max="2" step="0.05"><b id="v11"></b></div>
+    <div class="ctl"><label for="a12">A₁₂</label><input type="range" id="a12" min="-2" max="2" step="0.05"><b id="v12"></b></div>
+    <div class="ctl"><label for="a21">A₂₁</label><input type="range" id="a21" min="-2" max="2" step="0.05"><b id="v21"></b></div>
+    <div class="ctl"><label for="a22">A₂₂</label><input type="range" id="a22" min="-2" max="2" step="0.05"><b id="v22"></b></div>
+    <div class="ctl"><label for="phi">Basis angle φ</label><input type="range" id="phi" min="0" max="180" step="1" value="0"><b id="vphi"></b></div>
+    <!-- 2. Live readouts -->
+    <div class="mats">
+      <div>A in basis e₁, e₂<span class="mat" id="mA"></span></div>
+      <div>A′ in basis e′₁, e′₂<span class="mat" id="mB"></span></div>
+    </div>
+    <div class="reads">
+      <div>tr A<b id="rT"></b></div><div>det A<b id="rD"></b></div><div>eigenvalues<b id="rL"></b></div>
+    </div>
+  </div>
+  <!-- 3. Legend and drawing -->
+  <div>
+    <div class="leg" id="lg"></div>
+    <div class="fig" style="min-height:360px"><svg id="f" viewBox="-200 -200 400 400" role="img" aria-label="A round clot sample with radial fibrin fibres, mapped by the tensor A"></svg></div>
+  </div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note"><b>Components change with the basis; invariants and principal directions do not.</b></p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 4. State and maths.  A acts on a round clot sample as a deformation map: every fibre along the unit
+   vector n becomes the fibre A n. In the rotated basis e'1 = (cos φ, sin φ), e'2 = (-sin φ, cos φ)
+   the components are A'_ij = e'_i · A e'_j; tr A, det A and the eigenvalues do not depend on φ. */
+bioDefs();
+const PRE = { pS: [1.6, 0.4, 0.4, 0.8], pH: [1, 0.8, 0, 1], pR: [Math.cos(Math.PI / 6), -0.5, 0.5, Math.cos(Math.PI / 6)], pW: [0, -0.6, 0.6, 0] };
+const ids = ['a11', 'a12', 'a21', 'a22'], el = id => document.getElementById(id);
+const U = 70;                                            // px per unit length (unit circle radius)
+const px = (x, y) => [U * x, -U * y];                    // y axis up
+const net = bioNetwork(-1.15, -1.15, 2.3, 2.3, 0.32, 11);
+const R0 = bioRng(4), CELLS = [];
+while (CELLS.length < 11) { const x = 2 * R0() - 1, y = 2 * R0() - 1; if (x * x + y * y < .78) CELLS.push([x, y]); }
+const blob = bioBlobPts(0, 0, 1.1, 1.1, 2, .05, 64);
+const NF = 12, DIRS = Array.from({ length: NF }, (_, k) => [Math.cos(k * Math.PI / 6 + .13), Math.sin(k * Math.PI / 6 + .13)]);
+const fmt = v => (Math.abs(v) < .005 ? 0 : v).toFixed(2);
+
+function state() { const a = ids.map(i => +el(i).value); return { A: [[a[0], a[1]], [a[2], a[3]]], phi: +el('phi').value * Math.PI / 180 }; }
+const mul = (A, v) => [A[0][0] * v[0] + A[0][1] * v[1], A[1][0] * v[0] + A[1][1] * v[1]];
+function eig(A) {                                         // eigenvalues and (real) eigenvectors of a 2x2 matrix
+  const T = A[0][0] + A[1][1], D = A[0][0] * A[1][1] - A[0][1] * A[1][0], disc = T * T / 4 - D;
+  if (disc < -1e-9) return { T, D, cx: true, re: T / 2, im: Math.sqrt(-disc) };
+  const s = Math.sqrt(Math.max(0, disc)), L = [T / 2 + s, T / 2 - s], V = [];
+  L.forEach(l => { let v = Math.abs(A[0][1]) > 1e-9 ? [A[0][1], l - A[0][0]] : Math.abs(A[1][0]) > 1e-9 ? [l - A[1][1], A[1][0]] : null;
+    if (!v) v = Math.abs(l - A[0][0]) < 1e-9 ? [1, 0] : [0, 1];
+    const n = Math.hypot(v[0], v[1]); V.push([v[0] / n, v[1] / n]); });
+  return { T, D, cx: false, L, V };
+}
+
+/* 5. Drawing */
+legend('lg', [{ c: '#8a8f9c', dash: '4 4', t: 'fibre before, n' }, { c: BIO.fibrinEdge, w: 4, t: 'fibre after, A n' }, { c: C1, dash: '7 5', t: 'A n ∥ n' }]);
+function draw() {
+  const { A, phi } = state(), E = eig(A), sym = Math.abs(A[0][1] - A[1][0]) < 1e-9;
+  const map = (x, y) => { const v = mul(A, [x, y]); return px(v[0], v[1]); };
+  let s = '';
+  // fixed axes e1, e2 (light) and the rotated basis e'1, e'2 (dotted through the centre)
+  s += `<line x1="-190" y1="0" x2="190" y2="0" stroke="#c9ccd4" stroke-width="1.2"/><line x1="0" y1="-190" x2="0" y2="190" stroke="#c9ccd4" stroke-width="1.2"/>`;
+  const c = Math.cos(phi), sn = Math.sin(phi);
+  [[c, sn], [-sn, c]].forEach(e => { s += `<line x1="${-190 * e[0]}" y1="${190 * e[1]}" x2="${190 * e[0]}" y2="${-190 * e[1]}" stroke="#555" stroke-width="1.1" stroke-dasharray="1.5 4"/>`; });
+  // the clot after the map: body, network, red cells, then the 12 marked fibres
+  const pts = blob.map(p => map(p[0], p[1]));
+  if (Math.abs(E.D) > 1e-3) s += bioClot(pts, net, map, CELLS, { fw: 1, r: 4.4 }).replace('opacity=".85"', 'opacity=".38"');
+  s += `<circle r="${U}" fill="none" stroke="#6b7080" stroke-width="1.4" stroke-dasharray="4 4"/>`;
+  DIRS.forEach(n => { const p = px(n[0], n[1]); s += `<line x1="0" y1="0" x2="${p[0].toFixed(1)}" y2="${p[1].toFixed(1)}" stroke="#8a8f9c" stroke-width="1.3" stroke-dasharray="4 4"/>`; });
+  DIRS.forEach(n => { const q = map(n[0], n[1]); s += bioFibre(0, 0, q[0], q[1], 2.6); s += `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="3.6" fill="#fff" stroke="${BIO.clotDark}" stroke-width="1.6"/>`; });
+  DIRS.forEach(n => { const p = px(n[0], n[1]); s += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.6" fill="#6b7080"/>`; });
+  // directions that keep their direction: principal (symmetric A) or eigen-directions (non-symmetric, real eigenvalues)
+  if (!E.cx) E.V.forEach((v, i) => { if (i === 1 && Math.abs(E.L[0] - E.L[1]) < 1e-6 && !sym) return;
+    s += `<line x1="${-195 * v[0]}" y1="${195 * v[1]}" x2="${195 * v[0]}" y2="${-195 * v[1]}" stroke="${C1}" stroke-width="2" stroke-dasharray="7 5"/>`;
+    const t = 150, lx = t * v[0] * (v[0] < -.05 ? -1 : 1), ly = -t * v[1] * (v[0] < -.05 ? -1 : 1);
+    s += bioText(lx + 6, ly - 6, `λ${i ? '₂' : '₁'} = ${fmt(E.L[i])}`, 'tl', `fill="${C1}"`); });
+  // rotated basis, drawn as a small frame in the corner
+  const ox = -165, oy = 150, Lb = 46;
+  s += `<g>${bioArrow(ox, oy, ox + Lb, oy, 'K', 1.6).replace(/#1a1a1a/g, '#9aa0ab')}${bioArrow(ox, oy, ox, oy - Lb, 'K', 1.6).replace(/#1a1a1a/g, '#9aa0ab')}`;
+  s += bioArrow(ox, oy, ox + Lb * c, oy - Lb * sn, 'K', 2.4) + bioArrow(ox, oy, ox - Lb * sn, oy - Lb * c, 'K', 2.4);
+  s += bioText(ox + (Lb + 12) * c, oy - (Lb + 12) * sn + 5, 'e′₁', 'tl', 'text-anchor="middle"') + bioText(ox - (Lb + 12) * sn, oy - (Lb + 12) * c + 5, 'e′₂', 'tl', 'text-anchor="middle"') + '</g>';
+  el('f').innerHTML = s;
+  return { A, phi, E, sym };
+}
+
+/* 6. Readouts and wiring */
+function matHTML(M, offIdx) { return M.flat().map((v, k) => `<span class="${offIdx && (k === 1 || k === 2) ? 'off' : ''}">${fmt(v)}</span>`).join(''); }
+function up() {
+  ids.forEach((i, k) => el('v' + i.slice(1)).textContent = (+el(i).value).toFixed(2));
+  el('vphi').textContent = el('phi').value + '°';
+  const { A, phi, E, sym } = draw(), c = Math.cos(phi), s = Math.sin(phi), e1 = [c, s], e2 = [-s, c];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1], B = [[dot(e1, mul(A, e1)), dot(e1, mul(A, e2))], [dot(e2, mul(A, e1)), dot(e2, mul(A, e2))]];
+  el('mA').innerHTML = matHTML(A); el('mB').innerHTML = matHTML(B, true);
+  el('rT').textContent = fmt(E.T); el('rD').textContent = fmt(E.D);
+  el('rL').textContent = E.cx ? `${fmt(E.re)} ± ${fmt(E.im)} i` : `${fmt(E.L[0])}, ${fmt(E.L[1])}`;
+  let t;
+  if (E.D < -1e-9) t = '<span id="warn">det A < 0: the map turns the sample inside out (a mirror image). No real deformation does this.</span>';
+  else if (Math.abs(E.D) < 1e-3) t = 'det A = 0: the whole sample is squashed onto a line. A deformation must keep det A > 0.';
+  else if (E.cx) t = 'The eigenvalues are complex: every fibre turns, so no direction is kept. This is the signature of a rotation' + (Math.abs(A[0][0]) < 1e-9 && Math.abs(A[1][1]) < 1e-9 && Math.abs(A[0][1] + A[1][0]) < 1e-9 ? '. A skew tensor turns every n by 90°: W n ⊥ n. It describes a spin, not a deformation.' : ` (det A = ${fmt(E.D)}).`);
+  else if (sym) { const tp = 0.5 * Math.atan2(2 * A[0][1], A[0][0] - A[1][1]) * 180 / Math.PI;
+    t = `A is symmetric: along the two principal directions (blue dashed) the fibres only stretch, A n = λ n, and the two directions are perpendicular. Set φ = ${(((tp % 180) + 180) % 180).toFixed(0)}° and A′ becomes diagonal: its off-diagonal (orange) entries vanish.`; }
+  else if (Math.abs(E.L[0] - E.L[1]) < 1e-6) t = `Both eigenvalues are equal (${fmt(E.L[0])}) but A is not symmetric: only one direction is kept (blue dashed). Fibres along it keep their direction; every other fibre turns. This is simple shear${Math.abs(E.D - 1) < 1e-6 ? ', and det A = 1: the area of the sample does not change' : ''}.`;
+  else t = 'A is not symmetric: its two real eigen-directions (blue dashed) are not perpendicular, so no rotated basis makes A′ diagonal.';
+  el('nt').innerHTML = t;
+}
+function setP(k) { PRE[k].forEach((v, i) => el(ids[i]).value = v); Object.keys(PRE).forEach(q => el(q).classList.toggle('on', q === k)); up(); }
+ids.concat('phi').forEach(i => el(i).addEventListener('input', () => { if (i !== 'phi') Object.keys(PRE).forEach(q => el(q).classList.remove('on')); up(); }));
+Object.keys(PRE).forEach(k => el(k).onclick = () => setP(k));
+setP('pS');
+}
+</script></body></html>

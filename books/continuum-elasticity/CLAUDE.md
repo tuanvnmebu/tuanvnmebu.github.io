@@ -6,7 +6,8 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 ## This project
 
-- **Subject:** *Continuum Mechanics: Foundations and Linear Elasticity*. Three parts, 14 chapters: A. Mathematical toolkit (1–4), B. The continuum framework (5–8), C. Linear elasticity (9–14).
+- **Subject:** *Continuum Mechanics: Foundations and Linear Elasticity*. Four parts, 20 chapters: A. Mathematical toolkit (1–4), B. The continuum framework (5–8), C. Linear elasticity (9–14), D. Further solid mechanics (15–20: plates and shells, waves, contact, fracture, plasticity, poroelasticity; source `main.pdf` only). Hyperelasticity and viscoelasticity are in the owner's other notes.
+- **Running example:** blood, clots and vessels. Every simulation is staged in a blood-and-clot scene (see `CONTENT-PLAN.md`, *Running example*).
 - **Source:** the owner's own book, LaTeX in `_source/` (`_source/chapters/*.tex`, macros in `_source/main.tex`, figures visible in `_source/main.pdf`). `_source/` is git-ignored and never published (names starting with `_` are skipped by Quarto). The owner holds the copyright, so rewording and reusing it is fine.
 - **What each chapter contains:** `CONTENT-PLAN.md`. It is the approved outline: sections, key equations, the simulation spec, summary table, key terms and check-yourself question. Follow it; propose changes to the owner instead of silently departing from it.
 - **Status:** the frame is done (`_quarto.yml`, `index.qmd`, `sims/overview-map.html` and `.png`, one stub `.qmd` per chapter with its section headings). Chapters are written one at a time.
@@ -31,6 +32,9 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - `styles.css`: website fonts and sizes (Times-style STIX Two). `mathjax-font.html`: matching math font.
 - `sims/*.html`: standalone interactive simulations. `sims/example-decay.html` is the reference for the house style.
 - `sims/lib/plot.js`, `sims/lib/sim.css`: shared plotting helper and styles. New simulations must use them.
+- `sims/lib/bio.js`: shared drawings for the blood-and-clot scenes (clot, fibrin network and fibres, red cells, platelets, vessel walls, arrows, steel coil springs, supports). `sims/tensor-map.html` is the reference for a scene.
+- `sims/lib/tree.js` and `sims/map-*.html`: concept trees ("how the ideas connect"), drawn in the style of the overview map. `sims/map-tensors.html` is the reference.
+- `references.bib`, `references.qmd`: verified bibliography and the References page. Cite with `@key`; only keys that exist in the file.
 - `sims/*.png`: screenshot of each simulation, used in the PDF.
 - `sims/overview-map.html`: the map on the Overview page (`ROOT`, `SOURCE`, `COLS` at the top). Already filled in and linked to every chapter.
 - `_extensions/sim/`: the `{{< sim file="name" height="500" caption="..." >}}` shortcode.
@@ -44,7 +48,9 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - Keep math in `$...$`. Teach one idea at a time: plain words first, then the equation, then a simulation that shows it working.
 - One combined simulation per chapter, in the `## Explore: …` section (move it earlier if it fits better next to one section), plus a summary table that compares the cases side by side.
 - Remove the "Draft" callout and the stub comments when a chapter is written.
-- End every chapter with a "Remember" callout (3 ideas), a "Key terms" table and a "Check yourself" question with a collapsed answer callout.
+- One concept tree per chapter (`sims/map-<topic>.html`, embedded with the `sim` shortcode at the start of `## Summary`): show how the chapter's ideas connect and what is the same or different between the cases (tags `same` / `differs` or a short custom tag). A second tree may go inside the chapter when a comparison is the point of a section. Keep trees to at most 4 columns and lines short, so text stays at least 14 px.
+- End every chapter with a "Remember" callout (3 ideas), a "Key terms" table, a short "Further reading" paragraph citing `references.bib`, and a "Check yourself" question with a collapsed answer callout.
+- Box key equations with `\boxed{...}`, and give the symbolic and index forms side by side where both help, as in `main.pdf`.
 
 ### Translating the LaTeX source
 
@@ -68,16 +74,20 @@ Map the book's boxes to Quarto callouts:
 | `keybox` (key result) | `::: {.callout-important}` with title `## Key result` (or the box's own title) |
 | `derivbox` (derivation) | `::: {.callout-note collapse="true"}` with title `## Derivation: …` |
 | `intbox` (physical meaning) | `::: {.callout-tip}` with title `## Physical meaning` (or the box's title) |
-| `appbox` (application) | `::: {.callout-note}` with title `## Application: …` |
+| `appbox` (application) | `::: {.callout-note .app}` with title `## Application: …` (green) |
 | `warnbox` (pitfall) | `::: {.callout-warning}` with title `## Pitfall: …` |
-| `exbox` + `\exstep` (worked example) | `## Worked example: …` section; problem statement in a `callout-note`; each step as a bold lead-in paragraph (**Set-up.** …) |
+| `exbox` + `\exstep` (worked example) | `## Worked example: …` section; problem statement in a `::: {.callout-note .example}` (purple); each step as a bold lead-in paragraph (**Set-up.** …) |
 | `concepts` list | pick one for "Check yourself"; others may become extra questions in a collapsed callout |
+| answer to "Check yourself" | `::: {.callout-tip .answer collapse="true"}` with title `## Show answer` |
+
+The colours (set in `styles.css`) follow `main.pdf`: key result navy, derivation grey, physical meaning orange, pitfall red, application green, worked example and answer purple.
 
 Tables: use Markdown pipe tables with a caption `: … {#tbl-…}`. Skip TikZ figures unless a figure is essential; then redraw it as a small HTML/SVG page in `figures/src/`, add it to `FIGURES` in `tools/screenshots.py`, and include the PNG. At most one or two static figures per chapter; the simulation is the main picture.
 
 ## Simulation conventions
 
 - Start from `sims/example-decay.html`. Use `plot()` and `legend()` from `sims/lib/plot.js` and the classes in `sims/lib/sim.css`. Drawings of the mechanism (beam, bar, element, grid) may be plain SVG, or drawn with the `extra` hook of `plot()`.
+- Draw the blood-and-clot scene with `sims/lib/bio.js` (call `bioDefs()` once), so every simulation shares the same realistic look as the viscoelasticity notes.
 - Text must be clearly legible: at least 14 px, dark ink, no pale grey labels.
 - Animate the physical mechanism when it helps (a drawing that moves together with a graph traced live).
 - The spec of each simulation (controls, readouts, formulas) is in `CONTENT-PLAN.md`. Check the numbers against a hand calculation before showing the owner.

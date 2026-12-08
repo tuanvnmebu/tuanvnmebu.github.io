@@ -17,7 +17,7 @@ SIMS = ROOT / "sims"
 #   "sim-name": [("#button-id", milliseconds_to_wait_after_click), ...]
 ACTIONS = {}
 
-# Page width per simulation (default 760 px).
+# Page width per simulation (default 760 px; concept trees sims/map-*.html are shot at 900 px).
 WIDTH = {"overview-map": 1000}
 
 # Static figures drawn as HTML/SVG: (source file, output PNG, CSS selector to capture or None for the page).
@@ -25,7 +25,7 @@ FIGURES = []   # e.g. [("figures/my-figure-source.html", "figures/my-figure.png"
 
 
 def shoot_sim(browser, name):
-    page = browser.new_page(viewport={"width": WIDTH.get(name, 760), "height": 200}, device_scale_factor=2)
+    page = browser.new_page(viewport={"width": WIDTH.get(name, 900 if name.startswith("map-") else 760), "height": 200}, device_scale_factor=2)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto((SIMS / f"{name}.html").as_uri())
