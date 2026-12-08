@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rayleigh–Ritz for a thrombus bent by the flow</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .two { align-items: start; }
+  .reads { flex-direction: column; gap: 6px; }
+  .reads b { font-size: 17px; }
+  .big { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><b style="font-size:15px;margin-right:4px">Load:</b><button id="lP">Tip load P (drag on the head)</button><button id="lq" class="on">Uniform drag q</button></div>
+<div class="row"><b style="font-size:15px;margin-right:4px">Trial w:</b><button id="t1" class="on">1 term: ξ²</button><button id="t2">2 terms: ξ², ξ³</button><button id="t3">3 terms: ξ², ξ³, ξ⁴</button><button id="tc">1 term: 1 − cos(πξ/2)</button></div>
+<div class="two">
+  <div class="fig" style="min-height:250px"><svg id="scene" viewBox="0 0 360 250" role="img" aria-label="A thrombus attached to a stent strut, bent downstream by the blood flow"></svg></div>
+  <div>
+    <div class="leg" id="lg0"></div>
+    <div class="reads big" id="reads"></div>
+  </div>
+</div>
+<div class="two">
+  <div><div class="leg" id="lg1"></div><div class="fig" style="min-height:215px"><svg id="fw" role="img" aria-label="Deflection along the thrombus, exact and Ritz"></svg></div></div>
+  <div><div class="leg" id="lg2"></div><div class="fig" style="min-height:215px"><svg id="fm" role="img" aria-label="Bending moment along the thrombus, exact and Ritz"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 2. Physics. Cantilever of length L and bending stiffness EI (both 1), clamped at the strut (ξ = x/L = 0), free at the head.
+   Trial w = Σ a_k φ_k(ξ) satisfies w(0) = w'(0) = 0. Ritz: K a = f with
+     K_ij = ∫ EI φ_i'' φ_j'' dx,   f_i = ∫ q φ_i dx + P φ_i(L)     (Simpson's rule, 600 intervals)
+   Π = ½ aᵀK a − fᵀa = −½ fᵀa at the Ritz solution.  M = EI w''.
+   Exact: tip load  w = P x²(3L − x)/6EI, δ = PL³/3EI, M = P(L − x), Π = −P²L³/6EI
+          uniform q w = q x²(6L² − 4Lx + x²)/24EI, δ = qL⁴/8EI, M = q(L − x)²/2, Π = −q²L⁵/40EI */
+bioDefs();
+const el = id => document.getElementById(id);
+const FAM = {
+  t1: [[x => x * x, x => 2]],
+  t2: [[x => x * x, x => 2], [x => x ** 3, x => 6 * x]],
+  t3: [[x => x * x, x => 2], [x => x ** 3, x => 6 * x], [x => x ** 4, x => 12 * x * x]],
+  tc: [[x => 1 - Math.cos(Math.PI * x / 2), x => (Math.PI / 2) ** 2 * Math.cos(Math.PI * x / 2)]] };
+const EX = { P: { w: x => x * x * (3 - x) / 6, M: x => 1 - x, tip: 1 / 3, Pi: -1 / 6, M0: 1 },
+             q: { w: x => x * x * (6 - 4 * x + x * x) / 24, M: x => (1 - x) ** 2 / 2, tip: 1 / 8, Pi: -1 / 40, M0: .5 } };
+const S = { load: 'q', trial: 't1', shape: null, t: 0 };
+const NS = 600, simp = f => { let s = f(0) + f(1); for (let i = 1; i < NS; i++) s += (i % 2 ? 4 : 2) * f(i / NS); return s / (3 * NS); };
+function solve(A, b) { const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const f = M[j][i] / M[i][i]; for (let k = i; k <= n; k++) M[j][k] -= f * M[i][k]; }
+  const x = Array(n); for (let i = n - 1; i >= 0; i--) { let s = M[i][n]; for (let k = i + 1; k < n; k++) s -= M[i][k] * x[k]; x[i] = s / M[i][i]; } return x; }
+function ritz() {
+  const F = FAM[S.trial], K = F.map(a => F.map(b => simp(x => a[1](x) * b[1](x)))), f = F.map(a => S.load === 'P' ? a[0](1) : simp(a[0])), a = solve(K, f);
+  const w = x => F.reduce((s, p, i) => s + a[i] * p[0](x), 0), M = x => F.reduce((s, p, i) => s + a[i] * p[1](x), 0);
+  return { w, M, Pi: -.5 * f.reduce((s, v, i) => s + v * a[i], 0) };
+}
+
+/* 3. Scene: vessel, stent strut on the lower wall, thrombus bent downstream (deflection exaggerated) */
+const yT = 26, yB = 226, X0 = 128, Y0 = yB - 16, LP = 150, SC = 78;      // base of the thrombus, length and tip offset in px
+function scene(wf, we) {
+  const W = we.tip, half = 11;
+  let s = bioVessel(4, 356, yT, yB, 10) + bioCells(4, yT + 2, 352, yB - yT - 4, 13, 9, S.t * 46, 4.4);
+  for (let k = 1; k <= 6; k++) { const y = yT + k * (yB - yT) / 7, u = 4 * (y - yT) * (yB - y) / (yB - yT) ** 2; s += bioArrow(10, y, 10 + 46 * u, y, 'V', 2); }
+  s += bioText(14, yT + 20, 'flow', 'tl', `fill="${BIO.flow}"`);
+  // exact centreline (dashed) and the Ritz thrombus (filled)
+  const C = f => { const p = []; for (let i = 0; i <= 40; i++) { const x = i / 40; p.push([X0 + SC * f(x) / W, Y0 - LP * x]); } return p; };
+  const ce = C(we.w), cr = C(wf), L = [], R = [];
+  cr.forEach((p, i) => { const q = cr[Math.min(40, i + 1)], o = cr[Math.max(0, i - 1)], tx = q[0] - o[0], ty = q[1] - o[1], n = Math.hypot(tx, ty) || 1, nx = -ty / n, ny = tx / n, h = half * (1 - .15 * i / 40);
+    L.push([p[0] + nx * h, p[1] + ny * h]); R.push([p[0] - nx * h, p[1] - ny * h]); });
+  const body = L.concat(R.reverse());
+  s += `<g filter="url(#sh)"><path d="${pathOf(body, true)}" fill="url(#clotg)" stroke="#3d050a" stroke-width="1"/></g>`;
+  for (let i = 3; i < 38; i += 4) { const p = cr[i], q = cr[i + 2]; s += bioFibre(p[0] - 4 + (i % 8), p[1], q[0] + 3 - (i % 5), q[1], 1.1); }
+  for (let i = 5; i < 38; i += 7) s += bioRBC(cr[i][0] + (i % 2 ? 4 : -4), cr[i][1], 4, i * 30, .9);
+  if (S.load === 'P') { const t = cr[40]; s += `<g filter="url(#sh)"><path d="${pathOf(bioBlobPts(t[0], t[1] - 8, 19, 16, 4, .12), true)}" fill="url(#clotr)" stroke="#3d050a"/></g>` + bioRBC(t[0] - 6, t[1] - 10, 4.2, 20) + bioRBC(t[0] + 7, t[1] - 4, 4.2, 110);
+    s += bioArrow(t[0] - 74, t[1] - 8, t[0] - 22, t[1] - 8, 'F', 3.2) + bioText(t[0] - 74, t[1] - 18, 'P', 'tl', `fill="${BIO.force}" font-style="italic"`); }
+  else for (let i = 4; i <= 40; i += 6) { const p = cr[i]; s += bioArrow(p[0] - 36, p[1], p[0] - half - 2, p[1], 'F', 2.2); }
+  if (S.load === 'q') s += bioText(cr[30][0] - 62, cr[30][1] - 12, 'q', 'tl', `fill="${BIO.force}" font-style="italic"`);
+  s += `<path d="${pathOf(ce)}" fill="none" stroke="${INK}" stroke-width="2" stroke-dasharray="6 5"/>`;
+  // stent strut on the wall
+  s += `<g filter="url(#sh)"><rect x="${X0 - 15}" y="${Y0}" width="30" height="16" rx="4" fill="url(#steel)" stroke="#3b4149"/></g>`;
+  s += bioText(X0 - 20, Y0 + 12, 'stent strut', 'tk', 'text-anchor="end"') + bioText(X0 + 30, Y0 - LP * .55, 'thrombus', 'tl', `fill="${BIO.clot}"`);
+  s += bioText(352, yB - 8, 'deflection exaggerated', 'tk', 'text-anchor="end"');
+  return s;
+}
+
+/* 4. Charts and readouts */
+legend('lg1', [{ c: INK, dash: '6 5', t: 'exact' }, { c: C1, w: 3, t: 'Ritz' }]);
+legend('lg2', [{ c: INK, dash: '6 5', t: 'exact M' }, { c: C2, w: 3, t: 'Ritz M = EI w″' }]);
+const xs = lin(0, 1, 120);
+let cur = null;
+const dW = plot('fw', () => ({ ml: 60, x: { min: 0, max: 1 }, y: { min: 0, max: 1.1 }, xl: 'position ξ = x/L (strut → head)', yl: 'w / δ_exact',
+  series: [{ d: xs.map(x => [x, EX[S.load].w(x) / EX[S.load].tip]), c: INK, dash: '6 5', w: 2.2 }, { d: xs.map(x => [x, cur.w(x) / EX[S.load].tip]), c: C1, w: 3 }] }));
+const dM = plot('fm', () => { const e = EX[S.load], lo = Math.min(-.05, ...xs.map(x => cur.M(x) / e.M0)), hi = Math.max(1.1, ...xs.map(x => cur.M(x) / e.M0));
+  return { ml: 60, x: { min: 0, max: 1 }, y: { min: lo, max: hi }, xl: 'position ξ = x/L', yl: 'M / M_root,exact',
+    series: [{ d: xs.map(x => [x, e.M(x) / e.M0]), c: INK, dash: '6 5', w: 2.2 }, { d: xs.map(x => [x, cur.M(x) / e.M0]), c: C2, w: 3 }], hl: [{ y: 0 }] }; });
+function up() {
+  const R = ritz(), e = EX[S.load];
+  // animate the shape from the previous trial to the new one
+  const from = S.shape || R.w, t0 = performance.now();
+  S.shape = R.w; cur = R;
+  S.anim = x => { const k = Math.min(1, (performance.now() - t0) / 450), sm = k * k * (3 - 2 * k); return (1 - sm) * from(x) + sm * R.w(x); };
+  let em = 0; xs.forEach(x => em = Math.max(em, Math.abs(R.M(x) - e.M(x))));
+  const unit = S.load === 'P' ? ['PL³/EI', 'P²L³/EI'] : ['qL⁴/EI', 'q²L⁵/EI'];
+  el('reads').innerHTML = `<div>tip deflection, Ritz<b>${R.w(1).toFixed(4)} ${unit[0]}</b></div><div>tip deflection, exact<b>${e.tip.toFixed(4)} ${unit[0]}</b></div>
+    <div>Ritz / exact<b>${(100 * R.w(1) / e.tip).toFixed(1)} %</b></div><div>max moment error<b>${(100 * em / e.M0).toFixed(1)} % of M_root</b></div>
+    <div>Π Ritz<b>${R.Pi.toFixed(5)} ${unit[1]}</b></div><div>Π exact<b>${e.Pi.toFixed(5)} ${unit[1]}</b></div>`;
+  const exact = Math.abs(R.Pi - e.Pi) < 1e-7;
+  el('nt').innerHTML = exact ? 'The exact solution lies in the trial space, so Ritz returns it: same deflection, same moment, same Π.'
+    : (Math.abs(R.w(1) / e.tip - 1) < 1e-6 ? 'The tip deflection happens to be exact, but Π is still above its minimum and the moment is wrong: one good number does not make a good solution. '
+    : `Too stiff: the Ritz tip deflection is ${(100 * (1 - R.w(1) / e.tip)).toFixed(1)} % low, and Π is above the exact minimum (Π_Ritz > Π_exact always). `)
+    + 'The moment, a second derivative of w, is much worse than the deflection.';
+  dW(); dM();
+}
+legend('lg0', [{ c: INK, dash: '6 5', t: 'exact shape' }, { c: BIO.clot, fill: true, t: 'Ritz shape' }]);
+(function loop() { S.t += 1 / 60; if (cur) el('scene').innerHTML = scene(S.anim || cur.w, EX[S.load]); requestAnimationFrame(loop); })();
+const grp = (ids, k) => ids.forEach(i => el(i).classList.toggle('on', i === k));
+['lP', 'lq'].forEach(k => el(k).onclick = () => { S.load = k.slice(1); S.shape = null; grp(['lP', 'lq'], k); up(); });
+['t1', 't2', 't3', 'tc'].forEach(k => el(k).onclick = () => { S.trial = k; grp(['t1', 't2', 't3', 'tc'], k); up(); });
+up();
+}
+</script></body></html>

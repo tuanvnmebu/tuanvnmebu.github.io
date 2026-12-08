@@ -1,34 +1,214 @@
 # Energy methods {#sec-energy}
 
-<!-- DRAFT STUB. Write this chapter from CONTENT-PLAN.md, chapter 12, and _source/chapters/ch19_energy_methods.tex.
-     Follow the pattern of _example-chapter.qmd and the rules in CLAUDE.md.
-     Simulation to build: sims/ritz-cantilever.html (spec in CONTENT-PLAN.md). Insert it with the sim shortcode in the Explore section. -->
-
-**How can an energy give deflections, approximate solutions and stiffness bounds with little algebra?**
-
-::: {.callout-note}
-## Draft
-This chapter is being written.
-:::
+The field equations of @sec-bvp are exact but hard to solve. Energy gives a second road: equilibrium is the state where the energy of the body and its loads is stationary, and for a stable body it is a minimum. That single fact gives quick deflections, good approximate solutions with almost no algebra, bounds on stiffness, and the sensitivity of any result to any parameter. The finite element method is one of these methods. **How can an energy give deflections, approximate solutions and stiffness bounds with little algebra?**
 
 ## Minimum potential energy
 
+A displacement field is **kinematically admissible** if it is smooth enough and meets the prescribed displacements (the essential boundary conditions); nothing is asked about equilibrium. Among all such fields, the potential energy picks out the right one.
+
+::: {.callout-important}
+## Key result: minimum potential energy
+$$
+\boxed{\Pi[\boldsymbol u]=\underbrace{\int_V W(\boldsymbol\varepsilon)\,\mathrm dV}_{\text{strain energy }U}\;-\;\underbrace{\Big(\int_V\rho\,\boldsymbol b\cdot\boldsymbol u\,\mathrm dV+\int_{S_t}\boldsymbol t\cdot\boldsymbol u\,\mathrm dA\Big)}_{\text{work of the loads at full value}}\;\ge\;\Pi[\boldsymbol u_{\mathrm{exact}}]}
+$$ {#eq-energy-pi}
+with $W=\tfrac12\varepsilon_{ij}C_{ijkl}\varepsilon_{kl}$. The exact solution makes $\Pi$ a minimum over all admissible fields.
+:::
+
+Setting the first variation of @eq-energy-pi to zero gives back the principle of virtual work (@sec-balance), and hence equilibrium and the traction boundary conditions (@sec-variational). The second variation is $\int\delta\boldsymbol\varepsilon:\mathbb C:\delta\boldsymbol\varepsilon\,\mathrm dV>0$, because $\mathbb C$ is positive definite (@sec-hooke): $\Pi$ is a bowl, and its bottom is the unique equilibrium.
+
+::: {.callout-tip}
+## Physical meaning: why a minimum, and Clapeyron's theorem
+At the bottom of the bowl the strain energy is half the work of the loads:
+$$
+\boxed{U=\tfrac12\times\text{(work of the loads)},\qquad \Pi_{\mathrm{exact}}=-U}
+$$ {#eq-energy-clapeyron}
+(Clapeyron's theorem; see *Check yourself*). The loads do work $P\delta$, but the body stores only half of it, because the force grows from zero to $P$ while the body deflects. Any other admissible field gives a higher $\Pi$. For prescribed forces that means less stored energy and a smaller deflection: **an approximate displacement solution is always too stiff**.
+:::
+
 ## Complementary energy and Castigliano
+
+The mirror image of @eq-energy-pi works with stresses. A stress field is **statically admissible** if it is in equilibrium with the loads; nothing is asked about compatibility.
+
+::: {.callout-important}
+## Key result: minimum complementary energy
+Among all statically admissible stress fields, the exact one minimizes
+$$
+\boxed{\Pi^*[\boldsymbol\sigma]=\int_V W^*(\boldsymbol\sigma)\,\mathrm dV-\int_{S_u}\boldsymbol t\cdot\bar{\boldsymbol u}\,\mathrm dA},\qquad W^*=\tfrac12\,\sigma_{ij}S_{ijkl}\sigma_{kl}\quad(\text{linear material}).
+$$ {#eq-energy-comp}
+A trial stress field gives $\Pi^*$ too high: the structure is predicted too **flexible**. Displacement guesses and stress guesses bracket the exact stiffness from the two sides.
+:::
+
+For a structure loaded by point forces $P_1,P_2,\dots$, write the complementary energy as a function of the forces. Its derivative is the deflection:
+
+::: {.callout-important}
+## Key result: Castigliano's theorem and the unit-load method
+$$
+\boxed{\delta_i=\frac{\partial U^*}{\partial P_i}}\qquad(\text{deflection at, and along, the load }P_i)
+$$ {#eq-energy-cast}
+For beams and frames, $U^*=\int\frac{M^2}{2EI}\,\mathrm dx+\int\frac{N^2}{2EA}\,\mathrm dx+\dots$, so
+$$
+\delta_i=\int\frac{M}{EI}\,\frac{\partial M}{\partial P_i}\,\mathrm dx=\int\frac{M\,m}{EI}\,\mathrm dx ,
+$$ {#eq-energy-unit}
+where $m=\partial M/\partial P_i$ is the bending moment due to a **unit load** at the point and in the direction of the deflection wanted.
+:::
+
+If no load acts where you want the deflection, add a dummy load there, use @eq-energy-unit, and set the dummy load to zero at the end. That is the unit-load method; the second worked example uses it.
 
 ## Rayleigh–Ritz
 
+Minimum potential energy turns into a computing method at once: guess the shape, let the energy choose the amplitudes.
+
+::: {.callout-note collapse="true"}
+## Derivation: the Rayleigh–Ritz recipe
+1. Choose trial functions $u=\sum_i a_i\,\phi_i(x)$ that satisfy the **essential** boundary conditions only. Natural (force) conditions come out of the minimization by themselves.
+2. Substitute into $\Pi$. For a linear body it becomes a quadratic function of the amplitudes,
+$$
+\Pi(\mathbf a)=\tfrac12\,\mathbf a^T\mathbf K\,\mathbf a-\mathbf f^T\mathbf a .
+$$
+3. Set $\partial\Pi/\partial a_i=0$:
+$$
+\boxed{\mathbf K\,\mathbf a=\mathbf f},\qquad\text{for a beam: } K_{ij}=\int_0^L EI\,\phi_i''\phi_j''\,\mathrm dx,\quad f_i=\int_0^L q\,\phi_i\,\mathrm dx+P\,\phi_i(L).
+$$ {#eq-energy-ritz}
+4. At the solution, $\Pi_{\mathrm{Ritz}}=-\tfrac12\mathbf f^T\mathbf a$. Add functions to improve: $\Pi_{\mathrm{Ritz}}$ falls steadily towards $\Pi_{\mathrm{exact}}$ and never below it.
+:::
+
+$\mathbf K$ is symmetric and positive definite (@sec-linalg). The **finite element method** is Rayleigh–Ritz with piecewise polynomials, each nonzero on a few elements only. That makes $\mathbf K$ sparse, and the method automatic for any geometry. It also explains the famous property of displacement-based finite elements: a coarse mesh is too stiff, and refining the mesh lowers $\Pi$ towards the exact value from above.
+
 ## Reciprocity and sensitivities
+
+Two more results follow from the existence of an energy.
+
+::: {.callout-important}
+## Key result: Betti and Maxwell
+For two load systems on the same linear body, the work of system 1 through the displacements of system 2 equals the work of system 2 through the displacements of system 1:
+$$
+\boxed{\int_S \boldsymbol t^{(1)}\cdot\boldsymbol u^{(2)}\,\mathrm dA=\int_S\boldsymbol t^{(2)}\cdot\boldsymbol u^{(1)}\,\mathrm dA}
+$$ {#eq-energy-betti}
+Maxwell: the deflection at A due to a unit load at B equals the deflection at B due to a unit load at A. In matrix form, $\mathbf K=\mathbf K^T$.
+:::
+
+::: {.callout-important}
+## Key result: the envelope theorem
+Let $\Pi(\mathbf u;p)$ depend on a parameter $p$ (a modulus, a length, a prestress) and let $\mathbf u^*(p)$ be the equilibrium. Then
+$$
+\boxed{\frac{\mathrm d\,\Pi(\mathbf u^*(p);p)}{\mathrm dp}=\frac{\partial\Pi}{\partial p}\bigg|_{\mathbf u=\mathbf u^*}}
+$$ {#eq-energy-envelope}
+because $\partial\Pi/\partial\mathbf u=\mathbf 0$ at equilibrium. The change of the solution with $p$ does not enter.
+:::
+
+::: {.callout-tip}
+## Physical meaning: sensitivities for free
+The sensitivity of the energy to any parameter needs only the solution, not its derivative. Two uses run through these notes. The energy release rate of a crack, $G=-\partial\Pi/\partial A$, is one such derivative (@sec-fracture). And in a fibre network, the stiffness gained by stiffening one fibre is proportional to the energy that fibre already stores: the fibres that carry the load in a stretched clot are the ones that matter, the slack ones contribute nothing.
+:::
+
+Reciprocity is also a practical tool. To find how a load anywhere on a structure moves one point of interest, apply a unit load at that point once and read the deflections everywhere: by Maxwell, they are the influence coefficients you need.
 
 ## Worked examples
 
-## Explore: Rayleigh–Ritz for a cantilever
+### Worked example: Rayleigh–Ritz for a cantilever
 
-<!-- SIM: ritz-cantilever -->
+::: {.callout-note .example}
+## Problem
+Estimate the tip deflection of a cantilever ($EI$, length $L$, tip load $P$) with the trial function $w=a\,x^2$, then with $w=a\,x^2+b\,x^3$. How wrong is a one-term guess?
+:::
+
+**Admissibility.** Both satisfy the essential conditions of the clamp, $w(0)=w'(0)=0$. Nothing is imposed at the free end.
+
+**One term.** $w''=2a$, so
+$$
+\Pi=\tfrac12\int_0^L EI\,(2a)^2\,\mathrm dx-P\,aL^2=2EI\,a^2L-P\,aL^2 .
+$$
+$\partial\Pi/\partial a=0$ gives $a=PL/(4EI)$ and a tip deflection $\delta=aL^2=PL^3/4EI$: 25 % below the exact $PL^3/3EI$. Too stiff, as the theorem says.
+
+**Two terms.** The exact solution $w=Px^2(3L-x)/6EI$ is a combination of $x^2$ and $x^3$, so Ritz returns it exactly: $\delta=PL^3/3EI$.
+
+**What to say.** Ritz is exact when the trial space contains the solution, and errs on the stiff side otherwise. The bending moment $M=EIw''$ is a second derivative and fares worse: the one-term guess gives a constant $M=PL/2$, wrong by 50 % at the clamp and at the tip.
+
+### Worked example: Castigliano, a deflection where no load acts
+
+::: {.callout-note .example}
+## Problem
+A simply supported beam of span $L$ carries a uniform load $q$. Find the midspan deflection with the unit-load method.
+:::
+
+**Moments.** Real load: $M=\tfrac q2\,x(L-x)$. Unit load at midspan: $m=x/2$ for $x\le L/2$, and symmetric.
+
+**Integrate @eq-energy-unit.**
+$$
+\delta=\int_0^L\frac{M\,m}{EI}\,\mathrm dx=2\int_0^{L/2}\frac{q}{2EI}\,x(L-x)\,\frac x2\,\mathrm dx=\frac{q}{2EI}\Big[\frac{Lx^3}{3}-\frac{x^4}{4}\Big]_0^{L/2}=\frac{5\,qL^4}{384\,EI}.
+$$
+
+**Check.** This is the classical result. Units: $(\text{N/m})\,\text{m}^4/(\text{N}\,\text{m}^2)=\text{m}$.
+
+## Explore: Rayleigh–Ritz for a thrombus on a stent strut
+
+A thrombus that has grown on a stent strut sticks out into the lumen like a small cantilever. The blood flow drags on it, either along its length (uniform $q$) or mostly on a bulbous head (tip load $P$). The simulation computes the Ritz solution of @eq-energy-ritz for four sets of trial functions and compares it with the exact beam solution.
+
+{{< sim file="ritz-cantilever" height="700" caption="Rayleigh–Ritz for a cantilever: a thrombus attached to a stent strut and bent by the flow. Choose the load and the trial functions; compare the deflection, the bending moment and the potential energy Π with the exact solution." >}}
+
+1. **One term $\xi^2$.** For the tip load the deflection is 75 % of the exact value, for the uniform drag 67 %: too stiff in both cases, and $\Pi_{\mathrm{Ritz}}$ is above $\Pi_{\mathrm{exact}}$.
+2. **Look at the moment.** With one term $M$ is constant. Even when the deflection curve looks close, the moment can be wrong by 50–70 %. Stresses come from derivatives, and derivatives converge more slowly.
+3. **Two terms, uniform drag.** The tip deflection is exactly $qL^4/8EI$, by luck. But $\Pi$ is still above the minimum and the moment is 17 % off: one correct number does not make a correct solution. $\Pi$ is the honest measure.
+4. **Three terms.** The exact solution, a quartic, is now in the trial space: everything matches.
+5. **The cosine.** One well-chosen term, $1-\cos(\pi\xi/2)$, gives the tip deflection within 1.5 % (tip load) and 4.5 % (uniform drag). A good shape is worth more than many poor ones, but its moment is still 19–41 % off.
+
+## How to check it
+
+- **$\Pi$ only goes down.** Adding a trial function, or refining a finite element mesh, must lower $\Pi$ (or leave it unchanged). A rise means a mistake in $\mathbf K$ or $\mathbf f$.
+- **Deflections from below.** Under prescribed forces, a displacement-based Ritz or FE deflection must not exceed the exact one. A cantilever estimate above $PL^3/3EI$ signals an error.
+- **Clapeyron.** At the solution, $U=-\Pi=\tfrac12\mathbf f^T\mathbf a$. For the tip-loaded cantilever, $U=P^2L^3/6EI$, half of $P\delta$.
+- **Exactness test.** Put the exact solution in the trial space (for a tip load, $x^2$ and $x^3$): the method must return it to rounding error.
+- **Units of the unit-load integral.** $\int Mm/EI\,\mathrm dx$ must come out in metres. For a 20 mm long, 1 mm thick steel strut, $E=193$ GPa, loaded by 1 N at the tip: $I=bh^3/12$ with $b=1$ mm gives $I=8.3\times10^{-14}$ m⁴, and $\delta=PL^3/3EI=0.17$ mm. A metre-sized answer means mm were mixed with m.
+- **Symmetry.** $\mathbf K$ must be symmetric, and the deflection at A due to a load at B must equal the deflection at B due to the same load at A. An asymmetric result means a wrong boundary condition or a typing error.
 
 ## Summary
 
-<!-- Summary table comparing the cases side by side, then a 'Remember' callout with three ideas. -->
+{{< sim file="map-energy" height="610" caption="How the ideas of this chapter connect: displacement-based and force-based principles bracket the exact stiffness; reciprocity, Clapeyron's theorem and the envelope theorem follow from the energy itself." >}}
+
+|  | **Minimum potential energy** | **Minimum complementary energy** |
+|---|---|---|
+| Unknown guessed | displacement $\boldsymbol u$ | stress $\boldsymbol\sigma$ |
+| Admissible if | meets the displacement BCs (compatible) | in equilibrium with the loads |
+| Condition that comes out | equilibrium and traction BCs | compatibility and displacement BCs |
+| Approximation is | too stiff (deflection too small) | too flexible (deflection too large) |
+| Typical use | Rayleigh–Ritz, displacement FEM | Castigliano, unit load, frames, stress-based (hybrid) elements |
+
+: The two energy principles side by side {#tbl-energy-summary}
+
+::: {.callout-important}
+## Remember
+1. **Equilibrium minimizes the potential energy** over admissible displacements; at the minimum $U=\tfrac12\times$(work of the loads).
+2. **Displacement guesses are too stiff, stress guesses too flexible.** Together they bracket the exact answer; Ritz and FEM approach it from the stiff side.
+3. **Derivatives of the energy are results.** Castigliano gives deflections, the envelope theorem gives sensitivities, $-\partial\Pi/\partial A$ gives the crack driving force.
+:::
 
 ## Key terms
 
+| Term | Meaning |
+|---|---|
+| potential energy $\Pi$ | strain energy minus the work of the loads at full value |
+| kinematically admissible | meets the displacement boundary conditions |
+| complementary energy $\Pi^*$ | stress-based energy, minimum over equilibrium stress fields |
+| Clapeyron's theorem | at equilibrium the strain energy is half the work of the loads |
+| Castigliano's theorem | $\delta_i=\partial U^*/\partial P_i$ |
+| unit-load method | deflection from $\int Mm/EI\,\mathrm dx$ with $m$ the moment of a unit load |
+| Rayleigh–Ritz | minimize $\Pi$ over a finite set of trial functions |
+| reciprocity | Betti and Maxwell: $\mathbf K=\mathbf K^T$, influence coefficients symmetric |
+| envelope theorem | $\mathrm d\Pi/\mathrm dp=\partial\Pi/\partial p$ at equilibrium |
+
+## Further reading
+
+The energy principles, Ritz and the weak form: @reddy2017. Short treatments: @bower2009 [ch. 5]. From Ritz to finite elements: @hughes2000. Energy methods for stability, used again in @sec-beams: @timoshenko1961.
+
 ## Check yourself
+
+Show Clapeyron's theorem: for a linear elastic body in equilibrium, the strain energy equals half the work of the loads, and $\Pi_{\mathrm{exact}}=-U$.
+
+::: {.callout-tip .answer collapse="true"}
+## Show answer
+Use the principle of virtual work (@sec-balance) with the actual displacement as the virtual one, $\delta\boldsymbol u=\boldsymbol u$:
+$$
+\int_V\sigma_{ij}\varepsilon_{ij}\,\mathrm dV=\int_V\rho\,b_iu_i\,\mathrm dV+\int_{S_t}t_iu_i\,\mathrm dA=\text{work of the loads at full value}.
+$$
+For a linear material $\sigma_{ij}\varepsilon_{ij}=C_{ijkl}\varepsilon_{kl}\varepsilon_{ij}=2W$, so the left side is $2U$. Hence $U=\tfrac12\times$(work of the loads) and $\Pi=U-2U=-U$. For the cantilever with a tip load, $U=\tfrac12P\delta=P^2L^3/6EI$ and $\Pi=-P^2L^3/6EI$, the value shown in the simulation.
+:::
