@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The pulse wave and shear-wave elastography</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 11em minmax(0, 1fr) 6.5em; }
+  .mode { margin-bottom: 10px; }
+</style></head>
+<body>
+<div class="row mode"><button id="mA" class="on">Pulse wave in an artery</button><button id="mB">Shear-wave elastography of a clot</button></div>
+
+<!-- ===== Mode A: pulse wave ===== -->
+<div id="A">
+  <div class="row"><button id="eY" class="on">Young artery: E = 0.4 MPa</button><button id="eS">Stiff artery: E = 1.5 MPa</button><button id="play">Pause</button></div>
+  <div class="row"><b style="font-size:15px;color:var(--mut);font-weight:500">At the far end:</b><button id="tM">Matched (no reflection)</button><button id="tB">Bifurcation</button><button id="tC" class="on">Occluding clot</button></div>
+  <div class="ctl"><label for="E">Wall modulus E</label><input type="range" id="E" min="0.2" max="2" step="0.01" value="0.4"><b id="Ev"></b></div>
+  <div class="ctl"><label for="hr">Wall thickness h/R</label><input type="range" id="hr" min="0.05" max="0.2" step="0.005" value="0.1"><b id="hrv"></b></div>
+  <svg id="sceneA" viewBox="0 0 760 190" width="100%" role="img" aria-label="An artery with a pressure pulse travelling from the heart and reflecting at the far end"></svg>
+  <div class="reads">
+    <div>pulse wave velocity c<b id="a1"></b></div>
+    <div>transit time, 0.5 m<b id="a2"></b></div>
+    <div>wavelength at 72 beats/min<b id="a3"></b></div>
+    <div>reflection coefficient Γ<b id="a4"></b></div>
+  </div>
+  <div class="leg" id="lgA"></div>
+  <div class="fig" style="min-height:240px"><svg id="fA" role="img" aria-label="Pressure against time at two points of the artery"></svg></div>
+  <p class="note" id="nA"></p>
+</div>
+
+<!-- ===== Mode B: shear-wave elastography ===== -->
+<div id="B" style="display:none">
+  <div class="row"><button id="cF" class="on">Fresh clot: E = 10 kPa</button><button id="cR">Retracted clot: E = 40 kPa</button><button id="cL">Liver: c<sub>S</sub> = 1.5 m/s</button><button id="push">Push again</button></div>
+  <div class="ctl"><label for="Ec">Young's modulus E</label><input type="range" id="Ec" min="0" max="2" step="0.005" value="1"><b id="Ecv"></b></div>
+  <svg id="sceneB" viewBox="0 0 760 230" width="100%" role="img" aria-label="An ultrasound probe pushes on a clot and a shear wave spreads out"></svg>
+  <div class="reads">
+    <div>shear wave speed c<sub>S</sub> = √(G/ρ)<b id="b1"></b></div>
+    <div>shear modulus G = ρc<sub>S</sub>²<b id="b2"></b></div>
+    <div>E = 3G (incompressible)<b id="b3"></b></div>
+    <div>arrival at 10 mm<b id="b4"></b></div>
+  </div>
+  <div class="leg" id="lgB"></div>
+  <div class="fig" style="min-height:220px"><svg id="fB" role="img" aria-label="Distance travelled by the shear wave against time"></svg></div>
+  <p class="note">The scanner measures the arrival time at several distances; the slope is c<sub>S</sub>. It then assumes a linear, isotropic, incompressible, homogeneous solid to turn c<sub>S</sub> into a modulus. Clots are viscoelastic, so the result also depends on the frequency of the push.</p>
+</div>
+<p class="note">Slow motion. Illustrative values: blood density 1060 kg/m³, segment length 0.5 m, pulse shortened for clarity (a real pressure pulse is longer than the artery).</p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+bioDefs();
+const el = id => document.getElementById(id), RHO = 1060, LSEG = 0.5, TP = 0.04, P0 = 40;   // P0: pulse pressure, mmHg
+/* ===================== Mode A: pulse wave =====================
+   Moens–Korteweg:  c = sqrt(E h / (2 rho R)).
+   Incident pulse  p_i(x,t) = P0 g(t - x/c), g = sin^2(pi tau/TP) on 0 < tau < TP.
+   Reflected pulse p_r(x,t) = Gamma P0 g(t - (2L - x)/c).  Gamma = (Z2 - Z1)/(Z2 + Z1):
+   matched 0, bifurcation 0.2 (illustrative), occluding clot (closed end, Z2 -> infinity) +1. */
+const GAM = { tM: 0, tB: 0.2, tC: 1 }, A = { term: 'tC', t: 0, run: true, tr: [[], []] };
+const g = tau => tau > 0 && tau < TP ? Math.sin(Math.PI * tau / TP) ** 2 : 0;
+const cOf = () => Math.sqrt(+el('E').value * 1e6 * +el('hr').value / (2 * RHO));
+const pIn = (x, t, c) => P0 * g(t - x / c), pRe = (x, t, c) => GAM[A.term] * P0 * g(t - (2 * LSEG - x) / c);
+const pAt = (x, t, c) => pIn(x, t, c) + pRe(x, t, c);
+const XP = [0.1 * LSEG, 0.96 * LSEG], X0 = 40, LP = 600, YC = 96, RP = 24;
+const tMax = c => 2.05 * LSEG / c + TP + .02;
+let cells = Array.from({ length: 26 }, (_, i) => { const r = bioRng(100 + i); return { u: r() * LSEG, v: r() * 1.6 - .8, rot: r() * 180 }; });
+function sceneA(c) {
+  const t = A.t, px = x => X0 + LP * x / LSEG, N = 150;
+  let s = `<rect width="760" height="190" fill="#fff"/>`;
+  // heart side label
+  s += bioText(X0, 184, 'heart side', 'tk', 'text-anchor="start"');
+  // termination
+  const xe = px(LSEG);
+  if (A.term === 'tM') { s += `<defs><linearGradient id="fade" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff"/></linearGradient></defs>`;
+    s += bioVessel(xe - 2, 752, YC - RP, YC + RP, 8) + `<rect x="${xe + 20}" y="${YC - RP - 10}" width="${752 - xe - 20}" height="${2 * RP + 20}" fill="url(#fade)"/>`;
+    s += bioText(xe + 4, YC + RP + 34, 'vessel continues', 'tk', 'text-anchor="middle"'); }
+  else if (A.term === 'tB') { [-1, 1].forEach(sg => { s += `<g transform="rotate(${sg * 28} ${xe} ${YC})">${bioVessel(xe - 4, xe + 110, YC - .72 * RP, YC + .72 * RP, 7)}</g>`; });
+    s += bioText(xe + 60, YC + 4, 'bifurcation', 'tl', 'text-anchor="middle"'); }
+  // the artery: wall bulges where the pressure is high, lumen tinted by pressure
+  const xs = lin(0, LSEG, N), rr = xs.map(x => RP * (1 + 0.32 * pAt(x, t, c) / P0));
+  let top = '', bot = '';
+  xs.forEach((x, i) => { top += (i ? 'L' : 'M') + px(x).toFixed(1) + ' ' + (YC - rr[i]).toFixed(1); });
+  for (let i = N; i >= 0; i--) bot += 'L' + px(xs[i]).toFixed(1) + ' ' + (YC + rr[i]).toFixed(1);
+  s += `<path d="${top}${bot}Z" fill="url(#plasmag)"/>`;
+  for (let i = 0; i < N; i++) { const p = pAt(xs[i], t, c) / P0; if (p > .02) s += `<rect x="${px(xs[i]).toFixed(1)}" y="${(YC - rr[i]).toFixed(1)}" width="${(LP / N + .7).toFixed(1)}" height="${(2 * rr[i]).toFixed(1)}" fill="#e57373" opacity="${Math.min(.55, .3 * p).toFixed(2)}"/>`; }
+  cells.forEach(k => { const y = YC + k.v * RP * (1 + 0.32 * pAt(k.u, t, c) / P0) * .85; s += bioRBC(px(k.u), y, 4.6, k.rot, .9); });
+  const wall = (sg) => { let d = ''; xs.forEach((x, i) => { d += (i ? 'L' : 'M') + px(x).toFixed(1) + ' ' + (YC + sg * (rr[i] + 4)).toFixed(1); }); return d; };
+  s += `<path d="${wall(-1)}" stroke="#d98c8c" stroke-width="8" fill="none"/><path d="${wall(1)}" stroke="#d98c8c" stroke-width="8" fill="none"/>`;
+  s += `<path d="${top}" stroke="${BIO.wallDark}" stroke-width="1.2" fill="none"/>`;
+  if (A.term === 'tC') { // occluding clot at the far end
+    const pts = bioBlobPts(xe - 2, YC, 26, RP + 2, 8, .06, 40).map(q => [Math.min(q[0], xe + 18), q[1]]);
+    s += bioClot(pts, bioNetwork(xe - 30, YC - RP, 50, 2 * RP, 11, 3), (x, y) => [x, y], [[xe - 12, YC - 8], [xe + 4, YC + 10], [xe - 6, YC + 14]], { fw: 1 });
+    s += bioText(xe + 22, YC + 5, 'clot', 'tl'); }
+  // probes
+  XP.forEach((x, i) => { const X = px(x), col = i ? C2 : C1; s += `<line x1="${X}" y1="${YC - RP - 30}" x2="${X}" y2="${YC - RP - 6}" stroke="${col}" stroke-width="2.4"/><circle cx="${X}" cy="${YC - RP - 38}" r="10" fill="#fff" stroke="${col}" stroke-width="2.4"/>` + bioText(X, YC - RP - 33, i + 1, 'tl', `text-anchor="middle" fill="${col}"`); });
+  // direction arrows over the incident and reflected pulses
+  const xi = c * (t - TP / 2), xr = 2 * LSEG - c * (t - TP / 2);
+  if (xi > 0 && xi < LSEG) s += bioArrow(px(xi) - 30, YC + RP + 30, px(xi) + 30, YC + RP + 30, 'V', 2.6) + bioText(px(xi), YC + RP + 52, 'incident', 'tl', `text-anchor="middle" fill="${BIO.flow}"`);
+  if (GAM[A.term] > 0 && xr > 0 && xr < LSEG) s += bioArrow(px(xr) + 30, YC + RP + 30, px(xr) - 30, YC + RP + 30, 'F', 2.6) + bioText(px(xr), YC + RP + 52, 'reflected', 'tl', `text-anchor="middle" fill="${BIO.force}"`);
+  s += bioText(752, 20, `t = ${(t * 1000).toFixed(0)} ms`, 'tl', 'text-anchor="end"');
+  el('sceneA').innerHTML = s;
+}
+legend('lgA', [{ c: C1, t: 'pressure at probe 1 (near the heart)' }, { c: C2, t: 'probe 2 (just before the far end)' }]);
+const drawA = plot('fA', () => { const c = cOf(), tm = tMax(c) * 1000;
+  const dt = (XP[1] - XP[0]) / c * 1000;
+  return { x: { min: 0, max: tm }, y: { min: 0, max: 2.15 * P0 }, xl: 'time (ms)', yl: 'pulse pressure (mmHg)', ml: 58,
+    series: [{ d: A.tr[0], c: C1, w: 3 }, { d: A.tr[1], c: C2, w: 3 }],
+    vl: [{ x: TP / 2 * 1000 + XP[0] / c * 1000, t: '', c: C1 }, { x: TP / 2 * 1000 + XP[1] / c * 1000, t: `Δt = ${dt.toFixed(0)} ms`, c: C2 }],
+    hl: [{ y: P0, t: 'incident pulse', c: C3 }] }; });
+function readA() { const c = cOf(), G = GAM[A.term];
+  el('Ev').textContent = (+el('E').value).toFixed(2) + ' MPa'; el('hrv').textContent = (+el('hr').value).toFixed(3);
+  el('a1').textContent = c.toFixed(1) + ' m/s'; el('a2').textContent = (LSEG / c * 1000).toFixed(0) + ' ms'; el('a3').textContent = (c / 1.2).toFixed(1) + ' m'; el('a4').textContent = G.toFixed(1);
+  el('nA').innerHTML = (G === 1 ? '<b>Occluding clot: Γ = 1.</b> The clot closes the vessel like a wall. The pulse comes back with the same sign, and just in front of the clot the incident and reflected pressures overlap and add up to almost twice the pulse pressure (probe 2).'
+    : G > 0 ? '<b>Bifurcation: Γ ≈ 0.2.</b> A small part of the pulse is reflected where the impedance changes; most of it continues into the two branches.'
+    : '<b>Matched end: Γ = 0.</b> The vessel continues with the same impedance, so the pulse passes on and nothing comes back.')
+    + ` A stiffer wall (larger E or h/R) makes the pulse faster: c ∝ √(Eh/R). Above about 10 m/s an aortic pulse wave velocity is a sign of arterial stiffening.`; }
+function resetA() { A.t = 0; A.tr = [[], []]; }
+
+/* ===================== Mode B: shear-wave elastography =====================
+   c_S = sqrt(G / rho), G = E / 3 for an incompressible solid (nu = 1/2). rho = 1050 kg/m^3 for tissue. */
+const RT = 1050, B = { t: 0, pre: 'cF' }, PREB = { cF: 10, cR: 40, cL: 3 * RT * 1.5 * 1.5 / 1000 };
+const EkPa = () => Math.pow(10, +el('Ec').value), cS = E => Math.sqrt(E * 1000 / 3 / RT);
+const SLOWB = 1 / 400;   // 1 s of animation = 2.5 ms of real time
+function sceneB() { const E = EkPa(), c = cS(E), t = B.t, x0 = 380, y0 = 52, mm = 14;   // 14 px per mm
+  let s = `<rect width="760" height="230" fill="#fff"/>`;
+  const pts = [[40, 46], [720, 46], [728, 120], [716, 218], [44, 222], [32, 140]], R = bioRng(31), cellsB = [];
+  for (let i = 0; i < 40; i++) cellsB.push([50 + 660 * R(), 60 + 150 * R()]);
+  s += bioClot(bioBlobPts(380, 134, 350, 88, 6, .03, 80), bioNetwork(30, 40, 700, 190, 26, 9), (x, y) => [x, y], cellsB, { fw: 1.1 });
+  // shear wave fronts (rings) spreading from the push
+  const r = c * t * 1000 * mm;
+  [0, -1, -2].forEach(k => { const rk = r + k * 18; if (rk > 4) s += `<path d="M${x0 - rk} ${y0}A${rk} ${rk} 0 0 0 ${x0 + rk} ${y0}" fill="none" stroke="#fff6cf" stroke-width="${4.5 + 1.2 * k}" opacity="${.95 + .3 * k}"/>`; });
+  // ultrasound probe
+  s += `<g filter="url(#sh)"><rect x="${x0 - 46}" y="6" width="92" height="38" rx="8" fill="url(#steel)" stroke="#3b4149"/><rect x="${x0 - 40}" y="40" width="80" height="8" rx="2" fill="#4b5563"/></g>` + bioText(x0, 30, 'probe', 'tl', 'text-anchor="middle"');
+  if (t < 0.0006) s += bioArrow(x0, 54, x0, 92, 'F', 3);
+  // distance marks along the surface
+  [5, 10, 15, 20].forEach(d => { const X = x0 + d * mm; s += `<line x1="${X}" y1="30" x2="${X}" y2="58" stroke="${BIO.ink}" stroke-width="1.6"/>` + bioText(X, 24, d + ' mm', 'tl', 'text-anchor="middle"'); });
+  s += bioText(40, 24, `t = ${(t * 1000).toFixed(1)} ms after the push`, 'tl', 'text-anchor="start"');
+  el('sceneB').innerHTML = s;
+}
+legend('lgB', [{ c: C1, t: 'fresh clot' }, { c: C2, t: 'retracted clot' }, { c: C3, t: 'liver' }, { c: INK, dot: true, t: 'this material' }]);
+const drawB = plot('fB', () => { const c = cS(EkPa()), ts = lin(0, 12, 50);
+  const line = E => ts.map(t => [t, cS(E) * t]);
+  return { x: { min: 0, max: 12 }, y: { min: 0, max: 22 }, xl: 'time after the push (ms)', yl: 'distance travelled (mm)',
+    series: [{ d: line(PREB.cL), c: C3, w: 2.4 }, { d: line(PREB.cF), c: C1, w: 2.4 }, { d: line(PREB.cR), c: C2, w: 2.4 }, { d: ts.map(t => [t, c * t]), c: INK, w: 1.6, dash: '5 4' }],
+    pts: [{ d: [[Math.min(12, B.t * 1000), Math.min(22, c * B.t * 1000)]], c: INK, r: 6 }] }; });
+function readB() { const E = EkPa(), c = cS(E);
+  el('Ecv').textContent = E.toPrecision(3) + ' kPa'; el('b1').textContent = c.toFixed(2) + ' m/s'; el('b2').textContent = (RT * c * c / 1000).toFixed(2) + ' kPa'; el('b3').textContent = E.toPrecision(3) + ' kPa'; el('b4').textContent = (10 / c).toFixed(1) + ' ms'; }
+
+/* ===================== Wiring and animation ===================== */
+let M = 'A';
+function mode(m) { M = m; el('A').style.display = m === 'A' ? '' : 'none'; el('B').style.display = m === 'B' ? '' : 'none'; el('mA').classList.toggle('on', m === 'A'); el('mB').classList.toggle('on', m === 'B');
+  if (m === 'A') { readA(); sceneA(cOf()); drawA(); } else { B.t = 0; readB(); sceneB(); drawB(); } }
+el('mA').onclick = () => mode('A'); el('mB').onclick = () => mode('B');
+const setE = (v, k) => { el('E').value = v; ['eY', 'eS'].forEach(q => el(q).classList.toggle('on', q === k)); resetA(); readA(); };
+el('eY').onclick = () => setE(0.4, 'eY'); el('eS').onclick = () => setE(1.5, 'eS');
+['tM', 'tB', 'tC'].forEach(k => el(k).onclick = () => { A.term = k; ['tM', 'tB', 'tC'].forEach(q => el(q).classList.toggle('on', q === k)); resetA(); readA(); });
+['E', 'hr'].forEach(i => el(i).addEventListener('input', () => { ['eY', 'eS'].forEach(q => el(q).classList.remove('on')); resetA(); readA(); }));
+el('play').onclick = () => { A.run = !A.run; el('play').textContent = A.run ? 'Pause' : 'Play'; };
+const setC = k => { B.pre = k; el('Ec').value = Math.log10(PREB[k]); ['cF', 'cR', 'cL'].forEach(q => el(q).classList.toggle('on', q === k)); B.t = 0; readB(); };
+['cF', 'cR', 'cL'].forEach(k => el(k).onclick = () => setC(k));
+el('Ec').addEventListener('input', () => { ['cF', 'cR', 'cL'].forEach(q => el(q).classList.remove('on')); B.t = 0; readB(); });
+el('push').onclick = () => { B.t = 0; };
+let last = performance.now(), hold = 0;
+function tick(n) {
+  const dt = Math.min(.05, (n - last) / 1000); last = n;
+  if (M === 'A' && A.run) { const c = cOf(), tm = tMax(c);
+    if (A.t < tm) { const steps = 4; for (let k = 0; k < steps; k++) { A.t = Math.min(tm, A.t + dt / 20 / steps); XP.forEach((x, i) => A.tr[i].push([A.t * 1000, pAt(x, A.t, c)])); }
+      // red cells: drift with the mean flow (none behind an occlusion) plus the wave velocity u = (p_i - p_r)/(rho c)
+      const vMean = A.term === 'tC' ? 0 : 0.35;
+      cells.forEach(k => { const u = (pIn(k.u, A.t, c) - pRe(k.u, A.t, c)) * 133.322 / (RHO * c); k.u += (vMean + u) * dt / 20; if (k.u > LSEG) k.u -= LSEG; if (k.u < 0) k.u += LSEG; });
+      hold = 0; } else { hold += dt; if (hold > 1.2) resetA(); }
+    sceneA(c); drawA(); }
+  if (M === 'B') { const c = cS(EkPa()); if (B.t * 1000 * c < 24) B.t += dt * SLOWB; sceneB(); drawB(); }
+  requestAnimationFrame(tick);
+}
+readA(); readB(); mode('A'); requestAnimationFrame(tick);
+}
+</script></body></html>
