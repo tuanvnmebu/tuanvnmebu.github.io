@@ -40,7 +40,7 @@ python tools/screenshots.py   # refresh PNG fallbacks (needs: pip install playwr
 - The owner's research focus is **blood clots** (and blood flow). Chapters 1–2 use blood-clot examples in text and simulations (`sims/stress-strain.html`, `sims/elastic-viscous-lab.html`); later chapters still follow Roylance's polymer examples. Clot moduli in the simulations are illustrative, not from a specific paper.
 - The old molecular chapter (`02-molecular.qmd`) was removed and condensed into the section `#sec-origin` at the end of chapter 2; its figure is `figures/three-regimes.svg` (PNG made by `tools/screenshots.py`).
 - Simulation frames get a `?v=<build time>` tag (in `_extensions/sim/sim.lua`) so browsers always load the latest version.
-- Workflow the owner likes: show a screenshot or summary of changes, then commit with a clear message and push; verify the live site after deploy.
+- Workflow: commit and push after each finished task, without asking, with a short commit message in English; verify the live site after deploy. Still ask first before: deleting files or repositories, archiving a repository or changing GitHub settings; adding files that `.gitignore` excludes; rewriting git history (force push). Only one Claude Code session works in this repository at a time.
 
 ## Local setup on the owner's machine (WSL, no sudo)
 

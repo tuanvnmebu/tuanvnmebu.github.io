@@ -15,7 +15,9 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 - Make only the changes asked for. For anything larger than a small edit, propose a plan first and wait for approval.
 - Work chapter by chapter. After each chapter: build the simulation, take its screenshot, run `quarto render --to html`, and show the owner before going on.
-- Show the diff (`git diff`) before committing. Commit and push only when the owner says so.
+- Commit and push after each finished task, without asking. Keep commit messages short, in English.
+- Still ask first before: deleting files or repositories, archiving a repository or changing GitHub settings; adding files that `.gitignore` excludes; rewriting git history (force push).
+- Only one Claude Code session works in this repository at a time.
 - Never overwrite the owner's own edits without showing them first.
 
 ## Layout
