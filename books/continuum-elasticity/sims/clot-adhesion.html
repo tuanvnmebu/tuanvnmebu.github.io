@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact and adhesion of a clot: indentation and peeling</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 11em minmax(0, 1fr) 5.4em; }
+  .mode { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .mode button.on { background: var(--ink); border-color: var(--ink); }
+  .pic svg { width: 100%; height: auto; display: block; }
+  #nA b, #nB b { color: var(--ink); }
+</style></head>
+<body>
+<!-- 1. Mode -->
+<div class="row mode"><button id="mA" class="on">Indenting a clot (Hertz)</button><button id="mB">Peeling a clot off the wall (cohesive zone)</button></div>
+
+<!-- ============ Mode A: indentation ============ -->
+<div id="pA">
+  <div class="row"><button id="aF" class="on">Fresh clot, E = 10 kPa</button><button id="aR">Retracted clot, E = 40 kPa</button></div>
+  <div class="ctl"><label for="dep">Indentation depth δ</label><input type="range" id="dep" min="0" max="4" step="0.05" value="2"><b id="vdep"></b></div>
+  <div class="ctl"><label for="rad">Tip radius R</label><input type="range" id="rad" min="10" max="50" step="1" value="25"><b id="vrad"></b></div>
+  <div class="reads"><div>contact radius a<b id="ra"></b></div><div>force F<b id="rF"></b></div><div>peak pressure p₀<b id="rp"></b></div><div>E* = E/(1 − ν²)<b id="rE"></b></div><div>δ / R<b id="rd"></b></div></div>
+  <div class="two">
+    <div class="pic"><svg id="dA" viewBox="0 0 400 300" role="img" aria-label="A spherical probe on a cantilever pressed into a clot; the surface dips and the contact pressure is drawn under the contact"></svg></div>
+    <div><div class="leg" id="lgA"></div><div class="fig" style="min-height:270px"><svg id="cA" role="img" aria-label="Force against indentation depth"></svg></div></div>
+  </div>
+  <p class="note" id="nA"></p>
+</div>
+
+<!-- ============ Mode B: peeling ============ -->
+<div id="pB" hidden>
+  <div class="row"><button id="bF">Fresh clot, E = 10 kPa</button><button id="bR" class="on">Retracted clot, E = 40 kPa</button><button id="go">▶ Pull</button><button id="rs">Reset</button></div>
+  <div class="ctl"><label for="gc">Toughness G<sub>c</sub></label><input type="range" id="gc" min="0.1" max="1" step="0.05" value="0.5"><b id="vgc"></b></div>
+  <div class="ctl"><label for="tm">Strength T<sub>max</sub></label><input type="range" id="tm" min="0.5" max="4" step="0.1" value="1"><b id="vtm"></b></div>
+  <div class="reads"><div>pull force P<b id="rP"></b></div><div>peak so far<b id="rPk"></b></div><div>steady value √(2EtG<sub>c</sub>)<b id="rPc"></b></div><div>debonded length<b id="rL"></b></div></div>
+  <div class="two">
+    <div class="pic"><div class="leg" id="lgB2"></div><svg id="dB" viewBox="0 0 360 142" role="img" aria-label="A clot strip bonded to the vessel wall by a cohesive layer, pulled at one end; the bonds are coloured intact, softening or broken"></svg></div>
+    <div><div class="leg" id="lgB"></div><div class="fig" style="min-height:270px"><svg id="cB" role="img" aria-label="Pull force against grip displacement"></svg></div></div>
+  </div>
+  <p class="note" id="nB"></p>
+</div>
+<p class="note">Illustrative values: clot E = 10 kPa (fresh) or 40 kPa (retracted), ν = 0.45; clot strip 30 mm long and 2 mm thick; the cohesive values are not measured data. Linear elasticity throughout.</p>
+
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+bioDefs();
+document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <radialGradient id="ball" cx=".36" cy=".3" r=".75"><stop offset="0" stop-color="#ffffff"/><stop offset=".35" stop-color="#d5dae1"/><stop offset=".8" stop-color="#8a929e"/><stop offset="1" stop-color="#5c6470"/></radialGradient>
+  <linearGradient id="buffer" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7fafc"/><stop offset="1" stop-color="#e8f0f6"/></linearGradient>
+</defs></svg>`);
+const el = id => document.getElementById(id);
+const NU = 0.45, CLOT = { F: { E: 10e3, n: 'fresh clot', c: C2 }, R: { E: 40e3, n: 'retracted clot', c: C1 } };
+const haloArrow = (x1, y1, x2, y2, w = 2.4) => `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2 - 2)}" stroke="#fff" stroke-width="${w + 3}" stroke-linecap="round"/>` + bioArrow(x1, y1, x2, y2, 'F', w);
+
+/* ===================== Mode A: Hertz indentation =====================
+   Rigid sphere (radius R) on an elastic half-space, E* = E/(1 - nu^2):
+   a = sqrt(R delta), F = 4/3 E* sqrt(R) delta^1.5, p0 = 3F/(2 pi a^2) = 2 E* a/(pi R),
+   surface dip u_z(r) = delta - r^2/2R inside the contact and
+   u_z(r) = [(2a^2 - r^2) asin(a/r) + a sqrt(r^2 - a^2)]/(pi R) outside it (Johnson 1985, eq. 3.42). */
+const A = { k: 'F' };
+const hertz = (E, R, d) => { const Es = E / (1 - NU * NU), a = Math.sqrt(R * d), F = 4 / 3 * Es * Math.sqrt(R) * d ** 1.5; return { Es, a, F, p0: a > 0 ? 3 * F / (2 * Math.PI * a * a) : 0 }; };
+const uz = (r, a, R, d) => { if (a <= 0) return 0; if (r <= a) return d - r * r / (2 * R); return ((2 * a * a - r * r) * Math.asin(a / r) + a * Math.sqrt(r * r - a * a)) / (Math.PI * R); };
+const netA = bioNetwork(6, 190, 388, 104, 19, 21), R0 = bioRng(8), cellsA = [];
+while (cellsA.length < 16) cellsA.push([20 + 360 * R0(), 205 + 80 * R0()]);
+legend('lgA', [{ c: C2, t: 'fresh clot' }, { c: C1, t: 'retracted clot' }, { c: INK, dot: true, t: 'now' }]);
+
+function drawA() {
+  const d = +el('dep').value * 1e-6, R = +el('rad').value * 1e-6, E = CLOT[A.k].E, H = hertz(E, R, d);
+  const s = 80 / (R * 1e6), cx = 200, y0 = 190;                  // px per micrometre; undeformed surface at y0
+  const um = v => v * 1e6, a = um(H.a), Ru = um(R), du = um(d);
+  const ysurf = x => y0 + s * uz(Math.abs(x - cx) / s, a, Ru, du);
+  let g = `<rect x="0" y="0" width="400" height="${y0 + 4}" fill="url(#buffer)"/>`;
+  g += bioText(14, y0 - 10, 'buffer', 'tk');
+  // clot block with its deformed top surface
+  const top = []; for (let x = 4; x <= 396; x += 2) top.push([x, ysurf(x)]);
+  const pts = top.concat([[396, 296], [4, 296]]);
+  const map = (x, y) => { const z = Math.max(0, (y - y0) / s), r = Math.abs(x - cx) / s, dec = 1 / Math.sqrt(1 + (z / Math.max(a, 2)) ** 2); return [x, y + s * uz(r, a, Ru, du) * dec]; };
+  g += bioClot(pts, netA, map, cellsA, { fill: 'clotg', fw: 1.1, r: 4.4, id: 'A' });
+  g += `<line x1="4" y1="${y0}" x2="396" y2="${y0}" stroke="#555" stroke-width="1.2" stroke-dasharray="5 4"/>`;
+  // contact pressure p(r) = p0 sqrt(1 - r^2/a^2), drawn as arrows into the clot
+  if (a > 0.05) for (let k = -4; k <= 4; k++) { const r = a * k / 4.6, x = cx + r * s, p = Math.sqrt(1 - (r / a) ** 2), y = ysurf(x) + 3; g += haloArrow(x, y, x, y + 6 + 34 * p); }
+  if (a > 0.05) g += bioText(cx + a * s + 8, ysurf(cx + a * s) + 34, 'p(r)', 'tl', `fill="${BIO.force}"`);
+  // the probe: steel sphere glued to a cantilever; the cantilever bends up in proportion to F (that is how F is read)
+  const yc = y0 + du * s - 80, ytop = yc - 80, defl = Math.min(14, 14 * H.F / 3e-6);
+  g += `<path d="M${cx} ${f1(ytop - 3)}Q${cx + 70} ${f1(ytop - 3 - defl * .15)} 330 ${f1(ytop - 3 - defl)}" stroke="#4b5563" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M${cx} ${f1(ytop - 4)}Q${cx + 70} ${f1(ytop - 4 - defl * .15)} 330 ${f1(ytop - 4 - defl)}" stroke="#d5dae1" stroke-width="2" fill="none"/>`;
+  g += `<rect x="326" y="${f1(ytop - 16 - defl)}" width="66" height="24" rx="3" fill="url(#steel)" stroke="#3b4149" stroke-width="1"/>` + bioText(359, ytop - 22 - defl, 'cantilever', 'tk', 'text-anchor="middle"');
+  g += `<g filter="url(#sh)"><circle cx="${cx}" cy="${f1(yc)}" r="80" fill="url(#ball)" stroke="#3b4149" stroke-width="1.2"/></g>`;
+  // depth and contact-width marks
+  const xa = cx - a * s, xb = cx + a * s;
+  if (du > 0.02) { const xd = Math.min(xa, cx - 18) - 26; g += `<line x1="${f1(xd)}" y1="${y0}" x2="${f1(xd)}" y2="${f1(y0 + du * s)}" stroke="${INK}" stroke-width="1.6"/><line x1="${f1(xd - 5)}" y1="${f1(y0 + du * s)}" x2="${f1(xd + 5)}" y2="${f1(y0 + du * s)}" stroke="${INK}" stroke-width="1.6"/>` + bioText(xd - 9, y0 + du * s / 2 + 12, 'δ', 'tl', 'text-anchor="end"'); }
+  if (a > 0.05) g += `<path d="M${f1(xa)} 268V280M${f1(xb)} 268V280M${f1(xa)} 274H${f1(xb)}" stroke="#fff" stroke-width="1.6" fill="none"/>` + bioText(cx, 292, `2a = ${(2 * a).toFixed(1)} µm`, 'tl', 'text-anchor="middle"');
+  g += bioText(cx, yc - 6, 'R', 'tl', 'text-anchor="middle"') + `<line x1="${cx}" y1="${f1(yc)}" x2="${f1(cx - 56)}" y2="${f1(yc + 56)}" stroke="#3b4149" stroke-width="1.2" stroke-dasharray="3 3"/>`;
+  // scale bar
+  g += `<path d="M14 24h${f1(10 * s)}" stroke="${INK}" stroke-width="3"/>` + bioText(14, 44, '10 µm', 'tl');
+  el('dA').innerHTML = g;
+  return H;
+}
+const drawCA = plot('cA', () => { const R = +el('rad').value * 1e-6, ds = lin(0, 4, 80), d = +el('dep').value;
+  const ser = ['F', 'R'].map(k => ({ d: ds.map(v => [v, hertz(CLOT[k].E, R, v * 1e-6).F * 1e9]), c: CLOT[k].c, w: k === A.k ? 3.4 : 2, dash: k === A.k ? 'none' : '6 4' }));
+  const ymax = hertz(CLOT.R.E, R, 4e-6).F * 1e9 * 1.08, Fn = hertz(CLOT[A.k].E, R, d * 1e-6).F * 1e9;
+  return { ml: 66, x: { min: 0, max: 4 }, y: { min: 0, max: ymax }, xl: 'depth δ (µm)', yl: 'force F (nN)', series: ser, pts: [{ d: [[d, Fn]], c: INK, r: 5.5 }],
+    notes: [{ x: 0.25, y: ymax * .9, t: 'F ∝ δ<tspan baseline-shift="super" font-size="13">3/2</tspan>', cl: 'tl' }] }; });
+function upA() {
+  el('vdep').textContent = (+el('dep').value).toFixed(2) + ' µm'; el('vrad').textContent = el('rad').value + ' µm';
+  const H = drawA(), R = +el('rad').value, d = +el('dep').value;
+  el('ra').textContent = (H.a * 1e6).toFixed(2) + ' µm'; el('rF').textContent = fT(H.F * 1e9) + ' nN';
+  el('rp').textContent = (H.p0 / 1e3).toFixed(2) + ' kPa'; el('rE').textContent = (H.Es / 1e3).toFixed(1) + ' kPa'; el('rd').textContent = (d / R).toFixed(3);
+  el('nA').innerHTML = (d / R > 0.1 ? '<b>δ/R > 0.1: beyond small-strain Hertz.</b> Fit only the first part of a measured curve. ' : '')
+    + 'Double the depth and the force grows by 2<sup>3/2</sup> ≈ 2.83, not 2: the contact radius a = √(Rδ) grows as you push, so the clot gets stiffer. The same depth on the retracted clot needs four times the force: F ∝ E*.';
+  drawCA();
+}
+['dep', 'rad'].forEach(i => el(i).addEventListener('input', upA));
+['F', 'R'].forEach(k => el('a' + k).onclick = () => { A.k = k; el('aF').classList.toggle('on', k === 'F'); el('aR').classList.toggle('on', k === 'R'); upA(); });
+
+/* ===================== Mode B: cohesive peel (lap shear) =====================
+   Clot strip (E t per unit width) bonded along L to a rigid wall by a bilinear traction-separation law
+   (strength Tmax, fracture energy Gc = Tmax sf / 2, s0 = sf/10), pulled along the wall at x = L.
+   Shear-lag equilibrium E t u'' = T(u); damage D(kappa) with kappa = largest slip so far; secant iteration.
+   Long bond: the force levels off at P = sqrt(2 E t Gc) while the debond front runs. */
+const B = { k: 'R', U: 0, raf: null, trace: [], Pk: 0, done: false, shift: 0 };
+const L = 30e-3, T = 2e-3, N = 150, h = L / N;
+function modelB() { const E = CLOT[B.k].E, Gc = +el('gc').value, Tm = +el('tm').value * 1e3, sf = 2 * Gc / Tm, s0 = sf / 10;
+  return { E, Gc, Tm, sf, s0, kk: Tm / s0, Et: E * T, Pc: Math.sqrt(2 * E * T * Gc), Uend: sf + L * Math.sqrt(2 * Gc / (E * T)) }; }
+let M = modelB(), u = new Float64Array(N + 1), kap = new Float64Array(N + 1);
+const Dmg = q => q <= M.s0 ? 0 : q >= M.sf ? 1 : M.sf * (q - M.s0) / (q * (M.sf - M.s0));
+function solveB(U) {
+  const a = M.Et / h, d = new Float64Array(N), r = new Float64Array(N), c = new Float64Array(N), g = new Float64Array(N), x = new Float64Array(N);
+  for (let it = 0; it < 400; it++) {
+    for (let i = 0; i < N; i++) { const ks = (1 - Dmg(Math.max(kap[i], u[i]))) * M.kk; d[i] = (i ? 2 * a : a) + ks * (i ? h : h / 2); r[i] = i === N - 1 ? a * U : 0; }
+    c[0] = -a / d[0]; g[0] = r[0] / d[0];
+    for (let i = 1; i < N; i++) { const den = d[i] + a * c[i - 1]; c[i] = -a / den; g[i] = (r[i] + a * g[i - 1]) / den; }
+    x[N - 1] = g[N - 1]; for (let i = N - 2; i >= 0; i--) x[i] = g[i] - c[i] * x[i + 1];
+    let ch = 0; for (let i = 0; i < N; i++) { ch = Math.max(ch, Math.abs(x[i] - u[i])); u[i] = x[i]; }
+    if (ch < 1e-12) break;
+  }
+  u[N] = U; for (let i = 0; i <= N; i++) kap[i] = Math.max(kap[i], u[i]);
+  return a * (U - u[N - 1]) + (1 - Dmg(kap[N])) * M.kk * (h / 2) * U;
+}
+const debLen = () => { let j = N; while (j >= 0 && kap[j] >= M.sf) j--; return (N - j) * h; };
+const netB = bioNetwork(20, 102, 240, 16, 9, 31), R1 = bioRng(12), cellsB = [];
+for (let i = 0; i < 13; i++) cellsB.push([26 + 228 * R1(), 106 + 8 * R1()]);
+legend('lgB2', [{ c: '#2f6b4f', t: 'intact' }, { c: '#d97706', t: 'softening' }, { c: '#9aa0ab', t: 'broken' }]);
+el('lgB2').insertAdjacentHTML('afterbegin', '<span><b>Bonds:</b></span>');
+legend('lgB', [{ c: C1, t: 'pull force P' }, { c: C3, dash: '3 4', t: 'steady value √(2 E t Gc)' }]);
+function drawB() {
+  const x0 = 10, S = Math.min(9, 300 / ((L + M.Uend) * 1e3)), fl = B.float || 0;   // px per mm; fl: 0..1 once the clot is free
+  const X = i => x0 + S * 1e3 * (i * h + (B.done ? B.U : u[i])) + 40 * fl;          // a free clot relaxes to its own length and drifts
+  const yw = 100, yb = 88 - 16 * fl, yt = yb - 2 * S;                                // wall top, strip underside, strip top
+  let g = bioVessel(0, 360, 18, yw, 12);
+  g += bioCells(0, 20, 360, 46, 11, 5, B.shift, 4.6);
+  g += bioArrow(130, 34, 190, 34, 'V', 2.6) + bioText(197, 39, 'blood flow', 'tl', `fill="${BIO.flow}"`);
+  // cohesive bonds: from the wall point (reference position) to the strip's underside (current position)
+  for (let i = 0; i <= N; i += 3) { const D = Dmg(kap[i]), xw = x0 + S * 1e3 * i * h;
+    if (D >= 1) g += `<line x1="${f1(xw)}" y1="${yw}" x2="${f1(xw + 2)}" y2="${yw - 5}" stroke="#9aa0ab" stroke-width="1.6"/>`;
+    else if (!B.done) g += `<line x1="${f1(xw)}" y1="${yw}" x2="${f1(X(i))}" y2="${yb}" stroke="${D > 0 ? '#d97706' : '#2f6b4f'}" stroke-width="1.8"/>`; }
+  // the clot strip, stretched by u(x)
+  const pts = []; for (let i = 0; i <= N; i += 2) pts.push([X(i), yt]); for (let i = N; i >= 0; i -= 2) pts.push([X(i), yb]);
+  const mapB = (x, y) => { const i = Math.max(0, Math.min(N, Math.round((x - 20) / (240 / N)))); return [X(i), yt + (y - 102) / 16 * (yb - yt)]; };
+  g += bioClot(pts, netB, mapB, cellsB, { fill: 'clotg', fw: 1, r: 3.6, id: 'B' });
+  // grip and pulling force
+  const xe = X(N), P = B.trace.length ? B.trace[B.trace.length - 1][1] : 0, ym = (yt + yb) / 2;
+  if (!B.done) g += `<rect x="${f1(xe)}" y="${f1(yt - 6)}" width="9" height="${f1(yb - yt + 12)}" rx="2" fill="url(#steelH)" stroke="${INK}" stroke-width="1.1"/>`;
+  if (P > 0.01) g += bioArrow(xe + 10, ym, xe + 12 + 22 * P / M.Pc, ym, 'F', 3) + bioText(xe + 14, yt - 10, 'P', 'tl', `fill="${BIO.force}"`);
+  const dl = debLen();
+  if (dl > h && dl < L - h) { const xf = x0 + S * 1e3 * (L - dl); g += `<path d="M${f1(xf)} ${yw + 24}V${yw + 14}" stroke="${INK}" stroke-width="1.6"/><path d="M${f1(xf - 4)} ${yw + 18}L${f1(xf)} ${yw + 12}L${f1(xf + 4)} ${yw + 18}" fill="none" stroke="${INK}" stroke-width="1.6"/>` + bioText(xf, yw + 38, 'debond front', 'tl', 'text-anchor="middle"'); }
+  g += B.done ? bioText(x0 + 40 * fl, yb + 20, 'free clot = embolus', 'tl', `fill="${BIO.clot}"`) : bioText(x0, yt - 8, 'clot', 'tl');
+  g += '' + bioText(4, yw + 38, 'vessel wall', 'tk');
+  el('dB').innerHTML = g;
+}
+const drawCB = plot('cB', () => { const xm = Math.max(1, M.Uend * 1e3 * 1.15);
+  return { x: { min: 0, max: xm }, y: { min: 0, max: M.Pc * 1.3 }, xl: 'grip displacement (mm)', yl: 'P (N/m)', series: B.trace.length > 1 ? [{ d: B.trace, c: C1, w: 3 }] : [],
+    hl: [{ y: M.Pc, t: `√(2EtGc) = ${M.Pc.toFixed(2)} N/m` }], pts: B.trace.length ? [{ d: [B.trace[B.trace.length - 1]], c: INK, r: 5 }] : [] }; });
+function readB() {
+  const P = B.trace.length ? B.trace[B.trace.length - 1][1] : 0, dl = debLen();
+  el('rP').textContent = P.toFixed(2) + ' N/m'; el('rPk').textContent = B.Pk.toFixed(2) + ' N/m'; el('rPc').textContent = M.Pc.toFixed(2) + ' N/m'; el('rL').textContent = (dl * 1e3).toFixed(1) + ' mm';
+  el('vgc').textContent = (+el('gc').value).toFixed(2) + ' J/m²'; el('vtm').textContent = (+el('tm').value).toFixed(1) + ' kPa';
+  el('nB').innerHTML = B.done ? 'The last bonded length let go at once (the force dropped to zero in one step): the clot is free. Along the way the force stayed at <b>√(2EtG<sub>c</sub>)</b>: each millimetre of new debond costs G<sub>c</sub>, whatever T<sub>max</sub> is.'
+    : dl > h ? 'The debond front runs along the wall at a <b>constant force</b>. Change T<sub>max</sub>: the plateau does not move; change G<sub>c</sub>: it does.'
+    : 'Press <b>Pull</b>. The grip drags the clot along the wall; the bonds near the grip shear first (they lean), soften (amber), then break.';
+}
+function resetB() { if (B.raf) cancelAnimationFrame(B.raf); B.raf = null; M = modelB(); u = new Float64Array(N + 1); kap = new Float64Array(N + 1); B.U = 0; B.trace = [[0, 0]]; B.Pk = 0; B.done = false; B.float = 0; drawB(); drawCB(); readB(); }
+function pull() { if (B.raf || B.done) return; const dU = M.Uend * 1.12 / 360;
+  const loop = () => { if (!B.done) { B.U += dU; const P = solveB(B.U); B.trace.push([B.U * 1e3, P]); B.Pk = Math.max(B.Pk, P); if (debLen() >= L) B.done = true; }
+    else B.float = Math.min(1, (B.float || 0) + 1 / 50);
+    B.shift += 3; drawB(); drawCB(); readB();
+    if ((B.done && B.float >= 1) || B.U > M.Uend * 1.5) { B.raf = null; return; } B.raf = requestAnimationFrame(loop); };
+  B.raf = requestAnimationFrame(loop); }
+el('go').onclick = pull; el('rs').onclick = resetB;
+['gc', 'tm'].forEach(i => el(i).addEventListener('input', resetB));
+['F', 'R'].forEach(k => el('b' + k).onclick = () => { B.k = k; el('bF').classList.toggle('on', k === 'F'); el('bR').classList.toggle('on', k === 'R'); resetB(); });
+
+/* ===================== modes ===================== */
+function mode(m) { el('pA').hidden = m !== 'A'; el('pB').hidden = m !== 'B'; el('mA').classList.toggle('on', m === 'A'); el('mB').classList.toggle('on', m === 'B');
+  if (m === 'A') upA(); else { if (!B.trace.length) resetB(); drawCB(); } }
+el('mA').onclick = () => mode('A'); el('mB').onclick = () => mode('B');
+resetB(); mode('A');
+}
+</script></body></html>
