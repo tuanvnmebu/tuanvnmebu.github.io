@@ -1,36 +1,254 @@
 # Balance laws and virtual work {#sec-balance}
 
-<!-- DRAFT STUB. Write this chapter from CONTENT-PLAN.md, chapter 7, and _source/chapters/ch08_balance_virtual_work.tex.
-     Follow the pattern of _example-chapter.qmd and the rules in CLAUDE.md.
-     Simulation to build: sims/hanging-bar.html (spec in CONTENT-PLAN.md). Insert it with the sim shortcode in the Explore section. -->
+Balance laws link kinematics and stress: they are Newton's laws applied to every small piece of a continuum. Like kinematics, they are universal; steel, blood and a fibrin gel obey exactly the same ones. This chapter writes them as integrals over a piece of material, turns them into local equations, and then turns those equations back into the integral (weak) form that finite elements solve. **What does Newton's second law say about every small piece of a continuum, and how does it become the equation FEM solves?**
 
-**What does Newton's second law say about every small piece of a continuum, and how does it become the equation FEM solves?**
+## Mass
 
-::: {.callout-note}
-## Draft
-This chapter is being written.
+Follow a piece of material: its particles stay the same, so its mass cannot change.
+
+::: {.callout-important}
+## Key result: conservation of mass
+$$
+\frac{\mathrm d}{\mathrm dt}\int_{V(t)}\rho\,\mathrm dV=0
+\quad\Longrightarrow\quad
+\boxed{\dot\rho+\rho\,\nabla\cdot\boldsymbol v=0}\qquad
+\frac{\partial\rho}{\partial t}+\nabla\cdot(\rho\boldsymbol v)=0\ \ \text{(Eulerian)},\qquad
+\boxed{\rho\,J=\rho_0}
+$$ {#eq-bal-mass}
 :::
 
-## Conservation of mass
+The first form follows from the Reynolds transport theorem of @sec-kinematics; the last one says that when a piece of material doubles its volume, its density halves. Blood is incompressible to a very good approximation, so in a vessel $\nabla\cdot\boldsymbol v=0$: whatever flows into a segment must flow out. For a clot that expels serum as it contracts, the balance must be written for the fibrin and for the fluid separately, because fluid leaves the solid behind (@sec-poro).
 
 ## Linear momentum
 
-## Angular momentum and the symmetry of stress
+Take a small rectangular element. The stress on its left face pushes one way, the stress on its right face the other way; only the **difference** across the element produces a net force. In the $x_1$ direction, the net force per unit volume is
+$$
+\frac{\partial\sigma_{11}}{\partial x_1}+\frac{\partial\sigma_{12}}{\partial x_2}+\frac{\partial\sigma_{13}}{\partial x_3}+\rho b_1=\rho a_1 ,
+$$
+and the same holds in the other two directions.
+
+::: {.callout-important}
+## Key result: equations of motion
+$$
+\boxed{\nabla\cdot\boldsymbol\sigma+\rho\boldsymbol b=\rho\boldsymbol a\qquad \sigma_{ij,j}+\rho\,b_i=\rho\,a_i}\quad\text{(current shape, }\partial/\partial x_j\text{)}
+$$ {#eq-bal-momentum}
+$$
+\boxed{\frac{\partial P_{iJ}}{\partial X_J}+\rho_0\,b_i=\rho_0\,a_i}\quad\text{(reference shape, nominal stress }\boldsymbol P\text{)}
+$$ {#eq-bal-momentum-ref}
+For a static problem, $\boldsymbol a=\boldsymbol 0$. Three equations, one per direction, at every point.
+:::
+
+::: {.callout-note collapse="true"}
+## Derivation: from the integral form to the local form
+For any material volume $V$, the total force equals the rate of change of momentum:
+$$
+\oint_{\partial V}t_i\,\mathrm dA+\int_V\rho b_i\,\mathrm dV=\frac{\mathrm d}{\mathrm dt}\int_V\rho v_i\,\mathrm dV=\int_V\rho a_i\,\mathrm dV ,
+$$
+the last step by Reynolds' theorem with mass conservation. Insert $t_i=\sigma_{ij}n_j$ and apply the divergence theorem (@sec-calculus) to the surface integral:
+$$
+\int_V\big(\sigma_{ij,j}+\rho b_i-\rho a_i\big)\,\mathrm dV=0\quad\text{for every }V .
+$$
+An integral that vanishes over every volume, however small, has a zero integrand: @eq-bal-momentum. Pulling the same integrals back to $\Omega_0$ with Nanson's formula and $\mathrm dV=J\,\mathrm dV_0$ gives the reference form @eq-bal-momentum-ref.
+:::
+
+::: {.callout-tip}
+## Physical meaning: what each term is
+$\sigma_{ij,j}$ is the net force from the neighbours, per unit volume: a uniform stress, however large, pushes equally on both sides of an element and moves nothing. $\rho b_i$ acts on the volume directly: gravity, or the drag of plasma seeping through a porous clot. $\rho a_i$ is inertia. In the walls of large arteries the inertia of the wall is small compared with the pressure forces, so most wall analyses are quasi-static; for the blood itself, inertia matters (@sec-waves).
+:::
+
+## Angular momentum
+
+Balance of moments on the same element gives no new equation of motion. It gives a symmetry.
+
+::: {.callout-important}
+## Key result: symmetry of the Cauchy stress
+In the absence of body couples,
+$$
+\boxed{\sigma_{ij}=\sigma_{ji}}\quad\Longleftrightarrow\quad \boldsymbol P\boldsymbol F^T=\boldsymbol F\boldsymbol P^T\quad\Longleftrightarrow\quad \boldsymbol S=\boldsymbol S^T .
+$$ {#eq-bal-symmetry}
+:::
+
+::: {.callout-note collapse="true"}
+## Derivation: moments of the tractions
+Take moments about the origin: $\oint\epsilon_{ijk}x_jt_k\,\mathrm dA+\int\epsilon_{ijk}x_j\rho b_k\,\mathrm dV=\int\epsilon_{ijk}x_j\rho a_k\,\mathrm dV$. With $t_k=\sigma_{km}n_m$ and the divergence theorem, $(\epsilon_{ijk}x_j\sigma_{km})_{,m}=\epsilon_{ijk}\sigma_{kj}+\epsilon_{ijk}x_j\sigma_{km,m}$. The second term cancels against the body force and inertia by linear momentum, which leaves $\int\epsilon_{ijk}\sigma_{kj}\,\mathrm dV=0$ for every volume, so $\epsilon_{ijk}\sigma_{kj}=0$: the skew part of $\boldsymbol\sigma$ vanishes.
+:::
+
+The symmetry fails only if the material can carry couples per unit area or volume, as in some models of granular media, liquid crystals or materials in strong magnetic fields. Clots, tissues and metals do not.
 
 ## Work done by stresses
 
+Multiply the equation of motion by the velocity and integrate: the result is an energy balance that needs no new physics.
+
+::: {.callout-important}
+## Key result: mechanical power balance
+$$
+\boxed{\underbrace{\oint_{\partial V}t_iv_i\,\mathrm dA+\int_V\rho b_iv_i\,\mathrm dV}_{\text{power of the external forces}}
+=\underbrace{\int_V\sigma_{ij}D_{ij}\,\mathrm dV}_{\text{stress power}}
++\underbrace{\frac{\mathrm d}{\mathrm dt}\int_V\tfrac12\rho\,v_iv_i\,\mathrm dV}_{\text{kinetic energy}}}
+$$ {#eq-bal-power}
+$\sigma_{ij}D_{ij}$ is the rate of work done by the stresses per unit current volume. It is stored (elastic energy) or dissipated (plastic or viscous heat).
+:::
+
+The proof uses $t_iv_i=\sigma_{ij}n_jv_i$, the divergence theorem, the product rule $(\sigma_{ij}v_i)_{,j}=\sigma_{ij,j}v_i+\sigma_{ij}v_{i,j}$, the momentum balance, and finally $\sigma_{ij}v_{i,j}=\sigma_{ij}D_{ij}$, because $\boldsymbol\sigma$ is symmetric and the spin $\boldsymbol W$ is skew (the *Check yourself* of @sec-tensors).
+
+The same power can be written with any of the stress measures of @sec-stress, provided each is paired with the right strain rate:
+$$
+\sigma_{ij}D_{ij}\,\mathrm dV=\tau_{ij}D_{ij}\,\mathrm dV_0=P_{iJ}\dot F_{iJ}\,\mathrm dV_0=S_{IJ}\dot E_{IJ}\,\mathrm dV_0 .
+$$
+
+| Stress | Conjugate rate | Power per | Typical use |
+|---|---|---|---|
+| Cauchy $\boldsymbol\sigma$ | $\boldsymbol D$ | current volume | results, yield criteria |
+| Kirchhoff $\boldsymbol\tau$ | $\boldsymbol D$ | reference volume | finite-strain plasticity |
+| 1st Piola–Kirchhoff $\boldsymbol P$ | $\dot{\boldsymbol F}$ | reference volume | equilibrium on the reference shape |
+| 2nd Piola–Kirchhoff $\boldsymbol S$ | $\dot{\boldsymbol E}$ | reference volume | hyperelasticity, total Lagrangian FEM |
+| $\boldsymbol\sigma$ (small strain) | $\dot{\boldsymbol\varepsilon}$ | either | linear FEM, Part C |
+
+: Work-conjugate pairs: stress × matching strain rate = power {#tbl-bal-conjugate}
+
+::: {.callout-tip}
+## Physical meaning: the real reason $\boldsymbol P$ and $\boldsymbol S$ exist
+$\boldsymbol D$ is not the time derivative of any strain, so the Cauchy stress has no strain measure of its own. A material law must pair a stress with its conjugate strain, otherwise the energy bookkeeping, and the tangent stiffness of a finite element code, is wrong.
+:::
+
 ## The principle of virtual work
+
+The equation $\sigma_{ij,j}+\rho b_i=\rho a_i$ needs derivatives of the stress, which computers handle badly. The principle of virtual work states the same physics as an integral, and it is the starting point of every solid-mechanics finite element code.
+
+Imagine a small, arbitrary, imagined motion $\delta\boldsymbol u$ of the body: a **virtual displacement**. It must respect the supports, $\delta\boldsymbol u=\boldsymbol 0$ on the part $S_1$ of the surface where the displacement is prescribed; elsewhere it is free. Multiply the equation of motion by $\delta u_i$, integrate over the body and integrate by parts.
+
+::: {.callout-important}
+## Key result: virtual work, small strain, static
+For every virtual displacement $\delta\boldsymbol u$ with $\delta\boldsymbol u=\boldsymbol 0$ on $S_1$,
+$$
+\boxed{\int_V\sigma_{ij}\,\delta\varepsilon_{ij}\,\mathrm dV=\int_V\rho b_i\,\delta u_i\,\mathrm dV+\int_{S_2}t_i\,\delta u_i\,\mathrm dA},\qquad \delta\varepsilon_{ij}=\tfrac12(\delta u_{i,j}+\delta u_{j,i}).
+$$ {#eq-bal-vw}
+Internal virtual work = external virtual work. This is the weak form solved by linear finite elements (@sec-variational).
+:::
+
+::: {.callout-note collapse="true"}
+## Derivation: both directions in three lines
+Use the symmetry of $\boldsymbol\sigma$, then integrate by parts (@sec-calculus):
+$$
+\int_V\sigma_{ij}\,\delta\varepsilon_{ij}\,\mathrm dV=\int_V\sigma_{ij}\,\delta u_{i,j}\,\mathrm dV=\oint\sigma_{ij}n_j\,\delta u_i\,\mathrm dA-\int_V\sigma_{ij,j}\,\delta u_i\,\mathrm dV .
+$$
+Since $\delta\boldsymbol u=\boldsymbol 0$ on $S_1$, @eq-bal-vw becomes
+$$
+-\int_V\big(\sigma_{ij,j}+\rho b_i\big)\,\delta u_i\,\mathrm dV+\int_{S_2}\big(\sigma_{ij}n_j-t_i\big)\,\delta u_i\,\mathrm dA=0 .
+$$
+If the strong form holds, both brackets vanish and so does the sum. Conversely, if the sum vanishes for **every** admissible $\delta\boldsymbol u$, choose $\delta u_i$ proportional to each bracket in turn: an integral of a square vanishes only if the bracket does. So the weak form implies equilibrium in the volume **and** the traction condition on $S_2$.
+:::
+
+| Setting | Virtual work equation ($\delta\boldsymbol v=\boldsymbol 0$ on $S_1$) |
+|---|---|
+| current shape, dynamic | $\displaystyle\int_V\sigma_{ij}\,\delta D_{ij}\,\mathrm dV+\int_V\rho a_i\,\delta v_i\,\mathrm dV=\int_V\rho b_i\,\delta v_i\,\mathrm dV+\int_{S_2}t_i\,\delta v_i\,\mathrm dA$ |
+| reference shape, $\boldsymbol P$ | $\displaystyle\int_{V_0}P_{iJ}\,\delta\dot F_{iJ}\,\mathrm dV_0+\dots$ with $\delta\dot F_{iJ}=\partial\delta v_i/\partial X_J$ |
+| reference shape, $\boldsymbol S$ | replace $P_{iJ}\delta\dot F_{iJ}$ by $S_{IJ}\,\delta\dot E_{IJ}$ |
+| small strain, static | @eq-bal-vw |
+
+: Versions of the virtual work equation {#tbl-bal-vw}
+
+::: {.callout-tip}
+## Physical meaning: why FEM uses the weak form
+(i) Only **first** derivatives of $\boldsymbol u$ appear, so piecewise-linear elements are allowed. (ii) The traction condition on $S_2$ comes out of the equation by itself: it is a **natural** boundary condition. Only the displacement condition on $S_1$ must be imposed: it is **essential**. (iii) The integrals are over a known shape and are easy to evaluate numerically.
+:::
+
+## Explore: a thrombus tail dragged by the flow
+
+A thrombus that grows at an injury site can trail a tail downstream. Plasma seeps through the porous tail, and the drag of that seepage acts on every bit of its volume, a body force $b$ per unit volume, exactly as gravity acts on a bar hanging from a ceiling. The rounder head at the tip catches extra drag, a point load $P$. In 1D the equation of motion @eq-bal-momentum, static, becomes
+$$
+\frac{\mathrm dN}{\mathrm dx}+b\,A(x)=0,\qquad N(L)=P\quad\Longrightarrow\quad \boxed{N(x)=P+b\int_x^LA(s)\,\mathrm ds},\qquad \sigma=\frac NA .
+$$ {#eq-bal-bar}
+The simulation cuts the tail at $x$ and shows the piece beyond the cut as a free body: the seepage drag and $P$ pull it downstream, and the internal force $N$ on the cut holds it back. The box under the readouts checks the virtual work equation @eq-bal-vw for the virtual field $\delta u=(x/L)\cdot1$ mm.
+
+{{< sim file="hanging-bar" height="830" caption="A thrombus tail anchored at an injury site and dragged downstream by plasma seeping through it (a body force, like the weight of a hanging bar) and by the drag on its head (a tip load P). Move the cut to see the internal force; switch between a uniform and a tapered tail." >}}
+
+1. **Uniform tail, $P=0$.** $N(x)=bA(L-x)$ grows linearly from the tip to the anchor, like the weight carried by each section of a hanging bar. The stress is highest at the anchor, $bL=1$ kPa, and the tip moves by $bL^2/2E=0.5$ mm.
+2. **Add the head drag $P$.** Every section now carries $P$ as well: the stress line shifts up by $P/A$.
+3. **Tapered tail.** There is less volume downstream, so less drag to carry; at $P=0$ the stress at the anchor drops to $0.75\,bL$. With a large $P$ the maximum moves to the thin end behind the head: the area falls faster than the force. A real tail tends to break off there and embolize.
+4. **Virtual work.** Whatever you choose, the internal and external virtual work agree. For the uniform tail with $P=0.5\,W$: $\tfrac12W\cdot1\text{ mm}+P\cdot1\text{ mm}=3\ \mu\text{J}$.
 
 ## One template for every conservation law
 
-## Explore: cutting a hanging bar
+Mass, momentum, energy and chemical species are all balanced the same way: what is stored in a fixed region changes by what is carried in by the flow, what diffuses through the boundary, and what is produced inside. Written for a region fixed in space (the form used by CFD):
+$$
+\boxed{\underbrace{\frac{\partial(\rho\phi)}{\partial t}}_{\text{storage}}+\underbrace{\nabla\cdot(\rho\phi\,\boldsymbol v)}_{\text{advection}}=\underbrace{-\nabla\cdot\boldsymbol j_\phi}_{\text{diffusion}}+\underbrace{s_\phi}_{\text{source}}}
+$$ {#eq-bal-template}
 
-<!-- SIM: hanging-bar -->
+| Balance | $\phi$ | Flux $\boldsymbol j_\phi$ | Source $s_\phi$ | Closure (constitutive) |
+|---|---|---|---|---|
+| mass | $1$ | $\boldsymbol 0$ | $0$ | – |
+| momentum | $\boldsymbol v$ | $-\boldsymbol\sigma$ | $\rho\boldsymbol b$ | Hooke (solid), Newtonian viscosity (blood) |
+| energy | $e+\tfrac12\vert\boldsymbol v\vert^2$ | $\boldsymbol q-\boldsymbol\sigma\boldsymbol v$ | $\rho\boldsymbol b\cdot\boldsymbol v+r$ | Fourier: $\boldsymbol q=-k\nabla\theta$ |
+| species $c$ | $c/\rho$ | $\boldsymbol j_c$ | reaction rate | Fick: $\boldsymbol j_c=-D\nabla c$ (ADP, thrombin, a drug in a clot) |
+
+: The same template, four times {#tbl-bal-template}
+
+::: {.callout-tip}
+## Physical meaning: solids and fluids share the balance laws
+The balance laws do not know what the material is. A stent, blood and a fibrin gel obey the same $\sigma_{ij,j}+\rho b_i=\rho a_i$; they differ only in the closure for $\boldsymbol\sigma$. Insert the Newtonian law $\boldsymbol\sigma=-p\boldsymbol I+2\eta\boldsymbol D$ with $\nabla\cdot\boldsymbol v=0$:
+$$
+\rho\Big(\frac{\partial\boldsymbol v}{\partial t}+(\boldsymbol v\cdot\nabla)\boldsymbol v\Big)=-\nabla p+\eta\nabla^2\boldsymbol v+\rho\boldsymbol b \qquad\text{(Navier–Stokes, blood flow).}
+$$
+Insert instead the small-strain Hooke's law $\boldsymbol\sigma=\lambda(\operatorname{tr}\boldsymbol\varepsilon)\boldsymbol I+2\mu\boldsymbol\varepsilon$:
+$$
+(\lambda+\mu)\nabla(\nabla\cdot\boldsymbol u)+\mu\nabla^2\boldsymbol u+\rho\boldsymbol b=\rho\ddot{\boldsymbol u}\qquad\text{(Navier, the vessel wall).}
+$$
+Same balance, two closures (@sec-hooke, @sec-bvp). A solid code writes it on the reference shape and follows particles; a CFD code writes it in conservation form on a fixed grid. That one difference explains most of the gap between finite elements for solids and finite volumes for fluids.
+:::
+
+## How to check it
+
+- **Global balance.** The reaction at the supports must equal the total applied load: for the thrombus tail, $N(0)=P+W$; in a finite element model, the sum of reaction forces equals the sum of applied forces to round-off.
+- **Free ends.** $N=0$ (or $N=P$) at a free end, $\boldsymbol\sigma\boldsymbol n=\boldsymbol t$ on every loaded surface. A stress that does not match the applied traction at a boundary points to a missing load or a coarse mesh.
+- **Virtual work identity.** For any admissible $\delta\boldsymbol u$, internal and external virtual work agree. Checking one simple field, such as $\delta u=x/L$, catches sign errors and missing load terms.
+- **Symmetry.** $\sigma_{12}=\sigma_{21}$ in every result; an asymmetric Cauchy stress means a bug or a body couple.
+- **Magnitudes.** For a bar under its own weight the stress is $\rho gL$: about 0.1 kPa for a 1 cm column of blood, 80 kPa for a 1 m steel bar. Body forces matter for soft, long objects; surface loads usually dominate.
+- **Typical mistake: wrong conjugate pair.** Pairing $\boldsymbol S$ with $\dot{\boldsymbol\varepsilon}$ or $\boldsymbol\sigma$ with $\dot{\boldsymbol E}$ at large strain. Symptom: energy not conserved in an elastic loading–unloading cycle, and a tangent stiffness that does not converge quadratically.
 
 ## Summary
 
-<!-- Summary table comparing the cases side by side, then a 'Remember' callout with three ideas. -->
+All four balance laws are one template with different contents. The tree shows what they share and where the material enters.
+
+{{< sim file="map-balance" height="460" caption="How the ideas of this chapter connect: one template, storage + advection = diffusion + source, gives the balances of mass, momentum, energy and species. Only the closure, the constitutive law, depends on the material." >}}
+
+| Balance law | Integral form (material volume) | Local form | Governs |
+|---|---|---|---|
+| mass | $\dfrac{\mathrm d}{\mathrm dt}\displaystyle\int_V\rho\,\mathrm dV=0$ | $\dot\rho+\rho\nabla\cdot\boldsymbol v=0$, $\rho J=\rho_0$ | density $\rho$ |
+| linear momentum | $\displaystyle\oint\boldsymbol t\,\mathrm dA+\int\rho\boldsymbol b\,\mathrm dV=\frac{\mathrm d}{\mathrm dt}\int\rho\boldsymbol v\,\mathrm dV$ | $\sigma_{ij,j}+\rho b_i=\rho a_i$ | displacement or velocity $\boldsymbol u$, $\boldsymbol v$ |
+| angular momentum | moments of the same forces | $\boldsymbol\sigma=\boldsymbol\sigma^T$ | 3 of the 9 stress components |
+| energy | power in = stress power + $\dot K$ + heat | $\rho\dot e=\boldsymbol\sigma:\boldsymbol D-\nabla\cdot\boldsymbol q+\rho r$ | temperature $\theta$ (@sec-constitutive) |
+
+: Balance laws side by side {#tbl-bal-summary}
+
+::: {.callout-important}
+## Remember
+1. **$\sigma_{ij,j}+\rho b_i=\rho a_i$ at every point**, from Newton's law for every piece of material and the divergence theorem; angular momentum adds $\boldsymbol\sigma=\boldsymbol\sigma^T$.
+2. **Virtual work is the same law in integral form**: internal = external virtual work for every admissible $\delta\boldsymbol u$. Tractions enter naturally; displacements must be imposed.
+3. **The balance laws do not know the material.** Solids, blood and clots share them; only the constitutive closure differs.
+:::
 
 ## Key terms
 
+| Term | Meaning |
+|---|---|
+| material volume | a volume that moves with the particles, always containing the same material |
+| equation of motion | $\sigma_{ij,j}+\rho b_i=\rho a_i$, linear momentum at a point |
+| angular momentum balance | gives the symmetry of the Cauchy stress |
+| stress power | $\boldsymbol\sigma:\boldsymbol D$, rate of work of the stresses per unit volume |
+| work-conjugate pair | a stress and a strain rate whose product is the stress power |
+| virtual displacement | an arbitrary imagined displacement that respects the supports |
+| weak form | the virtual work equation: equilibrium stated as an integral |
+
+## Further reading
+
+Balance laws and virtual work: @bower2009 [sections 2.4–2.5], @holzapfel2000 [ch. 4] and @gurtin2010. The weak form as the basis of finite elements: @hughes2000. Body forces and drag on clots from flow through their pores: @wufsus2013.
+
 ## Check yourself
+
+In the weak form, why must the virtual displacement vanish where displacements are prescribed?
+
+::: {.callout-tip .answer collapse="true"}
+## Show answer
+Where the displacement is prescribed (on $S_1$), the traction is **unknown**: it is the reaction of the support. If $\delta\boldsymbol u$ did not vanish there, the term $\int_{S_1}t_i\,\delta u_i\,\mathrm dA$ would enter the equation with an unknown $t_i$. Choosing $\delta\boldsymbol u=\boldsymbol 0$ on $S_1$ removes it. In other words, the virtual displacement must be a motion the supports allow: a clot cannot be imagined to slide off its anchor while we check its equilibrium. The displacement condition itself is then imposed directly on $\boldsymbol u$ (essential), while the traction condition on $S_2$ comes out of the weak form (natural).
+:::

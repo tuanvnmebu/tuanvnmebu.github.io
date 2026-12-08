@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A thrombus tail dragged by the flow: internal force and virtual work</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 5.6em; }
+  .reads b { font-size: 17px; }
+  .vw { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: baseline; margin: 4px 0; padding: 6px 10px; border: 1.5px solid #c9a227; border-radius: 8px; background: #fff8e6; font-size: 14.5px; color: var(--mut); }
+  .vw b { color: var(--ink); font-size: 16px; font-variant-numeric: tabular-nums; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="bU" class="on">Uniform tail</button><button id="bT">Tapered tail (area halves)</button><span style="width:14px"></span><button id="gS" class="on">Chart: stress σ(x)</button><button id="gD">Chart: displacement u(x)</button></div>
+<div class="ctl"><label for="xc">Cut position x / L</label><input type="range" id="xc" min="0" max="1" step="0.01" value="0.4"><b id="vx"></b></div>
+<div class="ctl"><label for="pp">Drag on the head P / W</label><input type="range" id="pp" min="0" max="2" step="0.05" value="0.5"><b id="vp"></b></div>
+<!-- 2. Drawing -->
+<div class="fig" style="min-height:250px"><svg id="f" viewBox="0 0 760 250" role="img" aria-label="A thrombus tail anchored at an injury site, dragged downstream by plasma seeping through it; the piece beyond a cut is drawn as a free body"></svg></div>
+<!-- 3. Live readouts -->
+<div class="reads"><div>N at the cut<b id="rN"></b></div><div>σ at the cut<b id="rS"></b></div><div>max σ (where)<b id="rM"></b></div><div>tip displacement<b id="rU"></b></div></div>
+<div class="vw"><span>Virtual work for δu = (x/L)·1 mm:</span><span>internal ∫σ δε dV = <b id="vi"></b></span><span>external ∫b δu dV + P δu(L) = <b id="ve"></b></span></div>
+<!-- 4. Legend and chart -->
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:220px"><svg id="g" role="img" aria-label="Stress or displacement along the tail"></svg></div>
+<p class="note" id="nt"></p>
+<p class="note">Illustrative values: tail length L = 10 mm, root area A₀ = 3 mm², fresh clot E = 10 kPa, seepage drag b = 100 kN/m³, so the total drag on the tail is W = b A₀ L = 3 mN. Drawn to scale, displacements included.</p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 5. Physics (1D bar, small strain).  Plasma seeping through the porous tail drags every bit of its volume
+   downstream with a force b per unit volume (Darcy drag), exactly as gravity pulls on a hanging bar.
+   The head adds a point load P at the tip x = L. Equilibrium of the piece beyond a cut at x:
+       N(x) = P + b ∫_x^L A(s) ds,     σ = N/A,     u(x) = ∫_0^x N/(E A) ds   (u(0) = 0 at the anchor).
+   Uniform: A = A0.  Tapered: A = A0 (1 − x/(2L)).
+   Virtual work with δu = (x/L)·δ, δε = δ/L:  ∫σ δε dV = (δ/L)∫N dx   and   ∫b A δu dx + P δu(L) = (δ/L)∫b A x dx + P δ. */
+bioDefs();
+const el = id => document.getElementById(id);
+const L = 0.010, A0 = 3e-6, E = 10e3, b = 1e5, W = b * A0 * L, DEL = 1e-3, NX = 400;
+let TAP = false, CH = 'S', ph = 0;
+const A = x => TAP ? A0 * (1 - x / (2 * L)) : A0;
+function solve() {
+  const P = +el('pp').value * W, xs = lin(0, L, NX), h = L / NX;
+  const N = new Array(NX + 1); N[NX] = P;                                   // integrate from the tip back to the anchor
+  for (let i = NX - 1; i >= 0; i--) N[i] = N[i + 1] + b * (A(xs[i]) + A(xs[i + 1])) / 2 * h;
+  const S = N.map((n, i) => n / A(xs[i])), U = [0];
+  for (let i = 1; i <= NX; i++) U.push(U[i - 1] + (S[i - 1] + S[i]) / 2 / E * h);
+  let vi = 0, ve = P * DEL;                                                 // virtual work, trapezoid rule
+  for (let i = 0; i < NX; i++) { vi += (N[i] + N[i + 1]) / 2 * h * DEL / L; ve += b * (A(xs[i]) * xs[i] + A(xs[i + 1]) * xs[i + 1]) / 2 * h * DEL / L; }
+  let im = 0; S.forEach((v, i) => { if (v > S[im] + 1e-9) im = i; });
+  return { P, xs, N, S, U, vi, ve, im };
+}
+const at = (arr, xs, x) => { const i = Math.min(NX - 1, Math.floor(x / L * NX)), t = x / L * NX - i; return arr[i] + (arr[i + 1] - arr[i]) * t; };
+const mN = v => (v * 1e3).toFixed(2) + ' mN', kPa = v => v >= 1000 ? (v / 1e3).toFixed(2) + ' kPa' : v.toFixed(0) + ' Pa', mm = v => (v * 1e3).toFixed(2) + ' mm';
+
+/* 6. Drawing: vessel, injury site, tail with fibrin and red cells, the free body beyond the cut */
+const X0 = 118, SC = 38000, YC = 128, R0 = 24;                              // px per metre along the tail; centre line; root radius in px
+const net = bioNetwork(X0, YC - R0, L * SC, 2 * R0, 20, 44), RC = bioRng(8), CELLS = [];
+while (CELLS.length < 22) CELLS.push([X0 + 8 + (L * SC - 16) * RC(), YC + (RC() - .5) * 1.5 * R0]);
+function tailPts(x1, x2, s, dx) {                                          // outline of the tail between x1 and x2 (metres), deformed
+  const top = [], bot = [], n = 40;
+  for (let k = 0; k <= n; k++) { const x = x1 + (x2 - x1) * k / n, r = R0 * Math.sqrt(A(x) / A0) * (1 + .05 * Math.sin(x / L * 23 + 1)), X = X0 + SC * x + 1 * SC * at(s.U, s.xs, x) + dx;
+    top.push([X, YC - r]); bot.push([X, YC + r]); }
+  return top.concat(bot.reverse());
+}
+function draw(s) {
+  const xc = +el('xc').value * L, GAP = 22, Xc = X0 + SC * xc + 1 * SC * at(s.U, s.xs, xc);
+  let o = bioVessel(0, 760, 40, 216, 12);
+  o += `<g opacity=".9">${bioCells(0, 46, 760, 164, 30, 5, ph, 4.6)}</g>`;
+  for (let k = 0; k < 3; k++) o += bioArrow(20, 70 + 55 * k, 70, 70 + 55 * k, 'V', 2.4);
+  o += bioText(20, 62, 'flow', 'tl', `style="fill:${C1}"`);
+  // injury site: a mural mound on the lower wall, from which the tail grows
+  const mound = bioBlobPts(X0 - 24, 174, 44, 56, 3, .07, 48);
+  o += bioClot(mound, null, (x, y) => [x, y], [[X0 - 40, 190], [X0 - 18, 160], [X0 - 46, 150]], { r: 4.4, id: 'm' });
+  o += `<rect x="0" y="228" width="760" height="22" fill="#fff"/><rect x="0" y="216" width="760" height="12" fill="url(#vwallB)"/><line x1="0" y1="216" x2="760" y2="216" stroke="${BIO.wallDark}" stroke-width="1.2"/>`;
+  o += bioText(X0 - 70, 245, 'anchor (injury site)', 'tk');
+  // undeformed outline (dashed)
+  const ref = []; for (let k = 0; k <= 40; k++) { const x = L * k / 40, r = R0 * Math.sqrt(A(x) / A0); ref.push([X0 + SC * x, YC - r]); }
+  for (let k = 40; k >= 0; k--) { const x = L * k / 40, r = R0 * Math.sqrt(A(x) / A0); ref.push([X0 + SC * x, YC + r]); }
+  o += `<path d="${pathOf(ref, true)}" fill="none" stroke="#6b7080" stroke-width="1.3" stroke-dasharray="4 4"/>`;
+  // upstream piece (0..xc) and the free body beyond the cut (xc..L), shifted right by GAP
+  const map0 = (x, y) => { const xm = Math.max(0, Math.min(L, (x - X0) / SC)); return [x + 1 * SC * at(s.U, s.xs, xm), YC + (y - YC) * Math.sqrt(A(xm) / A0)]; };
+  const keepUp = p => p[0] <= X0 + SC * xc, keepDn = p => p[0] >= X0 + SC * xc;
+  const cellsUp = CELLS.filter(keepUp), cellsDn = CELLS.filter(keepDn);
+  if (xc > 1e-5) o += bioClot(tailPts(0, xc, s, 0), net, map0, cellsUp, { fw: 1.1, r: 4.4, id: 'u' });
+  const mapD = (x, y) => { const q = map0(x, y); return [q[0] + GAP, q[1]]; };
+  const tipX = X0 + SC * L + 1 * SC * at(s.U, s.xs, L) + GAP;
+  // the head: a rounder lump at the tip, where the extra drag P acts
+  const rh = R0 * Math.sqrt(A(L) / A0) * 1.55, head = bioBlobPts(tipX + rh * .55, YC, rh, rh, 7, .1, 40);
+  o += bioClot(head, null, (x, y) => [x, y], [[tipX + rh * .5, YC - 4], [tipX + rh * .9, YC + 6]], { r: 4.4, id: 'h' });
+  if (xc < L - 1e-5) o += bioClot(tailPts(xc, L, s, GAP), net, mapD, cellsDn, { fw: 1.1, r: 4.4, id: 'd' });
+  // body force arrows on the free body (seepage drag), and P on the head
+  const nA = Math.max(1, Math.round((L - xc) / L * 7));
+  for (let k = 0; k < nA; k++) { const x = xc + (L - xc) * (k + .5) / nA, X = X0 + SC * x + 1 * SC * at(s.U, s.xs, x) + GAP, l = 14 + 10 * A(x) / A0;
+    o += bioArrow(X - l / 2, YC - R0 * Math.sqrt(A(x) / A0) - 12, X + l / 2, YC - R0 * Math.sqrt(A(x) / A0) - 12, 'F', 2.2); }
+  if (s.P > 1e-9) { const l = 18 + 34 * s.P / W; o += bioArrow(tipX + 2 * rh * .55 + 6, YC, tipX + 2 * rh * .55 + 6 + l, YC, 'F', 3.4) + bioText(tipX + 2 * rh * .55 + 12, YC - 12, 'P', 'tl', `style="fill:${BIO.force}"`); }
+  // the cut and the internal force N on both faces (tension: each piece pulls the other)
+  const Nc = at(s.N, s.xs, xc), lN = 16 + 30 * Nc / (3 * W), rc = R0 * Math.sqrt(A(xc) / A0);
+  o += `<line x1="${Xc + GAP / 2}" y1="${YC - rc - 26}" x2="${Xc + GAP / 2}" y2="${YC + rc + 22}" stroke="${INK}" stroke-width="1.6" stroke-dasharray="5 4"/>`;
+  o += bioArrow(Xc + GAP + 2, YC, Xc + GAP + 2 - lN, YC, 'K', 3) + (xc > 1e-5 ? bioArrow(Xc - 2, YC, Xc - 2 + lN, YC, 'K', 3).replace(/#1a1a1a/g, '#6b7080') : '');
+  o += bioText(Xc + GAP / 2, YC + rc + 40, `cut: N = ${mN(Nc)}`, 'tl', 'text-anchor="middle"');
+  o += bioText(Math.max(240, Math.min(600, (Xc + tipX) / 2)), YC - R0 - 34, 'free body: the tail beyond the cut', 'tk', 'text-anchor="middle"');
+  el('f').innerHTML = o;
+}
+
+/* 7. Chart */
+const LEG = () => legend('lg', [{ c: C2, t: 'along the tail' }].concat(TAP ? [{ c: C3, dash: '6 4', t: 'uniform tail, same P (for comparison)' }] : []).concat([{ c: INK, dot: true, t: 'at the cut' }]));
+let SOL = null;
+const drawG = plot('g', () => {
+  const s = SOL, xc = +el('xc').value * L, sc = CH === 'S' ? 1e-3 : 1e3;
+  const cur = s.xs.map((x, i) => [x * 1e3, (CH === 'S' ? s.S[i] : s.U[i]) * sc]);
+  let ref = null; if (TAP) { const t = TAP; TAP = false; const r = solve(); TAP = t; ref = r.xs.map((x, i) => [x * 1e3, (CH === 'S' ? r.S[i] : r.U[i]) * sc]); }
+  const ys = cur.concat(ref || []).map(p => p[1]), hi = Math.max(...ys) * 1.12 || 1;
+  return { x: { min: 0, max: 10 }, y: { min: 0, max: hi }, xl: 'position along the tail x (mm)', yl: CH === 'S' ? 'stress σ (kPa)' : 'displacement u (mm)',
+    series: (ref ? [{ d: ref, c: C3, dash: '6 4', w: 2.2 }] : []).concat([{ d: cur, c: C2, w: 3 }]),
+    pts: [{ d: [[xc * 1e3, (CH === 'S' ? at(s.S, s.xs, xc) : at(s.U, s.xs, xc)) * sc]], c: INK, r: 5.5 }], vl: [{ x: xc * 1e3, t: 'cut', c: INK }] };
+});
+
+/* 8. Readouts, wiring, flow animation */
+function up() {
+  SOL = solve(); const s = SOL, xc = +el('xc').value * L;
+  el('vx').textContent = (+el('xc').value).toFixed(2); el('vp').textContent = (+el('pp').value).toFixed(2) + ' W';
+  el('rN').textContent = mN(at(s.N, s.xs, xc)); el('rS').textContent = kPa(at(s.S, s.xs, xc));
+  el('rM').textContent = `${kPa(s.S[s.im])} (x = ${(s.xs[s.im] * 1e3).toFixed(1)} mm)`; el('rU').textContent = mm(s.U[NX]);
+  el('vi').textContent = (s.vi * 1e6).toFixed(3) + ' µJ'; el('ve').textContent = (s.ve * 1e6).toFixed(3) + ' µJ';
+  draw(s); LEG(); drawG();
+  el('nt').textContent = TAP
+    ? (s.xs[s.im] > .9 * L ? 'Tapered tail with a heavy head: the force N falls towards the tip, but the area falls too, and near the tip it wins. The highest stress sits at the thin neck behind the head, where a real thrombus tail tends to break off and embolize.'
+      : 'Tapered tail: less volume downstream, so less drag to carry; the stress is highest at the anchor. Raise P (drag on the head) and watch the maximum jump to the thin end.')
+    : 'Uniform tail: N(x) = P + b A (L − x) grows linearly from the tip to the anchor, like the weight carried by each section of a hanging bar. The anchor carries everything: N(0) = P + W.';
+}
+el('bU').onclick = () => { TAP = false; el('bU').classList.add('on'); el('bT').classList.remove('on'); up(); };
+el('bT').onclick = () => { TAP = true; el('bT').classList.add('on'); el('bU').classList.remove('on'); up(); };
+el('gS').onclick = () => { CH = 'S'; el('gS').classList.add('on'); el('gD').classList.remove('on'); drawG(); };
+el('gD').onclick = () => { CH = 'D'; el('gD').classList.add('on'); el('gS').classList.remove('on'); drawG(); };
+['xc', 'pp'].forEach(i => el(i).addEventListener('input', up));
+up();
+let last = performance.now();
+const loop = n => { ph += Math.min(.05, (n - last) / 1000) * 60; last = n; draw(SOL); requestAnimationFrame(loop); };
+requestAnimationFrame(loop);
+}
+</script></body></html>
