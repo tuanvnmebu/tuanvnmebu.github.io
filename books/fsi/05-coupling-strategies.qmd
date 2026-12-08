@@ -1,0 +1,163 @@
+# Coupling strategies {#sec-coupling}
+
+We have a fluid solver and a structure solver, and the interface conditions of @sec-interface that tie them together. The key question of this chapter is: **how do the two solvers share the work of one time step, and what error does each way of sharing make at the interface?**
+
+{{< sim file="map-coupling-tree" height="580" caption="Concept map: the family tree of coupling strategies. Two-way problems are solved partitioned (loosely or strongly) or monolithically; loose coupling fails when the fluid is heavy (Chapter 6), strong coupling needs acceleration (Chapter 7), and a monolithic preconditioner often reuses the partitioned idea (Chapter 8)." >}}
+
+::: {.callout-tip}
+## Same or different?
+Every scheme in this chapter targets **the same** discrete coupled equations. They differ only in **when** and **how often** the interface conditions are enforced within a time step: exactly and simultaneously (monolithic), by iteration until converged (strong), or once, with one of them lagged in time (loose).
+:::
+
+## Monolithic or partitioned
+
+A **monolithic** scheme assembles one system in all unknowns of a time step: fluid velocity and pressure, structural displacement, mesh displacement. The interface conditions are equations of that system, so they hold exactly at $t^{n+1}$. It needs a solver that knows both physics (@sec-monolithic).
+
+A **partitioned** scheme keeps a fluid solver and a structure solver, possibly separate codes, and lets them exchange interface data. The usual split is **Dirichlet–Neumann**: the fluid receives the interface velocity as a Dirichlet condition and returns a traction; the structure receives the traction as a Neumann (load) condition and returns a displacement. Each solver gets the kind of boundary data it handles naturally.
+
+Write the two solvers as maps on interface data at $t^{n+1}$:
+
+$$
+\boldsymbol t_\Gamma = \mathcal F(\boldsymbol u_\Gamma), \qquad \boldsymbol u_\Gamma = \mathcal S(\boldsymbol t_\Gamma),
+$$ {#eq-interface-operators}
+
+where $\mathcal F$ solves the fluid (and moves its mesh) for a given interface velocity and returns the traction, and $\mathcal S$ solves the structure for a given traction and returns the interface velocity. The coupled step is the **fixed-point problem**
+
+$$
+\boldsymbol u_\Gamma = \mathcal S\big(\mathcal F(\boldsymbol u_\Gamma)\big).
+$$ {#eq-fixed-point}
+
+Monolithic and strongly coupled schemes solve @eq-fixed-point exactly (to a tolerance). Loosely coupled schemes evaluate it once, with a guess for $\boldsymbol u_\Gamma$.
+
+## Loose coupling: the staggered step
+
+The **conventional serial staggered** (CSS) procedure, analysed by Felippa, Park and Farhat (2001) and many before them, advances one time step as follows:
+
+1. **Predict** the interface motion at $t^{n+1}$ from the structure's state at $t^n$, for example $\boldsymbol u_\Gamma^P = \dot{\boldsymbol d}^n$ (last value) or $\boldsymbol u_\Gamma^P = 2\dot{\boldsymbol d}^n - \dot{\boldsymbol d}^{n-1}$ (linear extrapolation).
+2. **Fluid:** move the mesh to the predicted interface and solve the fluid from $t^n$ to $t^{n+1}$ with $\boldsymbol u_\Gamma^P$ as boundary velocity.
+3. **Transfer** the computed interface traction to the structure.
+4. **Structure:** solve from $t^n$ to $t^{n+1}$ under this load.
+5. Go to the next step.
+
+Each solver runs once per step. The dynamic condition holds exactly (the structure receives precisely the fluid's traction), but the kinematic condition is only satisfied up to the prediction error: the fluid saw $\boldsymbol u_\Gamma^P$, the structure ended at $\dot{\boldsymbol d}^{n+1}$.
+
+**Gauss–Seidel or Jacobi.** The order above, fluid then structure with fresh data, is a Gauss–Seidel ordering. In a **Jacobi** (parallel) ordering both solvers start at the same time from data at $t^n$: the fluid uses the structure's state at $t^n$, the structure uses the fluid's traction from $t^n$. Both lag, so the error doubles, but the two solvers can run concurrently on separate hardware, for example the fluid on GPUs and the structure on CPUs.
+
+**Predictors.** A better predictor reduces the kinematic mismatch and the lag error. But it extrapolates the structure's history more aggressively, which, as we will see, makes the scheme more fragile when the fluid is heavy.
+
+## The energy created at the interface
+
+In the exact coupled problem the interface power cancels (@eq-energy). In a staggered scheme the fluid computes the work it receives from its own interface motion, and the structure computes the work it gives from its own. Because one of them used a lagged value, the two no longer agree, and the difference is energy created or destroyed by the algorithm.
+
+A simple estimate shows its size and its sign. Suppose the fluid acts on the structure like an added mass $m_f$ and a stiffness $k_f$, so the exact interface force is $F = -m_f\ddot x - k_f x$. A staggered scheme applies this force with a time lag $\tau$: about $\Delta t$ for the serial scheme with a last-value predictor, about $2\Delta t$ for Jacobi. For a motion at angular frequency $\omega$ the lag adds a damping force:
+
+$$
+F(t - \tau) \approx F(t) - c_{\text{eff}}\,\dot x, \qquad c_{\text{eff}} = \big(m_f\,\omega^2 - k_f\big)\,\tau .
+$$ {#eq-lag-damping}
+
+The fraction of energy removed per period, with $N$ time steps per period and total mass $M = m_s + m_f$, is then
+
+$$
+\frac{\Delta E}{E}\bigg|_{\text{per period}} \approx -\frac{c_{\text{eff}}\,T}{M} = -\frac{4\pi^2}{N}\,\frac{m_f - k_f/\omega^2}{M}\cdot\frac{\tau}{\Delta t} .
+$$ {#eq-energy-per-period}
+
+::: {.callout-note collapse="true"}
+## Derivation: a lagged force is a damper
+Expand the lagged force to first order in $\tau$: $x(t - \tau) \approx x - \tau\dot x$ and $\ddot x(t - \tau) \approx \ddot x - \tau\dddot x$. For a harmonic motion $\dddot x = -\omega^2\dot x$. Then
+
+$$
+F(t - \tau) = -m_f(\ddot x - \tau\dddot x) - k_f(x - \tau\dot x) = F(t) - m_f\tau\omega^2\dot x + k_f\tau\dot x = F(t) - (m_f\omega^2 - k_f)\,\tau\,\dot x .
+$$
+
+The extra term is a viscous force $-c_{\text{eff}}\dot x$. A damper removes energy at the rate $c_{\text{eff}}\dot x^2$; averaged over a cycle, $\overline{\dot x^2} = E/M$. Over one period $T = 2\pi/\omega$ the fraction lost is $c_{\text{eff}}T/M$. With $\tau = \Delta t = T/N$ and $T = 2\pi/\omega$, this is $4\pi^2(m_f - k_f/\omega^2)/(MN)$, which is @eq-energy-per-period.
+:::
+
+Three lessons follow:
+
+- **Lagging an inertial force removes energy** ($m_f\omega^2 > 0$): the scheme is artificially damped.
+- **Lagging an elastic force adds energy** ($-k_f$): the scheme is artificially excited. In aeroelasticity, where the air provides stiffness and damping, this can shift or even create flutter.
+- **The error is first order** in $\Delta t$, whatever the order of the fluid and structure integrators. Two second-order solvers coupled by a plain staggered step give a first-order coupled scheme.
+
+## Strong coupling
+
+A **strongly coupled** (implicitly coupled) partitioned scheme repeats steps 2 to 4 within the time step, each time with an updated interface velocity, until both interface conditions are satisfied to a tolerance. It solves @eq-fixed-point. At convergence it reproduces the monolithic solution of the same discretisation: no lag, no interface energy error beyond the tolerance. The price is several fluid and structure solves per step, and the iteration itself can converge slowly or diverge without relaxation. @sec-strong-coupling is devoted to making it fast.
+
+## When is each acceptable?
+
+| Situation | Loose (staggered) | Strong (iterated) | Monolithic |
+|---|---|---|---|
+| Light fluid, heavy structure (aeroelasticity) | usually fine with a good predictor and small $\Delta t$; check the interface energy | accurate, often unnecessary | fine, rarely needed |
+| Heavy fluid on a thin structure (blood, water) | unstable (@sec-added-mass) | works, with relaxation or quasi-Newton | works, robust |
+| Enclosed incompressible fluid | fails | needs a volume constraint | natural |
+| Reusing existing fluid and structure codes | easy | easy, via a coupling library | not possible |
+| Long periodic runs where energy matters (VIV, heart cycles) | lag damping can dominate the physics | yes | yes |
+| Very strong coupling, many iterations per step | – | becomes expensive | preferred |
+
+: When each coupling strategy is acceptable {#tbl-coupling-decision}
+
+## Explore: data exchange and interface energy
+
+The simulation couples a mass on a spring to a fluid that behaves as an added mass and a stiffness. Both solvers use the energy-conserving midpoint rule, so in the exact (monolithic) solution the total energy is constant to round-off, and every energy change you see comes from the coupling.
+
+{{< sim file="coupling-timeline" height="960" caption="Five coupling schemes on one lumped model. The timeline animates which data each solver sends and when; the drawing shows the structure and, dashed, the interface position the fluid used; the left plot traces the total energy, the right plot the energy error after ten periods against the number of steps per period for every scheme. Unstable schemes are flagged." >}}
+
+What to look for:
+
+1. **Lag damping.** With the serial scheme and last-velocity predictor, $m_f/m_s = 0.2$ and 20 steps per period, @eq-energy-per-period predicts a loss of $4\pi^2(0.2/1.2)/20 \approx 0.33$ of the energy per period, so about $e^{-4\times0.33} \approx 0.27$ of it remains after four periods. The simulation shows a loss of about 74 percent. The right plot confirms first-order convergence: doubling the steps halves the error.
+2. **Jacobi.** The parallel scheme lags twice, so its damping is twice as large: its curve lies above the serial one in the right plot.
+3. **Better predictor.** Linear extrapolation reduces the energy error by orders of magnitude at the same step. Now raise $m_f/m_s$ above 1/3: it becomes unstable, while the last-value predictor survives up to 1.
+4. **Energy gain.** Set $m_f/m_s = 0.2$ and $k_f/k_s = 1$. Now $k_f > m_f\omega^2$ and the lagged force pumps energy in: the energy grows instead of decaying.
+5. **Strong coupling.** The energy is constant to round-off for all step sizes; the price is about three solver passes per step here. Raise $m_f/m_s$ above 1: every loose scheme blows up (@sec-added-mass), the strong one keeps working with more iterations.
+
+## How to check it
+
+- **Measure the interface energy.** In every step, accumulate the work done on the structure, computed with structure data ($\int_\Gamma\boldsymbol t\cdot\Delta\boldsymbol d_s$), and the work received by the fluid, computed with fluid data ($\int_\Gamma\boldsymbol t\cdot\boldsymbol u_\Gamma\,\Delta t$). Their difference is artificial energy. Plot it against time and compare with the physical energies and dissipation.
+- **Compare with a reference coupling.** Run one case strongly coupled (or monolithic) with the same solvers and time step. The difference in amplitude, frequency and phase is the coupling error of the loose scheme.
+- **Check the temporal order of the coupled scheme**, not of each solver. Halve $\Delta t$ several times and fit the error of an interface quantity. A plain staggered scheme gives order one, even with second-order solvers.
+- **Energy over a cycle.** For periodic problems (vortex-induced vibration, a heartbeat), compare the energy lost per cycle to physical damping. Rule of thumb from @eq-energy-per-period: with $N$ steps per period and fluid mass fraction $m_f/M$, the artificial loss is about $40\,(m_f/M)/N$ per period. It must be much smaller than the physical damping, $4\pi\xi$ per period for a damping ratio $\xi$.
+- **Recognise the symptoms.** A vibration that decays without physical damping suggests lag damping. Growth at the physical frequency suggests a lagged elastic or aerodynamic force (negative damping). Growth with the sign flipping every time step, at any step size, is the added-mass instability of @sec-added-mass. These three call for different cures.
+- **Watch the iteration count** in strongly coupled runs. A count that grows during the simulation signals that the coupling is getting stronger, for example a gap closing between a valve leaflet and a wall.
+
+## Summary
+
+|  | **Monolithic** | **Serial staggered, last value** | **Serial staggered, extrapolated** | **Parallel (Jacobi)** | **Strong (iterated)** |
+|---|---|---|---|---|---|
+| Solves per step | one coupled solve | one fluid + one structure | one fluid + one structure | one each, concurrently | several of each |
+| Kinematic condition | exact | lagged | lagged, smaller error | lagged | to tolerance |
+| Dynamic condition | exact | exact | exact | lagged | to tolerance |
+| Energy error in the simulation | round-off | first order, a loss | much smaller, about second order | first order, twice the loss | round-off (tolerance) |
+| Added-mass limit, lumped model | none | $m_f/m_s < 1$ | $m_f/m_s < 1/3$ | $m_f/m_s < 1$ | none |
+| Typical use | strongly coupled, robust | aeroelasticity | aeroelasticity, high accuracy | concurrent solvers | blood, water, thin structures |
+
+: Coupling schemes compared on the lumped model {#tbl-coupling-summary}
+
+::: {.callout-important}
+## Remember
+1. All schemes target the same equations; they differ in **when the interface conditions are enforced**. Monolithic and strong coupling enforce both at $t^{n+1}$; loose coupling lags one of them.
+2. A lagged force acts like a **damper** ($c_{\text{eff}} = (m_f\omega^2 - k_f)\tau$): inertia lagged removes energy, stiffness lagged adds it; the error is **first order** in $\Delta t$.
+3. Better predictors cut the error but **lower the added-mass stability limit**; for heavy fluids only strong or monolithic coupling works.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| monolithic coupling | all fields solved as one system per time step |
+| partitioned coupling | separate solvers exchanging interface data |
+| Dirichlet–Neumann coupling | fluid receives interface velocity, structure receives traction |
+| loose (explicit, weak) coupling | one exchange per time step; one interface condition lagged |
+| strong (implicit) coupling | interface iterations within each step until converged |
+| conventional serial staggered (CSS) | predict, solve fluid, transfer load, solve structure |
+| Gauss–Seidel / Jacobi ordering | solvers in sequence with fresh data / concurrently with old data |
+| predictor | extrapolation of the interface motion to $t^{n+1}$ |
+| interface energy error | energy created or destroyed because the two sides disagree on interface work |
+| lag damping | effective damping $(m_f\omega^2 - k_f)\tau$ caused by a time-lagged interface force |
+
+## Check yourself
+
+A loosely coupled VIV simulation uses the serial scheme with a last-value predictor. The cylinder has $m_f/M = 0.05$ (a heavy cylinder in water would have more), the time step gives 50 steps per vibration period, and the physical structural damping ratio is $\xi = 0.005$. Is the coupling error acceptable?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+From @eq-energy-per-period the artificial loss is about $4\pi^2 \times 0.05/50 \approx 0.039$, nearly 4 percent of the energy per period. Physical damping with $\xi = 0.005$ removes about $4\pi\xi \approx 0.063$, or 6 percent, per period. The coupling adds damping of the same order as the physics, about 60 percent extra, so the predicted lock-in amplitude would be too small. Remedies: many more steps per period, a better predictor (if the mass ratio allows it), or strong coupling. (The simulation with $m_f/m_s = 0.05$ and 50 steps gives a loss of about 3.5 percent per period, close to this estimate.)
+:::

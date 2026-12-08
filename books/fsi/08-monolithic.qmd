@@ -1,0 +1,147 @@
+# Monolithic coupling {#sec-monolithic}
+
+Partitioned schemes keep two solvers and iterate between them. A monolithic scheme treats fluid, mesh and structure as one problem from the start. The key question of this chapter is: **what is inside the Jacobian of the fully coupled system, why does Newton on it converge regardless of the added mass, and how can its linear systems be solved efficiently?**
+
+{{< sim file="map-mono-vs-part" height="640" caption="Concept map: monolithic and partitioned schemes solve the same discrete system. Partitioned coupling is a nonlinear block Gauss–Seidel iteration using only the diagonal blocks; monolithic coupling is Newton with all blocks. The best monolithic preconditioners reuse the block Gauss–Seidel idea inside a Krylov solver." >}}
+
+::: {.callout-tip}
+## Same or different?
+A strongly coupled partitioned scheme and a monolithic scheme with the same discretisation converge to **the same** numbers. The difference is the **solver**: partitioned iterates on the nonlinear problem one field at a time, using only each field's own Jacobian; monolithic linearises everything together, including the cross terms between fields.
+:::
+
+## One system for all fields
+
+Collect the unknowns of one time step: fluid velocity $\boldsymbol U$, pressure $\boldsymbol P$, mesh displacement $\boldsymbol M$, solid displacement $\boldsymbol D$. The discrete equations are four residuals that must vanish together:
+
+$$
+\begin{aligned}
+\boldsymbol R_F(\boldsymbol U, \boldsymbol P, \boldsymbol M, \boldsymbol D) &= \boldsymbol 0 && \text{fluid momentum and continuity on the mesh } \boldsymbol M,\\
+\boldsymbol R_M(\boldsymbol M, \boldsymbol D) &= \boldsymbol 0 && \text{mesh motion, interface nodes following } \boldsymbol D,\\
+\boldsymbol R_S(\boldsymbol D, \boldsymbol U, \boldsymbol P, \boldsymbol M) &= \boldsymbol 0 && \text{structure loaded by the fluid traction.}
+\end{aligned}
+$$ {#eq-mono-residuals}
+
+The interface conditions are built in. With matching meshes, the fluid velocity at an interface node is not an independent unknown: it is the solid velocity computed from $\boldsymbol D$ (kinematic condition). And the traction balance is enforced weakly by adding the fluid's interface residual rows to the structure's: in the summed weak form, the interface traction integrals of the two sides cancel, exactly as the interface powers cancel in the energy identity of @sec-interface.
+
+::: {.callout-note collapse="true"}
+## Derivation: why the summed weak form needs no interface traction
+Write the fluid and solid weak forms with test functions $\boldsymbol v$ (fluid) and $\boldsymbol w$ (solid). Integration by parts leaves boundary terms on $\Gamma$: $-\int_\Gamma\boldsymbol\sigma_f\boldsymbol n\cdot\boldsymbol v$ in the fluid form (its outward normal is $-\boldsymbol n$) and $+\int_\Gamma\boldsymbol\sigma_s\boldsymbol n\cdot\boldsymbol w$ in the solid form. Choose test functions that are continuous across the interface, $\boldsymbol v = \boldsymbol w$ on $\Gamma$, mirroring the kinematic condition on the unknowns. Add the two forms: the boundary terms combine into $\int_\Gamma(\boldsymbol\sigma_s\boldsymbol n - \boldsymbol\sigma_f\boldsymbol n)\cdot\boldsymbol w$, which vanishes by the dynamic condition. Conversely, requiring the summed form to hold for all such test functions enforces the dynamic condition in the weak sense. In practice: interface nodes carry one set of velocity unknowns, and the fluid residual at those nodes is assembled into the structure equations. This is also why the residual-based (reaction) traction of @sec-interface is the consistent one.
+:::
+
+## The block Jacobian
+
+Newton's method linearises @eq-mono-residuals around the current iterate and solves $\boldsymbol J\,\Delta\boldsymbol x = -\boldsymbol R$ with
+
+$$
+\begin{bmatrix}
+\boldsymbol F_{UU} & \boldsymbol F_{UP} & \boldsymbol F_{UM} & \boldsymbol F_{UD}\\
+\boldsymbol F_{PU} & \boldsymbol F_{PP} & \boldsymbol F_{PM} & \boldsymbol 0\\
+\boldsymbol 0 & \boldsymbol 0 & \boldsymbol M_{MM} & \boldsymbol M_{MD}\\
+\boldsymbol S_{DU} & \boldsymbol S_{DP} & \boldsymbol S_{DM} & \boldsymbol S_{DD}
+\end{bmatrix}
+\begin{bmatrix}\Delta\boldsymbol U\\ \Delta\boldsymbol P\\ \Delta\boldsymbol M\\ \Delta\boldsymbol D\end{bmatrix}
+= -\begin{bmatrix}\boldsymbol R_F^{u}\\ \boldsymbol R_F^{p}\\ \boldsymbol R_M\\ \boldsymbol R_S\end{bmatrix}.
+$$ {#eq-block-jacobian}
+
+Read it block by block:
+
+- $\boldsymbol F_{UU}$, $\boldsymbol F_{UP}$, $\boldsymbol F_{PU}$, $\boldsymbol F_{PP}$: the fluid's own Jacobian (mass over $\Delta t$, convection, viscosity, pressure gradient, divergence, and stabilisation if used). A fluid solver assembles exactly this.
+- $\boldsymbol M_{MM}$: the mesh operator of @sec-mesh-motion. $\boldsymbol M_{MD}$: interface mesh nodes follow the structure.
+- $\boldsymbol S_{DD}$: the structure's tangent stiffness plus mass over $\Delta t^2$.
+- $\boldsymbol F_{UD}$: kinematic coupling, the fluid interface velocity expressed through the solid displacement.
+- $\boldsymbol S_{DU}$, $\boldsymbol S_{DP}$: dynamic coupling, the fluid traction loading the structure. These are where the **added mass** lives: a change in solid acceleration changes the fluid pressure, which changes the load.
+- $\boldsymbol F_{UM}$, $\boldsymbol F_{PM}$, $\boldsymbol S_{DM}$: **shape derivatives**, how the fluid residual and the interface traction change when the mesh moves. The integrals are taken over the moving mesh, and the mesh velocity enters the convective term, so moving a node changes the residual even at fixed velocity and pressure.
+
+The shape derivatives are tedious to derive and implement, and many monolithic codes drop them. Newton then becomes an inexact Newton method: it still converges if the dropped terms are small, but only linearly. Fernández and Moubachir (2005) showed how to include the exact shape derivatives and recover quadratic convergence. When the geometry changes a lot within a step (a valve leaflet approaching a wall), the dropped terms matter.
+
+## Newton for the coupled problem
+
+One time step proceeds as follows:
+
+1. Predict all unknowns at $t^{n+1}$ from previous steps.
+2. Assemble the residuals $\boldsymbol R_F$, $\boldsymbol R_M$, $\boldsymbol R_S$ and the block Jacobian.
+3. Solve @eq-block-jacobian with a preconditioned Krylov method (GMRES).
+4. Update all unknowns together.
+5. Check each block residual against its own scaled tolerance; repeat from step 2 if needed.
+
+Because the added mass sits inside $\boldsymbol J$, it does not slow Newton down: near the solution the error is squared every iteration whatever the density ratio. The difficulty has moved into step 3: the linear system is large, non-symmetric, of saddle-point type, and its blocks have very different scales.
+
+## Solving the linear systems: block preconditioners
+
+The preconditioner decides whether a monolithic solver is practical. Three families are common:
+
+- **Block Gauss–Seidel (block triangular).** Approximate $\boldsymbol J^{-1}$ by solving the diagonal blocks one after the other (structure, mesh, fluid), each with its own good preconditioner (for example algebraic multigrid), passing information through the off-diagonal blocks. This is the partitioned sweep of @sec-coupling, used as a preconditioner. The Krylov method then corrects what the sweep misses, so a large added mass costs some extra Krylov iterations instead of causing divergence. Heil (2004) built efficient block-triangular preconditioners of this kind for large-displacement FSI.
+- **Schur complement.** Eliminate the interior unknowns of each field and solve a reduced problem on the interface, or eliminate the fluid to obtain a structure problem with the added-mass operator inside it.
+- **Monolithic algebraic multigrid.** Gee, Küttler and Wall (2011) applied algebraic multigrid to the whole coupled matrix (FSI-AMG), with coarse levels built field by field and block Gauss–Seidel smoothers that couple the fields on every level. This keeps the iteration count nearly independent of the mesh size for large problems.
+
+Two practical points apply to all of them. **Scale the unknowns:** velocities, pressures and displacements have different units, and a row of the structure equations may be many orders of magnitude larger than a fluid row; scale rows and columns so that GMRES sees balanced blocks. **Reuse preconditioner setups:** the field preconditioners can often be kept for several Newton iterations or time steps.
+
+## Explore: block structure and convergence
+
+{{< sim file="monolithic" height="1000" caption="Left: the sparsity pattern of the coupled Jacobian for a toy discretisation; buttons light up the fluid, mesh, solid, interface-coupling and shape-derivative blocks. Right and below: a plate pushed toward a wall through a fluid film (reduced model). As the gap closes, the film's added mass grows like 1/g and its squeeze damping like 1/g³. Every time step is solved by monolithic Newton, Newton without the shape derivative, and partitioned iteration with constant ω or Aitken." >}}
+
+What to look for:
+
+1. **Who owns which block.** Click through the buttons. A partitioned code assembles only the three diagonal groups (fluid, mesh, solid). The interface-coupling and shape-derivative blocks are what the monolithic Jacobian adds.
+2. **Early steps, wide gap.** All methods converge. Constant relaxation needs about 40 iterations because $\omega = 0.3$ is far from optimal for this weak coupling; Aitken needs about 3 (for a single unknown it is a secant method).
+3. **The gap closes.** Around steps 20 to 25 the plate approaches the wall quickly. The added-mass ratio passes one and the film damping explodes. Constant-$\omega$ partitioned iteration fails from then on. Newton without the shape derivative needs up to about 25 iterations, because the geometry changes by a sizeable fraction of the gap in one step and the missing term is no longer small. Full Newton stays at 3 to 6 iterations throughout.
+4. **Residual history.** In the closing phase, the full Newton residual drops quadratically (the exponent roughly doubles each iteration); without the shape derivative it drops along a straight line on the log scale: linear convergence.
+
+The plate model is a reduced one, but the situation is real: a valve leaflet closing against another leaflet or a wall squeezes a thin fluid layer, and this is where partitioned schemes struggle most.
+
+## How to check it
+
+- **Quadratic convergence.** Near the solution, each Newton residual should be roughly the square of the previous one (relative to the initial). Linear convergence means a missing or wrong Jacobian term: shape derivatives, interface coupling blocks, or a mesh velocity that is not linearised.
+- **Finite-difference Jacobian test.** On a small problem, compare $\boldsymbol J\boldsymbol\delta$ with $(\boldsymbol R(\boldsymbol x + \epsilon\boldsymbol\delta) - \boldsymbol R(\boldsymbol x))/\epsilon$ for random $\boldsymbol\delta$ and decreasing $\epsilon$. The difference must fall like $\epsilon$ until round-off. Do it block by block to locate errors.
+- **Inexact Newton is not a bug.** If the linear solver stops at a loose relative tolerance $\eta$, Newton converges linearly with a factor about $\eta$. Tighten $\eta$ near convergence before blaming the Jacobian.
+- **Monitor each block residual.** Report fluid momentum, continuity, mesh and structure residuals separately, each scaled by a typical magnitude. A single lagging block points to its source.
+- **Linear-solver iterations.** Track GMRES iterations per Newton step. Growth under mesh refinement means the preconditioner is not scalable; growth with the density ratio means the preconditioner ignores the coupling blocks.
+- **Same answer as partitioned.** With identical discretisation, a tightly converged partitioned run and the monolithic run must agree to the tolerances. A difference reveals an inconsistency in one of them, often the interface traction.
+- **Interface degrees of freedom.** With matching meshes, interface nodes must be shared (one set of unknowns) or tied by constraints. Duplicated, untied interface nodes give a fluid and a structure that silently separate.
+
+## Summary
+
+|  | **Partitioned, strongly coupled** | **Monolithic, inexact Newton (no shape derivatives)** | **Monolithic, exact Newton** |
+|---|---|---|---|
+| Iterates on | nonlinear problem, field by field | full system, approximate Jacobian | full system, exact Jacobian |
+| Jacobian blocks used | diagonal only | all except shape derivatives | all |
+| Convergence | linear (accelerated: Aitken, IQN-ILS) | linear, fast if geometry changes slowly | quadratic |
+| Effect of added mass | more iterations; acceleration needed | absorbed in the Jacobian | absorbed in the Jacobian |
+| Cost per iteration | one solve of each field | one large preconditioned linear solve | same, plus shape-derivative assembly |
+| Code reuse | existing solvers, coupling library | one coupled code | one coupled code |
+| Non-matching interface meshes | easy (mapping, @sec-mapping) | needs mortar or matching meshes | needs mortar or matching meshes |
+| Typical use | modular, multi-code workflows | many research codes | robust, strongly coupled, large motion |
+
+: Partitioned and monolithic coupling compared {#tbl-mono-summary}
+
+::: {.callout-important}
+## Remember
+1. Monolithic coupling is **Newton on one system**; the interface conditions are part of the equations, and the added mass lives inside the Jacobian, so it **cannot destabilise** the iteration.
+2. The Jacobian has coupling blocks and **shape derivatives** (how fluid residuals change when the mesh moves); without them Newton converges only linearly, worst when the geometry changes fast.
+3. The hard part is the **linear solve**: block Gauss–Seidel, Schur-complement or monolithic AMG preconditioners, with careful scaling.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| monolithic scheme | all fields solved together as one nonlinear system |
+| block Jacobian | Jacobian partitioned into field blocks and coupling blocks |
+| shape derivative | derivative of a residual with respect to the mesh (domain) position |
+| exact / inexact Newton | Newton with the true Jacobian / with an approximate one or loose linear solves |
+| block Gauss–Seidel preconditioner | sequential solves of diagonal blocks using off-diagonal blocks |
+| Schur complement | reduced system obtained by eliminating some unknowns |
+| FSI-AMG | algebraic multigrid applied to the coupled FSI matrix |
+| saddle-point system | linear system with a zero (or small) diagonal block, as from incompressibility |
+| scaling | rescaling rows and columns so that blocks have comparable size |
+
+## Check yourself
+
+Your monolithic FSI Newton solver reduces the residual by a factor of about 0.3 per iteration, even close to the solution, instead of squaring it. List three possible causes and how you would tell them apart.
+
+::: {.callout-tip collapse="true"}
+## Show answer
+1. **Missing shape derivatives** (or other missing coupling blocks). Test with a finite-difference Jacobian block by block: the mismatch appears in the mesh columns $\boldsymbol F_{UM}$, $\boldsymbol F_{PM}$, $\boldsymbol S_{DM}$. The slowdown is worst when the mesh moves a lot per step.
+2. **Inexact linear solves.** If GMRES stops at a relative tolerance of about 0.3 (or a fixed small number of iterations), Newton converges linearly with that factor. Tighten the linear tolerance and see whether the Newton rate improves.
+3. **A frozen or lagged Jacobian** (modified Newton, reused from an earlier iteration or step), or a wrong linearisation of the mesh velocity or the time integrator. Reassemble the Jacobian every iteration as a test; if quadratic convergence returns, the reuse was the cause; if not, check the linearisation with finite differences.
+:::

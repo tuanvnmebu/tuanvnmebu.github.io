@@ -1,0 +1,151 @@
+# Mesh motion {#sec-mesh-motion}
+
+ALE (@sec-ale) lets the fluid mesh move freely inside the domain, as long as it follows the interface. Freedom is also a burden: we must decide where every interior node goes. The key question of this chapter is: **given the interface displacement, how do we move the interior fluid nodes so that no element turns inside out, and what does each method cost?**
+
+{{< sim file="map-mesh-motion" height="590" caption="Concept map: all mesh-motion methods solve the same boundary-value problem for the mesh displacement; they differ in the operator used to extend the interface motion inward. Quality measures decide whether a method is good enough; when none is, remesh or switch to an immersed method." >}}
+
+## The problem
+
+Let $\hat\Omega$ be the reference fluid mesh and $\boldsymbol d_m(\boldsymbol\chi, t)$ the mesh displacement, so that a node moves to $\boldsymbol x = \boldsymbol\chi + \boldsymbol d_m$. On the boundary the motion is prescribed:
+
+$$
+\boldsymbol d_m = \boldsymbol d_s \ \text{ on the interface } \hat\Gamma, \qquad \boldsymbol d_m = \boldsymbol 0 \ \text{ (or } \boldsymbol d_m\cdot\boldsymbol n = 0\text{) on the outer walls.}
+$$ {#eq-mesh-bc}
+
+The interface value $\boldsymbol d_s$ comes from the solid. Inside, any extension is allowed as long as the map stays one-to-one: every element keeps a positive Jacobian. The mesh velocity follows from $\boldsymbol d_m$ by the time-difference formula of @sec-ale.
+
+::: {.callout-tip}
+## Same or different?
+Every method below solves **the same** boundary-value problem @eq-mesh-bc. They differ only in the **operator** that fills the interior: averaging (harmonic), elastic resistance (pseudo-solid), size-dependent stiffness (stiffening), or smoothness of the gradient (biharmonic). None of them is "physical": the mesh is a computational device, and the fluid solution must not depend on which one you choose.
+:::
+
+## Harmonic extension
+
+The simplest choice solves a Laplace equation for each displacement component:
+
+$$
+-\nabla\cdot\big(k\,\nabla\boldsymbol d_m\big) = \boldsymbol 0 \quad \text{in } \hat\Omega,
+$$ {#eq-harmonic}
+
+with a diffusivity $k$ that is constant or varies in space. A harmonic function is the average of its neighbours, so the interface motion spreads smoothly and decays into the domain. Each component obeys a maximum principle: no node moves farther than the interface does.
+
+- **Cost:** one scalar Poisson matrix, the same for each component. Its preconditioner (for example algebraic multigrid) can be built once and reused every step.
+- **Weakness:** the components are decoupled. The method has no notion of shear or rotation, so near a rotating flap tip or in a thin gap, neighbouring nodes can pass each other and elements invert.
+
+## Pseudo-solid extension
+
+Treat the mesh as a fictitious linear-elastic body:
+
+$$
+-\nabla\cdot\boldsymbol\sigma_m(\boldsymbol d_m) = \boldsymbol 0, \qquad \boldsymbol\sigma_m = \lambda_m(\nabla\cdot\boldsymbol d_m)\boldsymbol I + 2\mu_m\,\boldsymbol\varepsilon(\boldsymbol d_m).
+$$ {#eq-pseudo-solid}
+
+The Young's modulus of the mesh is irrelevant (the problem is driven by prescribed displacements); only the Poisson ratio $\nu_m$ matters. It controls how strongly the mesh resists changes in element size. A larger $\nu_m$ keeps areas more nearly constant, but as $\nu_m \to 0.5$ the problem becomes nearly incompressible and the extension locks.
+
+- **Cost:** a coupled vector problem, two or three times the unknowns of the harmonic one, with a stiffer matrix.
+- **Strength:** the components are coupled, so the mesh resists shear and handles rotations better.
+
+## Jacobian-based stiffening
+
+Meshes for FSI are fine near the interface, where the boundary layer must be resolved, and coarse far away. The small elements near the interface are also the ones that suffer most when the interface moves. Stein, Tezduyar and Benney (2003) proposed to make them stiffer. Each element's stiffness, in the elastic or the harmonic problem, is multiplied by
+
+$$
+\Big(\frac{J_0}{J_e}\Big)^{\chi},
+$$ {#eq-stiffening}
+
+where $J_e$ is the element's Jacobian (its size) in the reference mesh, $J_0$ an arbitrary constant, and $\chi \ge 0$ the **stiffening power**. With $\chi = 0$ nothing changes. With $\chi = 1$ an element ten times smaller is ten times stiffer, so the small elements near the interface move almost rigidly with it and the large elements far away absorb the deformation. Larger $\chi$ pushes this further. The method costs nothing extra: only the element matrices change.
+
+A related choice is **incremental** versus **total** mesh motion. The total form solves @eq-pseudo-solid once on the reference mesh for the full displacement; the problem is linear, and after a periodic motion the mesh returns exactly to its start. The incremental form updates the reference to the current mesh every step and solves for the increment; it behaves like a nonlinear material and tolerates larger motions, but the mesh can drift and does not return exactly after a cycle.
+
+## Biharmonic extension
+
+The biharmonic equation $\nabla^4\boldsymbol d_m = \boldsymbol 0$ needs two boundary conditions, for example the displacement and its normal derivative. Prescribing the gradient as well as the value lets the elements next to the interface move almost rigidly, which gives smoother meshes for large deformations. The price is a fourth-order problem, usually solved in mixed form as two coupled Poisson problems, so about twice the cost of the harmonic one. Wick (2011) compares harmonic, elastic and biharmonic mesh motion on FSI benchmarks.
+
+## Measuring mesh quality
+
+Two numbers per element tell whether a moved mesh is usable:
+
+- **Jacobian ratio** $J/J_0$: the element's current area (volume) over its reference area. It must be positive everywhere. Zero means a collapsed element; negative means it has turned inside out, and the finite-element integrals are meaningless.
+- **Shape quality.** For a triangle the mean-ratio quality is
+  $$
+  q = \frac{4\sqrt3\,A}{\ell_1^2 + \ell_2^2 + \ell_3^2},
+  $$ {#eq-mean-ratio}
+  equal to 1 for an equilateral triangle and 0 for a degenerate one. The ratio $q/q_0$ to the reference mesh measures the damage done by the motion. Tetrahedra have an analogous measure.
+
+Why it matters: interpolation errors grow as elements distort, the linear systems become ill-conditioned, and an explicit time step would shrink with the smallest element. For curved (higher-order) elements, check the Jacobian at the quadrature points, not only at the vertices.
+
+## Remeshing and its limits
+
+When no extension keeps every element valid, the mesh must be rebuilt: generate a new mesh for the current domain and transfer the solution. The transfer adds a projection error and, unless done conservatively, loses mass and momentum. In 3D it is also expensive, and frequent remeshing of a beating heart valve is impractical.
+
+ALE also cannot change **topology**. When two valve leaflets touch, the fluid region between them vanishes and the domain splits in two. No mesh motion can represent that. This is the main reason immersed and fictitious-domain methods (@sec-immersed) are popular for heart valves.
+
+## Explore: moving a mesh around a flap
+
+The simulation solves the mesh-motion problem live with linear triangles. A flap of length 1 bends with constant curvature; its surface displacement is the Dirichlet data, and the outer walls are fixed.
+
+{{< sim file="mesh-motion" height="1000" caption="Mesh motion around a bending flap, solved live with P1 finite elements. Choose the extension operator, the stiffening power χ and the Poisson ratio; elements are coloured by shape quality relative to the reference mesh. The lower plot sweeps the flap angle for four methods and shows where each first inverts an element (smallest J/J0 below zero)." >}}
+
+What to look for:
+
+1. **Harmonic, no stiffening.** Raise the angle. The small elements around the flap tip lose quality first. In this mesh the first element inverts near 28 degrees, with the tip displaced by about a quarter of the flap length.
+2. **Pseudo-elastic.** Switch operator. With $\nu = 0.3$ the mesh survives to about 40 degrees. Move $\nu$: in this mesh the inversion angle goes from about 34 degrees at $\nu = 0$ to about 44 degrees at $\nu = 0.45$.
+3. **Stiffening.** Set $\chi = 1$. The small elements near the flap now move almost rigidly with it, and the distortion moves outward into the large elements, which can afford it. In the sweep, harmonic with stiffening lasts to about 45 degrees and elastic with stiffening to about 65 degrees.
+4. **Where the damage sits.** At large angles the worst elements are at the tip and in the corner between the flap base and the wall it bends toward. These are exactly the places where the flow needs resolution.
+
+The numbers belong to this particular mesh; the ranking is typical.
+
+## How to check it
+
+- **Monitor the smallest Jacobian every step.** Log $\min J/J_0$ and its location. Stop or remesh before it reaches zero; a negative value means the step is invalid, whatever the solver reports. For higher-order elements, evaluate at quadrature points.
+- **The interface must match exactly.** Interface nodes of the fluid mesh must sit on the solid surface, and their mesh velocity must equal the solid velocity (@sec-ale). A small gap or overlap is a mass leak.
+- **Physics must not depend on the method.** Run the same case with two mesh-motion operators (or two values of $\chi$). Interface displacement, drag, lift and pressure must agree to discretisation accuracy.
+- **Boundary-layer resolution.** Plain harmonic extension squeezes or stretches the thin elements next to a moving wall, so the near-wall resolution, and the computed wall shear stress, change during the motion. Stiffening keeps them intact. Check that wall shear stress converges under mesh refinement in the moved configuration, not only in the reference one.
+- **Periodic return.** After a full cycle of a periodic motion, a total formulation must give back the reference mesh exactly; an incremental one drifts. Measure the drift.
+- **Cost.** The mesh solve should be a small fraction of the fluid solve. If not: reuse the matrix and preconditioner (with a total formulation the matrix never changes), solve the mesh only once per time step rather than in every coupling iteration, or use an algebraic extension in simple geometries.
+- **Symptoms.** An assembly error about a negative Jacobian; pressure spikes at a flap tip or in a closing gap; linear solvers suddenly needing many more iterations as elements degenerate.
+
+## Summary
+
+|  | **Harmonic** | **Harmonic + stiffening** | **Pseudo-elastic** | **Elastic + stiffening** | **Biharmonic** | **Remeshing** |
+|---|---|---|---|---|---|---|
+| Operator | $\nabla\cdot(k\nabla\boldsymbol d) = 0$ per component | same, $k \propto (J_0/J_e)^\chi$ | linear elasticity | same, stiffness $\propto (J_0/J_e)^\chi$ | $\nabla^4\boldsymbol d = 0$ | new mesh |
+| Unknowns per node | 1 per component, decoupled | same | 2 or 3, coupled | same | about twice harmonic | – |
+| Cost | lowest | lowest | moderate | moderate | higher | highest |
+| Inverts in the simulation at | about 28° | about 45° | about 40° ($\nu = 0.3$) | about 65° | – | never (rebuilds) |
+| Main trait | smooth averaging, no shear resistance | protects small elements | resists shear and rotation | most robust PDE choice here | smooth, near-rigid near wall | handles anything except cost and projection error |
+
+: Mesh-motion methods compared {#tbl-mesh-summary}
+
+::: {.callout-important}
+## Remember
+1. Mesh motion is a **computational device**: any one-to-one extension of the interface displacement is valid, and the physics must not depend on it.
+2. **Jacobian-based stiffening** makes small elements near the interface move rigidly, pushing distortion into large elements; it is nearly free and very effective.
+3. Watch $\min J/J_0$ every step; ALE **cannot change topology**, so closing gaps (valve leaflets touching) need remeshing or immersed methods.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| mesh displacement $\boldsymbol d_m$ | displacement of the fluid mesh nodes from the reference mesh |
+| harmonic extension | mesh displacement from a Laplace equation per component |
+| pseudo-solid | mesh displacement from fictitious linear elasticity |
+| Jacobian-based stiffening | element stiffness scaled by $(J_0/J_e)^\chi$ so small elements stiffen |
+| stiffening power $\chi$ | exponent that sets how strongly small elements are stiffened |
+| biharmonic extension | fourth-order extension prescribing value and gradient on the boundary |
+| Jacobian ratio $J/J_0$ | current over reference element size; negative means inverted |
+| mean-ratio quality $q$ | $4\sqrt3 A/\sum\ell^2$ for triangles; 1 equilateral, 0 degenerate |
+| total / incremental mesh motion | solve from the reference mesh / from the previous mesh each step |
+| remeshing | building a new mesh and transferring the solution |
+
+## Check yourself
+
+In a mesh around a valve leaflet, an element next to the leaflet has reference area $4\times10^{-4}$ and an element far away has $4\times10^{-2}$ (same units). (a) With stiffening power $\chi = 1$, and then $\chi = 2$, how much stiffer is the small element? (b) Why does this protect the computed wall shear stress?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) The stiffness ratio is $(J_{\text{far}}/J_{\text{near}})^\chi = (100)^\chi$: 100 times stiffer with $\chi = 1$ and $10^4$ times with $\chi = 2$.
+
+(b) The wall shear stress is computed from the velocity gradient in the thin elements next to the wall. A stiff element moves almost rigidly with the leaflet, so it keeps its thickness and shape, and the near-wall resolution designed into the reference mesh is preserved during the motion. With plain harmonic extension the same elements would be squeezed or stretched, and the wall shear stress would carry an error that changes with the leaflet position.
+:::

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monolithic coupling: block Jacobian and Newton convergence</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#mat, #gap { width: 100%; height: auto; display: block; } .ex { font-size: 14.5px; color: var(--mut); min-height: 3.2em; margin: 4px 0 8px; }</style></head>
+<body>
+<div class="row"><span style="color:var(--mut);font-weight:500">Block Jacobian:</span><button id="bA" class="on">All</button><button id="bF">Fluid</button><button id="bM">Mesh</button><button id="bS">Solid</button><button id="bC">Interface coupling</button><button id="bD">Shape derivatives</button></div>
+<div class="two">
+ <div><svg id="mat" viewBox="0 0 330 330" role="img" aria-label="Sparsity pattern of the monolithic FSI Jacobian"></svg><p class="ex" id="ex"></p></div>
+ <div>
+  <div class="ctl"><label for="rr">Fluid density (added mass at start)</label><input type="range" id="rr" min="0.05" max="2" step="0.05" value="0.5"><b id="rrv"></b></div>
+  <div class="ctl"><label for="om">Constant ω (partitioned)</label><input type="range" id="om" min="0.05" max="1" step="0.05" value="0.3"><b id="omv"></b></div>
+  <div class="row"><button id="play">Pause</button><button id="rst">Restart</button></div>
+  <svg id="gap" viewBox="0 0 360 150" role="img" aria-label="Plate pressed toward a wall through a thin fluid film"></svg>
+  <div class="reads"><div>Gap g<b id="r1">–</b></div><div>m<sub>a</sub>(g)/m<sub>s</sub><b id="r2">–</b></div></div>
+ </div>
+</div>
+<div class="two">
+ <div><div class="leg" id="l1"></div><div class="fig" style="min-height:220px"><svg id="fi" role="img" aria-label="Iterations per time step"></svg></div></div>
+ <div><div class="leg" id="l2"></div><div class="fig" style="min-height:220px"><svg id="fr" role="img" aria-label="Residual history of the current step"></svg></div></div>
+</div>
+<p class="note">Left: sparsity of the Jacobian for a toy discretisation (6 × 4 fluid nodes with velocity u and pressure p, mesh displacement m, two rows of solid nodes d). Right and below: a reduced model of a plate pushed toward a wall through a fluid film; the film acts as an added mass that grows like 1/g and a squeeze-film damper that grows like 1/g³. Each time step is solved four ways to a residual of 10⁻⁸.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+/* ---------- toy sparsity pattern ---------- */
+const NX = 6, NY = 4, NF = NX * NY, NS = NX * 2;
+const blocks = [['u', 2 * NF], ['p', NF], ['m', 2 * NF], ['d', 2 * NS]], off = {}; let tot = 0; blocks.forEach(([k, n]) => { off[k] = tot; tot += n; });
+const fn = (i, j) => j * NX + i, nbF = (a) => { const i = a % NX, j = (a / NX) | 0, r = []; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && ii < NX && jj >= 0 && jj < NY) r.push(fn(ii, jj)); } return r; };
+const nbS = (a) => { const i = a % NX, j = (a / NX) | 0, r = []; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && ii < NX && jj >= 0 && jj < 2) r.push(jj * NX + ii); } return r; };
+const E = []; const put = (r, c, t) => E.push([r, c, t]);
+for (let a = 0; a < NF; a++) nbF(a).forEach(b => { for (let c1 = 0; c1 < 2; c1++) { for (let c2 = 0; c2 < 2; c2++) { put(off.u + 2 * a + c1, off.u + 2 * b + c2, 'F'); put(off.m + 2 * a + c1, off.m + 2 * b + c2, 'M'); put(off.u + 2 * a + c1, off.m + 2 * b + c2, 'D'); }
+  put(off.u + 2 * a + c1, off.p + b, 'F'); put(off.p + b, off.u + 2 * a + c1, 'F'); put(off.p + a, off.m + 2 * b + c1, 'D'); } put(off.p + a, off.p + b, 'F'); });
+for (let a = 0; a < NS; a++) nbS(a).forEach(b => { for (let c1 = 0; c1 < 2; c1++) for (let c2 = 0; c2 < 2; c2++) put(off.d + 2 * a + c1, off.d + 2 * b + c2, 'S'); });
+/* interface: fluid bottom row j = 0 sits on solid top row (solid row 1) */
+for (let i = 0; i < NX; i++) { const f = fn(i, 0), s = NX + i;
+  for (let c = 0; c < 2; c++) { put(off.u + 2 * f + c, off.d + 2 * s + c, 'C'); put(off.m + 2 * f + c, off.d + 2 * s + c, 'C');
+    nbF(f).forEach(b => { for (let c2 = 0; c2 < 2; c2++) put(off.d + 2 * s + c, off.u + 2 * b + c2, 'C'); put(off.d + 2 * s + c, off.p + b, 'C'); }); } }
+const COL = { F: '#1d4ed8', M: '#2f6b4f', S: '#8a6d3b', C: '#7c3aed', D: '#d9481f' };
+const EXPL = { A: 'All blocks. Rows and columns are grouped as fluid velocity u, pressure p, mesh displacement m and solid displacement d.',
+  F: 'Fluid: momentum and continuity (u–u, u–p, p–u, and p–p if stabilised). This is the block a standalone fluid solver assembles.',
+  M: 'Mesh: the extension operator of Chapter 4, acting only on mesh displacements.',
+  S: 'Solid: the structural stiffness and mass, acting only on solid displacements.',
+  C: 'Interface coupling: the fluid velocity and the mesh at the interface follow the solid (kinematic), and the solid receives the fluid traction from u and p (dynamic).',
+  D: 'Shape derivatives: how the fluid residual changes when the mesh moves (u–m and p–m). Partitioned codes never form them; Newton needs them for quadratic convergence.' };
+let hl = 'A';
+function drawMat() { const S0 = 20, W = 300, c = W / tot; let h = `<rect x="${S0}" y="${S0}" width="${W}" height="${W}" fill="#fff" stroke="#111"/>`;
+  const map = { F: 'F', M: 'M', S: 'S', C: 'C', D: 'D' };
+  E.forEach(([r, cc, t]) => { const on = hl === 'A' || map[t] === hl; h += `<rect x="${(S0 + cc * c).toFixed(2)}" y="${(S0 + r * c).toFixed(2)}" width="${Math.max(1.2, c).toFixed(2)}" height="${Math.max(1.2, c).toFixed(2)}" fill="${on ? COL[t] : '#d1d5db'}"/>`; });
+  blocks.forEach(([k, n]) => { const p = S0 + off[k] * c, q = p + n * c; h += `<line x1="${S0}" x2="${S0 + W}" y1="${q}" y2="${q}" stroke="#555" stroke-dasharray="3 3"/><line y1="${S0}" y2="${S0 + W}" x1="${q}" x2="${q}" stroke="#555" stroke-dasharray="3 3"/>`;
+    h += `<text x="${(p + q) / 2}" y="14" text-anchor="middle" class="tl">${k}</text><text x="10" y="${(p + q) / 2 + 5}" text-anchor="middle" class="tl">${k}</text>`; });
+  $('mat').innerHTML = h; $('ex').textContent = EXPL[hl]; }
+const BB = { A: $('bA'), F: $('bF'), M: $('bM'), S: $('bS'), C: $('bC'), D: $('bD') };
+Object.entries(BB).forEach(([k, b]) => b.onclick = () => { hl = k; Object.values(BB).forEach(x => x.classList.toggle('on', x === b)); drawMat(); });
+/* ---------- squeeze-film model: plate (mass ms, spring k) pushed toward a wall through a fluid film of gap g = g0 − d ---------- */
+const MS = 1, K = 1, LP = 1, G0 = 1, DT = 0.05, F0 = 2, C0 = 0.01, TOL = 1e-8;
+let rho = 0.5, om = 0.3;
+const ma = g => rho * LP / (Math.PI * Math.tanh(Math.PI * g / LP)), dma = g => { const e = 1e-7; return (ma(g + e) - ma(g - e)) / (2 * e); };
+const cc = g => C0 * (G0 / g) ** 3, dcc = g => -3 * cc(g) / g;
+let S;
+function reset() { S = { d: 0, v: 0, n: 0, its: { N: [], NS: [], P: [], A: [] }, last: null, hist: [] }; }
+function step() { const d = S.d, v = S.v, vv = x => (x - d) / DT, aa = x => (vv(x) - v) / DT;
+  const Rs = (x, F) => MS * aa(x) + K * x - F - F0, Rf = (x, F) => F + ma(G0 - x) * aa(x) + cc(G0 - x) * vv(x), res = (x, F) => Math.hypot(Rs(x, F), Rf(x, F)) / (F0 + 1);
+  const newton = shape => { let x = d + DT * v, F = -ma(G0 - x) * aa(x) - cc(G0 - x) * vv(x), r = [];
+    for (let it = 0; it < 100; it++) { const e = res(x, F); r.push(e); if (e < TOL || !isFinite(e)) return { it: it + 1, r, x };
+      const g = G0 - x, a11 = MS / DT ** 2 + K, a21 = ma(g) / DT ** 2 + cc(g) / DT + (shape ? -dma(g) * aa(x) - dcc(g) * vv(x) : 0), det = a11 + a21, r1 = Rs(x, F), r2 = Rf(x, F);
+      const dx = (-r1 - r2) / det, dF = (-r2 * a11 + r1 * a21) / det; x += dx; F += dF; } return { it: 100, r, x }; };
+  const part = ait => { let x = d + DT * v, w = om, ro = null, r = [];
+    for (let it = 0; it < 150; it++) { const F = -ma(G0 - x) * aa(x) - cc(G0 - x) * vv(x), e = res(x, F); r.push(e); if (e < TOL) return { it: it + 1, r };
+      if (!isFinite(e) || e > 1e6 || x >= G0) return { it: 150, r, div: true };
+      const xt = (F + F0 + MS * (d + DT * v) / DT ** 2) / (MS / DT ** 2 + K), rr = xt - x; if (ait && ro !== null) w = -w * ro / (rr - ro); x += w * rr; ro = rr; }
+    return { it: 150, r }; };
+  const a = newton(true), b = newton(false), c = part(false), e = part(true);
+  S.its.N.push([S.n + 1, a.it]); S.its.NS.push([S.n + 1, b.it]); S.its.P.push([S.n + 1, c.it]); S.its.A.push([S.n + 1, e.it]); S.last = { a, b, c, e };
+  const xn = a.x; S.v = (xn - d) / DT; S.d = xn; S.n++; S.hist.push([S.n * DT, G0 - S.d]); }
+function drawGap() { const g = G0 - S.d, Y = 120, gy = Math.max(3, g * 80); let h = `<rect x="20" y="${Y}" width="320" height="10" fill="#6b7280"/>`;
+  h += `<rect x="70" y="${Y - gy}" width="220" height="${gy}" fill="#dbeafe"/><rect x="70" y="${Y - gy - 16}" width="220" height="16" rx="3" fill="#b5531f"/>`;
+  h += `<line x1="180" y1="${Y - gy - 50}" x2="180" y2="${Y - gy - 20}" stroke="#111" stroke-width="3"/><path d="M174 ${Y - gy - 28}L180 ${Y - gy - 20}L186 ${Y - gy - 28}" fill="none" stroke="#111" stroke-width="3"/><text x="192" y="${Y - gy - 34}" class="tk">push</text>`;
+  const sp = Math.min(40, Math.abs(S.v) / Math.max(g, .02) * 6); if (sp > 2) [[70, -1], [290, 1]].forEach(([x, s]) => { h += `<line x1="${x}" y1="${Y - gy / 2}" x2="${x + s * sp}" y2="${Y - gy / 2}" stroke="#1d4ed8" stroke-width="2.5"/><path d="M${x + s * sp - s * 6} ${Y - gy / 2 - 5}L${x + s * sp} ${Y - gy / 2}L${x + s * sp - s * 6} ${Y - gy / 2 + 5}" fill="none" stroke="#1d4ed8" stroke-width="2.5"/>`; });
+  h += `<text x="20" y="16" class="tk">plate squeezes fluid out of the gap</text>`; $('gap').innerHTML = h; }
+const MC = [['N', C1, 'monolithic Newton'], ['NS', '#7c3aed', 'Newton, no shape derivative'], ['P', C3, 'partitioned, constant ω'], ['A', C2, 'partitioned, Aitken']];
+legend('l1', MC.map(m => ({ c: m[1], t: m[2] })));
+const drawI = plot('fi', () => ({ x: { min: 0, max: 60 }, y: { min: 0, max: 60 }, xl: 'time step (the gap closes)', yl: 'iterations (150 = failed)', series: MC.map(m => ({ d: S.its[m[0]].map(e => [e[0], Math.min(e[1], 60)]), c: m[1], w: 2.5 })),
+  notes: S.its.P.some(e => e[1] >= 150) ? [{ x: 2, y: 52, t: 'grey at top: constant ω failed', cl: 'tl' }] : [] }));
+legend('l2', MC.map(m => ({ c: m[1], t: m[2] })));
+const drawR = plot('fr', () => { const L0 = S.last, ser = L0 ? [L0.a, L0.b, L0.c, L0.e].map((r, i) => ({ d: r.r.map((v, j) => [j + 1, Math.max(v, 1e-14)]), c: MC[i][1], w: 2.5 })) : [];
+  return { x: { min: 1, max: 30 }, y: { min: 1e-12, max: 1e2, log: true, ticks: [1e-12, 1e-8, 1e-4, 1, 100] }, xl: 'iteration in the current step', yl: 'residual', ml: 60, series: ser, hl: [{ y: TOL, t: 'tolerance' }] }; });
+function reads() { rho = +$('rr').value; om = +$('om').value; $('rrv').textContent = (ma(G0) / MS).toFixed(2); $('omv').textContent = om.toFixed(2);
+  $('r1').textContent = (G0 - S.d).toFixed(3); $('r2').textContent = (ma(G0 - S.d) / MS).toFixed(2); }
+let run = true, vis = true, acc = 0;
+function loop() { if (run && vis && S.n < 60) { acc += 0.1; if (acc >= 1) { acc = 0; step(); drawGap(); drawI(); drawR(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('play').onclick = () => { run = !run; $('play').textContent = run ? 'Pause' : 'Play'; };
+$('rst').onclick = () => { reset(); reads(); drawGap(); drawI(); drawR(); };
+['rr', 'om'].forEach(k => $(k).addEventListener('input', () => { reads(); reset(); for (let i = 0; i < 30; i++) step(); drawGap(); drawI(); drawR(); reads(); }));
+drawMat(); reset(); reads();
+for (let i = 0; i < 32; i++) step();
+drawGap(); drawI(); drawR(); reads();
+requestAnimationFrame(loop);
+}
+</script></body></html>

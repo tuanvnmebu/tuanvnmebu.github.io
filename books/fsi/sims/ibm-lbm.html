@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Immersed boundary with lattice Boltzmann: a cylinder in a channel</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#cv { width: 100%; height: auto; display: block; border-radius: 8px; background: #fff; }</style></head>
+<body>
+<div class="row"><button id="mF" class="on">Fixed cylinder</button><button id="mS">Spring-mounted (free across the flow)</button><span style="width:10px"></span><button id="p1" class="on">1 forcing pass</button><button id="p3">3 passes (under-relaxed)</button></div>
+<div class="ctl"><label for="re">Reynolds number Re = UD/ν</label><input type="range" id="re" min="30" max="140" step="5" value="100"><b id="rev"></b></div>
+<div class="ctl"><label for="ms">Mass ratio m* (spring mode)</label><input type="range" id="ms" min="2" max="10" step="0.5" value="3"><b id="msv"></b></div>
+<div class="ctl"><label for="ur">Reduced velocity U<sub>r</sub> (spring mode)</label><input type="range" id="ur" min="3" max="10" step="0.5" value="5"><b id="urv"></b></div>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart</button><span style="margin-left:8px;color:var(--mut);font-weight:500">Speed:</span><input type="range" id="sp" min="2" max="24" step="1" value="10" style="width:140px"></div>
+<div class="reads"><div>Step | τ<b id="r0">–</b></div><div>Mean C<sub>D</sub> | C<sub>L</sub> amplitude<b id="r1">–</b></div><div>Strouhal number<b id="r2">–</b></div><div>Max slip at markers / U<b id="r3">–</b></div><div>Cylinder amplitude y/D<b id="r4">–</b></div></div>
+<canvas id="cv" width="880" height="264" aria-label="Vorticity in the channel and the immersed cylinder"></canvas>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:200px"><svg id="ft" role="img" aria-label="Drag and lift coefficients against time"></svg></div>
+<p class="note">Live D2Q9 lattice Boltzmann (BGK, Guo forcing) on a 220 × 66 grid, velocity inlet, constant-pressure outlet with sponge layers, free-slip walls, cylinder of diameter 14 lattice units represented by 44 Lagrangian markers with Peskin's 4-point kernel (direct forcing). Colour: vorticity (red counter-clockwise, blue clockwise). In spring mode the cylinder moves across the flow, coupled explicitly: (m* − 1)ρV ÿ + k y = F<sub>y</sub>.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const NX = 220, NY = 66, N = NX * NY, U = 0.08, D = 14, CX = 55, CY = 33.3, NM = 44, DS = Math.PI * D / NM, VOL = Math.PI * D * D / 4;
+const EX = [0, 1, 0, -1, 0, 1, -1, -1, 1], EY = [0, 0, 1, 0, -1, 1, 1, -1, -1], W = [4 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 36, 1 / 36, 1 / 36, 1 / 36], RY = [0, 1, 4, 3, 2, 8, 7, 6, 5];
+/* streaming tables: pull from (x − e), specular reflection at top and bottom, clamped at the ends */
+const SRC = [], REF = [];
+for (let i = 0; i < 9; i++) { const s = new Int32Array(N), r = new Uint8Array(N);
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { let xs = Math.min(NX - 1, Math.max(0, x - EX[i])), ys = y - EY[i], fl = 0; if (ys < 0 || ys >= NY) { ys = y; fl = 1; } s[y * NX + x] = ys * NX + xs; r[y * NX + x] = fl; }
+  SRC.push(s); REF.push(r); }
+let F, FN, RHO = new Float32Array(N), UX = new Float32Array(N), UY = new Float32Array(N), GX = new Float32Array(N), GY = new Float32Array(N);
+const MX = new Float64Array(NM), MY = new Float64Array(NM);
+const phi = r => { r = Math.abs(r); return r <= 1 ? (3 - 2 * r + Math.sqrt(1 + 4 * r - 4 * r * r)) / 8 : r <= 2 ? (5 - 2 * r - Math.sqrt(-7 + 12 * r - 4 * r * r)) / 8 : 0; };
+let S, mode = 'F', npass = 1, run = true, vis = true;
+function reset() { F = []; FN = []; for (let i = 0; i < 9; i++) { const a = new Float32Array(N), eu = EX[i] * U; a.fill(W[i] * (1 + 3 * eu + 4.5 * eu * eu - 1.5 * U * U)); F.push(a); FN.push(new Float32Array(N)); }
+  S = { t: 0, yc: CY, vc: 0, Fx: 0, Fy: 0, slip: 0, hist: [], yh: [] }; }
+function step() { const Re = +$('re').value, nu = U * D / Re, om = 1 / (3 * nu + 0.5), Uin = U;
+  for (let k = 0; k < NM; k++) { const th = 2 * Math.PI * k / NM; MX[k] = CX + D / 2 * Math.cos(th); MY[k] = S.yc + D / 2 * Math.sin(th); }
+  for (let n = 0; n < N; n++) { let r = 0, u = 0, v = 0; for (let i = 0; i < 9; i++) { const q = F[i][n]; r += q; u += q * EX[i]; v += q * EY[i]; } RHO[n] = r; UX[n] = u / r; UY[n] = v / r; }
+  GX.fill(0); GY.fill(0);
+  /* a short prescribed transverse wiggle at the start triggers shedding sooner */
+  const vb = S.t < 1500 ? 0.3 * U * Math.sin(2 * Math.PI * S.t / 1000) : (mode === 'S' ? S.vc : 0);
+  let Fx = 0, Fy = 0, slip = 0;
+  for (let it = 0; it < npass; it++) { const FX = new Float64Array(NM), FY = new Float64Array(NM); slip = 0;
+    for (let k = 0; k < NM; k++) { const x0 = Math.floor(MX[k]) - 1, y0 = Math.floor(MY[k]) - 1; let u = 0, v = 0, r = 0;
+      for (let j = y0; j < y0 + 4; j++) { const pj = phi(j - MY[k]); for (let i = x0; i < x0 + 4; i++) { const d = phi(i - MX[k]) * pj, n = j * NX + i; u += d * UX[n]; v += d * UY[n]; r += d * RHO[n]; } }
+      const gn = it === 0 ? 2 : 0.6; FX[k] = gn * r * (0 - u); FY[k] = gn * r * (vb - v); slip = Math.max(slip, Math.hypot(u, v - vb)); }
+    for (let k = 0; k < NM; k++) { const x0 = Math.floor(MX[k]) - 1, y0 = Math.floor(MY[k]) - 1;
+      for (let j = y0; j < y0 + 4; j++) { const pj = phi(j - MY[k]); for (let i = x0; i < x0 + 4; i++) { const d = phi(i - MX[k]) * pj * DS, n = j * NX + i; GX[n] += FX[k] * d; GY[n] += FY[k] * d; UX[n] += FX[k] * d / (2 * RHO[n]); UY[n] += FY[k] * d / (2 * RHO[n]); } } }
+    for (let k = 0; k < NM; k++) { Fx -= FX[k] * DS; Fy -= FY[k] * DS; } }
+  S.Fx = Fx; S.Fy = Fy; S.slip = slip / U;
+  /* rigid cylinder on a spring, explicit coupling: (m* − 1) ρ V ÿ + k y = F_y */
+  if (S.t < 1500) { S.vc = vb; S.yc += vb; }
+  else if (mode === 'S') { const ms = +$('ms').value, m = ms * VOL, fn = U / (+$('ur').value * D), k = m * (2 * Math.PI * fn) ** 2; S.vc += (Fy - k * (S.yc - CY)) / ((ms - 1) * VOL); S.yc += S.vc; }
+  else { S.vc = 0; S.yc += (CY - S.yc) * 0.02; }
+  /* collision with Guo forcing (velocities already include half the force) */
+  const c1 = 1 - 0.5 * om;
+  for (let n = 0; n < N; n++) { const r = RHO[n], u = UX[n], v = UY[n], gx = GX[n], gy = GY[n], us = 1.5 * (u * u + v * v), fz = gx !== 0 || gy !== 0;
+    for (let i = 0; i < 9; i++) { const eu = EX[i] * u + EY[i] * v, fe = W[i] * r * (1 + 3 * eu + 4.5 * eu * eu - us);
+      F[i][n] += om * (fe - F[i][n]) + (fz ? c1 * W[i] * (3 * ((EX[i] - u) * gx + (EY[i] - v) * gy) + 9 * eu * (EX[i] * gx + EY[i] * gy)) : 0); } }
+  /* sponge layers near inlet and outlet: relax toward the uniform inflow state, so pressure waves and vortices leave without reflecting */
+  for (let x = 0; x < NX; x++) { const sg = x < 12 ? 0.1 * (1 - x / 12) ** 2 : x > NX - 30 ? 0.1 * ((x - (NX - 30)) / 30) ** 2 : 0; if (!sg) continue;
+    for (let i = 0; i < 9; i++) { const eu = EX[i] * U, fe = W[i] * (1 + 3 * eu + 4.5 * eu * eu - 1.5 * U * U), a = F[i]; for (let y = 0; y < NY; y++) { const n = y * NX + x; a[n] += sg * (fe - a[n]); } } }
+  for (let i = 0; i < 9; i++) { const s = SRC[i], rf = REF[i], a = F[i], b = F[RY[i]], o = FN[i]; for (let n = 0; n < N; n++) o[n] = rf[n] ? b[s[n]] : a[s[n]]; }
+  const T = F; F = FN; FN = T;
+  /* inlet: prescribed velocity, density from the neighbour; outlet: density 1, velocity from the neighbour (non-equilibrium extrapolation) */
+  const feq = (i, r, u, v) => { const eu = EX[i] * u + EY[i] * v; return W[i] * r * (1 + 3 * eu + 4.5 * eu * eu - 1.5 * (u * u + v * v)); };
+  for (let y = 0; y < NY; y++) { const n0 = y * NX, n1 = n0 + 1, m1 = n0 + NX - 1, m2 = n0 + NX - 2; let r1 = 0, u1 = 0, v1 = 0, r2 = 0, u2 = 0, v2 = 0;
+    for (let i = 0; i < 9; i++) { r1 += F[i][n1]; u1 += F[i][n1] * EX[i]; v1 += F[i][n1] * EY[i]; r2 += F[i][m2]; u2 += F[i][m2] * EX[i]; v2 += F[i][m2] * EY[i]; } u1 /= r1; v1 /= r1; u2 /= r2; v2 /= r2;
+    for (let i = 0; i < 9; i++) { F[i][n0] = feq(i, r1, Uin, 0) + (F[i][n1] - feq(i, r1, u1, v1)); F[i][m1] = feq(i, 1, u2, v2) + (F[i][m2] - feq(i, r2, u2, v2)); } }
+  S.t++; if (S.t % 10 === 0) { const q = 0.5 * U * U * D; S.hist.push([S.t, Fx / q, Fy / q]); S.yh.push([S.t, (S.yc - CY) / D]); if (S.hist.length > 900) { S.hist.shift(); S.yh.shift(); } } }
+/* drawing: vorticity on an offscreen canvas, scaled up */
+const off = document.createElement('canvas'); off.width = NX; off.height = NY; const octx = off.getContext('2d'), img = octx.createImageData(NX, NY);
+const cv = $('cv'), ctx = cv.getContext('2d');
+function draw() { const sc = 0.02;
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const n = y * NX + x; let w = 0; if (x > 0 && x < NX - 1 && y > 0 && y < NY - 1) w = (UY[n + 1] - UY[n - 1] - UX[n + NX] + UX[n - NX]) / 2;
+    const t = Math.max(-1, Math.min(1, w / sc)), p = ((NY - 1 - y) * NX + x) * 4, a = Math.abs(t) ** .7;
+    if (t > 0) { img.data[p] = 255; img.data[p + 1] = 255 * (1 - .78 * a); img.data[p + 2] = 255 * (1 - .85 * a); } else { img.data[p] = 255 * (1 - .85 * a); img.data[p + 1] = 255 * (1 - .65 * a); img.data[p + 2] = 255; } img.data[p + 3] = 255; }
+  octx.putImageData(img, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(off, 0, 0, cv.width, cv.height);
+  const s = cv.width / NX, Y = y => (NY - y) * s;
+  ctx.fillStyle = '#5b6472'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(CX * s, Y(S.yc), D / 2 * s, 0, 2 * Math.PI); ctx.globalAlpha = .35; ctx.fill(); ctx.globalAlpha = 1; ctx.stroke();
+  ctx.fillStyle = '#111'; for (let k = 0; k < NM; k++) { ctx.beginPath(); ctx.arc(MX[k] * s, Y(MY[k]), 2.4, 0, 2 * Math.PI); ctx.fill(); }
+  if (mode === 'S') { ctx.strokeStyle = '#4b5563'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(CX * s, 0); ctx.lineTo(CX * s, Y(S.yc) - D / 2 * s); ctx.moveTo(CX * s, Y(S.yc) + D / 2 * s); ctx.lineTo(CX * s, cv.height); ctx.setLineDash([6, 5]); ctx.stroke(); ctx.setLineDash([]); }
+  ctx.fillStyle = '#111'; ctx.font = '600 15px system-ui, sans-serif'; ctx.fillText('flow →', 10, 22); ctx.fillText('step ' + S.t, cv.width - 110, 22); }
+legend('lg', [{ c: C2, t: 'drag coefficient C_D' }, { c: C1, t: 'lift coefficient C_L' }, { c: '#2f6b4f', dash: '6 4', t: 'cylinder y/D (spring mode)' }]);
+const drawT = plot('ft', () => { const t1 = Math.max(9000, S.t); return { x: { min: t1 - 9000, max: t1, fmt: v => (v / 1000).toFixed(0) + 'k' }, y: { min: -2, max: 3.5 }, xl: 'time step', yl: 'C_D, C_L, y/D',
+  series: [{ d: S.hist.map(e => [e[0], e[1]]), c: C2, w: 2 }, { d: S.hist.map(e => [e[0], e[2]]), c: C1, w: 2 }].concat(mode === 'S' ? [{ d: S.yh, c: '#2f6b4f', w: 2.5, dash: '6 4' }] : []) }; });
+function stats() { const H = S.hist.filter(e => e[0] > Math.max(4000, S.t - 6000)); if (H.length < 50) return null; const z = []; for (let i = 1; i < H.length; i++) if (H[i - 1][2] < 0 && H[i][2] >= 0) z.push(H[i][0]);
+  const T = z.length > 2 ? (z[z.length - 1] - z[0]) / (z.length - 1) : NaN; const Y = S.yh.filter(e => e[0] > Math.max(4000, S.t - 6000));
+  return { cd: H.reduce((s, e) => s + e[1], 0) / H.length, cl: Math.max(...H.map(e => Math.abs(e[2]))), st: D / (T * U), ya: Y.length ? Math.max(...Y.map(e => Math.abs(e[1]))) : 0 }; }
+function reads() { const Re = +$('re').value, tau = 3 * U * D / Re + 0.5; $('rev').textContent = Re; $('msv').textContent = (+$('ms').value).toFixed(1); $('urv').textContent = (+$('ur').value).toFixed(1);
+  $('r0').textContent = S.t + ' | ' + tau.toFixed(3); const st = stats();
+  $('r1').textContent = st ? st.cd.toFixed(2) + ' | ' + st.cl.toFixed(2) : 'developing…'; $('r2').textContent = st && isFinite(st.st) ? st.st.toFixed(3) : '…';
+  $('r3').textContent = S.slip.toFixed(3); $('r4').textContent = mode === 'S' ? (st ? st.ya.toFixed(2) : '…') : 'fixed'; }
+let fr = 0;
+function loop() { if (run && vis) { const t0 = performance.now(), sp = +$('sp').value;
+    if (S.t < 2500) { while (performance.now() - t0 < 28) step(); } else for (let k = 0; k < sp; k++) step();
+    draw(); if (++fr % 4 === 0) { drawT(); reads(); } }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('play').onclick = () => { run = !run; $('play').textContent = run ? 'Pause' : 'Play'; };
+$('rst').onclick = () => { reset(); };
+$('mF').onclick = () => { mode = 'F'; $('mF').classList.add('on'); $('mS').classList.remove('on'); reset(); };
+$('mS').onclick = () => { mode = 'S'; $('mS').classList.add('on'); $('mF').classList.remove('on'); reset(); };
+$('p1').onclick = () => { npass = 1; $('p1').classList.add('on'); $('p3').classList.remove('on'); };
+$('p3').onclick = () => { npass = 3; $('p3').classList.add('on'); $('p1').classList.remove('on'); };
+$('re').addEventListener('input', reads); ['ms', 'ur'].forEach(k => $(k).addEventListener('input', reads));
+reset(); draw(); drawT(); reads();
+requestAnimationFrame(loop);
+}
+</script></body></html>

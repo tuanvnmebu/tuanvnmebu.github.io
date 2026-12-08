@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The added-mass instability of explicit coupling</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#ch { width: 100%; height: auto; display: block; }</style></head>
+<body>
+<div class="ctl"><label for="rr">Density ratio ρ<sub>f</sub>/ρ<sub>s</sub></label><input type="range" id="rr" min="-3" max="0.5" step="0.01" value="-1"><b id="rrv"></b></div>
+<div class="ctl"><label for="hr">Wall thickness h/R</label><input type="range" id="hr" min="0.02" max="0.5" step="0.01" value="0.1"><b id="hrv"></b></div>
+<div class="ctl"><label for="lr">Wall length L/R</label><input type="range" id="lr" min="1" max="12" step="0.5" value="4"><b id="lrv"></b></div>
+<div class="ctl"><label for="dt">Time step Δt/T<sub>1</sub></label><input type="range" id="dt" min="-2.3" max="-0.5" step="0.01" value="-1.6"><b id="dtv"></b></div>
+<div class="row"><button id="bE" class="on">Explicit staggered</button><button id="bI">Implicit (strongly coupled)</button><button id="go">Run 60 steps</button></div>
+<div class="reads"><div>Added-mass ratio, mode 1: ρ<sub>f</sub>μ<sub>1</sub>/(ρ<sub>s</sub>h)<b id="r1">–</b></div><div>Spectral radius of one step<b id="r2">–</b></div><div>Critical ρ<sub>f</sub>/ρ<sub>s</sub> as Δt → 0<b id="r3">–</b></div><div>Verdict<b id="r4">–</b></div></div>
+<svg id="ch" viewBox="0 0 720 190" role="img" aria-label="Channel with an elastic top wall; fluid forces on the wall"></svg>
+<div class="two">
+ <div><div class="leg" id="l1"></div><div class="fig" style="min-height:220px"><svg id="fn" role="img" aria-label="Wall displacement against time step"></svg></div></div>
+ <div><div class="leg" id="l2"></div><div class="fig" style="min-height:220px"><svg id="fr" role="img" aria-label="Spectral radius against density ratio"></svg></div></div>
+</div>
+<p class="note">Model (after Causin, Gerbeau and Nobile, 2005): inviscid incompressible fluid in a 2D channel of height R and length L, rigid bottom, thin elastic top wall of thickness h. Each sine mode i of the wall carries an added mass ρ<sub>f</sub>μ<sub>i</sub> with μ<sub>i</sub> = L/(iπ tanh(iπR/L)). The explicit scheme gives the fluid the wall velocity from the previous step (midpoint rule in both solvers, as in Chapter 5). Eight modes are simulated.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const NM = 8, RS = 1;
+const P = () => { const rf = 10 ** +$('rr').value, h = +$('hr').value, L = +$('lr').value, dtr = 10 ** +$('dt').value;
+  const mu = [], k = [], ms = RS * h, w0 = 2 * Math.PI; /* first dry mode has period T1 = 1 */
+  for (let i = 1; i <= NM; i++) { mu.push(L / (i * Math.PI * Math.tanh(i * Math.PI / L))); const g = (i * Math.PI / L) ** 2; k.push(ms * w0 * w0 * (1 + g) / (1 + (Math.PI / L) ** 2)); }
+  return { rf, h, L, dt: dtr, ms, mu, k, ma: mu.map(m => rf * m) }; };
+/* one-step matrix of the explicit scheme for one mode; state (x, v, v_old) */
+function amat(ms, ma, k, dt) { const D = ms / dt + k * dt / 4, a = -k / D, b = (ms / dt - k * dt / 4 - ma / dt) / D, c = (ma / dt) / D;
+  return [[1 + dt / 2 * a, dt / 2 * (1 + b), dt / 2 * c], [a, b, c], [0, 1, 0]]; }
+function specRad(A) { /* roots of det(λI − A) = λ³ − t λ² + s λ − d by Durand–Kerner */
+  const t = A[0][0] + A[1][1] + A[2][2], s = A[0][0] * A[1][1] - A[0][1] * A[1][0] + A[0][0] * A[2][2] - A[0][2] * A[2][0] + A[1][1] * A[2][2] - A[1][2] * A[2][1];
+  const d = A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+  const cm = (p, q) => [p[0] * q[0] - p[1] * q[1], p[0] * q[1] + p[1] * q[0]], f = z => { const z2 = cm(z, z), z3 = cm(z2, z); return [z3[0] - t * z2[0] + s * z[0] - d, z3[1] - t * z2[1] + s * z[1]]; };
+  let R = [[.4, .9], [-.65, .72], [.1, -.85]].map(z => z.map(v => v * (1 + Math.abs(t) + Math.abs(s) + Math.abs(d))));
+  for (let it = 0; it < 300; it++) R = R.map((z, i) => { let den = [1, 0]; R.forEach((w, j) => { if (j !== i) den = cm(den, [z[0] - w[0], z[1] - w[1]]); }); const fz = f(z), m = den[0] ** 2 + den[1] ** 2 || 1e-30; return [z[0] - (fz[0] * den[0] + fz[1] * den[1]) / m, z[1] - (fz[1] * den[0] - fz[0] * den[1]) / m]; });
+  return Math.max(...R.map(z => Math.hypot(z[0], z[1]))); }
+function radius(p, rf, dt) { let r = 0; for (let i = 0; i < NM; i++) r = Math.max(r, specRad(amat(p.ms, rf * p.mu[i], p.k[i], dt))); return r; }
+/* simulation of the wall: modal states */
+let S = null, mode = 'E', vis = true;
+function reset() { const p = P(); S = { n: 0, x: [], v: [], vo: [], f: Array(NM).fill(0), hist: [] };
+  for (let i = 0; i < NM; i++) { S.x.push((i === 0 ? 1 : 0.15 / (i + 1)) * 0.02); S.v.push(0); S.vo.push(0); } rec(); }
+function step() { const p = P(), dt = p.dt;
+  for (let i = 0; i < NM; i++) { const ms = p.ms, ma = p.ma[i], k = p.k[i];
+    if (mode === 'E') { const f = -ma * (S.v[i] - S.vo[i]) / dt, vn = (ms * S.v[i] / dt - k * (S.x[i] + dt * S.v[i] / 4) + f) / (ms / dt + k * dt / 4);
+      S.f[i] = f; S.vo[i] = S.v[i]; S.x[i] += dt * (S.v[i] + vn) / 2; S.v[i] = vn; }
+    else { const M = ms + ma, vn = (M * S.v[i] / dt - k * (S.x[i] + dt * S.v[i] / 4)) / (M / dt + k * dt / 4); S.f[i] = -ma * (vn - S.v[i]) / dt; S.vo[i] = S.v[i]; S.x[i] += dt * (S.v[i] + vn) / 2; S.v[i] = vn; } }
+  S.n++; rec(); }
+const wall = (xx, L) => S.x.reduce((s, a, i) => s + a * Math.sin((i + 1) * Math.PI * xx / L), 0);
+function rec() { const p = P(); let m = 0; for (let k = 1; k < 40; k++) m = Math.max(m, Math.abs(wall(k / 40 * p.L, p.L))); S.hist.push([S.n, m, wall(p.L / 2, p.L)]); }
+function draw() { const p = P(), X0 = 40, W = 640, Y0 = 160, HY = 100, m0 = S.hist[0][1] || 1, amp = Math.min(40, 28 / m0 * 0.02 / 0.02);
+  const sc = 28 / Math.max(m0, ...S.hist.slice(-1).map(e => Math.min(e[1], 50 * m0))) ; let h = '';
+  let top = ''; for (let k = 0; k <= 80; k++) { const xx = k / 80 * p.L, y = Y0 - HY - wall(xx, p.L) * sc; top += (k ? 'L' : 'M') + (X0 + k / 80 * W).toFixed(1) + ' ' + y.toFixed(1); }
+  h += `<path d="${top}L${X0 + W} ${Y0}L${X0} ${Y0}Z" fill="#dbeafe"/>`;
+  h += `<rect x="${X0 - 6}" y="${Y0}" width="${W + 12}" height="8" fill="#6b7280"/><path d="${top}" fill="none" stroke="#b5531f" stroke-width="${Math.max(3, 30 * p.h)}" stroke-linecap="round"/>`;
+  for (let k = 1; k < 12; k++) { const xx = k / 12 * p.L, f = S.f.reduce((s, a, i) => s + a * Math.sin((i + 1) * Math.PI * xx / p.L), 0), y = Y0 - HY - wall(xx, p.L) * sc, fmax = Math.max(1e-12, ...S.f.map(Math.abs)) * 1.6, len = 30 * f / fmax;
+    if (Math.abs(len) > 2) { const x = X0 + k / 12 * W, y2 = y - len; h += `<line x1="${x}" y1="${y}" x2="${x}" y2="${y2}" stroke="#1d4ed8" stroke-width="2.5"/><path d="M${x - 5} ${y2 + Math.sign(len) * 7}L${x} ${y2}L${x + 5} ${y2 + Math.sign(len) * 7}" fill="none" stroke="#1d4ed8" stroke-width="2.5"/>`; } }
+  h += `<text x="${X0}" y="20" class="tl">step ${S.n}: ${mode === 'E' ? 'explicit staggered' : 'implicit (strongly coupled)'}</text><text x="${X0 + W}" y="20" text-anchor="end" class="tk">blue: fluid force on the wall</text>`;
+  h += `<text x="${X0 + W / 2}" y="${Y0 + 26}" text-anchor="middle" class="tk">rigid bottom; fluid of density ρ_f; elastic wall on top (displacement scaled, not to scale)</text>`;
+  $('ch').innerHTML = h; }
+legend('l1', [{ c: C2, t: 'largest wall displacement' }, { c: C3, dash: '6 4', t: '(spectral radius)ⁿ' }]);
+const drawN = plot('fn', () => { const p = P(), r = mode === 'E' ? radius(p, p.rf, p.dt) : 1, m0 = S.hist[0][1];
+  return { x: { min: 0, max: 60 }, y: { min: 1e-4, max: 1e4, log: true }, xl: 'time step n', yl: 'displacement / initial', ml: 66,
+    series: [{ d: S.hist.map(e => [e[0], e[1] / m0]), c: C2, w: 2.5 }, { d: lin(0, 60, 60).map(n => [n, r ** n]), c: C3, w: 2, dash: '6 4' }] }; });
+legend('l2', [{ c: C1, t: 'Δt/T₁ = 0.005' }, { c: '#7c3aed', dash: '6 4', t: '0.1' }, { c: '#2f6b4f', dash: '2 3', t: '0.3' }, { c: C2, dot: true, t: 'current' }]);
+let RC = [], RK = '';
+function rcurve() { const p = P(), key = [p.h, p.L].join('|'); if (key === RK) return; RK = key;
+  RC = [0.005, 0.1, 0.3].map(dt => lsp(1e-3, 3, 60).map(rf => [rf, radius(p, rf, dt)])); drawR(); }
+const drawR = plot('fr', () => { const p = P(); return { x: { min: 1e-3, max: 3, log: true }, y: { min: 0, max: 3 }, xl: 'density ratio ρ_f/ρ_s', yl: 'spectral radius',
+  series: RC.map((d, k) => ({ d, c: [C1, '#7c3aed', '#2f6b4f'][k], dash: ['', '6 4', '2 3'][k], w: 2.5 })), hl: [{ y: 1, t: 'stable below' }], pts: [{ d: [[p.rf, radius(p, p.rf, p.dt)]], c: C2 }] }; });
+function reads() { const p = P(), r = radius(p, p.rf, p.dt), am = p.ma[0] / p.ms;
+  $('rrv').textContent = fT(p.rf); $('hrv').textContent = p.h.toFixed(2); $('lrv').textContent = p.L.toFixed(1); $('dtv').textContent = fT(p.dt);
+  $('r1').textContent = fT(am); $('r2').textContent = mode === 'E' ? r.toFixed(3) : '1.000 (neutral)'; $('r3').textContent = fT(p.h / p.mu[0]);
+  $('r4').textContent = mode === 'I' ? 'stable for any ratio' : r > 1.0005 ? 'unstable: grows ×' + r.toFixed(2) + ' per step' : 'stable'; }
+let running = false, acc = 0;
+function loop() { if (running && vis) { acc += 0.12; while (acc >= 1 && S.n < 60) { step(); acc--; } if (S.n >= 60) running = false; draw(); drawN(); }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+function full() { reset(); reads(); draw(); drawN(); drawR(); }
+$('go').onclick = () => { reset(); running = true; };
+$('bE').onclick = () => { mode = 'E'; $('bE').classList.add('on'); $('bI').classList.remove('on'); full(); };
+$('bI').onclick = () => { mode = 'I'; $('bI').classList.add('on'); $('bE').classList.remove('on'); full(); };
+['rr', 'dt'].forEach(k => $(k).addEventListener('input', full));
+['hr', 'lr'].forEach(k => $(k).addEventListener('input', () => { full(); clearTimeout(S.tm); S.tm = setTimeout(rcurve, 120); }));
+reset(); rcurve();
+/* first view: 30 steps already done */
+for (let i = 0; i < 14; i++) step();
+reads(); draw(); drawN(); drawR();
+requestAnimationFrame(loop);
+}
+</script></body></html>

@@ -1,0 +1,165 @@
+# Non-matching interfaces {#sec-mapping}
+
+The fluid wants a fine mesh at the wall to resolve the boundary layer; the structure may need far fewer, higher-order elements. Often the two meshes come from different tools, or even different codes. Then their interface nodes do not coincide. The key question of this chapter is: **how do we pass motion from the solid mesh to the fluid mesh and forces back, without losing force, momentum or energy?**
+
+{{< sim file="map-mapping" height="590" caption="Concept map: motion is mapped consistently with a matrix H, forces conservatively with its transpose; together they keep the virtual work equal on both sides. The methods differ only in how H is built." >}}
+
+::: {.callout-tip}
+## Same or different?
+Consistent and conservative mapping are **two sides of one matrix**. If displacements go one way with $\boldsymbol H$, forces must come back with $\boldsymbol H^{T}$; then the work done by the fluid on its mesh equals the work received by the structure on its own. The methods (nearest neighbour, projection, radial basis functions, mortar) differ only in how $\boldsymbol H$ is built.
+:::
+
+## The problem
+
+Let the solid interface have nodes $\boldsymbol x_i^S$ ($i = 1,\dots,N_S$) and the fluid interface nodes $\boldsymbol x_j^F$ ($j = 1,\dots,N_F$). Two transfers happen in every coupling iteration:
+
+- **motion** (displacement or velocity) from the solid nodes to the fluid nodes, because the fluid needs its boundary position and velocity;
+- **load** (traction or nodal force) from the fluid nodes to the solid nodes, because the structure needs its boundary load.
+
+Everything linear in the data can be written with a matrix. For motion,
+
+$$
+\boldsymbol d_F = \boldsymbol H\,\boldsymbol d_S, \qquad \boldsymbol H \in \mathbb R^{N_F\times N_S},
+$$ {#eq-consistent}
+
+where row $j$ of $\boldsymbol H$ says how fluid node $j$ combines the solid values. This is **consistent** mapping: the fluid gets the solid's field evaluated (approximately) at its own points.
+
+## Consistent and conservative
+
+A good consistent map **reproduces constants**: if the solid moves rigidly, every fluid node must move by the same amount. That requires every row of $\boldsymbol H$ to sum to one. Reproducing linear fields as well (rigid rotations, to first order) needs more.
+
+Forces are different. A **nodal force** is an integrated quantity: the traction times the area a node represents. Interpolating nodal forces as if they were a field is wrong: if the fluid has ten times more nodes than the solid, each fluid nodal force is ten times smaller than a solid one would be, and interpolation passes on values that are ten times too small. The right map for nodal forces is the **transpose**:
+
+$$
+\boldsymbol f_S = \boldsymbol H^{T}\boldsymbol f_F .
+$$ {#eq-conservative}
+
+This is **conservative** mapping. It has two exact properties:
+
+$$
+\boldsymbol f_F\cdot\boldsymbol d_F = \boldsymbol f_F\cdot\boldsymbol H\boldsymbol d_S = \big(\boldsymbol H^{T}\boldsymbol f_F\big)\cdot\boldsymbol d_S = \boldsymbol f_S\cdot\boldsymbol d_S ,
+\qquad
+\sum_i f_{S,i} = \sum_j f_{F,j}\Big(\sum_i H_{ji}\Big) = \sum_j f_{F,j} .
+$$ {#eq-virtual-work}
+
+The first is **virtual-work equivalence**: for any interface motion, the work done by the fluid forces on the fluid side equals the work done by the mapped forces on the solid side. So the mapping itself creates no energy at the interface (compare @sec-coupling). The second, valid when the rows of $\boldsymbol H$ sum to one, says the total force is preserved. Farhat, Lesoinne and Le Tallec (1998) derived load transfer from motion transfer in exactly this way for aeroelastic problems.
+
+Two practical rules follow:
+
+- Map **displacements and velocities consistently** with $\boldsymbol H$, and **nodal forces conservatively** with $\boldsymbol H^{T}$.
+- **Tractions** (force per area) are intensive, like displacements: they may be mapped consistently and then integrated on the target mesh. What must never happen is consistent mapping of integrated nodal forces.
+
+Conservative mapping has a weakness: when the target (solid) mesh is finer than the source (fluid) mesh, some solid nodes may receive little or no force and the distribution becomes spiky, even though the total is right. Mapping tractions consistently avoids this, at the price of exact conservation.
+
+## Building the mapping matrix
+
+**Nearest neighbour.** Each fluid node copies the value of the closest solid node. Each row of $\boldsymbol H$ has a single 1. Cheap and robust, but only first-order accurate; the mapped field is a staircase.
+
+**Nearest projection.** Project each fluid node onto the closest solid element and interpolate with that element's shape functions. Second-order accurate for linear elements, rows sum to one. It needs the solid's element connectivity on the interface and care where the two discrete surfaces do not coincide (curved walls, gaps and overlaps).
+
+**Radial basis functions (RBF).** Build a smooth function from the solid data, without any mesh connectivity:
+
+$$
+s(\boldsymbol x) = \sum_{i=1}^{N_S}\alpha_i\,\phi\big(\|\boldsymbol x - \boldsymbol x_i^S\|\big) + \beta_0 + \boldsymbol\beta\cdot\boldsymbol x ,
+$$ {#eq-rbf}
+
+with the coefficients fixed by $s(\boldsymbol x_i^S) = d_{S,i}$ and the side conditions $\sum_i\alpha_i = 0$, $\sum_i\alpha_i\boldsymbol x_i^S = \boldsymbol 0$. Evaluating $s$ at the fluid nodes defines $\boldsymbol H$. Common basis functions are the global **thin-plate spline** $\phi(r) = r^2\ln r$ and the compactly supported **Wendland** function $\phi(r) = (1 - r/r_s)_+^4\,(4r/r_s + 1)$ with support radius $r_s$. Beckert and Wendland (2001) introduced RBFs to FSI data transfer.
+
+The **linear polynomial** in @eq-rbf is not decoration. It makes the interpolant reproduce constant and linear fields exactly, so the rows of $\boldsymbol H$ sum to one. Without it, a rigid translation is not reproduced, and with the transpose the total force is no longer exactly conserved. The compact support radius needs care too: too small, and the interpolant dips between nodes; too large, and the dense system becomes ill-conditioned and expensive.
+
+::: {.callout-note collapse="true"}
+## Derivation: the RBF mapping matrix
+Collect the conditions in matrix form. With $\boldsymbol\Phi_{SS}$ the matrix of $\phi(\|\boldsymbol x_a^S - \boldsymbol x_b^S\|)$ and $\boldsymbol P_S$ the $N_S\times 3$ matrix with rows $[1,\ x_a,\ y_a]$ (in 2D),
+
+$$
+\begin{bmatrix}\boldsymbol\Phi_{SS} & \boldsymbol P_S\\ \boldsymbol P_S^{T} & \boldsymbol 0\end{bmatrix}
+\begin{bmatrix}\boldsymbol\alpha\\ \boldsymbol\beta\end{bmatrix} =
+\begin{bmatrix}\boldsymbol d_S\\ \boldsymbol 0\end{bmatrix}.
+$$
+
+Evaluating at the fluid nodes gives $\boldsymbol d_F = [\boldsymbol\Phi_{FS}\ \ \boldsymbol P_F]\,[\boldsymbol\alpha;\ \boldsymbol\beta]$, so
+
+$$
+\boldsymbol H = \begin{bmatrix}\boldsymbol\Phi_{FS} & \boldsymbol P_F\end{bmatrix}
+\begin{bmatrix}\boldsymbol\Phi_{SS} & \boldsymbol P_S\\ \boldsymbol P_S^{T} & \boldsymbol 0\end{bmatrix}^{-1}
+\begin{bmatrix}\boldsymbol I\\ \boldsymbol 0\end{bmatrix}.
+$$
+
+If $\boldsymbol d_S$ is a linear function of position, the polynomial part alone fits it with $\boldsymbol\alpha = \boldsymbol 0$, and the evaluation at the fluid nodes is exact: constants and linear fields are reproduced, so the rows of $\boldsymbol H$ sum to one. Without $\boldsymbol P$, the fit of a constant uses the radial functions alone, which cannot be exactly flat between nodes.
+:::
+
+**Mortar methods.** Impose the equality of the two interface fields weakly, $\int_\Gamma(d_F - d_S)\,\mu\,\mathrm{d}s = 0$ for all functions $\mu$ in a multiplier space. With finite elements this gives $\boldsymbol H = \boldsymbol M_{FF}^{-1}\boldsymbol M_{FS}$, built from integrals of products of fluid and solid shape functions over the intersections of their surface elements. Mortar mapping is the most accurate and has a clean variational foundation, but computing surface intersections in 3D is real work. It is the natural partner of monolithic schemes with non-matching meshes. de Boer, van Zuijlen and Bijl (2007) review and compare these families.
+
+## Coupling libraries
+
+Mapping, coupling schemes, acceleration and the communication between two parallel codes are generic tasks. The open-source library **preCICE** (Chourdakis et al., 2022, for version 2) packages them: each solver gets a thin adapter, and a configuration file selects the mapping (nearest neighbour, nearest projection, RBF; consistent or conservative), the coupling scheme (serial or parallel, explicit or implicit), the acceleration (constant, Aitken, quasi-Newton variants) and the convergence measures. It is a convenient way to apply Chapters 5 to 9 without writing the coupling logic yourself, and its documentation follows exactly the consistent-for-motion, conservative-for-forces rule.
+
+Immersed methods (@sec-immersed) have the same structure in disguise: velocity is interpolated from the fluid grid to the structure (consistent), and force is spread from the structure to the grid with the transposed operator (conservative). The same virtual-work argument guarantees that the coupling does not create energy.
+
+## Explore: four ways to build H, and what goes wrong with forces
+
+{{< sim file="interface-mapping" height="1030" caption="A curved interface carries a coarse solid mesh (orange squares) and a finer fluid mesh (blue dots). Choose the mapping method and the solid field; the left plot shows the mapped displacement against the exact field, the right plot the solid nodal forces obtained with Hᵀ and by (wrongly) interpolating the fluid nodal forces. Readouts check row sums, total force and virtual work." >}}
+
+What to look for:
+
+1. **Accuracy.** With 7 solid and 31 fluid nodes, the maximum error of the mapped smooth displacement is about 0.16 for nearest neighbour, 0.04 for nearest projection and Wendland with a linear polynomial, and 0.013 for the thin-plate spline. Add solid nodes and watch the error fall: about linearly for nearest neighbour, about quadratically for the others.
+2. **Rigid translation.** Switch the field to "rigid translation". Every method with rows summing to one maps it exactly. Choose "Wendland, no polynomial": the rows now sum to values between about 0.96 and 1.04, and a rigid translation is distorted by a few percent. Make the support radius smaller and it gets worse.
+3. **Forces.** In every case the conservative transfer $\boldsymbol H^{T}\boldsymbol f_F$ keeps the total force (1.143 here) and the virtual work identical on both sides. The interpolated nodal forces add up to about 0.23: the solid would feel only a fifth of the load, roughly the ratio of node counts.
+4. **Spiky conservative forces.** Set 30 solid nodes and 8 fluid nodes with nearest neighbour: only the solid nodes that are nearest to some fluid node receive force, and many receive none. The total is still exact. This is the case where mapping tractions consistently and integrating on the solid side gives a smoother load.
+
+## How to check it
+
+- **Constant and linear field tests.** Map a constant and a linear displacement field (a rigid translation and, in the linear sense, a rigid rotation). A consistent map with polynomial reproduction must give them exactly, to round-off.
+- **Force and moment balance.** At every coupling step, compare the total force and total moment before and after mapping. With conservative mapping they must agree to round-off (moments only if linear fields are reproduced).
+- **Virtual-work check.** Compute $\boldsymbol f_F\cdot\boldsymbol d_F$ and $\boldsymbol f_S\cdot\boldsymbol d_S$. A mismatch means the force map is not the transpose of the motion map, which also creates artificial interface energy.
+- **Refinement study.** Refine both interface meshes together: the mapping error should drop at the expected order (one for nearest neighbour, two for projection and most RBFs).
+- **Geometric mismatch.** Report the distance between each fluid interface node and the discrete solid surface. On curved walls the two discretisations do not coincide; large gaps distort both the geometry and the mapped loads.
+- **RBF settings.** Vary the support radius and check that results do not change much; monitor the condition number of the RBF system. Always include the polynomial.
+- **Parallel runs.** Totals (force, moment, work) must not depend on the number of processes; a change points to nodes missed or double-counted at partition boundaries.
+- **Symptom in strong coupling.** If interface iterations stall at a residual well above the tolerance, check whether motion and force maps are a transpose pair; inconsistent pairs make the fixed point slightly contradictory.
+
+## Summary
+
+|  | **Nearest neighbour** | **Nearest projection** | **RBF thin-plate + linear** | **RBF Wendland + linear** | **RBF Wendland, no polynomial** | **Mortar** |
+|---|---|---|---|---|---|---|
+| Needs connectivity | no | solid elements | no | no | no | both surface meshes |
+| Accuracy | first order | second order | high, smooth | second order (support-dependent) | reduced | optimal |
+| Reproduces constants | yes | yes | yes | yes | no | yes |
+| Max error in the simulation (7 solid, 31 fluid nodes) | 0.16 | 0.044 | 0.013 | 0.044 | 0.047 | – |
+| Cost | lowest | low | dense system | sparse system | sparse system | surface intersections |
+| Typical use | quick tests, similar meshes | most FE couplings | smooth, moderate size | large interfaces | avoid | monolithic, high accuracy |
+
+: Mapping methods compared {#tbl-mapping-summary}
+
+::: {.callout-important}
+## Remember
+1. Map **motion consistently** ($\boldsymbol d_F = \boldsymbol H\boldsymbol d_S$) and **nodal forces conservatively** ($\boldsymbol f_S = \boldsymbol H^{T}\boldsymbol f_F$); then virtual work, and with rows summing to one total force, are preserved exactly.
+2. **Never interpolate integrated nodal forces**; tractions may be mapped consistently and integrated on the target.
+3. A good $\boldsymbol H$ reproduces rigid motion: always include the **linear polynomial** in RBF mapping.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| non-matching interface | fluid and solid interface meshes with different nodes |
+| mapping matrix $\boldsymbol H$ | linear map from solid interface values to fluid interface values |
+| consistent mapping | interpolation of a field: $\boldsymbol d_F = \boldsymbol H\boldsymbol d_S$ |
+| conservative mapping | transpose transfer of integrated quantities: $\boldsymbol f_S = \boldsymbol H^T\boldsymbol f_F$ |
+| virtual-work equivalence | $\boldsymbol f_F\cdot\boldsymbol d_F = \boldsymbol f_S\cdot\boldsymbol d_S$ for every motion |
+| nearest neighbour / nearest projection | copy closest value / interpolate on the closest element |
+| radial basis function (RBF) | interpolation from distance-based functions plus a polynomial |
+| thin-plate spline / Wendland function | global $r^2\ln r$ / compactly supported $(1 - r/r_s)^4_+(4r/r_s + 1)$ |
+| mortar method | weak (integral) enforcement of interface continuity |
+| preCICE | open-source library for partitioned multi-physics coupling |
+
+## Check yourself
+
+The fluid interface has 400 nodes and the solid interface 40. The total fluid force on the interface is 1000 N. A coding assistant maps the fluid nodal forces to the solid nodes by linear interpolation along the surface. (a) Roughly what total force does the structure feel? (b) What should be done instead, and what two checks would catch the error?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) Each fluid nodal force is about $1000/400 = 2.5$ N. Interpolation gives each solid node a value of the same size, about 2.5 N, so the 40 solid nodes receive about $40 \times 2.5 = 100$ N in total: one tenth of the real load.
+
+(b) Map the nodal forces conservatively, $\boldsymbol f_S = \boldsymbol H^{T}\boldsymbol f_F$, with the same $\boldsymbol H$ used for displacements (or map tractions consistently and integrate them on the solid mesh). Checks: compare the total force before and after mapping (1000 N against 100 N exposes the error at once), and compare the virtual work $\boldsymbol f_F\cdot\boldsymbol d_F$ with $\boldsymbol f_S\cdot\boldsymbol d_S$.
+:::

@@ -1,0 +1,108 @@
+# Overview {.unnumbered}
+
+**Fluid–structure interaction** (FSI) is what happens when a flowing fluid pushes on a deformable or movable solid, and the solid's motion changes the flow in return. A heart valve opens because blood pushes its leaflets, and the open leaflets shape the jet that pushes them. An artery swells under each pressure pulse, and the swelling slows the pulse down. A blood clot bends in the stream, and its bending changes the shear stress that may tear it off. A flag flutters, a cable sings in the wind, a wing can flutter itself apart. In each case neither the fluid nor the solid can be computed alone.
+
+These notes are for a reader who builds or directs an FSI solver, especially for blood flow, and who needs to understand rather than code: what the equations are, where they come from, what each coupling scheme does, why some schemes blow up for blood while working for air, and how to tell a correct result from a wrong one. Every chapter ends with a section **How to check it**: tests, limits and symptoms to look for. The notes build on three companion books of this series: [Hyperelasticity](https://tuanvnmebu.github.io/hyperelasticity/) for the solid wall and leaflet, [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/) for discretisation, and [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/) for running the coupled problem at scale.
+
+## Map of the notes
+
+{{< sim file="overview-map" height="460" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+
+**Part A. The problem.** What FSI is and how to classify it with a few dimensionless numbers; the equations of the fluid, of the solid, and the three conditions that join them at the interface; the ALE description that lets a fluid mesh follow a moving wall; and how to move that mesh without tangling it.
+
+**Part B. Coupling.** How to solve the coupled equations: one solver after the other (partitioned, loosely or strongly coupled) or all at once (monolithic). The added-mass effect explains why loose coupling fails for blood. Relaxation and quasi-Newton methods make strong coupling affordable, and mapping methods pass data between meshes that do not match.
+
+**Part C. Beyond body-fitted meshes.** Immersed and fictitious-domain methods for large motions such as closing valve leaflets, including the immersed boundary method with lattice Boltzmann; benchmarks that tell whether a solver is right; and what changes in cardiovascular applications: wave propagation, outflow conditions, prestress, valves and clots.
+
+## The big picture
+
+{{< sim file="map-big-picture" height="740" caption="Concept map: the whole subject in one tree. Fluid and solid obey the same balance laws and differ only in their constitutive law and natural description; the interface joins them; the remaining choices are how to follow the moving domain and how to solve the coupled equations." >}}
+
+Fluid and solid are both continua. They obey **the same balance laws** of mass and momentum, written in the same form, $\rho\,\mathrm{D}\boldsymbol v/\mathrm{D}t = \nabla\cdot\boldsymbol\sigma + \rho\boldsymbol b$. They differ in only two things: the **constitutive law** (stress from the rate of deformation for a Newtonian fluid, stress from the deformation itself for a hyperelastic solid) and the **natural description** (a fluid is watched from a fixed grid, a solid is followed material point by material point). At the interface the two continua touch, and the interface conditions are nothing more than the momentum balance written across a surface: the velocities must match and the tractions must balance. Everything else in this book is a choice about how to compute this one problem: how to let the fluid grid follow the moving solid (ALE mesh motion or an immersed method), and how to solve the coupled equations (two solvers exchanging data, or one solver for everything). The added-mass effect decides when the cheap choice fails.
+
+## How to use these notes
+
+::: {.callout-note}
+## Website and PDF
+- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action. Concept maps link to the chapters.
+- **PDF** (download button in the sidebar): each simulation is replaced by a screenshot, for printing.
+:::
+
+Each chapter opens with its key question and a concept map, derives the main equations (long derivations are folded; click to open), runs one simulation, and then lists **how to check** a solver on that topic. It ends with a summary table, three ideas to **remember**, a table of **key terms** and a **check yourself** question with a hidden answer. No code is given: the aim is to understand the mathematics well enough to direct a coding assistant and to judge its results.
+
+## Notation
+
+| Symbol | Meaning | Units |
+|:---:|---|---|
+| $\Omega_f(t)$, $\Omega_s(t)$, $\Gamma(t)$ | fluid domain, solid domain, fluid–solid interface | – |
+| $\rho_f$, $\rho_s$ | fluid and solid densities | kg/m³ |
+| $\boldsymbol u$, $p$ | fluid velocity, pressure | m/s, Pa |
+| $\mu$, $\nu = \mu/\rho_f$ | dynamic and kinematic viscosity | Pa·s, m²/s |
+| $\boldsymbol\sigma$, $\boldsymbol n$ | Cauchy stress, unit normal | Pa, – |
+| $\boldsymbol d$, $\dot{\boldsymbol d}$ | solid displacement and velocity | m, m/s |
+| $\boldsymbol F$, $J = \det\boldsymbol F$, $\boldsymbol P$ | deformation gradient, volume ratio, first Piola–Kirchhoff stress | –, –, Pa |
+| $E$, $\nu_s$, $\mu_s$ | Young's modulus, Poisson's ratio, shear modulus of the solid | Pa, –, Pa |
+| $\boldsymbol w$, $\mathcal A_t$ | mesh velocity, ALE map | m/s, – |
+| $m_s$, $m_a$ | structural mass, added (fluid) mass | kg |
+| $\Delta t$ | time step | s |
+| $\omega$, $\boldsymbol r$ | relaxation factor, interface residual | –, m |
+| $h$, $R$, $L$ | wall thickness, vessel radius, length | m |
+| $m^*$, $U_r$, $Re$, $Ca$, $St$ | mass ratio, reduced velocity, Reynolds, Cauchy and Strouhal numbers | – |
+| $c$, $Z_c$ | wave speed, characteristic impedance | m/s, Pa·s/m³ |
+
+: Main symbols {#tbl-notation}
+
+## Sources and further reading
+
+The notes are written in the author's own words from standard texts and papers. The main ones are:
+
+- Y. Bazilevs, K. Takizawa and T. E. Tezduyar, *Computational Fluid–Structure Interaction: Methods and Applications*, Wiley, 2013.
+- T. Richter, *Fluid-structure Interactions: Models, Analysis and Finite Elements*, Springer, 2017.
+- G. Hou, J. Wang and A. Layton, Numerical methods for fluid–structure interaction: a review, *Communications in Computational Physics* 12 (2012) 337–377.
+- C. A. Felippa, K. C. Park and C. Farhat, Partitioned analysis of coupled mechanical systems, *Computer Methods in Applied Mechanics and Engineering* 190 (2001) 3247–3270.
+- J. Donea, A. Huerta, J.-Ph. Ponthot and A. Rodríguez-Ferran, Arbitrary Lagrangian–Eulerian methods, in *Encyclopedia of Computational Mechanics*, Wiley, 2004.
+- C. Farhat, P. Geuzaine and C. Grandmont, The discrete geometric conservation law and the nonlinear stability of ALE schemes for the solution of flow problems on moving grids, *Journal of Computational Physics* 174 (2001) 669–694.
+- K. Stein, T. Tezduyar and R. Benney, Mesh moving techniques for fluid–structure interactions with large displacements, *Journal of Applied Mechanics* 70 (2003) 58–63.
+- P. Causin, J.-F. Gerbeau and F. Nobile, Added-mass effect in the design of partitioned algorithms for fluid–structure problems, *Computer Methods in Applied Mechanics and Engineering* 194 (2005) 4506–4527.
+- C. Förster, W. A. Wall and E. Ramm, Artificial added mass instabilities in sequential staggered coupling of nonlinear structures and incompressible viscous flows, *Computer Methods in Applied Mechanics and Engineering* 196 (2007) 1278–1293.
+- U. Küttler and W. A. Wall, Fixed-point fluid–structure interaction solvers with dynamic relaxation, *Computational Mechanics* 43 (2008) 61–72.
+- J. Degroote, K.-J. Bathe and J. Vierendeels, Performance of a new partitioned procedure versus a monolithic procedure in fluid–structure interaction, *Computers & Structures* 87 (2009) 793–801.
+- S. Badia, F. Nobile and C. Vergara, Fluid–structure partitioned procedures based on Robin transmission conditions, *Journal of Computational Physics* 227 (2008) 7027–7051.
+- M. W. Gee, U. Küttler and W. A. Wall, Truly monolithic algebraic multigrid for fluid–structure interaction, *International Journal for Numerical Methods in Engineering* 85 (2011) 987–1016.
+- C. S. Peskin, The immersed boundary method, *Acta Numerica* 11 (2002) 479–517.
+- R. Glowinski, T.-W. Pan, T. I. Hesla and D. D. Joseph, A distributed Lagrange multiplier/fictitious domain method for particulate flows, *International Journal of Multiphase Flow* 25 (1999) 755–794.
+- S. Turek and J. Hron, Proposal for numerical benchmarking of fluid–structure interaction between an elastic object and laminar incompressible flow, in H.-J. Bungartz and M. Schäfer (eds.), *Fluid-Structure Interaction*, Lecture Notes in Computational Science and Engineering 53, Springer, 2006.
+- L. Formaggia, A. Quarteroni and A. Veneziani (eds.), *Cardiovascular Mathematics*, Springer, 2009.
+- G. Chourdakis et al., preCICE v2: a sustainable and user-friendly coupling library, *Open Research Europe* 2 (2022) 51.
+- T. Krüger, H. Kusumaatmaja, A. Kuzmin, O. Shardt, G. Silva and E. M. Viggen, *The Lattice Boltzmann Method: Principles and Practice*, Springer, 2017.
+- M. L. Facchinetti, E. de Langre and F. Biolley, Coupling of structure and wake oscillators in vortex-induced vibrations, *Journal of Fluids and Structures* 19 (2004) 123–140.
+
+Further papers cited in the chapters:
+
+- W. D. Banks, W. D. Henshaw and D. W. Schwendeman, An analysis of a new stable partitioned algorithm for FSI problems. Part I: Incompressible flow and elastic solids, *Journal of Computational Physics*, 2014.
+- A. Beckert and H. Wendland, Multivariate interpolation for fluid-structure-interaction problems using radial basis functions, *Aerospace Science and Technology*, 2001.
+- D. Boffi, L. Gastaldi, L. Heltai and C. S. Peskin, On the hyper-elastic formulation of the immersed boundary method, *Computer Methods in Applied Mechanics and Engineering*, 2008.
+- A. de Boer, A. H. van Zuijlen and H. Bijl, Review of coupling methods for non-matching meshes, *Computer Methods in Applied Mechanics and Engineering*, 2007.
+- C. Farhat, M. Lesoinne and P. Le Tallec, Load and motion transfer algorithms for fluid/structure interaction problems with non-matching discrete interfaces, *Computer Methods in Applied Mechanics and Engineering*, 1998.
+- Z.-G. Feng and E. E. Michaelides, The immersed boundary-lattice Boltzmann method for solving fluid–particles interaction problems, *Journal of Computational Physics*, 2004.
+- M. A. Fernández, J.-F. Gerbeau and C. Grandmont, A projection semi-implicit scheme for the coupling of an elastic structure with an incompressible fluid, *International Journal for Numerical Methods in Engineering*, 2007.
+- M. A. Fernández and M. Moubachir, A Newton method using exact Jacobians for solving fluid–structure coupling, *Computers & Structures*, 2005.
+- L. Formaggia, J.-F. Gerbeau, F. Nobile and A. Quarteroni, On the coupling of 3D and 1D Navier–Stokes equations for flow problems in compliant vessels, *Computer Methods in Applied Mechanics and Engineering*, 2001.
+- M. W. Gee, C. Förster and W. A. Wall, A computational strategy for prestressing patient-specific biomechanical problems under finite deformation, *International Journal for Numerical Methods in Biomedical Engineering*, 2010.
+- B. E. Griffith and N. A. Patankar, Immersed methods for fluid–structure interaction, *Annual Review of Fluid Mechanics*, 2020.
+- Z. Guo, C. Zheng and B. Shi, Discrete lattice effects on the forcing term in the lattice Boltzmann method, *Physical Review E*, 2002.
+- M. Heil, An efficient solver for the fully coupled solution of large-displacement fluid–structure interaction problems, *Computer Methods in Applied Mechanics and Engineering*, 2004.
+- M.-C. Hsu and Y. Bazilevs, Blood vessel tissue prestress modeling for vascular fluid–structure interaction simulation, *Finite Elements in Analysis and Design*, 2011.
+- W.-X. Huang, S. J. Shin and H. J. Sung, Simulation of flexible filaments in a uniform flow by the immersed boundary method, *Journal of Computational Physics*, 2007.
+- D. Kamensky, M.-C. Hsu, D. Schillinger, J. A. Evans, A. Aggarwal, Y. Bazilevs, M. S. Sacks and T. J. R. Hughes, An immersogeometric variational framework for fluid–structure interaction: application to bioprosthetic heart valves, *Computer Methods in Applied Mechanics and Engineering*, 2015.
+- U. Küttler, C. Förster and W. A. Wall, A solution for the incompressibility dilemma in partitioned fluid–structure interaction with pure Dirichlet fluid domains, *Computational Mechanics*, 2006.
+- R. Mittal and G. Iaccarino, Immersed boundary methods, *Annual Review of Fluid Mechanics*, 2005.
+- P. J. Roache, *Verification and Validation in Computational Science and Engineering*, Hermosa, 1998.
+- M. Uhlmann, An immersed boundary method with direct forcing for the simulation of particulate flows, *Journal of Computational Physics*, 2005.
+- I. E. Vignon-Clementel, C. A. Figueroa, K. E. Jansen and C. A. Taylor, Outflow boundary conditions for three-dimensional finite element modeling of blood flow and pressure in arteries, *Computer Methods in Applied Mechanics and Engineering*, 2006.
+- N. Westerhof, J.-W. Lankhaar and B. E. Westerhof, The arterial Windkessel, *Medical & Biological Engineering & Computing*, 2009.
+- T. Wick, Fluid-structure interactions using different mesh motion techniques, *Computers & Structures*, 2011.
+- J. R. Womersley, Method for the calculation of velocity, rate of flow and viscous drag in arteries when the pressure gradient is known, *Journal of Physiology*, 1955.
+- L. Zhang, A. Gerstenberger, X. Wang and W. K. Liu, Immersed finite element method, *Computer Methods in Applied Mechanics and Engineering*, 2004.
+
+© 2026 Anh Tuan Le. All rights reserved.

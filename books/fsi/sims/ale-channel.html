@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lagrangian, Eulerian and ALE meshes in a channel with a moving wall</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#ch { width: 100%; height: auto; display: block; }</style></head>
+<body>
+<div class="row"><button id="mL">Lagrangian mesh</button><button id="mE">Eulerian mesh</button><button id="mA" class="on">ALE mesh</button>
+ <span style="width:12px"></span><button id="play">Pause</button><button id="rst">Restart</button></div>
+<div class="row"><button id="aw" class="on">Show u − w</button><button id="am">Show w</button><button id="an">No arrows</button></div>
+<div class="reads"><div>Mesh velocity w<b id="r1">–</b></div><div>Max |u − w| at nodes<b id="r2">–</b></div><div>Fits the moving wall?<b id="r3">–</b></div><div>Worst cell quality<b id="r4">–</b></div></div>
+<svg id="ch" viewBox="0 0 700 300" role="img" aria-label="Channel with a moving bottom wall, fluid particles and a mesh"></svg>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:200px"><svg id="fq" role="img" aria-label="Worst cell quality against time"></svg></div>
+<p class="note">The flow is an exact incompressible, no-slip solution for a channel whose bottom wall bulges up and down (stream function built from the wall motion). Cell quality is the smallest corner sine of any cell: 1 for a rectangle, 0 for a collapsed cell.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+/* Geometry: channel 0 ≤ x ≤ 4, wall y = h(x,t) = A sin(ωt) g(x), top y = 1. Flow rate Q0 = 1 at the inlet. */
+const LX = 4, H = 1, AMP = 0.35, XC = 2, SW = 0.5, OM = 2 * Math.PI / 4, Q0 = 1, NX = 16, NY = 8;
+const erf = x => { const s = Math.sign(x), a = Math.abs(x), t = 1 / (1 + 0.3275911 * a);
+  return s * (1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a)); };
+const g = x => Math.exp(-(((x - XC) / SW) ** 2));
+const G = x => SW * Math.sqrt(Math.PI) / 2 * (erf((x - XC) / SW) + erf(XC / SW));
+const hw = (x, t) => AMP * Math.sin(OM * t) * g(x), hwt = (x, t) => AMP * OM * Math.cos(OM * t) * g(x);
+/* stream function: psi = psi_b + (Q0 - psi_b) f(eta), psi_b = -∫ ∂h/∂t dx, f = 3η² - 2η³ */
+function psi(x, y, t) { const hb = hw(x, t), pb = -AMP * OM * Math.cos(OM * t) * G(x), e = (y - hb) / (H - hb); return pb + (Q0 - pb) * e * e * (3 - 2 * e); }
+function vel(x, y, t) { const k = 1e-4; return [(psi(x, y + k, t) - psi(x, y - k, t)) / (2 * k), -(psi(x + k, y, t) - psi(x - k, y, t)) / (2 * k)]; }
+/* screen mapping */
+const SX = 160, OX = 30, OY = 30, YMIN = -0.4, SY = 160;
+const px = x => OX + x * SX, py = y => OY + (H - y) * SY;
+let S = {};
+function aleNode(i, j, t) { const x = i * LX / NX, hb = hw(x, t); return [x, hb + j / NY * (H - hb)]; }
+function reset() { S = { t: 0, run: S.run ?? true, mode: S.mode || 'A', arrows: S.arrows || 'uw', qL: [], qA: [], qE: [], parts: [] };
+  S.lag = []; for (let i = 0; i <= NX; i++) { S.lag.push([]); for (let j = 0; j <= NY; j++) S.lag[i].push(aleNode(i, j, 0)); }
+  for (let k = 0; k < 170; k++) { const x = Math.random() * LX, y = Math.random(); S.parts.push({ x, y: hw(x, 0) + y * (H - hw(x, 0)), c: Math.floor(x / LX * 4) }); } }
+function nodes(mode) { const P = [];
+  for (let i = 0; i <= NX; i++) { P.push([]); for (let j = 0; j <= NY; j++) {
+    if (mode === 'A') P[i].push(aleNode(i, j, S.t));
+    else if (mode === 'E') P[i].push([i * LX / NX, YMIN + j / NY * (H - YMIN)]);
+    else P[i].push(S.lag[i][j]); } }
+  return P; }
+function meshVel(mode, i, j, p) { if (mode === 'A') return [0, (1 - j / NY) * hwt(i * LX / NX, S.t)]; if (mode === 'E') return [0, 0]; return vel(p[0], p[1], S.t); }
+function quality(P) { let q = 1;
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) { const c = [P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1]];
+    for (let k = 0; k < 4; k++) { const a = c[k], b = c[(k + 1) % 4], d = c[(k + 3) % 4], e1 = [b[0] - a[0], b[1] - a[1]], e2 = [d[0] - a[0], d[1] - a[1]];
+      const s = (e1[0] * e2[1] - e1[1] * e2[0]) / (Math.hypot(...e1) * Math.hypot(...e2) + 1e-12); q = Math.min(q, s); } }
+  return q; }
+function cutCells() { let n = 0; for (let i = 0; i < NX; i++) { const x0 = i * LX / NX, x1 = (i + 1) * LX / NX;
+  for (let j = 0; j < NY; j++) { const y0 = YMIN + j / NY * (H - YMIN), y1 = YMIN + (j + 1) / NY * (H - YMIN); let lo = 1e9, hi = -1e9;
+    for (let k = 0; k <= 4; k++) { const h = hw(x0 + k / 4 * (x1 - x0), S.t); lo = Math.min(lo, h); hi = Math.max(hi, h); } if (hi > y0 && lo < y1) n++; } } return n; }
+function stepFlow(dt) { const t = S.t, adv = (p) => { const k1 = vel(p[0], p[1], t), m = [p[0] + dt / 2 * k1[0], p[1] + dt / 2 * k1[1]], k2 = vel(m[0], m[1], t + dt / 2); return [p[0] + dt * k2[0], p[1] + dt * k2[1]]; };
+  for (let i = 0; i <= NX; i++) for (let j = 0; j <= NY; j++) { const p = S.lag[i][j]; if (p[0] < LX + 1) S.lag[i][j] = adv(p); }
+  S.parts.forEach(q => { const r = adv([q.x, q.y]); q.x = r[0]; q.y = r[1]; if (q.x > LX) { q.x = 0; const e = Math.sqrt(Math.random()) * .98; q.y = Math.random() < .5 ? e * .5 : 1 - e * .5; q.c = (q.c + 3) % 4; } });
+  S.t += dt; }
+const PC = ['#1d4ed8', '#d9481f', '#2f6b4f', '#7c3aed'];
+function draw() { const P = nodes(S.mode); let h = '';
+  /* fluid region and wall */
+  let top = `M${px(0)} ${py(H)}H${px(LX)}`, bot = ''; for (let k = 0; k <= 80; k++) { const x = LX * (1 - k / 80); bot += `L${px(x).toFixed(1)} ${py(hw(x, S.t)).toFixed(1)}`; }
+  h += `<path d="${top}${bot}Z" fill="#eaf3fb"/>`;
+  let wall = ''; for (let k = 0; k <= 80; k++) { const x = LX * k / 80; wall += `${k ? 'L' : 'M'}${px(x).toFixed(1)} ${py(hw(x, S.t)).toFixed(1)}`; }
+  h += `<path d="${wall}L${px(LX)} ${py(YMIN - .15)}L${px(0)} ${py(YMIN - .15)}Z" fill="#c9a27e" opacity=".55"/>`;
+  h += `<line x1="${px(0)}" y1="${py(H)}" x2="${px(LX)}" y2="${py(H)}" stroke="#333" stroke-width="3"/><path d="${wall}" fill="none" stroke="#7a4a21" stroke-width="3.5"/>`;
+  h += `<defs><clipPath id="cl"><rect x="${px(0)}" y="0" width="${LX * SX}" height="300"/></clipPath></defs><g clip-path="url(#cl)">`;
+  /* particles */
+  S.parts.forEach(q => { if (q.x >= 0 && q.x <= LX) h += `<circle cx="${px(q.x).toFixed(1)}" cy="${py(q.y).toFixed(1)}" r="2.6" fill="${PC[q.c]}" opacity=".75"/>`; });
+  /* Eulerian: shade cells cut by the wall */
+  if (S.mode === 'E') for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) { const x0 = i * LX / NX, x1 = (i + 1) * LX / NX, y0 = YMIN + j / NY * (H - YMIN), y1 = YMIN + (j + 1) / NY * (H - YMIN);
+    let lo = 1e9, hi = -1e9; for (let k = 0; k <= 4; k++) { const hh = hw(x0 + k / 4 * (x1 - x0), S.t); lo = Math.min(lo, hh); hi = Math.max(hi, hh); }
+    if (hi > y0 && lo < y1) h += `<rect x="${px(x0)}" y="${py(y1)}" width="${(x1 - x0) * SX}" height="${(y1 - y0) * SY}" fill="#d9481f" opacity=".22"/>`; }
+  /* mesh lines */
+  let m = ''; for (let i = 0; i <= NX; i++) m += 'M' + P[i].map(p => px(p[0]).toFixed(1) + ' ' + py(p[1]).toFixed(1)).join('L');
+  for (let j = 0; j <= NY; j++) m += 'M' + P.map(c => px(c[j][0]).toFixed(1) + ' ' + py(c[j][1]).toFixed(1)).join('L');
+  h += `<path d="${m}" fill="none" stroke="#111" stroke-width="1.1" opacity=".8"/>`;
+  P.forEach(c => c.forEach(p => { h += `<circle cx="${px(p[0]).toFixed(1)}" cy="${py(p[1]).toFixed(1)}" r="2.2" fill="#111"/>`; }));
+  h += '</g>';
+  /* arrows at nodes */
+  if (S.arrows !== 'none') for (let i = 1; i < NX; i += 1) for (let j = 1; j < NY; j += 2) { const p = P[i][j]; if (p[0] < 0 || p[0] > LX) continue;
+    if (S.mode === 'E' && p[1] < hw(p[0], S.t)) continue;
+    const u = vel(p[0], p[1], S.t), w = meshVel(S.mode, i, j, p), a = S.arrows === 'uw' ? [u[0] - w[0], u[1] - w[1]] : w, L = 22;
+    if (Math.hypot(a[0], a[1]) < .02) continue;
+    const x1 = px(p[0]), y1 = py(p[1]), x2 = x1 + a[0] * L, y2 = y1 - a[1] * L, ang = Math.atan2(y2 - y1, x2 - x1), col = S.arrows === 'uw' ? '#b42318' : '#2f6b4f';
+    h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="2.2"/><path d="M${x2} ${y2}L${x2 - 7 * Math.cos(ang - .45)} ${y2 - 7 * Math.sin(ang - .45)}M${x2} ${y2}L${x2 - 7 * Math.cos(ang + .45)} ${y2 - 7 * Math.sin(ang + .45)}" stroke="${col}" stroke-width="2.2"/>`; }
+  h += `<text x="${px(0)}" y="20" class="tl">${{ L: 'Lagrangian: nodes move with the fluid (w = u)', E: 'Eulerian: nodes fixed in space (w = 0)', A: 'ALE: nodes follow the wall, not the flow' }[S.mode]}</text>`;
+  h += `<text x="${px(LX)}" y="20" text-anchor="end" class="tk">flow →</text>`;
+  $('ch').innerHTML = h; }
+legend('lg', [{ c: '#b5531f', t: 'Lagrangian' }, { c: C3, t: 'Eulerian', dash: '6 4' }, { c: C1, t: 'ALE' }]);
+const drawQ = plot('fq', () => { const t1 = Math.max(8, S.t);
+  return { x: { min: 0, max: t1 }, y: { min: -0.2, max: 1.05 }, xl: 'time (one wall cycle = 4 time units)', yl: 'worst cell quality',
+    series: [{ d: S.qL, c: '#b5531f', w: S.mode === 'L' ? 3.5 : 2 }, { d: S.qE, c: C3, w: S.mode === 'E' ? 3.5 : 2, dash: '6 4' }, { d: S.qA, c: C1, w: S.mode === 'A' ? 3.5 : 2 }],
+    hl: [{ y: 0, t: 'collapsed cell' }] }; });
+function reads() { let mw = 0, mc = 0; const P = nodes(S.mode);
+  for (let i = 0; i <= NX; i++) for (let j = 0; j <= NY; j++) { const p = P[i][j]; if (p[0] < 0 || p[0] > LX) continue; if (S.mode === 'E' && p[1] < hw(p[0], S.t)) continue;
+    const u = vel(p[0], p[1], S.t), w = meshVel(S.mode, i, j, p); mw = Math.max(mw, Math.hypot(...w)); mc = Math.max(mc, Math.hypot(u[0] - w[0], u[1] - w[1])); }
+  $('r1').textContent = { L: 'w = u', E: 'w = 0', A: 'max |w| = ' + mw.toFixed(2) }[S.mode];
+  $('r2').textContent = mc.toFixed(2);
+  $('r3').textContent = S.mode === 'E' ? 'no: ' + cutCells() + ' cells cut' : 'yes';
+  $('r4').textContent = quality(P).toFixed(2); }
+function record() { S.qL.push([S.t, quality(nodes('L'))]); S.qA.push([S.t, quality(nodes('A'))]); S.qE.push([S.t, quality(nodes('E'))]); }
+let vis = true, last = performance.now(), fr = 0;
+function loop(now) { const dt = 0.5 * Math.min(.05, (now - last) / 1000); last = now;
+  if (S.run && vis && S.t < 40) { for (let k = 0; k < 3; k++) stepFlow(dt / 3); record(); draw(); if (++fr % 3 === 0) { drawQ(); reads(); } }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+const MB = { L: $('mL'), E: $('mE'), A: $('mA') }, AB = { uw: $('aw'), w: $('am'), none: $('an') };
+Object.entries(MB).forEach(([k, b]) => b.onclick = () => { S.mode = k; Object.values(MB).forEach(x => x.classList.toggle('on', x === b)); draw(); drawQ(); reads(); });
+Object.entries(AB).forEach(([k, b]) => b.onclick = () => { S.arrows = k; Object.values(AB).forEach(x => x.classList.toggle('on', x === b)); draw(); });
+$('play').onclick = () => { S.run = !S.run; $('play').textContent = S.run ? 'Pause' : 'Play'; };
+$('rst').onclick = () => { reset(); draw(); drawQ(); reads(); };
+reset();
+/* warm up 1.5 s so the first view shows the wall raised and the Lagrangian mesh already sheared */
+for (let k = 0; k < 45; k++) { for (let m = 0; m < 3; m++) stepFlow(1 / 90); record(); }
+draw(); drawQ(); reads();
+requestAnimationFrame(loop);
+}
+</script></body></html>

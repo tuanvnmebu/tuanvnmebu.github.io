@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vortex-induced vibration: a wake-oscillator model</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#anim { width: 100%; height: auto; display: block; border-radius: 8px; }</style></head>
+<body>
+<div class="ctl"><label for="ur">Reduced velocity U<sub>r</sub> = U/(f<sub>n</sub>D)</label><input type="range" id="ur" min="2" max="12" step="0.1" value="5.5"><b id="urv"></b></div>
+<div class="ctl"><label for="ms">Mass ratio m*</label><input type="range" id="ms" min="0" max="1.7" step="0.01" value="1"><b id="msv"></b></div>
+<div class="ctl"><label for="xi">Structural damping ξ</label><input type="range" id="xi" min="0" max="0.05" step="0.001" value="0.005"><b id="xiv"></b></div>
+<div class="row"><button id="play" class="on">Pause</button><button id="rst">Restart from rest</button></div>
+<div class="reads"><div>Amplitude A/D<b id="r1">–</b></div><div>Response frequency f/f<sub>n</sub><b id="r2">–</b></div><div>Fixed-cylinder shedding St·U<sub>r</sub><b id="r3">–</b></div><div>State<b id="r4">–</b></div></div>
+<svg id="anim" viewBox="0 0 720 210" role="img" aria-label="Spring-mounted cylinder in cross-flow shedding vortices"></svg>
+<div class="leg" id="l1"></div>
+<div class="fig" style="min-height:170px"><svg id="ft" role="img" aria-label="Displacement and lift against time"></svg></div>
+<div class="two">
+ <div><div class="leg" id="l2"></div><div class="fig" style="min-height:200px"><svg id="fa" role="img" aria-label="Amplitude against reduced velocity"></svg></div></div>
+ <div><div class="leg" id="l3"></div><div class="fig" style="min-height:200px"><svg id="ff" role="img" aria-label="Frequency against reduced velocity"></svg></div></div>
+</div>
+<p class="note">Reduced model: the wake is a van der Pol oscillator q driven by the cylinder acceleration, the cylinder a spring–mass driven by the lift C<sub>L</sub> = (C<sub>L0</sub>/2)q. Lock-in: inside a band of U<sub>r</sub> the response follows f<sub>n</sub> instead of the shedding frequency St·U/D.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* Wake-oscillator model of Facchinetti, de Langre & Biolley (2004), acceleration coupling.
+   Time t = Ω_f T with Ω_f = 2π St U/D; y = Y/D.
+   y'' + (2ξδ + γ/μ) y' + δ² y = M q,     q'' + ε(q² − 1) q' + q = A y''
+   δ = 1/(St U_r), μ = (π/4)(m* + 1), M = C_L0/(16 π² St² μ), γ = C_D/(4π St). */
+const St = 0.2, CL0 = 0.3, CD = 2.0, EPS = 0.3, AC = 12, GAM = CD / (4 * Math.PI * St);
+const $ = id => document.getElementById(id);
+const par = () => { const Ur = +$('ur').value, ms = 10 ** +$('ms').value, xi = +$('xi').value, mu = Math.PI / 4 * (ms + 1);
+  return { Ur, ms, xi, d: 1 / (St * Ur), M: CL0 / (16 * Math.PI ** 2 * St ** 2 * mu), c: 2 * xi / (St * Ur) + GAM / mu }; };
+function rhs(s, p) { const [y, v, q, w] = s, a = -p.c * v - p.d * p.d * y + p.M * q; return [v, a, w, AC * a - EPS * (q * q - 1) * w - q]; }
+function rk4(s, p, h) { const k1 = rhs(s, p), k2 = rhs(s.map((x, j) => x + h / 2 * k1[j]), p), k3 = rhs(s.map((x, j) => x + h / 2 * k2[j]), p), k4 = rhs(s.map((x, j) => x + h * k3[j]), p);
+  return s.map((x, j) => x + h / 6 * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j])); }
+/* steady response at one U_r: amplitude and frequency ratio f/f_n */
+function steady(Ur, ms, xi) { const mu = Math.PI / 4 * (ms + 1), p = { d: 1 / (St * Ur), M: CL0 / (16 * Math.PI ** 2 * St ** 2 * mu), c: 2 * xi / (St * Ur) + GAM / mu };
+  let s = [0, 0, 2, 0], h = 0.05, T = 520, amax = 0, zc = [];
+  for (let i = 1; i <= T / h; i++) { const yo = s[0]; s = rk4(s, p, h); const t = i * h; if (t > 300) { amax = Math.max(amax, Math.abs(s[0])); if (yo < 0 && s[0] >= 0) zc.push(t); } }
+  const w = zc.length > 2 ? 2 * Math.PI * (zc.length - 1) / (zc[zc.length - 1] - zc[0]) : NaN;
+  return [amax, w / p.d]; }
+let CURVE = [], CK = '';
+function sweep() { const p = par(), key = p.ms.toFixed(3) + '|' + p.xi; if (key === CK) return; CK = key;
+  CURVE = lin(2, 12, 50).map(u => [u, ...steady(u, p.ms, p.xi)]); drawA(); drawF(); }
+
+/* live state */
+let S = { s: [0, 0, 2, 0], t: 0, hist: [], vort: [], lastQ: 2, run: true, streak: 0 };
+const restart = () => { S.s = [0.02, 0, 2, 0]; S.t = 0; S.hist = []; S.vort = []; };
+const DPX = 40, CX = 150, CY = 105;
+function coil(x, y1, y2, n, a) { let d = `M${x} ${y1}`; const h = (y2 - y1) / n; for (let i = 0; i < n; i++) d += `L${x + (i % 2 ? -a : a)} ${y1 + h * (i + .5)}`; return d + `L${x} ${y2}`; }
+function drawAnim() { const p = par(), y = S.s[0], q = S.s[2], cy = CY - y * DPX;
+  let h = `<rect x="0" y="0" width="720" height="210" fill="#eef5fb"/>`;
+  for (let r = 0; r < 7; r++) { const yy = 18 + r * 29, off = (S.streak * (1 + .05 * (r % 3))) % 60;
+    for (let x = -60 + off; x < 720; x += 60) h += `<line x1="${x.toFixed(1)}" y1="${yy}" x2="${(x + 22).toFixed(1)}" y2="${yy}" stroke="#9cc0de" stroke-width="2" stroke-linecap="round"/>`; }
+  h += `<text x="10" y="200" class="tk">flow U →</text>`;
+  S.vort.forEach(v => { const o = Math.max(0, 1 - v.age / 90), col = v.s > 0 ? '#1d4ed8' : '#d9481f', r = 9 + Math.min(9, v.age * .4); let d = '';
+    for (let i = 0; i <= 36; i++) { const th = i / 36 * 3 * Math.PI, rr = r * i / 36, a = v.s * (th + v.age * .8); d += (i ? 'L' : 'M') + (v.x + rr * Math.cos(a)).toFixed(1) + ' ' + (v.y - rr * Math.sin(a)).toFixed(1); }
+    h += `<g opacity="${o.toFixed(2)}"><circle cx="${v.x.toFixed(1)}" cy="${v.y.toFixed(1)}" r="${r}" fill="${col}" fill-opacity=".14"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/></g>`; });
+  h += `<rect x="${CX - 30}" y="0" width="60" height="8" fill="#6b7280"/><rect x="${CX - 30}" y="202" width="60" height="8" fill="#6b7280"/>`;
+  h += `<path d="${coil(CX, 8, cy - 20, 9, 7)}" fill="none" stroke="#4b5563" stroke-width="2"/><path d="${coil(CX, cy + 20, 202, 9, 7)}" fill="none" stroke="#4b5563" stroke-width="2"/>`;
+  h += `<circle cx="${CX}" cy="${cy}" r="${DPX / 2}" fill="#5b6472" stroke="#111" stroke-width="1.5"/><circle cx="${CX - 5}" cy="${cy - 6}" r="6" fill="#fff" opacity=".25"/>`;
+  const L = Math.max(-75, Math.min(75, 70 * (CL0 / 2) * q)); if (Math.abs(L) > 2) h += `<line x1="${CX + 34}" y1="${cy}" x2="${CX + 34}" y2="${cy - L}" stroke="#b42318" stroke-width="3"/><path d="M${CX + 28} ${cy - L + Math.sign(L) * 7}L${CX + 34} ${cy - L}L${CX + 40} ${cy - L + Math.sign(L) * 7}" fill="none" stroke="#b42318" stroke-width="3"/><text x="${CX + 44}" y="${cy - L / 2 + 5}" class="tl">lift</text>`;
+  h += `<line x1="${CX - 40}" y1="${CY}" x2="${CX - 24}" y2="${CY}" stroke="#111" stroke-dasharray="3 3"/><text x="${CX - 44}" y="${CY + 5}" text-anchor="end" class="tk">y = 0</text>`;
+  $('anim').innerHTML = h; }
+legend('l1', [{ c: C1, t: 'displacement y/D' }, { c: C2, t: 'lift coefficient C_L', dash: '6 4' }]);
+const drawT = plot('ft', () => { const t1 = Math.max(S.t, 60), H = S.hist;
+  return { x: { min: t1 - 60, max: t1 }, y: { min: -0.6, max: 0.6 }, xl: 'time × Ω_f (dimensionless; one shedding cycle of a fixed cylinder = 2π)', yl: 'y/D, C_L',
+    series: [{ d: H.map(e => [e[0], e[1]]), c: C1, w: 2.5 }, { d: H.map(e => [e[0], e[2]]), c: C2, w: 2, dash: '6 4' }] }; });
+legend('l2', [{ c: C1, t: 'steady amplitude A/D' }, { c: C2, dot: true, t: 'now' }]);
+const drawA = plot('fa', () => { const p = par(); return { x: { min: 2, max: 12 }, y: { min: 0, max: 0.35, ticks: [0, 0.1, 0.2, 0.3] }, xl: 'reduced velocity U_r', yl: 'A/D',
+  series: [{ d: CURVE.map(e => [e[0], e[1]]), c: C1, w: 2.5 }], vl: [{ x: p.Ur, t: '', c: C2 }], pts: [{ d: [[p.Ur, ampNow()]], c: C2 }] }; });
+legend('l3', [{ c: C1, t: 'response f/f_n' }, { c: C3, dash: '6 4', t: 'fixed cylinder St·U_r' }]);
+const drawF = plot('ff', () => { const p = par(); return { x: { min: 2, max: 12 }, y: { min: 0, max: 2.5 }, xl: 'reduced velocity U_r', yl: 'f / f_n',
+  series: [{ d: CURVE.filter(e => isFinite(e[2])).map(e => [e[0], e[2]]), c: C1, w: 2.5 }, { d: [[2, 2 * St], [12, 12 * St]], c: C3, w: 2, dash: '6 4' }],
+  hl: [{ y: 1, t: 'f = f_n' }], vl: [{ x: p.Ur, t: '', c: C2 }] }; });
+function ampNow() { const H = S.hist; if (H.length < 50) return NaN; let m = 0; const t0 = S.t - 4 * Math.PI / Math.min(1, par().d); H.forEach(e => { if (e[0] > t0) m = Math.max(m, Math.abs(e[1])); }); return m; }
+function freqNow() { const H = S.hist, z = []; for (let i = 1; i < H.length; i++) if (H[i - 1][1] < 0 && H[i][1] >= 0) z.push(H[i][0]); if (z.length < 3) return NaN; const k = z.slice(-4); return 2 * Math.PI * (k.length - 1) / (k[k.length - 1] - k[0]) / par().d; }
+function reads() { const p = par(), a = ampNow(), f = freqNow();
+  $('urv').textContent = p.Ur.toFixed(1); $('msv').textContent = p.ms < 10 ? p.ms.toFixed(1) : p.ms.toFixed(0); $('xiv').textContent = p.xi.toFixed(3);
+  $('r1').textContent = isFinite(a) ? a.toFixed(2) : '…'; $('r2').textContent = isFinite(f) ? f.toFixed(2) : '…'; $('r3').textContent = (St * p.Ur).toFixed(2);
+  $('r4').textContent = !isFinite(f) || !isFinite(a) ? 'settling…' : (Math.abs(f - 1) < 0.08 && a > 0.05 ? 'lock-in: f ≈ f_n' : 'no lock-in'); }
+/* animation loop: one structural period of the cylinder lasts about 1.6 s on screen */
+let last = performance.now(), vis = true, frame = 0;
+function advance(dtr) { const p = par(), adv = dtr * 2 * Math.PI / (p.d * 1.6), n = Math.max(1, Math.ceil(adv / 0.02)), h = adv / n;
+  for (let i = 0; i < n; i++) { const qo = S.s[2]; S.s = rk4(S.s, p, h); S.t += h;
+    if (qo * S.s[2] < 0) S.vort.push({ x: CX + 26, y: CY - S.s[0] * DPX + (qo > 0 ? 18 : -18), s: qo > 0 ? 1 : -1, age: 0 });
+    if (!isFinite(S.s[0])) restart(); }
+  const vx = 0.85 * DPX * adv / (2 * Math.PI * St); S.vort.forEach(v => { v.x += vx; v.age += adv; }); S.vort = S.vort.filter(v => v.x < 760);
+  S.streak += DPX * adv / (2 * Math.PI * St);
+  S.hist.push([S.t, S.s[0], (CL0 / 2) * S.s[2]]); if (S.hist.length > 1500) S.hist.shift(); }
+function loop(now) { const dtr = Math.min(0.05, (now - last) / 1000); last = now;
+  if (S.run && vis) { advance(dtr); drawAnim(); drawT(); if (++frame % 10 === 0) { reads(); drawA(); } }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('play').onclick = () => { S.run = !S.run; $('play').textContent = S.run ? 'Pause' : 'Play'; $('play').classList.toggle('on', S.run); };
+$('rst').onclick = () => { restart(); };
+$('ur').addEventListener('input', () => { reads(); drawA(); drawF(); });
+['ms', 'xi'].forEach(k => $(k).addEventListener('input', () => { reads(); clearTimeout(S.tm); S.tm = setTimeout(sweep, 120); }));
+restart(); reads(); drawAnim(); sweep();
+/* warm up so the first view already shows a developed oscillation and a vortex street */
+for (let i = 0; i < 1500; i++) advance(1 / 60);
+reads(); drawAnim(); drawT(); drawA();
+requestAnimationFrame(loop);
+}
+</script></body></html>

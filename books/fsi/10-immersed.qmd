@@ -1,0 +1,188 @@
+# Immersed and fictitious-domain methods {#sec-immersed}
+
+A heart valve opens and closes seventy times a minute; its leaflets sweep through the flow and touch each other. Moving a body-fitted mesh through that is painful, and when the leaflets meet, impossible (@sec-mesh-motion). The key question of this chapter is: **how can the fluid be computed on a fixed grid while the structure moves through it, and what accuracy do we give up?**
+
+{{< sim file="map-mesh-handling" height="610" caption="Concept map: body-fitted and immersed methods enforce the same two interface conditions. Body-fitted meshes impose them as boundary conditions on Γ; immersed methods impose them through forces near Γ, either smeared (immersed boundary), through a Lagrange multiplier (fictitious domain), or sharply on cut cells." >}}
+
+::: {.callout-tip}
+## Same or different?
+Immersed methods solve **the same** FSI problem with **the same** interface conditions as ALE. What differs is **where** the conditions are imposed: on the boundary of a fitted mesh, or through a body force distributed near the interface on a fixed grid. The pair "interpolate the velocity, spread the force" is exactly the consistent/conservative pair of @sec-mapping.
+:::
+
+## Why immersed methods
+
+- **Large motion without remeshing.** The fluid grid never moves; the structure is a separate Lagrangian object that travels through it.
+- **Contact and topology change.** Valve leaflets can close and touch; a clot can split; no fluid region has to be meshed between them.
+- **Simple meshing.** The fluid grid can be a box, often Cartesian and adaptively refined; the structure mesh is made independently.
+
+The price is accuracy near the interface, fluid that "leaks" through thin structures, and time-step restrictions, all discussed below. Mittal and Iaccarino (2005) and Griffith and Patankar (2020) review the many variants.
+
+## Peskin's immersed boundary method
+
+Peskin's method, developed for heart valves and summarised in Peskin (2002), treats the structure as part of the fluid that carries extra elastic forces. Two descriptions coexist:
+
+- an **Eulerian** fluid on a fixed grid over the whole domain, including the region occupied by the structure;
+- a **Lagrangian** structure $\boldsymbol X(s, t)$, with $s$ a material coordinate along a fibre or surface.
+
+The equations are:
+
+$$
+\begin{aligned}
+\rho\Big(\frac{\partial\boldsymbol u}{\partial t} + \boldsymbol u\cdot\nabla\boldsymbol u\Big) &= -\nabla p + \mu\nabla^2\boldsymbol u + \boldsymbol f, \qquad \nabla\cdot\boldsymbol u = 0 \quad \text{in } \Omega,\\
+\boldsymbol f(\boldsymbol x, t) &= \int_\Gamma \boldsymbol F(s, t)\,\delta\big(\boldsymbol x - \boldsymbol X(s, t)\big)\,\mathrm{d}s ,\\
+\frac{\partial\boldsymbol X}{\partial t}(s, t) &= \int_\Omega \boldsymbol u(\boldsymbol x, t)\,\delta\big(\boldsymbol x - \boldsymbol X(s, t)\big)\,\mathrm{d}\boldsymbol x ,\\
+\boldsymbol F &= -\frac{\delta E}{\delta\boldsymbol X}.
+\end{aligned}
+$$ {#eq-ib}
+
+In words, line by line:
+
+1. One Navier–Stokes system for the whole domain, with an extra body force $\boldsymbol f$.
+2. **Force spreading:** the structure's force density $\boldsymbol F$ is transferred to the grid through a delta function.
+3. **Velocity interpolation:** each structure point moves with the fluid velocity at its location. This is the kinematic (no-slip) condition.
+4. The structural force is the negative variational derivative of the structure's elastic energy $E[\boldsymbol X]$: springs, beams, or a hyperelastic material.
+
+The dynamic condition is hidden in the force: a jump in fluid traction across the structure is balanced by the concentrated force $\boldsymbol F$.
+
+On the grid, the delta function is replaced by a smooth **regularised delta** spread over a few cells. In 2D, $\delta_h(\boldsymbol x) = h^{-2}\,\phi(x/h)\,\phi(y/h)$, and Peskin's widely used 4-point function is
+
+$$
+\phi(r) =
+\begin{cases}
+\tfrac18\big(3 - 2|r| + \sqrt{1 + 4|r| - 4r^2}\big), & |r| \le 1,\\[2pt]
+\tfrac18\big(5 - 2|r| - \sqrt{-7 + 12|r| - 4r^2}\big), & 1 \le |r| \le 2,\\[2pt]
+0, & |r| \ge 2 .
+\end{cases}
+$$ {#eq-peskin-delta}
+
+It is built so that, for any position of the structure point relative to the grid, the weights sum to one (constants are interpolated exactly and force is conserved), the first moment vanishes (linear fields are interpolated exactly), and the sum of the squared weights is the same (the coupling does not depend on where the point sits in its cell).
+
+**Energy consistency.** Spreading and interpolation use the same kernel, so the discrete operators are adjoint (transposes of each other, up to the grid and arc-length weights). Then the power the structure delivers to the fluid equals the power the fluid receives:
+
+$$
+\int_\Omega\boldsymbol f\cdot\boldsymbol u\,\mathrm{d}\boldsymbol x = \int_\Gamma\boldsymbol F\cdot\frac{\partial\boldsymbol X}{\partial t}\,\mathrm{d}s .
+$$ {#eq-ib-power}
+
+::: {.callout-note collapse="true"}
+## Derivation: the power identity of the immersed boundary method
+Insert the spreading formula into the left side and exchange the order of integration:
+
+$$
+\int_\Omega\boldsymbol f\cdot\boldsymbol u\,\mathrm{d}\boldsymbol x
+= \int_\Omega\Big(\int_\Gamma\boldsymbol F(s)\,\delta(\boldsymbol x - \boldsymbol X(s))\,\mathrm{d}s\Big)\cdot\boldsymbol u(\boldsymbol x)\,\mathrm{d}\boldsymbol x
+= \int_\Gamma\boldsymbol F(s)\cdot\Big(\int_\Omega\boldsymbol u(\boldsymbol x)\,\delta(\boldsymbol x - \boldsymbol X(s))\,\mathrm{d}\boldsymbol x\Big)\mathrm{d}s ,
+$$
+
+and the inner integral is $\partial\boldsymbol X/\partial t$ by the interpolation formula. The same exchange works for the discrete sums only if spreading and interpolation use the same kernel and the same weights: then the spreading matrix is the transpose of the interpolation matrix, exactly as $\boldsymbol H^T$ and $\boldsymbol H$ in @eq-virtual-work. With this identity, the total energy (fluid kinetic plus structure elastic) decreases only by viscous dissipation, mirroring @eq-energy.
+:::
+
+## Immersed finite-element methods
+
+The original method uses fibres or membranes with finite differences. Immersed **finite-element** variants represent the structure as a full hyperelastic finite-element body and the fluid on a fixed finite-element mesh. The structure contributes the difference between its stress and the fluid stress as a body force over its volume. Zhang, Gerstenberger, Wang and Liu (2004) proposed the immersed finite element method; Boffi, Gastaldi, Heltai and Peskin (2008) gave a variational finite-element formulation in which the delta function is replaced by evaluating fluid shape functions at structure quadrature points. Interpolation is "evaluate the fluid field at the structure's quadrature points", spreading is its transpose. This is the natural design for a finite-element library such as MFEM, and the power identity @eq-ib-power holds by construction when the two operators are assembled as a transpose pair.
+
+## Fictitious domain with Lagrange multipliers
+
+Glowinski, Pan, Hesla and Joseph (1999) extended the fluid into rigid particles and imposed the rigid-body motion inside each particle with a **distributed Lagrange multiplier**: the constraint $\boldsymbol u = \boldsymbol V + \boldsymbol\omega\times\boldsymbol r$ in the particle region is enforced by an unknown field $\boldsymbol\lambda$ that acts on the fluid as a body force. The result is a saddle-point problem. The multiplier plays the role of the immersed boundary force, but it is computed so that the constraint holds exactly (in the discrete sense) instead of following from an elastic law. The idea extends to deformable bodies.
+
+## Diffuse and sharp interfaces
+
+Immersed boundary, immersed finite-element and distributed-multiplier methods are **diffuse**: the interface is smeared over the width of the kernel, about 2 to 4 cells. The velocity is continuous across the structure and the pressure jump across a thin membrane is smoothed. Consequences:
+
+- accuracy near the interface is typically only first order, and wall shear stress is poorly resolved unless the grid is very fine there;
+- fluid can **leak** through a closed membrane, because the discrete velocity near it is not exactly zero in the normal direction.
+
+**Sharp-interface** methods impose the interface conditions on the actual surface: cut-cell finite volumes, the immersed interface method (which builds the jump conditions into the difference stencils), and finite-element methods with Nitsche's method on cut elements (CutFEM). Kamensky and co-workers (2015) developed such an **immersogeometric** approach for bioprosthetic heart valves, with the leaflets as isogeometric shells immersed in a fluid mesh. Sharp methods are more accurate at the wall, but need geometric intersection of the structure with the fluid cells, and very small cut cells can make the system ill-conditioned.
+
+## Lattice Boltzmann with immersed boundaries
+
+The **lattice Boltzmann method** (LBM) computes populations $f_i(\boldsymbol x, t)$ of fictitious particles moving with a few discrete velocities $\boldsymbol e_i$ (nine in the D2Q9 model). Each time step is a local **collision**, relaxing the populations toward an equilibrium with relaxation time $\tau$ (the BGK model), followed by **streaming** to the neighbouring nodes. At low Mach number this recovers the incompressible Navier–Stokes equations with viscosity $\nu = c_s^2(\tau - \tfrac12)\Delta t$, $c_s^2 = \tfrac13$ in lattice units. Krüger et al. (2017) give a full treatment. The method is local, simple and fast on GPUs, which is why it is popular for blood flow and clot studies.
+
+A body force enters through a forcing term in the collision (the scheme of Guo, Zheng and Shi, 2002), and the fluid velocity becomes $\rho\boldsymbol u = \sum_i f_i\boldsymbol e_i + \tfrac12\boldsymbol g\,\Delta t$. This makes **direct forcing** natural (Feng and Michaelides, 2004): compute the force that would make the interpolated velocity equal the body velocity.
+
+::: {.callout-note collapse="true"}
+## Derivation: direct forcing in the lattice Boltzmann method
+Let $\boldsymbol u^*$ be the velocity computed from the populations without the immersed force, interpolated to a marker: $\boldsymbol U^*(\boldsymbol X_k)$. With Guo forcing, adding a force density $\boldsymbol g$ changes the velocity by $\boldsymbol g\Delta t/(2\rho)$. To make the velocity at the marker equal to the body velocity $\boldsymbol U_b$, the marker force must be
+
+$$
+\boldsymbol F_k = \frac{2\rho\,\big(\boldsymbol U_b(\boldsymbol X_k) - \boldsymbol U^*(\boldsymbol X_k)\big)}{\Delta t},
+$$
+
+which is then spread to the grid with the regularised delta. Spreading and interpolating again does not return exactly $\boldsymbol F_k$, because neighbouring markers overlap and the kernel is wide, so some slip remains. **Multi-direct forcing** repeats the correction a few times within the step, using the corrected velocity; in practice the extra passes are under-relaxed to stay stable. The force exerted by the fluid on the body is $-\sum_k\boldsymbol F_k\,\Delta s_k$ (plus, for a moving body, a correction for the fluid inside it).
+:::
+
+For a rigid body moving under the fluid force, the fictitious fluid inside it is also accelerated by the forcing. Uhlmann (2005) used the approximation that this inner fluid moves rigidly, which gives $(m - \rho_f V)\,\ddot{\boldsymbol x} = \text{(immersed force)} + \text{(other forces)}$. This explicit coupling is stable only if the body is clearly heavier than the fluid it displaces; for light bodies the added-mass problem of @sec-added-mass returns.
+
+## Accuracy, leakage and time-step limits
+
+- **Marker spacing.** Lagrangian points should be spaced at about 0.5 to 1 grid cell. Sparser markers let fluid through the gaps; much denser markers over-constrain direct forcing.
+- **Leakage.** Measure the flow through a closed structure (a shut valve, a sealed capsule). It should decrease under grid refinement; if it does not, the interface treatment is at fault.
+- **Volume conservation.** The interpolated velocity is not exactly divergence-free at the structure points, so a closed membrane slowly loses or gains volume. Track the enclosed volume.
+- **Time step.** Besides the usual fluid limits, explicit immersed boundary methods with stiff structures need very small steps; semi-implicit and implicit variants relax this.
+- **Lattice Boltzmann specifics.** Keep the Mach number low (lattice velocities below about 0.1) because compressibility errors grow with its square; keep $\tau$ away from $\tfrac12$ for BGK stability; and give the domain a pressure reference, for example a constant-density outlet.
+
+## Explore: a cylinder in a lattice Boltzmann channel
+
+{{< sim file="ibm-lbm" height="1040" caption="A live D2Q9 lattice Boltzmann simulation with an immersed-boundary cylinder (Peskin 4-point kernel, direct forcing). Vortex shedding develops within a few thousand steps; drag and lift are traced below. Switch between one and three forcing passes to see the slip at the markers change, change the Reynolds number, or release the cylinder on a spring to see vortex-induced vibration computed with an immersed boundary." >}}
+
+What to look for:
+
+1. **Vortex street.** At $Re = 100$ the wake sheds alternating vortices. In this simulation the mean drag coefficient settles at about 2.0, the lift amplitude at about 0.55, and the Strouhal number at about 0.20. For a cylinder in unbounded flow at the same Reynolds number the accepted values are about 1.3 to 1.4 for drag and 0.16 to 0.17 for the Strouhal number. The differences come from the narrow channel (the cylinder blocks about a fifth of it, which speeds up the flow around it) and from the diffuse interface, which makes the cylinder act slightly larger. A convincing validation needs a wider domain and a finer grid.
+2. **Slip and forcing passes.** With one forcing pass the largest slip velocity at the markers is about 4 percent of the inflow speed: the fluid is not exactly at rest on the cylinder surface. Three (under-relaxed) passes cut it to under 2 percent, with almost no change in drag or Strouhal number.
+3. **Below the shedding threshold.** Lower $Re$ to 40: the wake becomes steady (two attached vortices) and the lift decays to zero. In unbounded flow shedding starts near $Re \approx 47$.
+4. **Vortex-induced vibration.** Choose "Spring-mounted" with $m^* = 3$ and $U_r = 5$. The cylinder locks in and oscillates with an amplitude of about half a diameter, and the mean drag rises to about 2.6: the vibration widens the wake. This is the coupled problem of @sec-what-is-fsi, now with a real flow solver, and it runs without any mesh motion. The explicit coupling is stable here because the cylinder is three times heavier than the fluid it displaces.
+
+## How to check it
+
+- **Kernel tests.** Interpolate a constant and a linear velocity field to arbitrary marker positions: both must be exact. Spread a uniform marker force and check that the grid force sums to the same total.
+- **Power identity.** At every step compare $\sum\boldsymbol f\cdot\boldsymbol u\,h^d$ on the grid with $\sum\boldsymbol F\cdot\boldsymbol U\,\Delta s$ on the markers. They must agree to round-off if spreading is the transpose of interpolation. In a finite-element immersed code, check that the two operators are assembled as a transpose pair.
+- **Slip and leakage.** Report the slip velocity at the markers and the flow rate through closed structures. Both should fall with grid refinement.
+- **Grid refinement with fixed marker ratio.** Refine the fluid grid and keep the marker spacing at the same fraction of the cell size. Drag, Strouhal number and structure motion should converge, typically at first order for diffuse methods.
+- **Standard flows.** Reproduce flow past a fixed cylinder (steady at $Re = 20$, periodic at $Re = 100$) in a domain large enough that blockage is small, and quote the blockage. Then move on to FSI benchmarks (@sec-benchmarks).
+- **Moving rigid bodies.** Release a spring-mounted cylinder in still fluid: it must oscillate at $f_n\sqrt{m^*/(m^* + 1)}$, which tests the added mass and the inner-fluid correction.
+- **Pressure reference and real inflow.** Measure the actual upstream velocity and density in the running simulation and normalise forces with the measured values. (While building this simulation, an outlet without a pressure reference let the domain stay compressed, the effective inflow speed dropped by a quarter, and the drag and Strouhal number came out 30 to 40 percent too low, without any warning.)
+- **Volume and energy of closed membranes.** For a capsule, a red cell or a clot model, track enclosed volume and the sum of elastic and kinetic energy. Drift in either signals interpolation errors or an unstable time step.
+
+## Summary
+
+|  | **Body-fitted ALE** | **Peskin IB** | **Immersed FE** | **Fictitious domain (multiplier)** | **Sharp (cut cell, Nitsche)** | **IB with LBM** |
+|---|---|---|---|---|---|---|
+| Fluid mesh | moves with Γ | fixed grid | fixed FE mesh | fixed mesh | fixed mesh, cut by Γ | fixed lattice |
+| Structure | conforming mesh | fibres, membranes | hyperelastic FE body | rigid (or deformable) body | any surface | markers on Γ |
+| Interface conditions | boundary conditions | spread force, interpolate velocity | same, by FE evaluation | multiplier constraint | weakly on the true surface | direct forcing |
+| Accuracy at the wall | high | low (diffuse) | low to moderate | moderate | high | low (diffuse) |
+| Large motion, contact | hard | easy | easy | easy | easy | easy |
+| Main pitfalls | mesh quality, remeshing | leakage, stiff time steps | leakage, volume drift | saddle-point solve | small cut cells, integration | Mach number, τ near ½, boundaries |
+
+: Ways to handle the interface compared {#tbl-immersed-summary}
+
+::: {.callout-important}
+## Remember
+1. Immersed methods keep the fluid grid **fixed** and impose the interface conditions through **forces near Γ**: spread the force, interpolate the velocity, with the same kernel.
+2. Using the same kernel makes spreading the **transpose** of interpolation, so the coupling conserves force and energy (the same pair as consistent and conservative mapping).
+3. The price is a **diffuse interface**: lower accuracy at the wall, slip and leakage, volume drift. Check them by refinement, and validate against flows with known answers.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| immersed boundary method | fixed Eulerian fluid grid with a Lagrangian structure coupled through delta functions |
+| regularised delta $\delta_h$ | smooth kernel replacing the Dirac delta on the grid |
+| force spreading | transfer of structure forces to the fluid grid |
+| velocity interpolation | evaluation of the fluid velocity at structure points |
+| immersed finite element method | hyperelastic FE structure immersed in a fixed FE fluid mesh |
+| fictitious domain | fluid extended into the solid region, constraint imposed by multipliers |
+| diffuse / sharp interface | interface smeared over a few cells / imposed on the true surface |
+| direct forcing | force computed to make the interpolated velocity equal the body velocity |
+| multi-direct forcing | repeated direct-forcing corrections within a step to reduce slip |
+| lattice Boltzmann method | kinetic scheme of particle populations with collision and streaming |
+| leakage | spurious flow through a closed immersed structure |
+
+## Check yourself
+
+In your immersed simulation of a closed aortic valve during diastole, about 5 percent of the forward stroke volume flows back through the valve. How would you decide whether this is real regurgitation or numerical leakage, and what would you change if it is leakage?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+Refine the fluid grid (keeping the marker or quadrature spacing at a fixed fraction of the cell size) and rerun: numerical leakage falls with refinement, real regurgitation through a gap between the leaflets converges to a fixed value. Also check where the backflow passes: uniformly through the leaflet surfaces points to leakage, through a visible coaptation gap points to physics. Look at the slip velocity on the closed leaflets and the pressure difference they carry. If it is leakage: increase the resolution near the valve (adaptive refinement), make sure the structure points are dense enough, use a discretisation whose interpolated velocity is (nearly) divergence-free, or move to a sharp-interface treatment for the leaflets. Report the leakage measured on a sealed test case so readers can judge the result.
+:::

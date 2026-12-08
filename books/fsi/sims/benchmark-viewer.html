@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FSI benchmark set-ups and a convergence checklist</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+ #geo, #full { width: 100%; height: auto; display: block; }
+ table.pt { border-collapse: collapse; font-size: 14.5px; width: 100%; margin: 6px 0; }
+ table.pt td { border-top: 1px solid var(--line); padding: 3px 6px; color: var(--ink); }
+ table.pt td:first-child { color: var(--mut); width: 46%; }
+ .ck { font-size: 14.5px; color: var(--ink); } .ck label { display: block; margin: 3px 0; cursor: pointer; } .ck input { margin-right: 8px; transform: scale(1.15); }
+ h4 { margin: 8px 0 4px; font-size: 15.5px; }
+</style></head>
+<body>
+<div class="row" id="tests"></div>
+<svg id="full" viewBox="0 0 720 135" role="img" aria-label="Whole channel to scale"></svg>
+<svg id="geo" viewBox="0 0 720 365" role="img" aria-label="Benchmark geometry near the cylinder, with dimensions"></svg>
+<div class="two">
+ <div><h4 id="tt"></h4><table class="pt" id="pt"></table><p class="note" id="nt"></p></div>
+ <div><h4>Convergence-study checklist</h4><div class="ck" id="ck"></div><p class="note" id="cks"></p></div>
+</div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:170px"><svg id="fa" role="img" aria-label="Qualitative tip displacement against time"></svg></div>
+<p class="note">Geometry and parameters of Turek and Hron (2006) as summarised in the text; the animation and the tip trace are qualitative sketches of the expected behaviour, not computed results. For reference values of displacement, drag, lift and frequency, see the paper's tables. The pressure-wave case lists commonly used values; check the paper you compare with.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+/* Turek–Hron geometry (m) */
+const G = { L: 2.5, H: 0.41, cx: 0.2, cy: 0.2, r: 0.05, l: 0.35, h: 0.02 };
+const TESTS = {
+  CSM1: { kind: 'csm', rs: 1000, mu: 0.5e6, U: 0, g: 2, desc: 'Solid only, steady: the bar bends under gravity (g = 2 m/s²). Report the tip displacement.', mot: 'static', amp: -1 },
+  CSM2: { kind: 'csm', rs: 1000, mu: 2.0e6, U: 0, g: 2, desc: 'As CSM1 with a four times stiffer bar: smaller deflection.', mot: 'static', amp: -0.3 },
+  CSM3: { kind: 'csm', rs: 1000, mu: 0.5e6, U: 0, g: 2, desc: 'Solid only, dynamic: released under gravity, the undamped bar oscillates about its bent position. Tests the structural time integrator (energy).', mot: 'gravity', amp: -1 },
+  CFD1: { kind: 'cfd', U: 0.2, desc: 'Fluid only (rigid bar), steady flow at Re = 20. Report drag and lift on cylinder plus bar.', mot: 'rigid', wake: 0 },
+  CFD2: { kind: 'cfd', U: 1.0, desc: 'Fluid only, Re = 100: periodic vortex shedding. Report mean, amplitude and frequency of drag and lift.', mot: 'rigid', wake: 1 },
+  CFD3: { kind: 'cfd', U: 2.0, desc: 'Fluid only, Re = 200: faster, stronger shedding.', mot: 'rigid', wake: 2 },
+  FSI1: { kind: 'fsi', rs: 1000, mu: 0.5e6, U: 0.2, desc: 'Coupled, Re = 20: a steady state with a small deflection of the bar. A first check of the coupling.', mot: 'static', amp: 0.15 },
+  FSI2: { kind: 'fsi', rs: 10000, mu: 0.5e6, U: 1.0, desc: 'Coupled, Re = 100, heavy bar (ρs/ρf = 10): large periodic flapping, tip motion several bar thicknesses. The demanding test for robustness.', mot: 'flap', amp: 4, f: 0.5 },
+  FSI3: { kind: 'fsi', rs: 1000, mu: 2.0e6, U: 2.0, desc: 'Coupled, Re = 200, ρs/ρf = 1 and a stiffer bar: smaller, faster oscillation. Strong added-mass effect; loose coupling fails.', mot: 'flap', amp: 1.6, f: 1.3 },
+  WAVE: { kind: 'wave', desc: 'Pressure wave in a compliant tube: an overpressure is applied at the inlet for a few milliseconds and travels along the elastic wall. Tests the added-mass handling and the wave speed.', mot: 'wave' } };
+let cur = 'FSI2', t0 = performance.now(), vis = true;
+$('tests').innerHTML = Object.keys(TESTS).map(k => `<button id="t_${k}">${k === 'WAVE' ? 'Pressure wave' : k}</button>`).join('');
+Object.keys(TESTS).forEach(k => $('t_' + k).onclick = () => { cur = k; Object.keys(TESTS).forEach(j => $('t_' + j).classList.toggle('on', j === k)); t0 = performance.now(); table(); });
+const fmtE = v => v >= 1e5 ? (v / 1e6).toFixed(2) + ' × 10⁶' : String(v);
+function table() { const T = TESTS[cur]; let rows = [];
+  if (T.kind === 'wave') { const E = 3e6, h = 0.1, R = 0.5, rho = 1, c = Math.sqrt(E * h / (2 * rho * R));
+    rows = [['tube length, radius', '5 cm, 0.5 cm'], ['wall thickness', '0.1 cm'], ['wall: E, ν, ρs', '3 × 10⁶ dyn/cm² (0.3 MPa), 0.3, 1.2 g/cm³'], ['fluid: ρf, μ', '1 g/cm³, 0.03 P (3 mPa·s)'], ['inlet overpressure', '1.3332 × 10⁴ dyn/cm² (10 mmHg) for about 3 ms'],
+      ['Moens–Korteweg speed (computed)', (c / 100).toFixed(1) + ' m/s'], ['transit time over 5 cm (computed)', (5 / c * 1000).toFixed(1) + ' ms'], ['ρs/ρf, added mass', '1.2: strong added-mass effect']]; }
+  else { const Re = T.U * 0.1 / 1e-3; rows = [['fluid: ρf, νf', '1000 kg/m³, 10⁻³ m²/s'], ['mean inflow Ū', T.U ? T.U + ' m/s (parabolic, max 1.5 Ū)' : '– (no flow)'], ['Reynolds number Ū d/νf', T.U ? String(Re) : '–']];
+    if (T.kind !== 'cfd') { const E = 2 * T.mu * 1.4; rows.push(['solid: ρs, μs, νs', T.rs + ' kg/m³, ' + fmtE(T.mu) + ' Pa, 0.4'], ['E = 2μs(1 + νs) (computed)', fmtE(E) + ' Pa'], ['ρs/ρf', String(T.rs / 1000)]);
+      if (T.U) rows.push(['Cauchy number ρf Ū²/E (computed)', (1000 * T.U * T.U / E).toExponential(1)]); if (T.g) rows.push(['gravity', T.g + ' m/s²']); rows.push(['material model', 'Saint Venant–Kirchhoff']); }
+    else rows.push(['structure', 'rigid (cylinder + bar)']);
+    rows.push(['report', T.kind === 'csm' ? 'displacement of A' : T.kind === 'cfd' ? 'drag, lift' : 'displacement of A, drag, lift'], ['periodic cases', 'mean, amplitude, frequency']); }
+  $('tt').textContent = (cur === 'WAVE' ? 'Pressure wave in a compliant tube' : cur) + ': parameters';
+  $('pt').innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join(''); $('nt').textContent = T.desc; drawA(); }
+/* geometry drawing */
+const SX = 780, OX = 60, OY = 345, X = x => OX + x * SX, Y = y => OY - y * SX;
+function bar(t) { const T = TESTS[cur], x0 = G.cx + Math.sqrt(G.r ** 2 - (G.h / 2) ** 2), L = G.cx + G.r + G.l - x0, n = 24; let tipY = 0;
+  if (T.mot === 'static') tipY = T.amp * G.h * (T.kind === 'csm' ? 2.5 : 1); else if (T.mot === 'gravity') tipY = -G.h * 2.5 * (1 - Math.cos(2 * Math.PI * 0.6 * t)); else if (T.mot === 'flap') tipY = T.amp * G.h * Math.sin(2 * Math.PI * T.f * t);
+  const pts = []; for (let i = 0; i <= n; i++) { const s = i / n, w = tipY * (s * s * (3 - s)) / 2, ang = Math.atan(tipY * 3 * s * (2 - s) / 2 / L); pts.push([x0 + s * L, G.cy + w, ang]); }
+  return { pts, tipY }; }
+function drawGeo(t) { const T = TESTS[cur]; let h = '';
+  if (cur === 'WAVE') { const Xw = x => 60 + x * 120, R = 70, yc = 160, c = 548, front = (t % 2.2) / 2.2 * 6.5 - 0.5;
+    let up = '', lo = ''; for (let k = 0; k <= 100; k++) { const x = k / 100 * 5, a = Math.exp(-(((x - front * 1) / 0.45) ** 2)) * (front < 5.6 ? 1 : 0), r = R * (1 + 0.12 * a); up += (k ? 'L' : 'M') + Xw(x) + ' ' + (yc - r); lo += (k ? 'L' : 'M') + Xw(x) + ' ' + (yc + r); }
+    h += `<path d="${up}L${Xw(5)} ${yc + R}L${Xw(0)} ${yc + R}Z" fill="#fde2e2" opacity=".0"/><rect x="${Xw(0)}" y="${yc - R}" width="${Xw(5) - Xw(0)}" height="${2 * R}" fill="#fdecec"/>`;
+    h += `<path d="${up}" fill="none" stroke="#b5531f" stroke-width="5"/><path d="${lo}" fill="none" stroke="#b5531f" stroke-width="5"/>`;
+    h += `<text x="${Xw(2.5)}" y="${yc + R + 40}" text-anchor="middle" class="tk">L = 5 cm, R = 0.5 cm, h = 0.1 cm (wall bulge exaggerated)</text><text x="${Xw(0) - 8}" y="${yc + 5}" text-anchor="end" class="tl">p</text><text x="${Xw(2.5)}" y="${yc - R - 22}" text-anchor="middle" class="tk">pressure pulse travels at about √(Eh/2ρR)</text>`;
+    $('geo').innerHTML = h; $('full').innerHTML = ''; return; }
+  /* inflow profile arrows */
+  h += `<rect x="${X(0)}" y="${Y(G.H)}" width="${X(0.75) - X(0)}" height="${Y(0) - Y(G.H)}" fill="#eaf3fb"/>`;
+  if (T.U) for (let k = 1; k < 8; k++) { const y = k / 8 * G.H, u = 1.5 * y * (G.H - y) / (G.H / 2) ** 2, L = 32 * u; h += `<line x1="${X(0)}" y1="${Y(y)}" x2="${X(0) + L}" y2="${Y(y)}" stroke="#1d4ed8" stroke-width="2"/><path d="M${X(0) + L - 6} ${Y(y) - 4}L${X(0) + L} ${Y(y)}L${X(0) + L - 6} ${Y(y) + 4}" fill="none" stroke="#1d4ed8" stroke-width="2"/>`; }
+  if (T.wake) for (let k = 0; k < 4; k++) { const ph = ((t * T.wake * 0.7 + k / 4) % 1), x = 0.58 + ph * 0.2 + k * 0.0, y = G.cy + (k % 2 ? 0.05 : -0.05); if (x < 0.74) h += `<circle cx="${X(x)}" cy="${Y(y)}" r="${8 + 10 * ph}" fill="${k % 2 ? '#d9481f' : '#1d4ed8'}" opacity="${0.25 * (1 - ph) + .05}"/>`; }
+  h += `<line x1="${X(0)}" y1="${Y(G.H)}" x2="${X(0.75)}" y2="${Y(G.H)}" stroke="#111" stroke-width="2.5"/><line x1="${X(0)}" y1="${Y(0)}" x2="${X(0.75)}" y2="${Y(0)}" stroke="#111" stroke-width="2.5"/>`;
+  const b = T.kind === 'cfd' ? { pts: bar(0).pts.map(p => [p[0], G.cy, 0]), tipY: 0 } : bar(t);
+  let up = '', lo = ''; b.pts.forEach((p, i) => { const nx = -Math.sin(p[2]) * G.h / 2, ny = Math.cos(p[2]) * G.h / 2; up += (i ? 'L' : 'M') + X(p[0] + nx).toFixed(1) + ' ' + Y(p[1] + ny).toFixed(1); lo = 'L' + X(p[0] - nx).toFixed(1) + ' ' + Y(p[1] - ny).toFixed(1) + lo; });
+  h += `<path d="${up}${lo}Z" fill="#b5531f" stroke="#7a3510"/>`;
+  h += `<circle cx="${X(G.cx)}" cy="${Y(G.cy)}" r="${G.r * SX}" fill="#6b7280" stroke="#111" stroke-width="1.5"/>`;
+  const tip = b.pts[b.pts.length - 1]; h += `<circle cx="${X(tip[0])}" cy="${Y(tip[1])}" r="5" fill="#111"/><text x="${X(tip[0]) + 8}" y="${Y(tip[1]) - 8}" class="tl">A</text>`;
+  h += `<circle cx="${X(G.cx - G.r)}" cy="${Y(G.cy)}" r="4" fill="#111"/><text x="${X(G.cx - G.r) - 8}" y="${Y(G.cy) - 8}" text-anchor="end" class="tl">B</text>`;
+  /* dimensions */
+  h += `<line x1="${X(0.7)}" y1="${Y(0)}" x2="${X(0.7)}" y2="${Y(G.H)}" stroke="#555" stroke-dasharray="4 3"/><text x="${X(0.7) + 6}" y="${Y(G.H / 2)}" class="tk">H = 0.41</text>`;
+  h += `<line x1="${X(G.cx)}" y1="${Y(G.cy)}" x2="${X(G.cx)}" y2="${Y(0)}" stroke="#555" stroke-dasharray="4 3"/><text x="${X(G.cx) - 6}" y="${Y(0.09)}" text-anchor="end" class="tk">0.2</text>`;
+  h += `<line x1="${X(G.cx)}" y1="${Y(G.cy)}" x2="${X(G.cx)}" y2="${Y(G.cy)}" /><text x="${X(G.cx)}" y="${Y(G.cy + G.r) - 8}" text-anchor="middle" class="tk">C (0.2, 0.2), r = 0.05</text>`;
+  h += `<text x="${X(0.43)}" y="${Y(G.cy - 0.06)}" text-anchor="middle" class="tk">bar: l = 0.35, h = 0.02</text><text x="${X(0.43)}" y="${Y(G.cy - 0.09)}" text-anchor="middle" class="tk">A(0) = (0.6, 0.2), B = (0.15, 0.2)</text>`;
+  h += `<text x="${X(0.005)}" y="${Y(G.H) - 8}" class="tk">${T.U ? 'inflow: parabolic, mean Ū' : 'no flow'}</text><text x="${X(0.75)}" y="${Y(G.H) - 8}" text-anchor="end" class="tk">zoom: 0 ≤ x ≤ 0.75 m</text>`;
+  $('geo').innerHTML = h;
+  /* whole channel */
+  const Xf = x => 20 + x * 250, Yf = y => 128 - y * 250; let f = `<rect x="${Xf(0)}" y="${Yf(G.H)}" width="${Xf(G.L) - Xf(0)}" height="${Yf(0) - Yf(G.H)}" fill="#eaf3fb" stroke="#111"/>`;
+  f += `<circle cx="${Xf(G.cx)}" cy="${Yf(G.cy)}" r="${G.r * 250}" fill="#6b7280"/><rect x="${Xf(G.cx)}" y="${Yf(G.cy + G.h / 2)}" width="${(G.r + G.l) * 250}" height="${Math.max(2, G.h * 250)}" fill="#b5531f"/>`;
+  f += `<rect x="${Xf(0)}" y="${Yf(G.H)}" width="${0.75 * 250}" height="${Yf(0) - Yf(G.H)}" fill="none" stroke="#d9481f" stroke-dasharray="4 3"/><text x="${Xf(G.L) - 8}" y="${Yf(G.H / 2) + 5}" text-anchor="end" class="tk">L = 2.5 m</text><text x="${Xf(0)}" y="14" class="tk">whole channel to scale (lengths in m); dashed: the zoom below</text>`;
+  $('full').innerHTML = f; }
+legend('lg', [{ c: C2, t: 'tip A, vertical displacement (qualitative sketch)' }]);
+const drawA = plot('fa', () => { const T = TESTS[cur], ts = lin(0, 6, 300);
+  const y = t => T.mot === 'flap' ? T.amp * Math.sin(2 * Math.PI * T.f * t) * Math.min(1, t / 1.5) : T.mot === 'static' ? (T.amp || 0) * (T.kind === 'csm' ? 2.5 : 1) * (1 - Math.exp(-3 * t)) : T.mot === 'gravity' ? -2.5 * (1 - Math.cos(2 * Math.PI * 0.6 * t)) : 0;
+  return { x: { min: 0, max: 6 }, y: { min: -5.5, max: 5.5 }, xl: 'time (arbitrary units)', yl: 'tip y / bar thickness', series: cur === 'WAVE' ? [] : [{ d: ts.map(t => [t, y(t)]), c: C2, w: 2.5 }],
+    notes: cur === 'WAVE' ? [{ x: 0.3, y: 0, t: 'see the tube: report the pressure and wall displacement along the axis at a few times' }] : [] }; });
+const CK = ['Fix the model: parameters, start-up ramp, boundary conditions', 'Three meshes, refinement ratio 2 (space)', 'Three time steps, ratio 2 (time)', 'Tighten the coupling tolerance by 10×: no change', 'Observed order p from three levels', 'Richardson-extrapolated value and error estimate', 'Discard the start-up; average over ≥ 10 periods', 'Report mean, amplitude, frequency of each quantity', 'Compare with the reference tables (within the estimate?)', 'Report DOFs, Δt, iterations per step, run time'];
+$('ck').innerHTML = CK.map((c, i) => `<label><input type="checkbox" id="c${i}">${c}</label>`).join('');
+const cks = () => { const n = CK.filter((_, i) => $('c' + i).checked).length; $('cks').textContent = n === CK.length ? 'All done: the result is reportable.' : `${n} of ${CK.length} done.`; };
+CK.forEach((_, i) => $('c' + i).addEventListener('change', cks)); cks();
+function loop(now) { if (vis) drawGeo((now - t0) / 1000); requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('t_' + cur).classList.add('on'); table(); drawGeo(0.35); requestAnimationFrame(loop);
+}
+</script></body></html>

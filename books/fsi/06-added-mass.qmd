@@ -1,0 +1,187 @@
+# The added-mass effect {#sec-added-mass}
+
+Aeroelastic engineers have coupled fluid and structure codes with simple staggered schemes for decades. When the same schemes were applied to blood flow in arteries, they blew up, however small the time step. The key question of this chapter is: **why does explicit coupling fail when the fluid is heavy compared with the structure, and why does a smaller time step not help?**
+
+{{< sim file="map-added-mass" height="640" caption="Concept map: the added mass is one physical quantity. Applied on time (monolithic or strongly coupled) it is just physics; applied one step late (explicit coupling) it amplifies errors by the ratio of added to structural mass. Air on metal makes the ratio small; blood on a vessel wall makes it large." >}}
+
+::: {.callout-tip}
+## Same or different?
+The **physical** added mass and the **numerical** added-mass instability are the same quantity: the inertia of the fluid that must move when the wall moves. In the exact problem it simply lowers the natural frequencies. In an explicit scheme it is applied with a one-step delay, and that delay turns it into an error amplifier.
+:::
+
+## Physical added mass
+
+When a body accelerates in a fluid at rest, the surrounding fluid must accelerate too. The fluid pushes back with a pressure force proportional to the body's acceleration:
+
+$$
+\boldsymbol F_{\text{fluid}} = -m_a\,\ddot{\boldsymbol x}\, + \ \text{(terms in velocity, from viscosity and the wake)} .
+$$ {#eq-added-mass-force}
+
+The coefficient $m_a$ is the **added mass**. The body behaves as if it had mass $m + m_a$. For a circular cylinder of radius $R$ moving across its axis in an ideal fluid, the added mass per unit length equals the mass of displaced fluid:
+
+$$
+m_a = \rho_f\,\pi R^2 .
+$$ {#eq-cylinder-added-mass}
+
+For a sphere it is half the displaced mass, $\tfrac12\rho_f\tfrac43\pi R^3$. These numbers depend only on the shape and the fluid density, not on the speed. That is why they appeared in the mass ratio of @sec-what-is-fsi.
+
+::: {.callout-note collapse="true"}
+## Derivation: added mass of a cylinder
+In an ideal fluid at rest at infinity, a cylinder moving with velocity $U$ along $x$ creates the potential flow $\boldsymbol u = \nabla\phi$ with
+
+$$
+\phi = -\frac{U R^2\cos\theta}{r}.
+$$
+
+Check the boundary condition: $\partial\phi/\partial r = U R^2\cos\theta/r^2 = U\cos\theta$ at $r = R$, which is the normal velocity of the cylinder surface. The kinetic energy of the fluid is $T = \tfrac12\rho_f\int|\nabla\phi|^2\,\mathrm{d}A$. By Green's identity it reduces to a surface integral over the cylinder (the normal pointing out of the fluid is $-\hat{\boldsymbol r}$):
+
+$$
+T = -\tfrac12\rho_f\oint\phi\,\frac{\partial\phi}{\partial r}\,R\,\mathrm{d}\theta = \tfrac12\rho_f\int_0^{2\pi} U R\cos\theta\cdot U\cos\theta\; R\,\mathrm{d}\theta = \tfrac12\,\rho_f\pi R^2\,U^2 .
+$$
+
+The fluid stores the kinetic energy of a mass $\rho_f\pi R^2$ moving at $U$. When the cylinder accelerates, it must supply the rate of change of this energy, which is the work of a force $-\rho_f\pi R^2\,\dot U$: the added mass @eq-cylinder-added-mass.
+:::
+
+## A model problem: a thin wall on a fluid layer
+
+Causin, Gerbeau and Nobile (2005) analysed a model that captures blood in a vessel. A 2D channel of height $R$ and length $L$ is filled with an incompressible, inviscid fluid of density $\rho_f$. The bottom is rigid. The top is a thin elastic wall of thickness $h$ and density $\rho_s$ that moves vertically with displacement $\eta(x, t)$. The ends are open (zero pressure).
+
+For a wall shape $\eta = \eta_i\sin(i\pi x/L)$, the pressure that the fluid exerts on the wall is proportional to the wall's acceleration:
+
+$$
+p_i = -\rho_f\,\mu_i\,\ddot\eta_i, \qquad \mu_i = \frac{L}{i\pi\,\tanh(i\pi R/L)} .
+$$ {#eq-added-mass-operator}
+
+Each mode carries its own added mass per unit wall area, $\rho_f\mu_i$. The longest wavelength ($i = 1$) carries the most. For a long, slender vessel ($L \gg R$), $\tanh(\pi R/L) \approx \pi R/L$ and
+
+$$
+\mu_1 \approx \frac{L^2}{\pi^2 R}.
+$$ {#eq-mu-long}
+
+The added mass grows with the **square** of the vessel length: a long wave on the wall must push fluid all the way along the vessel.
+
+::: {.callout-note collapse="true"}
+## Derivation: the added-mass operator of a channel
+In an inviscid incompressible fluid starting from rest, the linearised momentum equation is $\rho_f\,\partial\boldsymbol u/\partial t = -\nabla p$ and incompressibility gives $\nabla^2 p = 0$. Boundary conditions: on the rigid bottom $y = 0$, $\partial p/\partial y = 0$; on the wall $y = R$ the fluid's vertical acceleration equals the wall's, so $\partial p/\partial y = -\rho_f\ddot\eta$; at the open ends $p = 0$.
+
+Try $p = C\cosh(ky)\sin(kx)$ with $k = i\pi/L$, which satisfies Laplace's equation, the bottom condition and the end conditions. The wall condition for $\eta = \eta_i\sin(kx)$ gives $C k\sinh(kR) = -\rho_f\ddot\eta_i$. The pressure on the wall is then
+
+$$
+p(x, R) = C\cosh(kR)\sin(kx) = -\frac{\rho_f\,\ddot\eta_i}{k\tanh(kR)}\,\sin(kx),
+$$
+
+which is @eq-added-mass-operator with $\mu_i = 1/(k\tanh(kR))$. For small $kR$, $\tanh(kR) \approx kR$ and $\mu_i \approx 1/(k^2 R)$, giving @eq-mu-long for $i = 1$.
+:::
+
+## Why explicit coupling becomes unstable
+
+The wall of mode $i$ obeys, per unit area,
+
+$$
+\rho_s h\,\ddot\eta_i + k_i\,\eta_i = p_i = -\rho_f\mu_i\,\ddot\eta_i ,
+$$ {#eq-wall-mode}
+
+where $k_i$ is the wall's stiffness for that mode. Solved together, this is a harmless oscillator with mass $\rho_s h + \rho_f\mu_i$. Now couple it explicitly. The fluid solver does not yet know the wall's new acceleration, so it uses the last one it has. Ignoring the stiffness for the moment (it matters little for the fast error mode), one step reads
+
+$$
+\rho_s h\,\ddot\eta_i^{\,n+1} = -\rho_f\mu_i\,\ddot\eta_i^{\,n}
+\quad\Longrightarrow\quad
+\ddot\eta_i^{\,n+1} = -\frac{\rho_f\,\mu_i}{\rho_s\,h}\;\ddot\eta_i^{\,n} .
+$$ {#eq-amplification}
+
+Every step multiplies the acceleration by the factor
+
+$$
+\lambda_i = -\frac{\rho_f\,\mu_i}{\rho_s\,h} = -\frac{m_{a,i}}{m_s}.
+$$ {#eq-amplification-factor}
+
+Two features stand out:
+
+- The sign is negative: the error **flips sign every step**. This is the fingerprint of the added-mass instability: a sawtooth in the interface force or displacement, with period $2\Delta t$.
+- The time step does not appear. If the added mass exceeds the structural mass, the scheme is unstable **for every time step**. Causin, Gerbeau and Nobile showed that in their model explicit schemes are unconditionally unstable once $\rho_f\mu_{\max}/(\rho_s h)$ exceeds a threshold of order one, and that strongly coupled fixed-point iterations then need more and more relaxation and iterations as this ratio grows.
+
+With the stiffness included, the details depend on the time integrators and on the predictor. Förster, Wall and Ramm (2007) studied this systematically: the critical mass ratio depends on the scheme, a smaller time step never cures the instability, and for some combinations it makes it appear at a lower mass ratio. In the simulation below the stiffness term slightly helps at large $\Delta t$, so reducing $\Delta t$ makes things marginally worse.
+
+## Why blood is the worst case
+
+Put numbers into $m_a/m_s \approx \rho_f L^2/(\pi^2\rho_s h R)$.
+
+- **Artery.** $\rho_f/\rho_s \approx 1$, length $L = 10$ cm, radius $R = 0.5$ cm, wall $h = 0.5$ mm: $m_a/m_s \approx 100/(9.87 \times 0.5 \times 0.05) \approx 400$. Hundreds of times beyond the limit.
+- **Aircraft panel.** Air on aluminium, $\rho_f/\rho_s \approx 1.2/2700 \approx 4\times10^{-4}$; a panel 0.5 m long, 2 mm thick, over a deep cavity ($\mu_1 \approx 0.16$ m): $m_a/m_s \approx 4\times10^{-4}\times 0.16/0.002 \approx 0.03$. Far below the limit.
+
+Three things make cardiovascular FSI hard at once: densities that are nearly equal, walls that are thin compared with the vessel radius, and vessels that are long compared with their radius. Heart-valve leaflets are even thinner. Clots, which are soft and porous with almost the density of blood, are in the same class. This is why anyone building a heart-valve or clot solver must plan for coupling stability from the first day.
+
+## Remedies
+
+Every cure makes the fluid's inertial reaction part of the same solve as the structural inertia:
+
+- **Strong coupling** with relaxation or quasi-Newton acceleration (@sec-strong-coupling). Stable, but the number of iterations grows with $m_a/m_s$.
+- **Robin transmission conditions** (Badia, Nobile and Vergara, 2008): give the fluid a boundary condition that already contains an estimate of the structure's inertia, so the fluid "feels" the wall's mass within its own solve (@sec-strong-coupling).
+- **Semi-implicit coupling**: treat only the pressure (the part that carries the added mass) implicitly with the structure, and the viscous and convective parts explicitly. Fernández, Gerbeau and Grandmont (2007) proposed such a projection scheme.
+- **Monolithic coupling** (@sec-monolithic): the added mass is simply part of the coupled Jacobian.
+- Specially designed **added-mass partitioned** schemes, such as those of Banks, Henshaw and Schwendeman (2014), that derive interface conditions from the structure's local wave behaviour.
+
+## Explore: watching the instability grow
+
+{{< sim file="added-mass" height="960" caption="Explicitly coupled thin wall on a fluid layer. Change the density ratio, wall thickness, wall length and time step; the readouts give the added-mass ratio of the first mode, the spectral radius of one coupled step (computed from the eigenvalues of the step matrix), and the critical density ratio. Run 60 steps to watch the wall: in the unstable case the fluid force (blue arrows) flips direction every step." >}}
+
+What to look for:
+
+1. **Spectral radius equals the mass ratio.** With the defaults ($\rho_f/\rho_s = 0.1$, $h/R = 0.1$, $L/R = 4$), $\mu_1 = 4/(\pi\tanh(\pi/4)) \approx 1.94$ and the added-mass ratio is $0.1 \times 1.94/0.1 \approx 1.94$. The spectral radius of the scheme is 1.94 too: each step multiplies the error by about $-1.94$. Press "Run 60 steps" and watch the force arrows flip every step while the displacement grows along the dashed line.
+2. **Critical density ratio.** It is $h/\mu_1 \approx 0.052$ here. Lower $\rho_f/\rho_s$ below it: the spectral radius drops to 1 (the midpoint rule neither damps nor amplifies the physical oscillation) and the wall simply oscillates.
+3. **Geometry.** Make the wall thinner ($h/R = 0.03$) or the channel longer ($L/R = 10$): the critical density ratio falls well below 0.01. For blood ($\rho_f/\rho_s \approx 1$) no realistic geometry is stable.
+4. **Time step.** Move $\Delta t$: the curves on the right barely move, and the smallest time step is the least stable. A smaller $\Delta t$ is not a cure.
+5. **Implicit coupling.** Switch to "Implicit": the same wall, the same fluid, the same time step, and the motion is stable for every density ratio. The added mass now only lowers the oscillation frequency, as physics says it should.
+
+## How to check it
+
+- **Compute $m_a/m_s$ before choosing a scheme.** Estimate the added mass of the most dangerous mode: for a wall over a fluid layer, $\rho_f L^2/(\pi^2 h R)$ against $\rho_s$; for a body, the displaced fluid mass. If it is above about one tenth, plan for strong or monolithic coupling from the start.
+- **Recognise the fingerprint.** An added-mass instability shows an interface force or displacement that flips sign every time step and grows geometrically, at a rate nearly independent of $\Delta t$. Plot the interface force against the step number, not against time.
+- **Do not fight it with a smaller time step.** If reducing $\Delta t$ makes the blow-up earlier or no better, you are looking at added mass, not at a CFL-type limit.
+- **Free-vibration test.** Release a submerged elastic structure from rest with an initial deflection. The monolithic or strongly coupled result must oscillate at the wet frequency $\omega_{\text{dry}}\sqrt{m_s/(m_s + m_a)}$. A loosely coupled code that runs stably but gives the dry frequency has dropped the added mass.
+- **Watch the strong-coupling iteration count.** In a strongly coupled code, the iterations per step rise with the effective added-mass ratio. A sudden increase signals a mode with large added mass appearing, for example when a valve leaflet approaches a wall and the gap fluid becomes very "heavy" (@sec-monolithic).
+- **Immersed methods too.** Explicit coupling of a light structure to an immersed-boundary fluid has the same limitation (@sec-immersed); the instability looks the same.
+
+## Summary
+
+|  | **Air on a metal panel** | **Water on a cylinder** | **Blood on an artery wall** | **Blood on a valve leaflet or clot** |
+|---|---|---|---|---|
+| $\rho_f/\rho_s$ | about $4\times10^{-4}$ | 0.1 to 1 | about 1 | about 1 |
+| Geometry factor | moderate | $m_a$ = displaced mass | $L^2/(\pi^2 hR)$ large | very thin or very soft |
+| $m_a/m_s$ | about 0.03 | 0.1 to 1 | hundreds | large |
+| Explicit staggered coupling | stable | marginal | unstable for any $\Delta t$ | unstable for any $\Delta t$ |
+| What works | loose coupling | strong coupling | strong (accelerated), Robin, semi-implicit, monolithic | same, plus large-motion handling |
+
+: Added-mass ratio and coupling stability compared {#tbl-added-mass-summary}
+
+::: {.callout-important}
+## Remember
+1. Added mass is **physical**: the fluid accelerated with a body; for a wall over a fluid layer it grows like $\rho_f L^2/(hR)$.
+2. Explicit coupling applies it one step late, which multiplies errors by about $-m_a/m_s$ each step: **unstable when the added mass exceeds the structural mass, whatever the time step**.
+3. Blood with thin walls gives $m_a/m_s \gg 1$; only couplings that put fluid and structural inertia in the **same solve** (strong, Robin, semi-implicit, monolithic) work.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| added mass $m_a$ | mass of fluid effectively accelerated with the body |
+| added-mass operator | map from wall acceleration to fluid pressure; eigenvalues $\rho_f\mu_i$ |
+| added-mass ratio | $m_a/m_s$, here $\rho_f\mu_1/(\rho_s h)$ for the most dangerous mode |
+| amplification factor | factor by which one step multiplies an error, here $-m_a/m_s$ |
+| spectral radius | largest magnitude among the eigenvalues of the one-step matrix; above 1 means unstable |
+| added-mass instability | sign-flipping, geometric growth of interface errors in explicit coupling |
+| wet frequency | natural frequency including the added mass |
+| semi-implicit coupling | pressure coupled implicitly, viscous and convective terms explicitly |
+| Robin transmission condition | interface condition mixing velocity and traction with a weight |
+
+## Check yourself
+
+A loosely coupled solver models a carotid artery segment: length 4 cm, radius 3 mm, wall thickness 0.6 mm, with blood and wall densities of 1060 and 1100 kg/m³. (a) Estimate the added-mass ratio of the first wall mode. (b) The solver crashes after a few dozen steps; a colleague proposes to halve the time step. What do you expect, and what would you do instead?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) $L/R = 40/3 \approx 13$, so the long-vessel formula applies: $\mu_1 \approx L^2/(\pi^2 R) = (40\ \text{mm})^2/(9.87 \times 3\ \text{mm}) \approx 54$ mm. Then $m_a/m_s = \rho_f\mu_1/(\rho_s h) \approx (1060 \times 54)/(1100 \times 0.6) \approx 87$. The added mass is nearly ninety times the wall mass.
+
+(b) Halving $\Delta t$ will not help: the amplification factor is about $-87$ per step whatever the step, and with some integrators a smaller step is even slightly worse. The crash is the added-mass instability (check for a sign-flipping interface force). Switch to strong coupling with a good acceleration method (Aitken or IQN-ILS, @sec-strong-coupling), to a Robin–Neumann or semi-implicit scheme, or to a monolithic solver.
+:::

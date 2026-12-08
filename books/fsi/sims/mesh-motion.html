@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesh motion around a bending flap</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#msh { width: 100%; height: auto; display: block; }</style></head>
+<body>
+<div class="ctl"><label for="ang">Flap tip angle φ</label><input type="range" id="ang" min="-80" max="80" step="1" value="55"><b id="angv"></b></div>
+<div class="row"><span style="color:var(--mut);font-weight:500">Extension operator:</span><button id="mL" class="on">Harmonic (Laplace)</button><button id="mE">Pseudo-elastic</button></div>
+<div class="ctl"><label for="chi">Stiffening power χ</label><input type="range" id="chi" min="0" max="2" step="0.1" value="0"><b id="chiv"></b></div>
+<div class="ctl"><label for="nu">Poisson ratio ν (elastic only)</label><input type="range" id="nu" min="0" max="0.45" step="0.01" value="0.3"><b id="nuv"></b></div>
+<div class="reads"><div>Tip displacement<b id="r0">–</b></div><div>Smallest area ratio J/J<sub>0</sub><b id="r1">–</b></div><div>Worst quality q/q<sub>0</sub><b id="r2">–</b></div><div>Inverted elements<b id="r3">–</b></div><div>CG iterations<b id="r4">–</b></div></div>
+<svg id="msh" viewBox="0 0 700 360" role="img" aria-label="Triangle mesh around a bending flap, coloured by element quality"></svg>
+<div class="leg" id="lq"></div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:220px"><svg id="fs" role="img" aria-label="Smallest area ratio against flap angle for four mesh-motion methods"></svg></div>
+<p class="note">Each slider move solves the mesh-motion problem with P1 finite elements on the reference mesh (Dirichlet data: the flap surface, fixed outer walls), by conjugate gradients. Stiffening multiplies each element's stiffness by (A<sub>min</sub>/A<sub>e</sub>)<sup>χ</sup>, so small elements near the flap move more rigidly.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+/* ---------- reference mesh: box [0,4]×[0,2], flap of width 0.1 and height 1 at x = 2, graded toward the flap ---------- */
+const LXB = 4, LYB = 2, XF = 2, TF = 0.1, HF = 1;
+function grade(a, b, n, r) { const w = []; let s = 0; for (let k = 0; k < n; k++) { w.push(r ** k); s += r ** k; } const p = [a]; let x = a; for (let k = 0; k < n; k++) { x += (b - a) * w[k] / s; p.push(x); } p[n] = b; return p; }
+const xl = grade(0, XF - TF / 2, 12, 0.84), xr = grade(XF + TF / 2, LXB, 12, 1 / 0.84);
+const XS = [...xl, ...xr], ybot = grade(0, HF, 10, 0.9), ytop = grade(HF, LYB, 8, 1 / 0.84), YS = [...ybot, ...ytop.slice(1)];
+const NXn = XS.length, NYn = YS.length, IC = xl.length - 1, JF = ybot.length - 1;   /* flap cells: column IC, rows 0..JF-1 */
+const id = (i, j) => j * NXn + i, NN = NXn * NYn;
+const X0 = new Float64Array(2 * NN); for (let j = 0; j < NYn; j++) for (let i = 0; i < NXn; i++) { X0[2 * id(i, j)] = XS[i]; X0[2 * id(i, j) + 1] = YS[j]; }
+const TRI = [];
+for (let j = 0; j < NYn - 1; j++) for (let i = 0; i < NXn - 1; i++) { if (i === IC && j < JF) continue;
+  const a = id(i, j), b = id(i + 1, j), c = id(i + 1, j + 1), d = id(i, j + 1);
+  if ((i < IC) === (j < JF)) { TRI.push([a, b, c], [a, c, d]); } else { TRI.push([a, b, d], [b, c, d]); } }
+const area = (P, t) => { const [a, b, c] = t; return .5 * ((P[2 * b] - P[2 * a]) * (P[2 * c + 1] - P[2 * a + 1]) - (P[2 * c] - P[2 * a]) * (P[2 * b + 1] - P[2 * a + 1])); };
+const A0 = TRI.map(t => area(X0, t)), AMIN = Math.min(...A0);
+const qual = (P, t) => { const [a, b, c] = t, l = (u, v) => (P[2 * u] - P[2 * v]) ** 2 + (P[2 * u + 1] - P[2 * v + 1]) ** 2; return 4 * Math.sqrt(3) * area(P, t) / (l(a, b) + l(b, c) + l(c, a)); };
+const Q0 = TRI.map(t => qual(X0, t));
+/* boundary: outer box fixed; flap surface prescribed */
+const FLAP = new Uint8Array(NN), FIX = new Uint8Array(NN);
+for (let j = 0; j < NYn; j++) for (let i = 0; i < NXn; i++) { const n = id(i, j);
+  if (i === 0 || i === NXn - 1 || j === 0 || j === NYn - 1) FIX[n] = 1;
+  if ((i === IC || i === IC + 1) && j <= JF) { FLAP[n] = 1; FIX[n] = 1; } }
+/* flap motion: constant-curvature bending with tip angle phi, length preserved */
+function flapPos(x, y, phi) { const k = phi / HF, s = y, off = x - XF; let cx, cy, th = k * s;
+  if (Math.abs(k) < 1e-9) { cx = XF; cy = s; } else { cx = XF + (1 - Math.cos(k * s)) / k; cy = Math.sin(k * s) / k; }
+  return [cx + off * Math.cos(th), cy - off * Math.sin(th)]; }
+/* ---------- sparse matrix assembly (CSR) ---------- */
+const NB = Array.from({ length: NN }, () => new Set()); TRI.forEach(t => t.forEach(a => t.forEach(b => NB[a].add(b))));
+function shape(t) { const [a, b, c] = t, x1 = X0[2 * a], y1 = X0[2 * a + 1], x2 = X0[2 * b], y2 = X0[2 * b + 1], x3 = X0[2 * c], y3 = X0[2 * c + 1], A2 = (x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1);
+  return { A: A2 / 2, bx: [(y2 - y3) / A2, (y3 - y1) / A2, (y1 - y2) / A2], by: [(x3 - x2) / A2, (x1 - x3) / A2, (x2 - x1) / A2] }; }
+const SH = TRI.map(shape);
+const cache = {};
+function build(method, chi, nu) { const key = method + chi + '|' + nu; if (cache[key]) return cache[key];
+  const nd = 2 * NN, rows = Array.from({ length: nd }, () => new Map()), add = (i, j, v) => rows[i].set(j, (rows[i].get(j) || 0) + v);
+  const mu = 1 / (2 * (1 + nu)), lam = nu / ((1 + nu) * (1 - 2 * nu));
+  TRI.forEach((t, e) => { const s = SH[e], kf = (AMIN / A0[e]) ** chi * s.A;
+    for (let p = 0; p < 3; p++) for (let q = 0; q < 3; q++) { const P = t[p], Q = t[q], bp = [s.bx[p], s.by[p]], bq = [s.bx[q], s.by[q]];
+      if (method === 'L') { const v = kf * (bp[0] * bq[0] + bp[1] * bq[1]); add(2 * P, 2 * Q, v); add(2 * P + 1, 2 * Q + 1, v); }
+      else { /* plane-strain linear elasticity: K_pq(a,b) = λ b_p,a b_q,b + μ (δ_ab ∇N_p·∇N_q + b_p,b b_q,a) */
+        for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) add(2 * P + a, 2 * Q + b, kf * (lam * bp[a] * bq[b] + mu * ((a === b ? bp[0] * bq[0] + bp[1] * bq[1] : 0) + bp[b] * bq[a]))); } } });
+  const ptr = [0], col = [], val = []; rows.forEach(r => { [...r.keys()].sort((a, b) => a - b).forEach(k => { col.push(k); val.push(r.get(k)); }); ptr.push(col.length); });
+  return cache[key] = { ptr: Int32Array.from(ptr), col: Int32Array.from(col), val: Float64Array.from(val), n: nd }; }
+function solve(M, dfix, fixed) { const n = M.n, mv = (x, y) => { for (let i = 0; i < n; i++) { let s = 0; for (let k = M.ptr[i]; k < M.ptr[i + 1]; k++) s += M.val[k] * x[M.col[k]]; y[i] = s; } };
+  const b = new Float64Array(n), t = new Float64Array(n); mv(dfix, t); for (let i = 0; i < n; i++) b[i] = fixed[i] ? 0 : -t[i];
+  const dg = new Float64Array(n); for (let i = 0; i < n; i++) for (let k = M.ptr[i]; k < M.ptr[i + 1]; k++) if (M.col[k] === i) dg[i] = M.val[k];
+  const x = new Float64Array(n), r = Float64Array.from(b), z = r.map((v, i) => fixed[i] ? 0 : v / dg[i]), p = Float64Array.from(z), Ap = new Float64Array(n);
+  let rz = 0; for (let i = 0; i < n; i++) rz += r[i] * z[i]; const b2 = Math.sqrt(b.reduce((s, v) => s + v * v, 0)); let it = 0;
+  if (b2 === 0) { for (let i = 0; i < n; i++) if (fixed[i]) x[i] = dfix[i]; return { d: x, it: 0 }; }
+  for (; it < 3000; it++) { mv(p, Ap); for (let i = 0; i < n; i++) if (fixed[i]) Ap[i] = 0; let pAp = 0; for (let i = 0; i < n; i++) pAp += p[i] * Ap[i];
+    const al = rz / pAp; let rr = 0; for (let i = 0; i < n; i++) { x[i] += al * p[i]; r[i] -= al * Ap[i]; rr += r[i] * r[i]; }
+    if (Math.sqrt(rr) < 1e-10 * b2) { it++; break; }
+    let rz2 = 0; for (let i = 0; i < n; i++) { z[i] = fixed[i] ? 0 : r[i] / dg[i]; rz2 += r[i] * z[i]; } const be = rz2 / rz; rz = rz2; for (let i = 0; i < n; i++) p[i] = z[i] + be * p[i]; }
+  for (let i = 0; i < n; i++) if (fixed[i]) x[i] = dfix[i]; return { d: x, it }; }
+const FIXD = new Uint8Array(2 * NN); for (let n = 0; n < NN; n++) if (FIX[n]) { FIXD[2 * n] = 1; FIXD[2 * n + 1] = 1; }
+function moveMesh(phi, method, chi, nu) { const dfix = new Float64Array(2 * NN);
+  for (let n = 0; n < NN; n++) if (FLAP[n]) { const p = flapPos(X0[2 * n], X0[2 * n + 1], phi); dfix[2 * n] = p[0] - X0[2 * n]; dfix[2 * n + 1] = p[1] - X0[2 * n + 1]; }
+  const sol = solve(build(method, chi, nu), dfix, FIXD), P = new Float64Array(2 * NN); for (let i = 0; i < 2 * NN; i++) P[i] = X0[i] + sol.d[i];
+  return { P, it: sol.it }; }
+function stats(P) { let jm = 1e9, qm = 1e9, inv = 0; const Q = [];
+  TRI.forEach((t, e) => { const A = area(P, t), J = A / A0[e], q = qual(P, t) / Q0[e];
+    Q.push(q); jm = Math.min(jm, J); qm = Math.min(qm, q); if (A <= 0) inv++; });
+  return { jm, qm, inv, Q }; }
+/* ---------- drawing ---------- */
+const SC = 168, OX = 14, OY = 10, PX = x => OX + x * SC, PY = y => OY + (LYB - y) * SC;
+const QC = ['#7f1d1d', '#d9481f', '#f59e0b', '#fde68a', '#e8f1fb'], qcol = q => q <= 0 ? QC[0] : q < .25 ? QC[1] : q < .5 ? QC[2] : q < .75 ? QC[3] : QC[4];
+let cur = { method: 'L' };
+function draw(P, st, phi) { let h = '';
+  TRI.forEach((t, e) => { const [a, b, c] = t; h += `<path d="M${PX(P[2 * a]).toFixed(1)} ${PY(P[2 * a + 1]).toFixed(1)}L${PX(P[2 * b]).toFixed(1)} ${PY(P[2 * b + 1]).toFixed(1)}L${PX(P[2 * c]).toFixed(1)} ${PY(P[2 * c + 1]).toFixed(1)}Z" fill="${qcol(st.Q[e])}" stroke="#334155" stroke-width=".7"/>`; });
+  let f = ''; for (let k = 0; k <= 30; k++) { const p = flapPos(XF - TF / 2, HF * k / 30, phi); f += (k ? 'L' : 'M') + PX(p[0]).toFixed(1) + ' ' + PY(p[1]).toFixed(1); }
+  for (let k = 30; k >= 0; k--) { const p = flapPos(XF + TF / 2, HF * k / 30, phi); f += 'L' + PX(p[0]).toFixed(1) + ' ' + PY(p[1]).toFixed(1); }
+  h += `<path d="${f}Z" fill="#5b6472" stroke="#111" stroke-width="1.5"/>`;
+  h += `<rect x="${PX(0)}" y="${PY(LYB)}" width="${LXB * SC}" height="${LYB * SC}" fill="none" stroke="#111" stroke-width="2.5"/>`;
+  $('msh').innerHTML = h; }
+$('lq').innerHTML = '<span>Shape quality relative to the reference mesh, q/q<sub>0</sub>:</span>' + [[4, '> 0.75'], [3, '0.5–0.75'], [2, '0.25–0.5'], [1, '< 0.25'], [0, 'inverted']].map(([k, t]) => `<span><svg width="18" height="14" aria-hidden="true"><rect x="1" y="1" width="16" height="12" fill="${QC[k]}" stroke="#334155"/></svg>${t}</span>`).join('');
+/* ---------- sweep: smallest J/J0 against tip angle for four methods ---------- */
+const CFG = [{ m: 'L', chi: 0, c: '#b5531f', t: 'harmonic' }, { m: 'L', chi: 1, c: '#b5531f', d: '6 4', t: 'harmonic, χ = 1' }, { m: 'E', chi: 0, c: C1, t: 'elastic' }, { m: 'E', chi: 1, c: C1, d: '6 4', t: 'elastic, χ = 1' }];
+let SW = [], swKey = '';
+legend('lg', CFG.map(c => ({ c: c.c, dash: c.d, t: c.t })).concat([{ c: C2, dot: true, t: 'current setting' }]));
+function sweep() { const nu = +$('nu').value, key = String(nu); if (key === swKey) return; swKey = key;
+  const angs = lin(0, 80, 16); SW = CFG.map(c => angs.map(a => [a, stats(moveMesh(a * Math.PI / 180, c.m, c.chi, nu).P).jm])); drawS(); }
+let NOW = [0, 1];
+const drawS = plot('fs', () => ({ x: { min: 0, max: 80 }, y: { min: -0.6, max: 1.05 }, xl: 'flap tip angle |φ| (degrees)', yl: 'smallest J/J₀',
+  series: SW.map((d, k) => ({ d, c: CFG[k].c, dash: CFG[k].d, w: 2.5 })), hl: [{ y: 0, t: 'inverted below' }], pts: [{ d: [NOW], c: C2 }] }));
+function up() { const phiD = +$('ang').value, phi = phiD * Math.PI / 180, chi = +$('chi').value, nu = +$('nu').value;
+  $('angv').textContent = phiD + '°'; $('chiv').textContent = chi.toFixed(1); $('nuv').textContent = nu.toFixed(2);
+  const r = moveMesh(phi, cur.method, chi, nu), st = stats(r.P), tip = flapPos(XF, HF, phi);
+  $('r0').textContent = Math.hypot(tip[0] - XF, tip[1] - HF).toFixed(2) + ' (flap length 1)'; $('r1').textContent = st.jm.toFixed(3); $('r2').textContent = st.qm.toFixed(3);
+  $('r3').textContent = st.inv; $('r4').textContent = r.it;
+  draw(r.P, st, phi); NOW = [Math.abs(phiD), st.jm]; drawS(); }
+['ang', 'chi'].forEach(k => $(k).addEventListener('input', up));
+$('nu').addEventListener('input', () => { up(); clearTimeout(cur.tm); cur.tm = setTimeout(sweep, 200); });
+$('mL').onclick = () => { cur.method = 'L'; $('mL').classList.add('on'); $('mE').classList.remove('on'); up(); };
+$('mE').onclick = () => { cur.method = 'E'; $('mE').classList.add('on'); $('mL').classList.remove('on'); up(); };
+up(); sweep(); up();
+}
+</script></body></html>

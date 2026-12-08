@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse wave in a compliant artery</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#tb { width: 100%; height: auto; display: block; }</style></head>
+<body>
+<div class="ctl"><label for="E">Wall Young's modulus E (MPa)</label><input type="range" id="E" min="0.1" max="2" step="0.05" value="0.4"><b id="Ev"></b></div>
+<div class="ctl"><label for="h">Wall thickness h (mm)</label><input type="range" id="h" min="0.3" max="2.5" step="0.1" value="1.5"><b id="hv"></b></div>
+<div class="ctl"><label for="R">Radius R (mm)</label><input type="range" id="R" min="2" max="15" step="0.5" value="12"><b id="Rv"></b></div>
+<div class="row"><span style="color:var(--mut);font-weight:500">Inflow:</span><button id="iP" class="on">short test pulse</button><button id="iH">heartbeat</button></div>
+<div class="row"><span style="color:var(--mut);font-weight:500">Outlet:</span><button id="oW" class="on">Windkessel, R<sub>p</sub> = Z<sub>c</sub></button><button id="o2">Windkessel, R<sub>p</sub> = 0</button><button id="oM">matched (no reflection)</button><button id="oC">closed</button><button id="oO">open (p = 0)</button></div>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart</button></div>
+<div class="reads"><div>Moens–Korteweg c = √(Eh/2ρR)<b id="r1">–</b></div><div>Foot-to-foot speed (measured)<b id="r2">–</b></div><div>Transit time L/c<b id="r3">–</b></div><div>Z<sub>c</sub> = ρc/A<b id="r4">–</b></div><div>Outlet reflection (fast part)<b id="r5">–</b></div></div>
+<svg id="tb" viewBox="0 0 720 150" role="img" aria-label="Compliant tube bulging as the pressure pulse passes"></svg>
+<div class="two">
+ <div><div class="leg" id="l1"></div><div class="fig" style="min-height:220px"><svg id="ft" role="img" aria-label="Pressure against time at three points"></svg></div></div>
+ <div><div class="leg" id="l2"></div><div class="fig" style="min-height:220px"><svg id="fx" role="img" aria-label="Pressure along the tube"></svg></div></div>
+</div>
+<p class="note">Linear 1D model of a 0.5 m long elastic tube (thin wall, Laplace law): C'∂p/∂t + ∂Q/∂x = 0, L'∂Q/∂t + ∂p/∂x = −R'Q with L' = ρ/A, C' = 2πR³/(Eh), R' = 8μ/(πR⁴) (Poiseuille friction). Solved exactly along characteristics (waves move one cell per step). Blood ρ = 1060 kg/m³, μ = 3.5 mPa·s. Three-element Windkessel: proximal R<sub>p</sub>, compliance C, distal R<sub>d</sub>. Reduced model: no nonlinearity, no taper, no branches.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const RHO = 1060, MU = 3.5e-3, LEN = 0.5, NC = 100, DX = LEN / NC, MMHG = 133.32;
+let inflow = 'P', outlet = 'W', run = true, vis = true, S;
+const P = () => { const E = +$('E').value * 1e6, h = +$('h').value * 1e-3, R = +$('R').value * 1e-3, A = Math.PI * R * R, c = Math.sqrt(E * h / (2 * RHO * R)), Z = RHO * c / A;
+  return { E, h, R, A, c, Z, dt: DX / c, fr: 8 * MU / (Math.PI * R ** 4) / (RHO / A) }; };
+const QPK = () => 400e-6 * (+$('R').value / 12) ** 2;    /* peak inflow scaled with area: same peak velocity */
+const qin = t => inflow === 'P' ? (t < 0.04 ? QPK() * Math.sin(Math.PI * t / 0.04) : 0) : ((t % 1) < 0.3 ? QPK() * Math.sin(Math.PI * (t % 1) / 0.3) : 0);
+function reset() { const p = P(), qm = QPK() * 0.3 * 2 / Math.PI, Rd = 12600 / qm, p0 = inflow === 'H' ? 80 * MMHG : 0;
+  S = { t: 0, n: 0, Wp: new Float64Array(NC + 1).fill(p0), Wm: new Float64Array(NC + 1).fill(p0), pc: p0, Rd, C: 1.5 / Rd, hin: [], hmid: [], hout: [], arr: [null, null], pmax: 0, p0 }; }
+function step() { const p = P(), Z = p.Z, dt = p.dt, { Wp, Wm } = S;
+  for (let i = NC; i > 0; i--) Wp[i] = Wp[i - 1]; for (let i = 0; i < NC; i++) Wm[i] = Wm[i + 1];
+  /* friction (split): Q decays at rate R'/L', p unchanged */
+  const g = Math.exp(-p.fr * dt); for (let i = 0; i <= NC; i++) { const pp = (Wp[i] + Wm[i]) / 2, q = (Wp[i] - Wm[i]) / (2 * Z) * g; Wp[i] = pp + Z * q; Wm[i] = pp - Z * q; }
+  /* inlet: prescribed flow */
+  const q0 = qin(S.t + dt), p0 = Wm[0] + Z * q0; Wp[0] = p0 + Z * q0;
+  /* outlet */
+  const wp = Wp[NC]; let pN, qN;
+  if (outlet === 'C') { qN = 0; pN = wp; } else if (outlet === 'O') { pN = 0; qN = wp / Z; } else if (outlet === 'M') { pN = wp / 2 + S.p0 / 2; qN = (wp - pN) / Z; }
+  else { const Rp = outlet === 'W' ? Z : 0; if (Rp > 0) { pN = (wp + Z * S.pc / Rp) / (1 + Z / Rp); qN = (pN - S.pc) / Rp; } else { pN = S.pc; qN = (wp - pN) / Z; }
+    S.pc += dt * (qN - S.pc / S.Rd) / S.C; }
+  Wm[NC] = pN - Z * qN;
+  S.t += dt; S.n++;
+  const pr = i => (Wp[i] + Wm[i]) / 2; S.pmax = Math.max(S.pmax, pr(0) - S.p0);
+  [[NC / 4, 0], [3 * NC / 4, 1]].forEach(([i, k]) => { if (S.arr[k] === null && S.pmax > 0 && pr(i) - S.p0 > 0.1 * S.pmax && S.t > 0.002) S.arr[k] = S.t; });
+  if (S.n % 2 === 0) { S.hin.push([S.t, pr(0) / MMHG]); S.hmid.push([S.t, pr(NC / 2) / MMHG]); S.hout.push([S.t, pr(NC) / MMHG]); if (S.hin.length > 3000) { S.hin.shift(); S.hmid.shift(); S.hout.shift(); } } }
+function drawTube() { const p = P(), X = i => 50 + i / NC * 620, yc = 75; let up = '', lo = '', segs = '';
+  const pr = i => (S.Wp[i] + S.Wm[i]) / 2 - S.p0, bulge = i => Math.max(-8, Math.min(28, pr(i) / (30 * MMHG) * 22));
+  for (let i = 0; i <= NC; i++) { const r = 26 + bulge(i); up += (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + (yc - r).toFixed(1); lo += (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + (yc + r).toFixed(1); }
+  for (let i = 0; i < NC; i++) { const t = Math.max(0, Math.min(1, pr(i) / (40 * MMHG))), r = 26 + bulge(i); segs += `<rect x="${X(i).toFixed(1)}" y="${(yc - r).toFixed(1)}" width="${(620 / NC + .6).toFixed(1)}" height="${(2 * r).toFixed(1)}" fill="${mix('#fdecec', '#c0262d', t)}"/>`; }
+  let h = segs + `<path d="${up}" fill="none" stroke="#b5531f" stroke-width="4"/><path d="${lo}" fill="none" stroke="#b5531f" stroke-width="4"/>`;
+  h += `<text x="50" y="140" class="tk">inlet: flow Q(t)</text><text x="670" y="140" text-anchor="end" class="tk">${{ W: 'outlet: Windkessel', 2: 'outlet: Windkessel', M: 'outlet: matched', C: 'outlet: closed', O: 'outlet: open' }[outlet]}</text>`;
+  h += `<text x="360" y="16" text-anchor="middle" class="tk">wall bulge exaggerated; colour = pressure above ${inflow === 'H' ? '80 mmHg' : 'start'}</text>`;
+  if (outlet === 'C') h += `<rect x="670" y="${yc - 34}" width="7" height="68" fill="#333"/>`;
+  $('tb').innerHTML = h; }
+legend('l1', [{ c: C1, t: 'inlet' }, { c: '#2f6b4f', t: 'middle' }, { c: C2, t: 'outlet' }]);
+const drawT = plot('ft', () => { const win = inflow === 'P' ? 0.3 : 3, t1 = Math.max(win, S.t), all = S.hin.concat(S.hout).map(e => e[1]), lo = Math.min(...all, inflow === 'H' ? 70 : -5), hi = Math.max(...all, inflow === 'H' ? 130 : 30);
+  return { x: { min: t1 - win, max: t1 }, y: { min: Math.floor(lo / 10) * 10, max: Math.ceil(hi / 10) * 10 }, xl: 'time (s)', yl: 'pressure (mmHg)',
+    series: [{ d: S.hin, c: C1, w: 2.5 }, { d: S.hmid, c: '#2f6b4f', w: 2.5 }, { d: S.hout, c: C2, w: 2.5 }] }; });
+legend('l2', [{ c: '#c0262d', t: 'pressure along the tube now' }]);
+const drawX = plot('fx', () => { const d = []; for (let i = 0; i <= NC; i++) d.push([i * DX * 100, (S.Wp[i] + S.Wm[i]) / 2 / MMHG]); const v = d.map(e => e[1]);
+  return { x: { min: 0, max: 50 }, y: { min: Math.floor(Math.min(...v, inflow === 'H' ? 70 : -5) / 10) * 10, max: Math.ceil(Math.max(...v, inflow === 'H' ? 130 : 30) / 10) * 10 }, xl: 'position along the tube (cm)', yl: 'pressure (mmHg)', series: [{ d, c: '#c0262d', w: 3 }] }; });
+function reads() { const p = P(), A = p.A; $('Ev').textContent = (+$('E').value).toFixed(2); $('hv').textContent = (+$('h').value).toFixed(1); $('Rv').textContent = (+$('R').value).toFixed(1);
+  $('r1').textContent = p.c.toFixed(2) + ' m/s'; $('r2').textContent = inflow === 'P' && S.arr[0] !== null && S.arr[1] !== null ? (LEN / 2 / (S.arr[1] - S.arr[0])).toFixed(2) + ' m/s' : (inflow === 'P' ? '…' : 'pulse mode only');
+  $('r3').textContent = (LEN / p.c * 1000).toFixed(0) + ' ms'; $('r4').textContent = (p.Z / 1e6).toFixed(1) + ' MPa·s/m³';
+  $('r5').textContent = { W: '0 (R_p = Z_c)', 2: '−1 at high frequency', M: '0', C: '+1', O: '−1' }[outlet]; }
+let last = performance.now();
+function loop(now) { const dtr = Math.min(0.05, (now - last) / 1000); last = now;
+  if (run && vis) { const p = P(), slow = inflow === 'P' ? 0.04 : 0.5; let tgt = S.t + dtr * slow; let k = 0; while (S.t < tgt && k < 5000) { step(); k++; } drawTube(); drawT(); drawX(); reads(); }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+const full = () => { reset(); reads(); drawTube(); drawT(); drawX(); };
+['E', 'h', 'R'].forEach(k => $(k).addEventListener('input', full));
+const IB = { P: $('iP'), H: $('iH') }, OB = { W: $('oW'), 2: $('o2'), M: $('oM'), C: $('oC'), O: $('oO') };
+Object.entries(IB).forEach(([k, b]) => b.onclick = () => { inflow = k; Object.values(IB).forEach(x => x.classList.toggle('on', x === b)); full(); });
+Object.entries(OB).forEach(([k, b]) => b.onclick = () => { outlet = k; Object.values(OB).forEach(x => x.classList.toggle('on', x === b)); full(); });
+$('play').onclick = () => { run = !run; $('play').textContent = run ? 'Pause' : 'Play'; };
+$('rst').onclick = full;
+reset();
+/* first view: the pulse half-way along the tube */
+{ const p = P(); while (S.t < 0.04 + 0.5 * LEN / p.c) step(); }
+reads(); drawTube(); drawT(); drawX();
+requestAnimationFrame(loop);
+}
+</script></body></html>

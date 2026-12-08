@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapping data between non-matching interface meshes</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#cv { width: 100%; height: auto; display: block; }</style></head>
+<body>
+<div class="row"><button id="mN">Nearest neighbour</button><button id="mL" class="on">Nearest projection (linear)</button><button id="mT">RBF thin-plate + linear</button><button id="mW">RBF Wendland + linear</button><button id="mX">RBF Wendland, no polynomial</button></div>
+<div class="row"><span style="color:var(--mut);font-weight:500">Solid displacement:</span><button id="fS" class="on">smooth bending</button><button id="fC">rigid translation (constant)</button></div>
+<div class="ctl"><label for="ns">Solid nodes N<sub>S</sub></label><input type="range" id="ns" min="3" max="30" step="1" value="7"><b id="nsv"></b></div>
+<div class="ctl"><label for="nf">Fluid nodes N<sub>F</sub></label><input type="range" id="nf" min="5" max="80" step="1" value="31"><b id="nfv"></b></div>
+<div class="ctl"><label for="rw">Wendland support / solid spacing</label><input type="range" id="rw" min="0.6" max="6" step="0.1" value="2.5"><b id="rwv"></b></div>
+<div class="reads"><div>Max displacement error on fluid nodes<b id="r1">–</b></div><div>Rows of H sum to<b id="r2">–</b></div><div>Total force: fluid | Hᵀf (conservative) | interpolated<b id="r3">–</b></div><div>Virtual work: f<sub>F</sub>·d<sub>F</sub> | f<sub>S</sub>·d<sub>S</sub><b id="r4">–</b></div></div>
+<svg id="cv" viewBox="0 0 720 170" role="img" aria-label="Curved interface with solid nodes and fluid nodes"></svg>
+<div class="two">
+ <div><div class="leg" id="l1"></div><div class="fig" style="min-height:220px"><svg id="fd" role="img" aria-label="Displacement mapped from solid to fluid nodes"></svg></div></div>
+ <div><div class="leg" id="l2"></div><div class="fig" style="min-height:220px"><svg id="ff" role="img" aria-label="Nodal forces on the solid"></svg></div></div>
+</div>
+<p class="note">Displacements are mapped consistently, d<sub>F</sub> = H d<sub>S</sub>. Fluid nodal forces (traction × node length) are mapped conservatively, f<sub>S</sub> = Hᵀ f<sub>F</sub>, which keeps the virtual work f<sub>F</sub>·d<sub>F</sub> = f<sub>S</sub>·d<sub>S</sub>. "Interpolated" shows the common mistake of mapping nodal forces as if they were a field.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+let meth = 'L', field = 'S';
+const curve = s => [s, 0.22 * Math.sin(Math.PI * s)];
+const exactD = s => field === 'C' ? 0.5 : 0.35 * Math.sin(2 * Math.PI * s) + 0.25 * s;
+const trac = s => 1 + 0.6 * Math.cos(2 * Math.PI * s);   /* fluid traction (normal load per length) */
+function arcLen(s) { const n = 200; let L = 0, p = curve(0); for (let k = 1; k <= n * s; k++) { const q = curve(k / n); L += Math.hypot(q[0] - p[0], q[1] - p[1]); p = q; } return L; }
+function solve(A, B) { /* Gaussian elimination with partial pivoting; B is a list of right-hand sides (columns) */
+  const n = A.length, M = A.map((r, i) => [...r, ...B.map(b => b[i])]), m = B.length;
+  for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r; [M[c], M[p]] = [M[p], M[c]];
+    const d = M[c][c] || 1e-300; for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / d; if (f) for (let k = c; k < n + m; k++) M[r][k] -= f * M[c][k]; } }
+  return B.map((_, j) => M.map((r, i) => r[n + j] / (M[i][i] || 1e-300))); }
+function buildH(sS, sF, R) { const PS = sS.map(curve), PF = sF.map(curve), nS = PS.length, nF = PF.length, d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const H = Array.from({ length: nF }, () => Array(nS).fill(0));
+  if (meth === 'N') PF.forEach((p, j) => { let b = 0; PS.forEach((q, i) => { if (d(p, q) < d(p, PS[b])) b = i; }); H[j][b] = 1; });
+  else if (meth === 'L') PF.forEach((p, j) => { let best = 1e9, bi = 0, bt = 0; for (let i = 0; i < nS - 1; i++) { const a = PS[i], b = PS[i + 1], ab = [b[0] - a[0], b[1] - a[1]], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / (ab[0] ** 2 + ab[1] ** 2))), q = [a[0] + t * ab[0], a[1] + t * ab[1]], dd = d(p, q); if (dd < best) { best = dd; bi = i; bt = t; } } H[j][bi] = 1 - bt; H[j][bi + 1] = bt; });
+  else { const phi = meth === 'T' ? (r => r > 0 ? r * r * Math.log(r) : 0) : (r => r < R ? (1 - r / R) ** 4 * (4 * r / R + 1) : 0), poly = meth !== 'X', np = poly ? 3 : 0, n = nS + np;
+    const A = Array.from({ length: n }, () => Array(n).fill(0)); for (let a = 0; a < nS; a++) { for (let b = 0; b < nS; b++) A[a][b] = phi(d(PS[a], PS[b])); if (poly) { const pv = [1, PS[a][0], PS[a][1]]; for (let k = 0; k < 3; k++) { A[a][nS + k] = pv[k]; A[nS + k][a] = pv[k]; } } }
+    const C = solve(A, Array.from({ length: nS }, (_, i) => Array.from({ length: n }, (_, k) => k === i ? 1 : 0)));   /* columns: coefficients for unit data at solid node i */
+    PF.forEach((p, j) => { const row = PS.map(q => phi(d(p, q))).concat(poly ? [1, p[0], p[1]] : []); for (let i = 0; i < nS; i++) H[j][i] = row.reduce((s, v, k) => s + v * C[i][k], 0); }); }
+  return H; }
+function interpForce(sS, sF, fF) { /* the mistake: treat nodal forces as point values and interpolate them (linear) from fluid to solid nodes */
+  return sS.map(s => { let k = 0; while (k < sF.length - 2 && sF[k + 1] < s) k++; const t = (s - sF[k]) / (sF[k + 1] - sF[k]); return (1 - t) * fF[k] + t * fF[k + 1]; }); }
+let R = {};
+function compute() { const nS = +$('ns').value, nF = +$('nf').value, rw = +$('rw').value;
+  const sS = lin(0, 1, nS - 1), sF = lin(0, 1, nF - 1), h = 1 / (nS - 1), H = buildH(sS, sF, rw * h * Math.hypot(1, 0.3));
+  const dS = sS.map(exactD), dF = H.map(r => r.reduce((s, v, i) => s + v * dS[i], 0));
+  const lens = sF.map((s, j) => { const a = j ? (s + sF[j - 1]) / 2 : 0, b = j < nF - 1 ? (s + sF[j + 1]) / 2 : 1; return arcLen(b) - arcLen(a); });
+  const fF = sF.map((s, j) => trac(s) * lens[j]), fS = sS.map((_, i) => H.reduce((s, r, j) => s + r[i] * fF[j], 0)), fI = interpForce(sS, sF, fF);
+  const rows = H.map(r => r.reduce((s, v) => s + v, 0));
+  R = { sS, sF, dS, dF, fF, fS, fI, err: Math.max(...sF.map((s, j) => Math.abs(dF[j] - exactD(s)))), rmin: Math.min(...rows), rmax: Math.max(...rows),
+    tF: fF.reduce((a, b) => a + b, 0), tS: fS.reduce((a, b) => a + b, 0), tI: fI.reduce((a, b) => a + b, 0), wF: fF.reduce((s, f, j) => s + f * dF[j], 0), wS: fS.reduce((s, f, i) => s + f * dS[i], 0) }; }
+function drawCurve() { const X = x => 40 + x * 640, Y = y => 140 - y * 380; let h = '', p = '';
+  for (let k = 0; k <= 100; k++) { const c = curve(k / 100); p += (k ? 'L' : 'M') + X(c[0]).toFixed(1) + ' ' + Y(c[1]).toFixed(1); }
+  h += `<path d="${p}" fill="none" stroke="#9ca3af" stroke-width="6" stroke-linecap="round"/>`;
+  R.sF.forEach(s => { const c = curve(s); h += `<circle cx="${X(c[0])}" cy="${Y(c[1]) - 9}" r="3.6" fill="${C1}"/><line x1="${X(c[0])}" y1="${Y(c[1]) - 5}" x2="${X(c[0])}" y2="${Y(c[1])}" stroke="${C1}"/>`; });
+  R.sS.forEach(s => { const c = curve(s); h += `<rect x="${X(c[0]) - 5}" y="${Y(c[1]) + 4}" width="10" height="10" fill="${C2}" stroke="#111"/>`; });
+  h += `<text x="40" y="18" class="tl">interface Γ: fluid nodes above (blue), solid nodes below (orange)</text>`;
+  $('cv').innerHTML = h; }
+legend('l1', [{ c: C3, t: 'exact field' }, { c: C2, dot: true, t: 'solid values d_S' }, { c: C1, t: 'mapped to fluid, d_F = H d_S' }]);
+const drawD = plot('fd', () => ({ x: { min: 0, max: 1 }, y: { min: field === 'C' ? 0 : -0.3, max: field === 'C' ? 0.8 : 0.65 }, xl: 'position along the interface s', yl: 'displacement',
+  series: [{ d: lin(0, 1, 200).map(s => [s, exactD(s)]), c: C3, w: 2, dash: '5 4' }, { d: R.sF.map((s, j) => [s, R.dF[j]]), c: C1, w: 2.5 }],
+  pts: [{ d: R.sF.map((s, j) => [s, R.dF[j]]), c: C1, r: 3 }, { d: R.sS.map((s, i) => [s, R.dS[i]]), c: C2, r: 5.5 }] }));
+legend('l2', [{ c: C1, dot: true, t: 'fluid nodal forces f_F' }, { c: C2, dot: true, t: 'solid, Hᵀ f_F' }, { c: C3, dot: true, t: 'solid, interpolated (wrong)' }]);
+const drawF = plot('ff', () => { const mx = Math.max(...R.fS.map(Math.abs), ...R.fF.map(Math.abs)) * 1.15; return { x: { min: 0, max: 1 }, y: { min: Math.min(0, ...R.fS) * 1.1, max: mx }, xl: 'position along the interface s', yl: 'nodal force', ml: 64,
+  pts: [{ d: R.sF.map((s, j) => [s, R.fF[j]]), c: C1, r: 3 }, { d: R.sS.map((s, i) => [s, R.fI[i]]), c: C3, r: 4.5 }, { d: R.sS.map((s, i) => [s, R.fS[i]]), c: C2, r: 5.5 }] }; });
+function up() { $('nsv').textContent = $('ns').value; $('nfv').textContent = $('nf').value; $('rwv').textContent = (+$('rw').value).toFixed(1);
+  compute(); $('r1').textContent = R.err.toExponential(1); $('r2').textContent = Math.abs(R.rmax - 1) < 1e-9 && Math.abs(R.rmin - 1) < 1e-9 ? 'exactly 1' : R.rmin.toFixed(3) + ' to ' + R.rmax.toFixed(3);
+  $('r3').textContent = R.tF.toFixed(3) + ' | ' + R.tS.toFixed(3) + ' | ' + R.tI.toFixed(3); $('r4').textContent = R.wF.toFixed(4) + ' | ' + R.wS.toFixed(4);
+  drawCurve(); drawD(); drawF(); }
+const MB = { N: $('mN'), L: $('mL'), T: $('mT'), W: $('mW'), X: $('mX') };
+Object.entries(MB).forEach(([k, b]) => b.onclick = () => { meth = k; Object.values(MB).forEach(x => x.classList.toggle('on', x === b)); up(); });
+$('fS').onclick = () => { field = 'S'; $('fS').classList.add('on'); $('fC').classList.remove('on'); up(); };
+$('fC').onclick = () => { field = 'C'; $('fC').classList.add('on'); $('fS').classList.remove('on'); up(); };
+['ns', 'nf', 'rw'].forEach(k => $(k).addEventListener('input', up));
+up();
+}
+</script></body></html>

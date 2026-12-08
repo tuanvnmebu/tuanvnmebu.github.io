@@ -1,0 +1,188 @@
+# ALE kinematics {#sec-ale}
+
+The fluid is naturally described on a fixed grid, the solid on a grid that moves with it. At the interface the fluid grid must follow the solid. The key question of this chapter is: **how do we write the fluid equations on a grid that moves in its own way, neither fixed nor attached to the fluid?**
+
+{{< sim file="map-descriptions" height="560" caption="Concept map: Lagrangian, Eulerian and ALE are three choices of one quantity, the mesh velocity w. The physics is the same in all three; only the convective velocity u − w changes." >}}
+
+## Three descriptions of motion
+
+Think of a grid of points drawn on a river.
+
+- **Lagrangian.** Each grid point is a dye spot in the water and travels with it. The grid follows the material: perfect for a solid, whose stress depends on where each point started. In a flow the spots shear apart and the grid tangles within one or two transit times.
+- **Eulerian.** The grid points are posts fixed in the riverbed. The water flows past them. The grid never tangles, but if the riverbank moves, the bank cuts through the grid.
+- **Arbitrary Lagrangian–Eulerian (ALE).** The grid points move in whatever way we choose. At the moving bank they move with the bank; in the middle of the river they move just enough to keep the cells in shape, or not at all.
+
+ALE contains the other two as special cases. The single quantity that distinguishes them is the **mesh velocity** $\boldsymbol w$: $\boldsymbol w = \boldsymbol u$ (Lagrangian), $\boldsymbol w = \boldsymbol 0$ (Eulerian), or anything in between (ALE).
+
+## The ALE map and the mesh velocity
+
+Three sets of coordinates are in play:
+
+- the **material** coordinate $\boldsymbol X$, the label of a particle;
+- the **spatial** coordinate $\boldsymbol x$, a fixed point in space;
+- the **referential** (mesh) coordinate $\boldsymbol\chi$, the label of a mesh point. In a finite-element code this is the position of a node in the reference mesh.
+
+The motion of the material is $\boldsymbol x = \boldsymbol\varphi(\boldsymbol X, t)$. The motion of the mesh is the **ALE map**
+
+$$
+\boldsymbol x = \mathcal A_t(\boldsymbol\chi), \qquad \boldsymbol\chi \in \hat\Omega,
+$$ {#eq-ale-map}
+
+which takes the fixed reference domain $\hat\Omega$ onto the current fluid domain $\Omega_f(t)$. The **mesh velocity** is the velocity of a mesh point:
+
+$$
+\boldsymbol w(\boldsymbol x, t) = \frac{\partial\mathcal A_t(\boldsymbol\chi)}{\partial t}\bigg|_{\boldsymbol\chi}, \qquad \boldsymbol x = \mathcal A_t(\boldsymbol\chi).
+$$ {#eq-mesh-velocity}
+
+Two requirements fix $\mathcal A_t$ on the boundary: on the interface the mesh moves with the solid, $\mathcal A_t = \boldsymbol X + \boldsymbol d$, so $\boldsymbol w = \dot{\boldsymbol d}$; on fixed walls, inflow and outflow it does not move (or slides along the wall). Inside the domain $\mathcal A_t$ is arbitrary, as long as it stays one-to-one; @sec-mesh-motion is about choosing it.
+
+## The ALE time derivative
+
+A finite-element code stores nodal values. When the nodes move, the rate of change of a nodal value is neither the rate at a fixed point in space nor the rate seen by a particle. It is the rate at a fixed mesh point, $\partial f/\partial t|_{\boldsymbol\chi}$. By the chain rule,
+
+$$
+\frac{\partial f}{\partial t}\bigg|_{\boldsymbol\chi} = \frac{\partial f}{\partial t}\bigg|_{\boldsymbol x} + \boldsymbol w\cdot\nabla f .
+$$ {#eq-ale-derivative}
+
+The material derivative is the same identity with $\boldsymbol w$ replaced by $\boldsymbol u$. Subtracting the two gives the fundamental ALE relation:
+
+$$
+\frac{\mathrm{D}f}{\mathrm{D}t} = \frac{\partial f}{\partial t}\bigg|_{\boldsymbol\chi} + (\boldsymbol u - \boldsymbol w)\cdot\nabla f .
+$$ {#eq-ale-material}
+
+In words: the rate seen by a particle equals the rate seen by a mesh point plus a correction for the particle moving relative to the mesh. The relative velocity $\boldsymbol c = \boldsymbol u - \boldsymbol w$ is the **convective velocity**. Lagrangian: $\boldsymbol c = \boldsymbol 0$, no convection at all. Eulerian: $\boldsymbol c = \boldsymbol u$, the usual convective term.
+
+::: {.callout-note collapse="true"}
+## Derivation: the ALE time derivative
+Let $f(\boldsymbol x, t)$ be a spatial field and $\hat f(\boldsymbol\chi, t) = f(\mathcal A_t(\boldsymbol\chi), t)$ the same field seen from the mesh. Differentiate in time at fixed $\boldsymbol\chi$ with the chain rule:
+
+$$
+\frac{\partial\hat f}{\partial t}\bigg|_{\boldsymbol\chi} = \frac{\partial f}{\partial t}\bigg|_{\boldsymbol x} + \frac{\partial f}{\partial x_i}\,\frac{\partial(\mathcal A_t)_i}{\partial t}\bigg|_{\boldsymbol\chi} = \frac{\partial f}{\partial t}\bigg|_{\boldsymbol x} + \boldsymbol w\cdot\nabla f .
+$$
+
+The same argument with the material map $\boldsymbol\varphi(\boldsymbol X, t)$ gives $\mathrm{D}f/\mathrm{D}t = \partial f/\partial t|_{\boldsymbol x} + \boldsymbol u\cdot\nabla f$. Eliminate $\partial f/\partial t|_{\boldsymbol x}$ between the two to obtain @eq-ale-material. Note that the gradient $\nabla$ is still taken with respect to the current position $\boldsymbol x$; only the time derivative changes.
+:::
+
+## Navier–Stokes in ALE form
+
+Put @eq-ale-material into the momentum balance, with $f$ the velocity components:
+
+$$
+\begin{aligned}
+\rho_f\Big(\frac{\partial\boldsymbol u}{\partial t}\bigg|_{\boldsymbol\chi} + \big((\boldsymbol u - \boldsymbol w)\cdot\nabla\big)\boldsymbol u\Big) &= \nabla\cdot\boldsymbol\sigma_f + \rho_f\boldsymbol b && \text{in } \Omega_f(t),\\
+\nabla\cdot\boldsymbol u &= 0 && \text{in } \Omega_f(t).
+\end{aligned}
+$$ {#eq-ale-ns}
+
+Compare with @eq-navier-stokes. Three things changed and three did not:
+
+- **Changed:** the time derivative is taken at fixed mesh points; the convective velocity is $\boldsymbol u - \boldsymbol w$; the domain $\Omega_f(t)$ moves.
+- **Unchanged:** the stress $\boldsymbol\sigma_f$, the incompressibility constraint, and the gradients, which are all taken on the current mesh. The unknown is still the fluid velocity $\boldsymbol u$, not $\boldsymbol u - \boldsymbol w$.
+
+In a finite-element code the first change is almost free. The nodes are fixed in $\boldsymbol\chi$, so $\partial\boldsymbol u/\partial t|_{\boldsymbol\chi}$ is simply the rate of change of the nodal values: a backward-Euler step uses $(\boldsymbol u^{n+1} - \boldsymbol u^n)/\Delta t$ node by node, with no interpolation between old and new meshes. The mesh motion enters only through $\boldsymbol w$ in the convective term and through the geometry on which the integrals are evaluated.
+
+On the interface the mesh moves with the solid, $\boldsymbol w = \dot{\boldsymbol d}$, and the fluid sticks to it, $\boldsymbol u = \dot{\boldsymbol d}$. So $\boldsymbol u - \boldsymbol w = \boldsymbol 0$ there: no fluid is convected through the moving wall. This is a useful identity to check in a code.
+
+## Moving volumes and the geometric conservation law
+
+The mesh velocity also changes the size of cells. Let $J_{\mathcal A} = \det(\partial\boldsymbol x/\partial\boldsymbol\chi)$ be the Jacobian of the ALE map: the volume of a cell relative to its reference size. It obeys the **Euler expansion formula** for the mesh:
+
+$$
+\frac{\partial J_{\mathcal A}}{\partial t}\bigg|_{\boldsymbol\chi} = J_{\mathcal A}\,\nabla\cdot\boldsymbol w .
+$$ {#eq-euler-expansion}
+
+Integrated over a mesh cell $K(t)$, this is the **geometric conservation law** (GCL):
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\int_{K(t)}\mathrm{d}x = \int_{\partial K(t)}\boldsymbol w\cdot\boldsymbol n\,\mathrm{d}s .
+$$ {#eq-gcl}
+
+It says something obvious: a cell grows by the volume its faces sweep. For the exact solution it holds automatically. For a numerical scheme it does not. The scheme computes the new cell volume from the new node positions, and separately computes fluxes with some approximation of $\boldsymbol w$ at some time level. If the two are inconsistent, the scheme creates or destroys "volume" in every moving cell. The **discrete geometric conservation law** (DGCL) requires that the scheme reproduce @eq-gcl exactly. A practical way to say it: a uniform flow must stay exactly uniform on any moving mesh. Farhat, Geuzaine and Grandmont (2001) showed, for a class of schemes, that satisfying the DGCL is closely tied to keeping on a moving mesh the nonlinear stability the scheme has on a fixed mesh.
+
+::: {.callout-note collapse="true"}
+## Derivation: Euler expansion and the conservative ALE form
+The Jacobian of a map changes at the rate $\dot J = J\,\nabla\cdot\boldsymbol v$, where $\boldsymbol v$ is the velocity of the moving points (the same identity that gives $\dot J = J\nabla\cdot\boldsymbol u$ for the material motion). For the mesh motion $\boldsymbol v = \boldsymbol w$, which gives @eq-euler-expansion.
+
+Now take a mesh cell $K(t) = \mathcal A_t(\hat K)$ and any density $\rho f$. Change variables to the fixed $\hat K$, differentiate under the integral and use @eq-euler-expansion:
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\int_{K(t)}\rho f\,\mathrm{d}x = \int_{\hat K}\Big(\frac{\partial(\rho f)}{\partial t}\Big|_{\boldsymbol\chi} + \rho f\,\nabla\cdot\boldsymbol w\Big) J_{\mathcal A}\,\mathrm{d}\chi .
+$$
+
+With the momentum balance this leads to the **conservative ALE form** for a moving control volume:
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\int_{K(t)}\rho_f\boldsymbol u\,\mathrm{d}x + \int_{\partial K(t)}\rho_f\boldsymbol u\,\big((\boldsymbol u - \boldsymbol w)\cdot\boldsymbol n\big)\,\mathrm{d}s = \int_{\partial K(t)}\boldsymbol\sigma_f\boldsymbol n\,\mathrm{d}s + \int_{K(t)}\rho_f\boldsymbol b\,\mathrm{d}x .
+$$
+
+Only the flux relative to the moving faces, $(\boldsymbol u - \boldsymbol w)\cdot\boldsymbol n$, carries momentum in or out. Setting $\boldsymbol u$ constant and $\boldsymbol\sigma_f = \boldsymbol 0$ shows that a uniform flow stays uniform only if $\frac{\mathrm{d}}{\mathrm{d}t}|K| = \int_{\partial K}\boldsymbol w\cdot\boldsymbol n$, which is @eq-gcl. The conservative and non-conservative forms are equal for the exact solution; after time discretisation they differ, and the GCL is what keeps them consistent.
+:::
+
+In finite elements the same issue appears in the weak form. The test functions move with the mesh, so the time derivative of $\int_{\Omega_f(t)}\rho_f\boldsymbol u\cdot\boldsymbol v\,\mathrm{d}x$ contains an extra term $\int\rho_f(\boldsymbol u\cdot\boldsymbol v)\,\nabla\cdot\boldsymbol w\,\mathrm{d}x$. Whether the integrals are evaluated on the old mesh, the new mesh or a mid-step mesh, and which $\boldsymbol w$ is used, decides whether the discrete scheme respects the GCL. The mesh velocity should be computed from the node positions with the **same** difference formula as the time integrator: $\boldsymbol w^{n+1} = (\boldsymbol x^{n+1} - \boldsymbol x^n)/\Delta t$ for backward Euler, $(3\boldsymbol x^{n+1} - 4\boldsymbol x^n + \boldsymbol x^{n-1})/(2\Delta t)$ for BDF2.
+
+## Explore: three meshes in one flow
+
+The simulation uses an exact incompressible flow in a channel whose bottom wall bulges up and down. Coloured dots are fluid particles. The black grid is the mesh, moved in one of three ways.
+
+{{< sim file="ale-channel" height="830" caption="Channel with a moving bottom wall. Switch between a Lagrangian mesh (nodes move with the fluid), an Eulerian mesh (nodes fixed) and an ALE mesh (nodes follow the wall vertically). Arrows show the convective velocity u − w or the mesh velocity w at the nodes; the graph tracks the worst cell of each mesh." >}}
+
+What to look for:
+
+1. **Lagrangian.** Press Restart, then "Lagrangian mesh". The nodes ride with the particles, so the arrows $\boldsymbol u - \boldsymbol w$ vanish: no convection. But the centre of the channel moves faster than the walls, so the cells shear. Within about one time unit the worst cell collapses (quality below zero means a folded cell), and the inlet region is no longer covered by any mesh.
+2. **Eulerian.** The nodes never move and the cells never distort, but the moving wall cuts through the grid (shaded cells). A body-fitted Eulerian code cannot represent this boundary; an immersed method can (@sec-immersed).
+3. **ALE.** The nodes move only vertically, so that the bottom row stays on the wall and the top row on the top wall. Show $\boldsymbol w$: the mesh velocity is largest at the wall and fades to zero at the top. Show $\boldsymbol u - \boldsymbol w$: at the wall nodes it is zero (the fluid sticks to the moving wall and the mesh follows the wall); elsewhere it is close to $\boldsymbol u$, but tilted above the moving bump. The worst cell quality oscillates gently with the wall and never collapses.
+
+## How to check it
+
+- **Free-stream preservation.** Impose a uniform velocity on a domain whose interior nodes move arbitrarily (for example, wiggle them sinusoidally) while inflow and outflow keep the same uniform value. The computed flow must stay uniform to round-off. Any deviation is a DGCL violation, usually a mesh velocity that does not match the time integrator, or integrals evaluated on the wrong configuration.
+- **Fluid at rest in a moving mesh.** Fill a closed box with fluid at rest and move only the interior nodes. Velocity must stay zero and pressure constant. Spurious velocities appearing and disappearing with the mesh motion point to the same inconsistency.
+- **Interior motion must not change the physics.** Run the same FSI problem with two different interior mesh motions (say, harmonic extension and a pseudo-elastic one, @sec-mesh-motion). Interface displacement, forces and pressures must agree to discretisation accuracy. If they do not, the mesh motion has leaked into the physics.
+- **No flux through the wall.** Monitor $\int_\Gamma(\boldsymbol u - \boldsymbol w)\cdot\boldsymbol n\,\mathrm{d}s$. It must be zero: the mesh velocity at interface nodes must be computed from the same interface displacement history as the fluid's boundary velocity.
+- **Volume bookkeeping.** The sum of cell volumes must follow the moving boundary: $\frac{\mathrm{d}}{\mathrm{d}t}|\Omega_f| = \int_{\partial\Omega_f}\boldsymbol w\cdot\boldsymbol n\,\mathrm{d}s$. For incompressible flow the same change must equal the net volume flow in through inflow and outflow boundaries. A mismatch means fluid is being created or lost.
+- **Static-mesh limit.** Set $\boldsymbol w = \boldsymbol 0$ with a fixed wall. The ALE code must reproduce the fixed-mesh code bit for bit, or nearly so.
+- **Temporal order.** With BDF2 on a moving mesh, halving $\Delta t$ must reduce the error about fourfold. A drop to first order is a classic sign that the mesh velocity or the geometry is only first-order consistent.
+
+## Summary
+
+|  | **Lagrangian** | **Eulerian** | **ALE** |
+|---|---|---|---|
+| Grid follows | the material | nothing (fixed) | the boundary, chosen freely inside |
+| Mesh velocity $\boldsymbol w$ | $\boldsymbol u$ | $\boldsymbol 0$ | arbitrary, $\dot{\boldsymbol d}$ on $\Gamma$ |
+| Convective velocity | $\boldsymbol 0$ | $\boldsymbol u$ | $\boldsymbol u - \boldsymbol w$ |
+| Time derivative stored | material, $\mathrm{D}/\mathrm{D}t$ | at fixed points, $\partial/\partial t\vert_{\boldsymbol x}$ | at mesh points, $\partial/\partial t\vert_{\boldsymbol\chi}$ |
+| Moving boundary | fitted exactly | cuts through cells | fitted exactly |
+| Mesh distortion | grows without bound in a flow | none | controlled by mesh motion |
+| Typical use | solids | fluids in fixed domains | fluid in FSI with body-fitted meshes |
+
+: Three descriptions of motion compared {#tbl-ale-summary}
+
+::: {.callout-important}
+## Remember
+1. Lagrangian, Eulerian and ALE differ in **one quantity**, the mesh velocity $\boldsymbol w$; the physics is the same, and convection uses $\boldsymbol u - \boldsymbol w$.
+2. In ALE Navier–Stokes only the **time derivative** (at fixed mesh points) and the **convective velocity** change; stresses and gradients are taken on the current mesh.
+3. A moving mesh must respect the **geometric conservation law**: a uniform flow must stay uniform. Compute $\boldsymbol w$ with the same formula as the time integrator.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| ALE | arbitrary Lagrangian–Eulerian: a mesh that moves independently of the material |
+| referential coordinate $\boldsymbol\chi$ | label of a mesh point in the fixed reference mesh |
+| ALE map $\mathcal A_t$ | map from the reference mesh to the current fluid domain |
+| mesh velocity $\boldsymbol w$ | velocity of a mesh point, $\partial\mathcal A_t/\partial t\vert_{\boldsymbol\chi}$ |
+| convective velocity $\boldsymbol u - \boldsymbol w$ | velocity of the fluid relative to the mesh |
+| ALE time derivative | rate of change at a fixed mesh point |
+| Euler expansion formula | $\partial J/\partial t = J\,\nabla\cdot\boldsymbol w$ |
+| geometric conservation law (GCL) | a cell's volume changes by the volume its faces sweep |
+| discrete GCL | the numerical scheme reproduces the GCL exactly; uniform flow is preserved |
+| free-stream preservation test | uniform flow on a moving mesh must stay uniform |
+
+## Check yourself
+
+A colleague's ALE code passes the free-stream test with backward Euler but fails it after switching to BDF2: the uniform flow develops small fluctuations that follow the mesh motion. The mesh velocity is still computed as $(\boldsymbol x^{n+1} - \boldsymbol x^n)/\Delta t$. What is wrong, and what should be changed?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+The time integrator and the mesh velocity are no longer consistent. BDF2 approximates the time derivative at $t^{n+1}$ by $(3\boldsymbol u^{n+1} - 4\boldsymbol u^n + \boldsymbol u^{n-1})/(2\Delta t)$, so the change of cell volumes implied by the scheme uses three mesh positions, while the mesh velocity uses only two. The discrete geometric conservation law is violated, and a uniform flow is no longer preserved. Compute the mesh velocity with the BDF2 formula, $\boldsymbol w^{n+1} = (3\boldsymbol x^{n+1} - 4\boldsymbol x^n + \boldsymbol x^{n-1})/(2\Delta t)$, and evaluate the integrals on the configuration the scheme requires; then repeat the free-stream test.
+:::
