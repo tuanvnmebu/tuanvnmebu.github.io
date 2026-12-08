@@ -1,0 +1,100 @@
+# Overview {.unnumbered}
+
+**Molecular dynamics** (MD) follows every atom in a small piece of material. It treats the atoms as classical particles, computes the force on each one from an **interatomic potential**, and moves them all forward in tiny time steps with Newton's law. From the resulting trajectory one measures what an experiment would: temperature and pressure, the arrangement of atoms, how fast they diffuse, how stiff and how strong the material is. For **electromigration** in Cu–Cu hybrid bonds, MD is the middle link of the multiscale chain: it shows how copper atoms hop along grain boundaries, free surfaces and the bonding interface, and it supplies the energy barriers and diffusivities that the continuum (finite-element) model needs.
+
+These notes are written for a reader who will run **LAMMPS**, or direct a coding assistant to run it, and who must judge whether the results are right. They contain no code. Instead they derive the basic equations, explain what each block of a LAMMPS input does and why, and end every chapter with a **How to check it** section: the numbers to compare, the size of normal fluctuations, and the typical mistakes with their symptoms. They are compact on purpose. The continuum side of the story is in [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/) (stress, balance laws, elasticity) and [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/); running LAMMPS efficiently on many CPU cores and on GPUs is covered in [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/).
+
+## Map of the notes
+
+{{< sim file="overview-map" height="385" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+
+**Part A. Fundamentals.** What MD computes and where it sits among other methods; the interatomic potential that gives the forces; the time-stepping algorithm, periodic boundaries and neighbour lists that make it work; and temperature, pressure and the thermostats and barostats that set them.
+
+**Part B. LAMMPS and applications.** How a LAMMPS input is built and how to read its log; how to measure structure, diffusion and mechanical properties with honest error bars; and how all of this is used for diffusion and electromigration in copper interconnects and hybrid bonds.
+
+## The big picture
+
+{{< sim file="map-big-picture" height="570" caption="Concept map: one equation of motion, three choices, one trajectory, many measurements. On the website, click a box to open its chapter." >}}
+
+Every MD simulation solves the **same equation**: Newton's law for each atom, with the force taken as minus the gradient of one potential energy function. Everything else is a **choice** made around that equation. The potential decides which material you are simulating (@sec-potentials). The time step, the periodic box and the neighbour list decide how accurately and how cheaply the equation is solved (@sec-integration). The ensemble decides which quantities are held fixed, and a thermostat is simply a modified equation of motion (@sec-ensembles). The result is a single trajectory, and every property, from the radial distribution function to the diffusion coefficient to the stress, is a time average along it (@sec-measuring). Continuum mechanics obeys the same balance laws, but replaces the atoms by a constitutive law; the virial stress is the bridge between the two pictures.
+
+::: {.callout-tip}
+## Same or different?
+Solid, liquid and gas; copper and argon; NVE and NVT: in MD they all come from the **same** equation of motion. What **differs** is the potential, the temperature and density, and the way the boundaries and the thermostat modify the equations.
+:::
+
+## How to use these notes
+
+::: {.callout-note}
+## Website and PDF
+- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action. The concept maps are clickable.
+- **PDF** (download button in the sidebar): each simulation is replaced by a screenshot, for printing.
+:::
+
+Each chapter opens with its key question in **bold** and a concept map that shows what is shared and what differs. Long derivations are folded away; open them when you want the steps. Before the summary, the section **How to check it** lists the checks to run on a real LAMMPS simulation. Each chapter ends with a table of **key terms** and a short **check yourself** question with a hidden answer.
+
+## Notation
+
+| Symbol | Meaning | Units (LAMMPS `metal`) |
+|:---:|---|---|
+| $N$ | number of atoms | – |
+| $\boldsymbol r_i$, $\boldsymbol v_i$, $m_i$ | position, velocity and mass of atom $i$ | Å, Å/ps, g/mol |
+| $U$ | potential energy of the whole system | eV |
+| $\boldsymbol F_i = -\nabla_i U$ | force on atom $i$ | eV/Å |
+| $K$, $E = K + U$ | kinetic energy, total energy | eV |
+| $\Delta t$ | time step | ps (usually 0.001 = 1 fs) |
+| $r_c$, $r_s$ | cutoff radius, neighbour-list skin | Å |
+| $T$, $P$, $V$ | temperature, pressure, volume | K, bar, Å³ |
+| $k_B$ | Boltzmann constant, $8.617\times10^{-5}$ eV/K | eV/K |
+| $N_f$ | number of degrees of freedom | – |
+| $\sigma$, $\varepsilon$ | Lennard-Jones length and well depth | Å, eV |
+| $\rho = N/V$ | number density | 1/Å³ |
+| $\bar\rho_i$ | host electron density at atom $i$ (EAM) | – |
+| $\boldsymbol\sigma$ | stress tensor (bold, to tell it from the length $\sigma$) | bar or GPa |
+| $g(r)$ | radial distribution function | – |
+| $D$ | diffusion coefficient | Å²/ps $= 10^{-8}$ m²/s |
+| $E_a$, $E_f$, $E_m$ | activation, vacancy formation and migration energies | eV |
+| $Z^*$, $e$ | effective valence, elementary charge | –, C |
+| $j$, $\rho_e$ | current density, electrical resistivity | A/m², Ω·m |
+
+: Main symbols {#tbl-notation}
+
+In the simulations of chapters 1, 3, 4 and 6 everything is in **reduced Lennard-Jones units**: lengths in $\sigma$, energies in $\varepsilon$, masses in $m$, temperature in $\varepsilon/k_B$ and time in $\tau = \sigma\sqrt{m/\varepsilon}$ (about 2 ps for argon).
+
+## Sources and further reading
+
+These notes are an independent study summary written in my own words. The main textbooks are:
+
+- M. P. Allen and D. J. Tildesley, *Computer Simulation of Liquids*, 2nd ed., Oxford University Press, 2017.
+- D. Frenkel and B. Smit, *Understanding Molecular Simulation: From Algorithms to Applications*, 3rd ed., Academic Press, 2023.
+- M. E. Tuckerman, *Statistical Mechanics: Theory and Molecular Simulation*, 2nd ed., Oxford University Press, 2023.
+- D. C. Rapaport, *The Art of Molecular Dynamics Simulation*, 2nd ed., Cambridge University Press, 2004.
+
+Software:
+
+- A. P. Thompson et al., LAMMPS – a flexible simulation tool for particle-based materials modeling at the atomic, meso, and continuum scales, *Computer Physics Communications* 271, 108171 (2022).
+- LAMMPS documentation, <https://docs.lammps.org>.
+- A. Stukowski, Visualization and analysis of atomistic simulation data with OVITO – the Open Visualization Tool, *Modelling and Simulation in Materials Science and Engineering* 18, 015012 (2010).
+
+Methods and potentials:
+
+- L. Verlet, Computer "experiments" on classical fluids. I. Thermodynamical properties of Lennard-Jones molecules, *Physical Review* 159, 98 (1967).
+- M. S. Daw and M. I. Baskes, Embedded-atom method: derivation and application to impurities, surfaces, and other defects in metals, *Physical Review B* 29, 6443 (1984).
+- Y. Mishin, M. J. Mehl, D. A. Papaconstantopoulos, A. F. Voter and J. D. Kress, Structural stability and lattice defects in copper: ab initio, tight-binding, and embedded-atom calculations, *Physical Review B* 63, 224106 (2001).
+- H. J. C. Berendsen, J. P. M. Postma, W. F. van Gunsteren, A. DiNola and J. R. Haak, Molecular dynamics with coupling to an external bath, *Journal of Chemical Physics* 81, 3684 (1984).
+- S. Nosé, A unified formulation of the constant temperature molecular dynamics methods, *Journal of Chemical Physics* 81, 511 (1984).
+- W. G. Hoover, Canonical dynamics: equilibrium phase-space distributions, *Physical Review A* 31, 1695 (1985).
+- G. J. Martyna, M. L. Klein and M. Tuckerman, Nosé–Hoover chains: the canonical ensemble via continuous dynamics, *Journal of Chemical Physics* 97, 2635 (1992).
+- G. J. Martyna, D. J. Tobias and M. L. Klein, Constant pressure molecular dynamics algorithms, *Journal of Chemical Physics* 101, 4177 (1994).
+- M. Parrinello and A. Rahman, Polymorphic transitions in single crystals: a new molecular dynamics method, *Journal of Applied Physics* 52, 7182 (1981).
+- G. Bussi, D. Donadio and M. Parrinello, Canonical sampling through velocity rescaling, *Journal of Chemical Physics* 126, 014101 (2007).
+- H. Flyvbjerg and H. G. Petersen, Error estimates on averages of correlated data, *Journal of Chemical Physics* 91, 461 (1989).
+- G. Henkelman, B. P. Uberuaga and H. Jónsson, A climbing image nudged elastic band method for finding saddle points and minimum energy paths, *Journal of Chemical Physics* 113, 9901 (2000).
+
+Electromigration:
+
+- J. R. Black, Electromigration – a brief survey and some recent results, *IEEE Transactions on Electron Devices* 16, 338 (1969).
+- P. S. Ho and T. Kwok, Electromigration in metals, *Reports on Progress in Physics* 52, 301 (1989).
+- M. A. Korhonen, P. Børgesen, K. N. Tu and C.-Y. Li, Stress evolution due to electromigration in confined metal lines, *Journal of Applied Physics* 73, 3790 (1993).
+
+© 2026 Anh Tuan Le. All rights reserved.

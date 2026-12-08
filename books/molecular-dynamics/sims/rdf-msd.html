@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Measuring structure, diffusion and error bars</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .box { position: relative; width: 100%; aspect-ratio: 1.12; max-width: 400px; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 11em minmax(0, 1fr) 4.5em; }
+  #msg { font-weight: 600; color: var(--ink); }
+</style></head>
+<body>
+<div class="row"><button id="bS">Solid (T = 0.4)</button><button id="bL" class="on">Liquid (T = 1.0)</button><button id="bH">Hot liquid (T = 1.5)</button>
+  <button id="bC">Clear statistics</button><button id="bP">Pause</button></div>
+<div class="ctl"><label for="sT">Temperature T</label><input type="range" id="sT" min="0.3" max="1.6" step="0.05" value="1"><b id="vT"></b></div>
+<div class="reads">
+  <div>sampled time<b id="r0"></b></div><div>diffusion D = slope / 4<b id="r1"></b></div>
+  <div>pressure ⟨P⟩ ± block error<b id="r2"></b></div><div>naive error σ/√n<b id="r3"></b></div>
+</div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="box"><canvas id="cv" aria-label="Atoms with the paths of three tracer atoms"></canvas></div></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:230px"><svg id="fg" role="img" aria-label="Radial distribution function"></svg></div></div>
+  <div><div class="leg" id="lm"></div><div class="fig" style="min-height:230px"><svg id="fm" role="img" aria-label="Mean-squared displacement against time"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:230px"><svg id="fb" role="img" aria-label="Block-averaged error against block length"></svg></div></div>
+</div>
+<p class="note" id="msg"></p>
+<p class="note">224 Lennard-Jones atoms at density 0.85 (reduced units), Nosé–Hoover thermostat with τ<sub>T</sub> = 1, Δt = 0.005τ. The MSD uses unwrapped positions and many time origins. In two dimensions the MSD grows as 4Dt. Statistics restart 5τ after every temperature change. <i>Solid</i> restarts from a perfect crystal; cooling a liquid by the slider gives a polycrystal or a glass instead.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/md.js"></script>
+<script>
+{
+const DT = 0.005, STEPS = 8, RMAX = 5, NBIN = 100, SNAP = 0.1, K = 160, TR = [17, 101, 190];
+const S = { T: 1, run: true, vis: true };
+let md, st;
+function newStats(wait = 5) { st = { t0: md.t + wait, g: new Float64Array(NBIN), ng: 0, snaps: [], sum: new Float64Array(K + 1), cnt: new Float64Array(K + 1), nextSnap: 0, P: [], trails: TR.map(() => []) }; }
+function reset() { md = new MD({ nx: 14, ny: 16, rho: 0.85, T: S.T, seed: 6, skin: 0.4 }); md.setThermostat('nh', S.T, 1.0); newStats(10); }
+reset();
+
+/* ===== Sampling ===== */
+function sampleRDF() { const N = md.N, dr = RMAX / NBIN; for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
+  const dx = md.mi(md.x[i] - md.x[j], md.Lx), dy = md.mi(md.y[i] - md.y[j], md.Ly), r = Math.sqrt(dx * dx + dy * dy); if (r < RMAX) st.g[Math.floor(r / dr)] += 2; } st.ng++; }
+function sampleMSD() { const snap = [Float64Array.from(md.ux), Float64Array.from(md.uy)]; st.snaps.push(snap); if (st.snaps.length > K + 1) st.snaps.shift();
+  const n = st.snaps.length, cur = st.snaps[n - 1];
+  for (let k = 1; k < n; k++) { const old = st.snaps[n - 1 - k]; let s = 0; for (let i = 0; i < md.N; i++) s += (cur[0][i] - old[0][i]) ** 2 + (cur[1][i] - old[1][i]) ** 2; st.sum[k] += s / md.N; st.cnt[k]++; } }
+function blocks(x) { const out = []; let a = x.slice(); let B = 1;
+  while (a.length >= 8) { const n = a.length, m = a.reduce((p, q) => p + q, 0) / n, v = a.reduce((p, q) => p + (q - m) ** 2, 0) / (n - 1);
+    out.push([B, Math.sqrt(v / n)]); const b = []; for (let i = 0; i + 1 < n; i += 2) b.push((a[i] + a[i + 1]) / 2); a = b; B *= 2; }
+  return out; }
+function msdData() { const d = []; for (let k = 1; k <= K; k++) if (st.cnt[k] > 0) d.push([k * SNAP, st.sum[k] / st.cnt[k]]); return d; }
+function fitD(d) { const p = d.filter(q => q[0] >= 0.3 * d[d.length - 1][0]); if (p.length < 5) return null;
+  let sx = 0, sy = 0, sxx = 0, sxy = 0; p.forEach(([x, y]) => { sx += x; sy += y; sxx += x * x; sxy += x * y; }); const n = p.length, b = (n * sxy - sx * sy) / (n * sxx - sx * sx); return { b, a: (sy - b * sx) / n }; }
+
+/* ===== Charts ===== */
+legend('la', [{ dot: true, c: '#8fa9e6', t: 'atoms' }, { c: '#d9481f', t: 'paths of three atoms' }]);
+legend('lg', [{ c: C1, t: 'radial distribution g(r)' }]);
+legend('lm', [{ c: C2, t: 'MSD (many time origins)' }, { c: INK, dash: '6 4', t: 'fit: slope = 4D' }]);
+legend('lb', [{ c: C1, t: 'error of ⟨P⟩ vs block length' }, { c: C3, dash: '3 4', t: 'naive σ/√n' }]);
+const drawG = plot('fg', () => { const dr = RMAX / NBIN, rho = md.N / (md.Lx * md.Ly), d = [];
+  for (let b = 0; b < NBIN; b++) { const r = (b + 0.5) * dr, g = st.ng ? st.g[b] / (st.ng * md.N * rho * 2 * Math.PI * r * dr) : 0; d.push([r, g]); }
+  const gm = Math.max(3, ...d.map(p => p[1])) * 1.08;
+  return { x: { min: 0, max: RMAX }, y: { min: 0, max: gm }, xl: 'distance r (σ)', yl: 'g(r)', series: [{ d, c: C1, w: 2.5 }], hl: [{ y: 1, c: C3 }] }; });
+const drawM = plot('fm', () => { const d = msdData(), f = d.length > 5 ? fitD(d) : null, tm = K * SNAP, ym = Math.max(0.2, ...d.map(p => p[1])) * 1.1;
+  return { x: { min: 0, max: tm }, y: { min: 0, max: ym }, xl: 'time lag t (τ)', yl: 'MSD (σ²)',
+    series: [{ d, c: C2, w: 2.5 }, ...(f ? [{ d: [[0, f.a], [tm, f.a + f.b * tm]], c: INK, w: 1.5, dash: '6 4' }] : [])] }; });
+const drawB = plot('fb', () => { const bl = blocks(st.P), n = st.P.length, mx = bl.length ? Math.max(...bl.map(p => p[1])) * 1.25 : 0.1;
+  return { x: { min: 1, max: 1024, log: true, ticks: [1, 4, 16, 64, 256, 1024], fmt: v => String(v) }, y: { min: 0, max: mx || 0.1 }, xl: 'block length (samples of 0.04τ)', yl: 'error of ⟨P⟩', ml: 62,
+    series: [{ d: bl, c: C1, w: 2.5 }], pts: [{ d: bl, c: C1, r: 4 }], hl: bl.length ? [{ y: bl[0][1], c: C3 }] : [] }; });
+
+/* ===== Loop ===== */
+function frame() {
+  if (S.run && S.vis) { for (let k = 0; k < STEPS; k++) md.step(DT);
+    TR.forEach((i, k) => { const tr = st.trails[k]; tr.push([md.x[i], md.y[i]]); if (tr.length > 600) tr.shift(); });
+    if (md.t >= st.t0) { sampleRDF(); st.P.push(md.pressure()); if (md.t >= st.nextSnap) { sampleMSD(); st.nextSnap = md.t + SNAP - 1e-9; } } }
+  const M = drawAtoms(cv, md, { color: i => TR.includes(i) ? '#d9481f' : '#8fa9e6' }), { ctx, X, Y } = M;
+  ctx.save(); ctx.beginPath(); ctx.rect(X(0), Y(md.Ly), md.Lx * M.s, md.Ly * M.s); ctx.clip(); ctx.strokeStyle = '#b4321a'; ctx.lineWidth = 1.6;
+  st.trails.forEach(tr => { ctx.beginPath(); tr.forEach((p, k) => { const q = tr[k - 1]; if (!k || Math.abs(p[0] - q[0]) > md.Lx / 2 || Math.abs(p[1] - q[1]) > md.Ly / 2) ctx.moveTo(X(p[0]), Y(p[1])); else ctx.lineTo(X(p[0]), Y(p[1])); }); ctx.stroke(); });
+  ctx.restore();
+  const sampled = Math.max(0, md.t - st.t0), d = msdData(), f = d.length > 20 ? fitD(d) : null, bl = blocks(st.P), n = st.P.length;
+  const Pm = n ? st.P.reduce((a, b) => a + b, 0) / n : NaN, plate = bl.length > 3 ? Math.max(...bl.slice(-3).map(p => p[1])) : NaN;
+  r0.textContent = md.t < st.t0 ? 'equilibrating…' : sampled.toFixed(0) + ' τ';
+  const msdMax = d.length ? d[d.length - 1][1] : 0, solid = d.length > 50 && msdMax < 0.4;
+  r1.textContent = !f ? '…' : solid ? '≈ 0 (solid)' : (f.b / 4).toFixed(3) + ' σ²/τ';
+  r2.textContent = n > 50 ? Pm.toFixed(2) + (isFinite(plate) ? ' ± ' + plate.toFixed(2) : '') : '…';
+  r3.textContent = bl.length ? '± ' + bl[0][1].toFixed(3) : '…';
+  msg.textContent = md.t < st.t0 ? 'Equilibrating at the new temperature; statistics start in a moment.'
+    : solid ? 'Solid: g(r) has sharp, split peaks at the lattice distances; the MSD rises quickly to a small plateau (vibrations only), so D ≈ 0.'
+    : 'Liquid: g(r) has one sharp peak and broad, damped wiggles; after a short ballistic start the MSD grows linearly and its slope gives D. '
+      + (bl.length > 4 && bl[bl.length - 1][1] < 1.25 * bl[bl.length - 3][1] ? `The block error has levelled off near ±${plate.toFixed(2)}, about ${(plate / bl[0][1]).toFixed(0)} times the naive error: neighbouring samples are correlated.`
+        : 'The block error is still rising with block length: the samples are correlated over longer times than sampled so far. Keep running until it levels off.');
+  drawG(); drawM(); drawB(); requestAnimationFrame(frame);
+}
+/* ===== Wiring ===== */
+const setT = T => { S.T = T; sT.value = T; vT.textContent = T.toFixed(2); md.setThermostat('nh', T, 1.0); newStats();
+  [[bS, 0.4], [bL, 1.0], [bH, 1.5]].forEach(([b, v]) => b.classList.toggle('on', Math.abs(v - T) < 1e-9)); };
+sT.oninput = () => setT(+sT.value); bS.onclick = () => { S.T = 0.4; reset(); setT(0.4); st.t0 = md.t + 3; }; bL.onclick = () => setT(1.0); bH.onclick = () => setT(1.5);
+bC.onclick = () => { newStats(); st.t0 = md.t; };
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+whenVisible(document.body, v => S.vis = v);
+setT(1.0); requestAnimationFrame(frame);
+}
+</script></body></html>

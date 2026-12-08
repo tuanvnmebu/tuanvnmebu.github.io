@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading a LAMMPS input: fcc copper</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  @media (max-width: 640px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+  #code { font: 14px/1.5 "DejaVu Sans Mono", Menlo, Consolas, monospace; border: 1px solid var(--line); border-radius: 8px; padding: 6px 0; background: #fbfbfd; }
+  #code div { padding: 0 8px 0 calc(8px + 2.2em); text-indent: -2.2em; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; color: #1a1a1a; border-left: 4px solid transparent; }
+  #code div:hover { background: #eef2fb; }
+  #code div.c { color: #2b5c34; font-weight: 600; }
+  #code div.sel { background: #dfe7f8; border-left-color: var(--c1); }
+  #code div.bug { background: #fde2dd; border-left-color: #b42318; }
+  #code div.bug.sel { background: #f9cfc6; }
+  #code div.blank { cursor: default; } #code div.blank:hover { background: none; }
+  #info { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 15px; min-height: 210px; }
+  #info h4 { margin: 0 0 6px; font-size: 16px; } #info p { margin: 4px 0; color: #1f2430; } #info b.k { color: var(--ink); }
+  #info code { font: 14px "DejaVu Sans Mono", Menlo, Consolas, monospace; background: #f0f1f5; padding: 0 3px; border-radius: 3px; }
+  #info.bug { border-color: #e7a397; background: #fff8f6; }
+  .stagebox { position: relative; width: 100%; aspect-ratio: 1.45; }
+  .stagebox canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #flow text { stroke: none; }
+  .bugs button { font-size: 14px; padding: 6px 10px; }
+  .lab { font-size: 15px; font-weight: 600; color: var(--mut); margin: 8px 0 4px; }
+</style></head>
+<body>
+<svg id="flow" viewBox="0 0 740 64" width="100%" role="img" aria-label="Workflow of a LAMMPS run; the current stage is highlighted"></svg>
+<div class="lab">Spot the mistake: each button changes one line (in red). Click it to see the symptom.</div>
+<div class="row bugs" id="bugs"></div>
+<div class="cols">
+  <div id="code" role="listbox" aria-label="Annotated LAMMPS input for fcc copper"></div>
+  <div>
+    <div id="info"></div>
+    <div class="lab" id="stl"></div>
+    <div class="stagebox"><canvas id="cv" aria-label="Schematic of the simulation box at this stage"></canvas></div>
+    <div class="fig" style="min-height:150px"><svg id="fg" role="img" aria-label="Schematic output at this stage"></svg></div>
+  </div>
+</div>
+<p class="note">A reading exercise, not a recipe: one short input for 4000 Cu atoms with an EAM potential (file name generic). The pictures on the right are schematic, with illustrative numbers.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Workflow stages ===== */
+const ST = [['init', 'Initialise'], ['build', 'Build'], ['pot', 'Potential'], ['set', 'Settings'], ['min', 'Minimise'], ['eq', 'Equilibrate'], ['prod', 'Produce'], ['ana', 'Analyse']];
+/* ===== The input: [text, stage, what it does, units and values, pitfall] ===== */
+const L = [
+ ['# 1. Initialisation', 'init'],
+ ['units        metal', 'init', 'Chooses the unit system for every number in the input and in the output.', 'Distance Å, time ps, energy eV, temperature K, pressure bar, mass g/mol, velocity Å/ps, force eV/Å. Other choices: <code>lj</code> (reduced), <code>real</code> (kcal/mol, fs, atm).', 'Every later number changes meaning with the units. EAM files are written for <code>metal</code>.'],
+ ['boundary     p p p', 'init', 'Periodic boundaries in x, y and z: no surfaces.', '<code>p</code> periodic, <code>f</code> fixed (atoms that leave are lost), <code>s</code> shrink-wrapped (free surface).', 'A film or a bonding interface needs <code>s</code> or <code>f</code> in its normal direction; with <code>p</code> everywhere there are no free surfaces.'],
+ ['atom_style   atomic', 'init', 'What is stored for each atom: ID, type, position, velocity.', 'Use <code>charge</code> for charges, <code>full</code> for molecules with bonds.', 'Must match the data file when <code>read_data</code> is used.'],
+ ['', ''],
+ ['# 2. Structure', 'build'],
+ ['lattice      fcc 3.615', 'build', 'Defines an fcc lattice with lattice constant 3.615 Å. Lengths in the next commands are in lattice units.', '1 lattice unit = 3.615 Å; 4 atoms per cubic cell.', 'Should match the lattice constant of the potential; otherwise the box starts strained and the pressure is large.'],
+ ['region       box block 0 10 0 10 0 10', 'build', 'A block of 10 × 10 × 10 unit cells.', '10 lattice units = 36.15 Å per side.', 'Numbers are lattice units, not Å. The box must exceed 2(r<sub>c</sub> + skin) ≈ 15 Å in every direction.'],
+ ['create_box   1 box', 'build', 'Creates the simulation box from the region, with one atom type.', '1 atom type.', 'The number of types must include every type used later (for example a second element).'],
+ ['create_atoms 1 box', 'build', 'Fills the box with type-1 atoms on the lattice sites.', '4 × 10³ = 4000 atoms; the log prints "Created 4000 atoms".', 'If the region cuts through lattice sites, atoms can be duplicated at periodic faces: check the atom count.'],
+ ['mass         1 63.546', 'build', 'Mass of type 1: copper.', 'g/mol.', 'A wrong mass changes vibration frequencies and the time scale of diffusion, not the structure.'],
+ ['', ''],
+ ['# 3. Potential', 'pot'],
+ ['pair_style   eam/alloy', 'pot', 'Embedded-atom potential, read from a multi-element (setfl) file.', 'Cutoff set by the file, about 5.5 Å for Cu.', 'The file format must match: <code>eam</code> (one element), <code>eam/alloy</code>, <code>eam/fs</code>.'],
+ ['pair_coeff   * * Cu.eam.alloy Cu', 'pot', 'Applies the potential to all type pairs (<code>* *</code>) and maps atom type 1 to the element Cu in the file.', 'The file holds F(ρ̄), f(r) and φ(r) on grids, in eV and Å.', 'The element list maps types in order. A wrong mapping runs without any error.'],
+ ['', ''],
+ ['# 4. Settings', 'set'],
+ ['neighbor     2.0 bin', 'set', 'Neighbour list with a 2 Å skin, built with bins (a cell list).', 'Skin in Å; lists hold atoms within r<sub>c</sub> + 2 Å ≈ 7.5 Å.', 'A small skin with rare checks gives dangerous builds and missed forces.'],
+ ['neigh_modify every 1 delay 0 check yes', 'set', 'Checks every step whether any atom moved more than half the skin, and rebuilds only then.', 'Rebuilds typically every few tens of steps.', 'Large <code>every</code> or <code>delay</code> without <code>check yes</code> can miss interactions.'],
+ ['timestep     0.001', 'set', 'Time step of the velocity Verlet integrator.', '0.001 ps = 1 fs (the <code>metal</code> default).', 'In <code>metal</code> units 1.0 means 1 ps: a thousand times too long.'],
+ ['thermo       1000', 'set', 'Print thermodynamic output every 1000 steps.', 'Every 1 ps here.', 'Printing every step slows large runs; printing too rarely hides problems.'],
+ ['thermo_style custom step temp press pe ke etotal vol lx', 'set', 'Columns of the log: step, temperature, pressure, potential, kinetic and total energy, volume, box length.', 'K, bar, eV (totals, not per atom), Å³, Å.', 'Energies are totals in <code>metal</code> units: divide by N (or use <code>thermo_modify norm yes</code>).'],
+ ['', ''],
+ ['# 5. Minimise', 'min'],
+ ['fix          relax all box/relax iso 0.0', 'min', 'During the minimisation, also let the box size change, equally in x, y, z, until the pressure is zero.', 'Target pressure 0 bar.', 'Acts only during <code>minimize</code>.'],
+ ['minimize     1.0e-10 1.0e-10 1000 10000', 'min', 'Moves atoms (and the box) downhill in energy: the 0 K structure. Here you check a₀ and E<sub>coh</sub> against the potential paper.', 'Stops at a relative energy change of 1e-10, a force norm of 1e-10 eV/Å, 1000 iterations or 10000 force evaluations.', 'Read the stopping reason in the log: "max iterations" means not converged.'],
+ ['unfix        relax', 'min', 'Removes the box relaxation before dynamics.', '', ''],
+ ['', ''],
+ ['# 6. Equilibrate', 'eq'],
+ ['velocity     all create 600.0 4928459 mom yes rot yes dist gaussian', 'eq', 'Random Gaussian velocities for 600 K (seed 4928459), with no net momentum or rotation.', 'Why 600 K: in a crystal about half the kinetic energy flows into potential energy; the thermostat then holds 300 K.', 'The same seed gives identical starts: change it for independent runs.'],
+ ['fix          eq all npt temp 300.0 300.0 0.1 iso 0.0 0.0 1.0', 'eq', 'Nosé–Hoover NPT: temperature 300 K, damping 0.1 ps; isotropic pressure 0 bar, damping 1 ps.', 'Tdamp = 100 steps, Pdamp = 1000 steps.', 'A Pdamp much shorter than about 1000 steps makes the box oscillate violently.'],
+ ['run          50000', 'eq', 'Runs 50000 steps of equilibration.', '50 ps. Watch temp, press, pe and vol stop drifting.', 'Too short an equilibration biases every later average.'],
+ ['unfix        eq', 'eq', 'Removes the NPT fix.', '', ''],
+ ['', ''],
+ ['# 7. Produce', 'prod'],
+ ['reset_timestep 0', 'prod', 'Restarts the step counter for the production run.', '', ''],
+ ['fix          prod all nvt temp 300.0 300.0 0.1', 'prod', 'Nosé–Hoover NVT production at the equilibrated volume.', '300 K, damping 0.1 ps.', 'The volume should be the NPT average; the last NPT box is close for a crystal.'],
+ ['compute      msd all msd', 'prod', 'Mean-squared displacement of all atoms, from unwrapped positions.', 'Four values: x², y², z² parts and the total, in Å².', 'The reference positions are those at the moment the compute is defined.'],
+ ['fix          avg all ave/time 1000 1 1000 c_msd[4] file msd.txt', 'prod', 'Writes the total MSD to a file every 1000 steps.', 'Arguments: sample every 1000 steps, 1 sample per output, output every 1000 steps.', 'Averaging several samples per output smooths the curve but mixes different times.'],
+ ['dump         traj all custom 5000 dump.cu id type xu yu zu', 'prod', 'Writes unwrapped positions every 5000 steps for OVITO and later analysis.', 'Every 5 ps; one frame of 4000 atoms is about 0.2 MB.', 'Wrapped <code>x y z</code> cannot be used for diffusion. Dumping every step fills the disk.'],
+ ['run          200000', 'prod', 'Runs 200000 steps of production.', '200 ps. The log ends with the performance summary.', 'Check "Dangerous builds = 0" and the timing breakdown at the end.'],
+ ['write_data   cu_final.data', 'ana', 'Saves the final positions, velocities and box to a data file.', 'Read back later with <code>read_data</code>.', 'Restart files (<code>write_restart</code>) also keep fix states but depend on the LAMMPS version.']
+];
+const ANA = ['ana', 'Analyse', 'Outside LAMMPS: open the dump in OVITO to look at the structure (common neighbour analysis, dislocations, surfaces); fit the MSD and compute averages with error bars in Python.', 'Dump and thermo files, <code>log.lammps</code>.', 'Always look at the atoms before trusting a number.'];
+
+/* ===== Mistakes: [label, line index, new text, symptom, check] ===== */
+const BUGS = [
+ ['Time step', 19, 'timestep     1.0', 'In <code>metal</code> units this is 1 ps, a thousand times the intended 1 fs. Atoms move several Å per step, overlap, and within a few steps LAMMPS stops with <b class="k">ERROR: Lost atoms</b>.', 'Think in the unit system; 1–2 fs for metals.'],
+ ['Element mapping', 14, 'pair_coeff   * * CuAg.eam.alloy Ag', 'Type 1 is now silver, built on a copper lattice. No error. After minimisation the box has swollen to a₀ ≈ 4.09 Å and the energy is about −2.9 eV per atom: the values for Ag.', 'Compare a₀ and E<sub>coh</sub> with the reference values for Cu (3.615 Å, 3.54 eV).'],
+ ['Box size', 7, 'region       box block 0 2 0 2 0 2', 'A 7.2 Å box with a 5.5 Å cutoff and 2 Å skin. LAMMPS runs (it uses ghost atoms), but each atom interacts with images of itself; long vibrations cannot exist, and any defect feels its own images.', 'Box larger than 2(r<sub>c</sub> + skin) ≈ 15 Å, then check that results do not change with size.'],
+ ['Pdamp', 30, 'fix          eq all npt temp 300.0 300.0 0.1 iso 0.0 0.0 0.01', 'Pdamp = 0.01 ps = 10 steps. The box over-reacts to every pressure fluctuation: the volume oscillates violently and the run may crash.', 'Pdamp about 1000 time steps (1 ps at 1 fs).'],
+ ['No equilibration', 29, 'velocity     all create 300.0 4928459 mom yes rot yes dist gaussian', 'Suppose the next run were NVE with velocities at 300 K: in the crystal half the kinetic energy turns into potential energy, so the temperature settles near 150 K, and the box is not at zero pressure for 300 K.', 'Equilibrate (NPT here) and wait until temp, press, pe and vol stop drifting.'],
+ ['Wrapped dump', 39, 'dump         traj all custom 5000 dump.cu id type x y z', 'Positions are wrapped back into the box. An MSD computed from them stops growing once atoms cross a face: it saturates at a value set by the box size, not by the physics.', 'Use <code>xu yu zu</code> (or image flags) for diffusion; <code>compute msd</code> already unwraps.'] ];
+
+/* ===== Build the listing ===== */
+const S = { sel: 1, bug: -1, t0: performance.now() };
+const code = document.getElementById('code');
+function renderCode() { code.innerHTML = L.map((l, i) => { const b = S.bug >= 0 && BUGS[S.bug][1] === i, txt = b ? BUGS[S.bug][2] : l[0];
+  const cl = l[0] === '' ? 'blank' : l[0].startsWith('#') ? 'c' : ''; return `<div data-i="${i}" class="${cl}${i === S.sel ? ' sel' : ''}${b ? ' bug' : ''}">${txt || ' '}</div>`; }).join(''); }
+code.onclick = e => { const d = e.target.closest('div[data-i]'); if (!d || d.classList.contains('blank')) return; S.sel = +d.dataset.i; S.t0 = performance.now(); update(); };
+bugs.innerHTML = BUGS.map((b, k) => `<button data-k="${k}">${b[0]}</button>`).join('') + '<button data-k="-1" class="on">No mistake</button>';
+bugs.onclick = e => { const b = e.target.closest('button'); if (!b) return; S.bug = +b.dataset.k; if (S.bug >= 0) S.sel = BUGS[S.bug][1]; S.t0 = performance.now();
+  bugs.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); update(); };
+const stageOf = () => { const l = L[S.sel]; return l[1] || 'init'; };
+const cmdName = t => { const k = t.trim().split(/\s+/); return ['fix', 'compute', 'dump'].includes(k[0]) ? k[0] + ' ' + k[3] : k[0]; };
+
+/* ===== Workflow diagram ===== */
+function renderFlow() { const st = stageOf(), w = 86, g = 6.5; let h = '';
+  ST.forEach(([k, n], i) => { const x = 2 + i * (w + g), on = k === st;
+    h += `<g data-s="${k}" style="cursor:pointer"><rect x="${x}" y="6" width="${w}" height="50" rx="7" fill="${on ? '#1d4ed8' : '#f1f5fa'}" stroke="${on ? '#1d4ed8' : '#2b4c7e'}" stroke-width="1.4"/>`;
+    h += `<text x="${x + w / 2}" y="26" text-anchor="middle" font-size="13.5" font-weight="700" fill="${on ? '#fff' : '#2b4c7e'}">${i + 1}</text><text x="${x + w / 2}" y="45" text-anchor="middle" font-size="14" font-weight="600" fill="${on ? '#fff' : '#1a1a1a'}">${n}</text></g>`;
+    if (i < ST.length - 1) h += `<path d="M${x + w + 0.5} 31h${g - 1}" stroke="#8e929b" stroke-width="1.6"/>`; });
+  flow.innerHTML = h; }
+flow.onclick = e => { const g = e.target.closest('g[data-s]'); if (!g) return; const k = g.dataset.s;
+  if (k === 'ana') S.sel = L.length - 1; else S.sel = L.findIndex(l => l[1] === k && !l[0].startsWith('#') && l[0] !== ''); S.t0 = performance.now(); update(); };
+
+/* ===== Info panel ===== */
+function renderInfo() { const l = L[S.sel], st = stageOf(), name = ST.find(s => s[0] === st)[1];
+  const bug = S.bug >= 0 && BUGS[S.bug][1] === S.sel ? BUGS[S.bug] : null;
+  if (bug) { info.className = 'bug'; info.innerHTML = `<h4>Mistake: <code>${bug[2].trim()}</code></h4><p><b class="k">Symptom.</b> ${bug[3]}</p><p><b class="k">Check that catches it.</b> ${bug[4]}</p>`; return; }
+  info.className = '';
+  if (l[0].startsWith('#')) { info.innerHTML = `<h4>Stage ${ST.findIndex(s => s[0] === st) + 1}: ${name}</h4><p>Click a command below this heading to see what it does.</p>`; return; }
+  if (S.sel === L.length - 1) { info.innerHTML = `<h4><code>${cmdName(l[0])}</code> · stage: ${name}</h4><p><b class="k">What it does.</b> ${l[2]}</p><p><b class="k">Units and values.</b> ${l[3]}</p><p><b class="k">Then.</b> ${ANA[2]}</p>`; return; }
+  info.innerHTML = `<h4><code>${cmdName(l[0])}</code> · stage: ${name}</h4><p><b class="k">What it does.</b> ${l[2]}</p>` + (l[3] ? `<p><b class="k">Units and values.</b> ${l[3]}</p>` : '') + (l[4] ? `<p><b class="k">Pitfall.</b> ${l[4]}</p>` : ''); }
+
+/* ===== Schematic box (fcc seen along [001]: a square grid of atoms, spacing a0/2) ===== */
+let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const NG = 10, JIT = Array.from({ length: NG * NG }, () => [rnd() - .5, rnd() - .5, rnd() * 6.28, rnd() * 6.28, 0.8 + 0.4 * rnd()]);
+function fit(cv) { const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; if (cv.width !== Math.round(w * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); } const c = cv.getContext('2d'); c.setTransform(r, 0, 0, r, 0, 0); return [c, w, h]; }
+function drawStage(t) {
+  const [c, w, h] = fit(cv), st = stageOf(), bug = S.bug >= 0 ? BUGS[S.bug][0] : '', since = (t - S.t0) / 1000;
+  c.clearRect(0, 0, w, h);
+  let scale = 1, amp = 0, ghost = false, box = 0.7 * Math.min(w, h), ncell = NG / 2, lost = false, cut = false, skin = false, relax = 0, arrows = false;
+  
+  if (st === 'pot') cut = true;
+  if (st === 'set') { cut = true; skin = true; }
+  if (st === 'min') relax = Math.max(0, 1 - since / 2.5);
+  if (st === 'eq' || st === 'prod' || st === 'ana') amp = 1;
+  if (S.sel === 29) arrows = true;
+  if (bug === 'Time step' && st === 'set') { lost = true; amp = 0; }
+  if (bug === 'Element mapping') scale = 1 + 0.131 * Math.min(1, since / 2.5);
+  if (bug === 'Box size') { ncell = 2; ghost = true; cut = true; box *= 0.4; }
+  if (bug === 'Pdamp') { scale = 1 + 0.06 * Math.sin(since * 9) * Math.exp(-0.02 * since) + 0.02 * Math.sin(since * 23); amp = 1; }
+  const n = st === 'init' ? 0 : 2 * ncell, cx = w / 2, cy = h / 2 + 12, B = box * scale, sp = B / (2 * ncell), r = Math.max(3, Math.min(12, 0.36 * sp));
+  c.lineWidth = 2; c.strokeStyle = '#1a1a1a'; c.setLineDash(st === 'init' ? [7, 5] : []); c.strokeRect(cx - B / 2, cy - B / 2, B, B); c.setLineDash([]);
+  if (st === 'init') { c.fillStyle = '#1f2430'; c.font = '600 15px system-ui'; c.textAlign = 'center';
+    c.fillText('empty periodic box: p p p', cx, cy - 6); c.font = '14px system-ui'; c.fillText('an atom leaving one face enters the opposite one', cx, cy + 16);
+    c.strokeStyle = '#d9481f'; c.lineWidth = 2.5; c.beginPath(); c.moveTo(cx + B / 2 - 30, cy + 50); c.lineTo(cx + B / 2 + 18, cy + 50); c.stroke();
+    c.beginPath(); c.moveTo(cx - B / 2 - 18, cy + 50); c.lineTo(cx - B / 2 + 30, cy + 50); c.stroke(); }
+  const atoms = []; const nn = n;
+  for (let a = 0; a < nn; a++) for (let b = 0; b < nn; b++) { const k = (a * NG + b) % JIT.length, J = JIT[k];
+    let x = cx - B / 2 + (a + 0.5) * sp, y = cy - B / 2 + (b + 0.5) * sp;
+    x += relax * 0.28 * sp * J[0] + amp * 0.07 * sp * J[4] * Math.sin(t / 95 * J[4] + J[2]); y += relax * 0.28 * sp * J[1] + amp * 0.07 * sp * Math.cos(t / 85 * J[4] + J[3]);
+    if (lost) { const f = Math.min(1, since / 1.6); x += f * f * 160 * J[0] * 2; y += f * f * 160 * J[1] * 2; }
+    atoms.push([x, y, a, b]); }
+  if (ghost) { c.globalAlpha = .35; for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (i || j) atoms.forEach(([x, y]) => { c.beginPath(); c.arc(x + i * B, y + j * B, r, 0, 7); c.fillStyle = '#d08a3a'; c.fill(); }); c.globalAlpha = 1; }
+  const mid = Math.floor(nn / 2) * nn + Math.floor(nn / 2);
+  atoms.forEach(([x, y], i) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = (cut && i === mid) ? '#e8590c' : bug === 'Element mapping' ? '#a7adb8' : '#d08a3a'; c.fill(); c.strokeStyle = 'rgba(30,30,30,.55)'; c.lineWidth = 1; c.stroke();
+    if (arrows) { const J = JIT[i % JIT.length], L2 = 7 + 9 * J[4]; c.strokeStyle = '#1d4ed8'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(x, y); c.lineTo(x + L2 * Math.cos(J[2]), y + L2 * Math.sin(J[2])); c.stroke(); } });
+  const a0 = 2 * sp / scale;   // one cubic cell = two atom spacings in this projection
+  if (cut && atoms.length) { const [x, y] = atoms[mid], rc = 5.5 / 3.615 * a0 * scale; c.strokeStyle = '#1a1a1a'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, rc, 0, 7); c.stroke();
+    if (skin) { c.setLineDash([6, 5]); c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 7.5 / 3.615 * a0 * scale, 0, 7); c.stroke(); c.setLineDash([]); } }
+  c.fillStyle = '#1a1a1a'; c.font = '600 14.5px system-ui'; c.textAlign = 'left';
+  const label = lost ? 'ERROR: Lost atoms' : bug === 'Element mapping' ? `box grows: a₀ → ${(3.615 * scale).toFixed(2)} Å` : bug === 'Box size' ? '7.2 Å box inside the cutoff circle' : bug === 'Pdamp' ? 'box size oscillating' :
+    st === 'build' ? (S.sel === 6 ? 'lattice: one cubic cell, a₀ = 3.615 Å' : 'atoms on the lattice (a patch of one layer)') : st === 'pot' ? 'cutoff circle, 5.5 Å' : st === 'set' ? 'cutoff and list radius (cutoff + skin)' :
+    st === 'min' ? (relax > 0 ? 'minimising: atoms slide to their sites' : 'minimised: 0 K structure') : arrows ? 'random velocities' : st === 'eq' ? 'atoms vibrate; the box settles' : st === 'prod' ? 'production: sampling' : st === 'ana' ? 'saved for OVITO and analysis' : '';
+  c.fillStyle = lost ? '#b42318' : '#1a1a1a'; c.fillText(label, 8, 18);
+  if (st === 'build' && S.sel === 6) { const x0 = cx - B / 2, y0 = cy + B / 2 + 4; c.strokeStyle = '#1d4ed8'; c.lineWidth = 2; c.strokeRect(x0, cy - B / 2, a0, a0); }
+}
+/* ===== Schematic output graph for the stage ===== */
+const T300 = t => 300 + 300 * Math.exp(-t / 0.06) * Math.cos(2 * Math.PI * t / 0.16) + 4 * Math.sin(t * 157) + 3 * Math.sin(t * 61 + 1);
+const drawG = plot('fg', () => { const st = stageOf(), bug = S.bug >= 0 ? BUGS[S.bug][0] : '', since = (performance.now() - S.t0) / 1000;
+  if (bug === 'No equilibration') { const ts = lin(0, 2, 200).filter(t => t <= since * 0.6); return { x: { min: 0, max: 2 }, y: { min: 0, max: 400 }, xl: 'time (ps), NVE from 300 K', yl: 'temp (K)', ml: 62,
+      series: [{ d: ts.map(t => [t, 150 + 150 * Math.exp(-t / 0.06) * Math.cos(2 * Math.PI * t / 0.16) + 4 * Math.sin(t * 157)]), c: C2, w: 2.5 }], hl: [{ y: 300, t: 'intended 300 K' }, { y: 150, t: 'about 150 K' }] }; }
+  if (bug === 'Wrapped dump') { const ts = lin(0, 200, 200).filter(t => t <= since * 60); return { x: { min: 0, max: 200 }, y: { min: 0, max: 300 }, xl: 'time (ps), schematic liquid', yl: 'MSD (Å²)', ml: 62,
+      series: [{ d: ts.map(t => [t, 1.6 * t]), c: C1, w: 2.5 }, { d: ts.map(t => [t, 230 * (1 - Math.exp(-1.6 * t / 230))]), c: C2, w: 2.5, dash: '6 4' }], notes: [{ x: 110, y: 250, t: 'unwrapped', cl: 'tl', a: 'end' }, { x: 196, y: 110, t: 'wrapped: saturates', cl: 'tl', a: 'end' }] }; }
+  if (bug === 'Pdamp') { const ts = lin(0, 20, 300).filter(t => t <= since * 4); return { x: { min: 0, max: 20 }, y: { min: 44000, max: 53000 }, xl: 'time (ps)', yl: 'vol (Å³)', ml: 66,
+      series: [{ d: ts.map(t => [t, 47800 + 2800 * Math.sin(t * 2.2) * Math.exp(-0.01 * t) + 500 * Math.sin(t * 5.3)]), c: C2, w: 2.5 }], hl: [{ y: 47800, t: 'expected volume' }] }; }
+  if (bug === 'Element mapping') { const it = lin(0, 40, 80).filter(i => i <= since * 25); return { x: { min: 0, max: 40 }, y: { min: -3.7, max: -2.6 }, xl: 'minimiser iteration', yl: 'pe / atom (eV)', ml: 66,
+      series: [{ d: it.map(i => [i, -2.9 + 0.25 * Math.exp(-i / 6)]), c: C2, w: 2.5 }], hl: [{ y: -3.54, t: 'expected for Cu: −3.54 eV' }, { y: -2.9, t: 'obtained: about −2.9 eV' }] }; }
+  if (st === 'min') { const it = lin(0, 40, 80).filter(i => i <= since * 25); return { x: { min: 0, max: 40 }, y: { min: -3.56, max: -3.48 }, xl: 'minimiser iteration', yl: 'pe / atom (eV)', ml: 66,
+      series: [{ d: it.map(i => [i, -3.54 + 0.05 * Math.exp(-i / 6)]), c: C1, w: 2.5 }], hl: [{ y: -3.54, t: 'E = −3.54 eV' }] }; }
+  if (st === 'eq') { const ts = lin(0, 2, 300).filter(t => t <= since * 0.5); return { x: { min: 0, max: 2 }, y: { min: 0, max: 650 }, xl: 'time (ps)', yl: 'temp (K)', ml: 62,
+      series: [{ d: ts.map(t => [t, T300(t)]), c: C2, w: 2.5 }], hl: [{ y: 300, t: 'target 300 K' }] }; }
+  if (st === 'prod' || st === 'ana') { const ts = lin(0, 200, 200).filter(t => t <= since * 60); return { x: { min: 0, max: 200 }, y: { min: 0, max: 0.06 }, xl: 'time (ps)', yl: 'MSD (Å²)', ml: 66,
+      series: [{ d: ts.map(t => [t, 0.042 * (1 - Math.exp(-t / 0.3)) + 0.002 * Math.sin(t * 0.7)]), c: C1, w: 2.5 }], notes: [{ x: 100, y: 0.052, t: 'crystal: MSD stays flat (vibrations only)', a: 'middle' }] }; }
+  return { x: { min: 0, max: 1, ticks: [] }, y: { min: 0, max: 1, ticks: [] }, series: [],
+    notes: [{ x: 0.5, y: 0.55, t: 'Output appears in stages 5 to 7.', a: 'middle' }] }; });
+
+function update() { renderCode(); renderFlow(); renderInfo(); const st = stageOf(); stl.textContent = 'Schematic: ' + ST.find(s => s[0] === st)[1].toLowerCase() + ' stage'; drawG(); }
+let vis = true; if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => vis = e.isIntersecting), { threshold: 0.02 }).observe(document.body);
+function frame(t) { if (vis) { drawStage(t); if (t - (S.lg || 0) > 60) { drawG(); S.lg = t; } } requestAnimationFrame(frame); }
+update(); requestAnimationFrame(frame);
+}
+</script></body></html>

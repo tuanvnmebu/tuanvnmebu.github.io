@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Potential explorer: pair potentials, cutoffs and coordination</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 12.5em minmax(0, 1fr) 5.5em; }
+  h3 { font-size: 16.5px; margin: 14px 0 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+  h3:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+  .sep { width: 1px; height: 26px; background: #c8ccd4; margin: 0 4px; }
+  svg.draw text { stroke: none; }
+  .dis { opacity: .45; }
+</style></head>
+<body>
+<h3>1. A pair of atoms: energy, force and vibration</h3>
+<div class="row">
+  <button id="pLJ" class="on">Lennard-Jones</button><button id="pM">Morse</button>
+  <button id="mT">Truncated</button><button id="mS" class="on">Shifted energy</button><button id="mF">Shifted force</button><button id="bZ">Zoom near the cutoff</button>
+</div>
+<div class="ctl"><label for="sRc">Cutoff r<sub>c</sub> (σ)</label><input type="range" id="sRc" min="1.4" max="4" step="0.05" value="2.5"><b id="vRc"></b></div>
+<div class="ctl" id="cA"><label for="sA">Morse width α (1/σ)</label><input type="range" id="sA" min="3" max="8" step="0.05" value="5.35"><b id="vA"></b></div>
+<div class="ctl"><label for="sE">Energy of the pair E (ε)</label><input type="range" id="sE" min="-0.98" max="0.3" step="0.01" value="-0.6"><b id="vE"></b></div>
+<div class="reads">
+  <div>minimum r<sub>min</sub><b id="r1"></b></div><div>stiffness k = U″(r<sub>min</sub>)<b id="r2"></b></div>
+  <div>energy jump at r<sub>c</sub><b id="r3"></b></div><div>force jump at r<sub>c</sub><b id="r4"></b></div>
+  <div>vibration period (measured / harmonic)<b id="r5"></b></div>
+</div>
+<svg id="dimer" class="draw" viewBox="0 0 720 124" width="100%" role="img" aria-label="Two atoms vibrating"></svg>
+<div class="two">
+  <div><div class="leg" id="lu"></div><div class="fig" style="min-height:250px"><svg id="fu" role="img" aria-label="Pair energy against distance"></svg></div></div>
+  <div><div class="leg" id="lf"></div><div class="fig" style="min-height:250px"><svg id="ff" role="img" aria-label="Pair force against distance"></svg></div></div>
+</div>
+<p class="note" id="n1"></p>
+
+<h3>2. Many neighbours: why a metal is not a sum of bonds</h3>
+<div class="row"><button id="z1">Dimer (Z = 1)</button><button id="z9">Surface (Z = 9)</button><button id="z12" class="on">Bulk fcc (Z = 12)</button></div>
+<div class="ctl"><label for="sZ">Number of neighbours Z</label><input type="range" id="sZ" min="1" max="12" step="1" value="12"><b id="vZ"></b></div>
+<div class="reads">
+  <div>energy per atom, pair<b id="q1"></b></div><div>energy per atom, EAM-type<b id="q2"></b></div>
+  <div>one bond, pair<b id="q3"></b></div><div>one bond, EAM-type<b id="q4"></b></div>
+</div>
+<div class="two">
+  <div><svg id="star" class="draw" viewBox="0 0 330 250" width="100%" role="img" aria-label="An atom and its neighbours; line width shows bond strength"></svg></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:250px"><svg id="fb" role="img" aria-label="Energy per bond against coordination"></svg></div></div>
+</div>
+<p class="note">Part 1 in reduced units (σ, ε; masses 1). Part 2 is an illustrative model normalised to copper: cohesive energy 3.54 eV per atom at Z = 12. "Pair" gives every bond the same energy; "EAM-type" uses a square-root embedding energy, E<sub>atom</sub> = −3.54 eV·√(Z/12), the simplest many-body form.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Pair potentials (reduced units) ===== */
+const RM = 2 ** (1 / 6);
+const S = { pot: 'lj', mode: 's', rc: 2.5, a: 5.35, E: -0.6, zoom: false, Z: 12 };
+const lj = r => 4 * (r ** -12 - r ** -6), ljF = r => 24 * (2 * r ** -13 - r ** -7);        // F = −dU/dr, positive = repulsive
+const mo = r => { const e = Math.exp(-S.a * (r - RM)); return e * e - 2 * e; }, moF = r => { const e = Math.exp(-S.a * (r - RM)); return 2 * S.a * (e * e - e); };
+const U0 = r => S.pot === 'lj' ? lj(r) : mo(r), F0 = r => S.pot === 'lj' ? ljF(r) : moF(r);
+/* the potential actually used, after the cutoff treatment */
+const U = r => r >= S.rc ? 0 : S.mode === 't' ? U0(r) : S.mode === 's' ? U0(r) - U0(S.rc) : U0(r) - U0(S.rc) + (r - S.rc) * F0(S.rc);
+const F = r => r >= S.rc ? 0 : S.mode === 'f' ? F0(r) - F0(S.rc) : F0(r);
+const kStiff = () => { const h = 1e-4; return (U0(RM + h) - 2 * U0(RM) + U0(RM - h)) / (h * h); };
+
+/* ===== Dimer: two unit masses, reduced mass 1/2, velocity Verlet ===== */
+const D = { r: RM, v: 0, t: 0, lastMin: null, periods: [], prev: [RM, RM], gone: false };
+function startDimer() { const Umin = U(RM), K = Math.max(0, S.E - Umin); D.r = RM; D.v = Math.sqrt(2 * K / 0.5); D.t = 0; D.lastMin = null; D.periods = []; D.prev = [RM, RM]; D.gone = false; }
+function stepDimer(dt) { if (D.gone) return; const a = F(D.r) / 0.5; D.v += 0.5 * dt * a; D.r += dt * D.v; D.v += 0.5 * dt * F(D.r) / 0.5; D.t += dt;
+  const [p2, p1] = D.prev; if (p1 < p2 && p1 < D.r) { if (D.lastMin !== null) { D.periods.push(D.t - D.lastMin); if (D.periods.length > 6) D.periods.shift(); } D.lastMin = D.t; }
+  D.prev = [p1, D.r]; if (D.r > 4.4) D.gone = true; }
+
+/* ===== Charts ===== */
+legend('lu', [{ c: C1, t: 'U(r) used' }, { c: C3, dash: '5 4', t: 'without cutoff' }, { c: C2, t: 'energy E of the pair' }]);
+legend('lf', [{ c: C1, t: 'force F(r) = −dU/dr (+ repels)' }, { c: C3, dash: '5 4', t: 'without cutoff' }]);
+const rs = lin(0.86, 4.3, 700);
+const RC = 'r<tspan baseline-shift="sub" font-size="11">c</tspan>', RMIN = 'r<tspan baseline-shift="sub" font-size="11">min</tspan>';
+const seg = f => { const a = [], b = []; rs.forEach(r => (r < S.rc ? a : b).push([r, f(r)])); return [a, b]; };
+const drawU = plot('fu', () => { const [a, b] = seg(U), z = S.zoom;
+  const xr = z ? { min: 1.5, max: 4.3 } : { min: 0.85, max: 4.3 }, yr = z ? { min: -0.08, max: 0.04 } : { min: -1.25, max: 1.0 };
+  const turn = [];
+  return { x: xr, y: yr, xl: 'distance r (σ)', yl: 'pair energy (ε)', ml: 64,
+    series: [{ d: rs.map(r => [r, U0(r)]), c: C3, w: 1.6, dash: '5 4' }, { d: a, c: C1, w: 3 }, { d: b, c: C1, w: 3 },
+      ...(z ? [] : [{ d: [[0.85, S.E], [4.3, S.E]], c: C2, w: 1.5, dash: '2 4', op: .8 }])],
+    pts: z ? [] : [{ d: [[D.r, U(D.r)]], c: C2, r: 6.5 }],
+    vl: [{ x: S.rc, t: RC + ' = ' + S.rc.toFixed(2), c: C1, left: true }, ...(z ? [] : [{ x: RM, t: RMIN, dy: 34 }])],
+    hl: [{ y: 0, c: '#b9bdc6' }] }; });
+const drawF = plot('ff', () => { const [a, b] = seg(F), z = S.zoom;
+  return { x: z ? { min: 1.5, max: 4.3 } : { min: 0.85, max: 4.3 }, y: z ? { min: -0.2, max: 0.08 } : { min: -3, max: 6 }, xl: 'distance r (σ)', yl: 'force (ε/σ)', ml: 60,
+    series: [{ d: rs.map(r => [r, F0(r)]), c: C3, w: 1.6, dash: '5 4' }, { d: a, c: C1, w: 3 }, { d: b, c: C1, w: 3 }],
+    pts: z ? [] : [{ d: [[D.r, F(D.r)]], c: C2, r: 6.5 }],
+    vl: [{ x: S.rc, t: RC, c: C1, left: true }], hl: [{ y: 0, c: '#b9bdc6' }] }; });
+
+/* ===== Dimer drawing (to scale) ===== */
+function drawDimer() { const s = 105, cx = 360, y = 58, x1 = cx - D.r * s / 2, x2 = cx + D.r * s / 2, rad = 0.5 * s * 0.86;
+  const f = F(D.r), col = f > 0.02 ? '#d9481f' : f < -0.02 ? '#1d4ed8' : '#5b6270';
+  let h = `<defs><radialGradient id="ga" cx=".35" cy=".35"><stop offset="0" stop-color="#c9d8ff"/><stop offset=".6" stop-color="#4f7be0"/><stop offset="1" stop-color="#21408f"/></radialGradient></defs>`;
+  const c1 = cx - S.rc * s / 2, c2 = cx + S.rc * s / 2;
+  h += `<path d="M${c1} ${y + 50}v10M${c1} ${y + 55}H${c2}M${c2} ${y + 50}v10" fill="none" stroke="#7d8189" stroke-width="1.3"/><text x="${c2 + 6}" y="${y + 60}" font-size="14" fill="#2f3340">cutoff distance</text>`;
+  h += `<line x1="${x1}" x2="${x2}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="3" stroke-dasharray="${f > 0 ? '0' : '7 5'}"/>`;
+  [x1, x2].forEach(x => h += `<circle cx="${x}" cy="${y}" r="${rad}" fill="url(#ga)" opacity=".92" stroke="#1a2a55" stroke-width="1.2"/>`);
+  if (Math.abs(f) > 0.02) { const L = Math.min(40, 8 + 10 * Math.abs(f)), d = f > 0 ? 1 : -1;
+    [[x1, -d], [x2, d]].forEach(([x, s2]) => { const xa = x + s2 * (rad + 4), xb = xa + s2 * L; h += `<line x1="${xa}" x2="${xb}" y1="${y}" y2="${y}" stroke="${col}" stroke-width="3"/><path d="M${xb} ${y - 6}L${xb + s2 * 9} ${y}L${xb} ${y + 6}Z" fill="${col}"/>`; }); }
+  h += `<text x="10" y="20" font-size="15" font-weight="600" fill="#1a1a1a">r = ${D.r.toFixed(3)} σ</text>`;
+  h += `<text x="710" y="20" font-size="15" text-anchor="end" fill="${col}" font-weight="600">${D.gone ? 'dissociated: E is above the top of the well' : f > 0.02 ? 'pushing apart' : f < -0.02 ? 'pulling together' : 'near the minimum'}</text>`;
+  dimer.innerHTML = h; }
+
+/* ===== Part 2: coordination (illustrative, eV) ===== */
+const EC = 3.54, Ep = Z => -Z * EC / 12, Ee = Z => -EC * Math.sqrt(Z / 12);   // energy per atom: pair, EAM-type
+const bondP = () => 2 * EC / 12, bondE = Z => 2 * EC / Math.sqrt(12 * Z);          // energy per bond (positive number)
+legend('lb', [{ c: C3, t: 'pair: every bond the same' }, { c: C2, t: 'EAM-type: ∝ 1/√Z' }, { dot: true, c: INK, t: 'now' }]);
+const Zs = lin(1, 12, 110);
+const drawB = plot('fb', () => ({ x: { min: 0.5, max: 12.5, ticks: [1, 3, 6, 9, 12] }, y: { min: 0, max: 2.3 }, xl: 'number of neighbours Z', yl: 'energy of one bond (eV)',
+  series: [{ d: Zs.map(z => [z, bondP()]), c: C3, w: 3 }, { d: Zs.map(z => [z, bondE(z)]), c: C2, w: 3 }],
+  pts: [{ d: [[S.Z, bondE(S.Z)]], c: C2, r: 6 }, { d: [[S.Z, bondP()]], c: C3, r: 6 }],
+  notes: [{ x: 1.25, y: 2.04, t: 'Cu₂ molecule: about 2 eV', dy: -2 }, { x: 12, y: bondE(12) + .15, t: 'bulk', a: 'middle' }] }));
+function drawStar() { const cx = 165, cy = 125, R = 88, Z = S.Z, w = bondE(Z);
+  let h = '';
+  for (let k = 0; k < Z; k++) { const th = -Math.PI / 2 + 2 * Math.PI * k / Z, x = cx + R * Math.cos(th), y = cy + R * Math.sin(th);
+    h += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#d9481f" stroke-width="${(2.5 * w / 0.59).toFixed(1)}" stroke-linecap="round" opacity=".85"/>`; }
+  for (let k = 0; k < Z; k++) { const th = -Math.PI / 2 + 2 * Math.PI * k / Z, x = cx + R * Math.cos(th), y = cy + R * Math.sin(th);
+    h += `<circle cx="${x}" cy="${y}" r="15" fill="#8fa9e6" stroke="#1a2a55" stroke-width="1.2"/>`; }
+  h += `<circle cx="${cx}" cy="${cy}" r="20" fill="#e8a23a" stroke="#6b3d0a" stroke-width="1.4"/>`;
+  h += `<text x="6" y="244" font-size="14.5" fill="#2f3340">line width ∝ energy of one bond (EAM-type)</text>`;
+  star.innerHTML = h; }
+
+/* ===== Update and animation ===== */
+function up() { vRc.textContent = S.rc.toFixed(2); vA.textContent = S.a.toFixed(2); vE.textContent = S.E.toFixed(2); vZ.textContent = S.Z;
+  cA.classList.toggle('dis', S.pot === 'lj'); sA.disabled = S.pot === 'lj';
+  const k = kStiff(); r1.textContent = RM.toFixed(3) + ' σ'; r2.textContent = k.toFixed(1) + ' ε/σ²';
+  r3.textContent = S.mode === 't' ? Math.abs(U0(S.rc)).toFixed(4) + ' ε' : '0';
+  r4.textContent = S.mode === 'f' ? '0' : Math.abs(F0(S.rc)).toFixed(4) + ' ε/σ';
+  q1.textContent = Ep(S.Z).toFixed(2) + ' eV'; q2.textContent = Ee(S.Z).toFixed(2) + ' eV'; q3.textContent = bondP().toFixed(2) + ' eV'; q4.textContent = bondE(S.Z).toFixed(2) + ' eV';
+  [[z1, 1], [z9, 9], [z12, 12]].forEach(([b, z]) => b.classList.toggle('on', S.Z === z));
+  n1.textContent = { t: 'Truncated: the energy jumps at the cutoff. Every time a pair crosses the cutoff, total energy appears or disappears, so an NVE run cannot conserve it.',
+    s: 'Shifted energy: the curve is lifted so that it is zero at the cutoff. Energy is now continuous, but the force still jumps by a small amount there (zoom in).',
+    f: 'Shifted force: energy and force both go to zero at the cutoff, at the price of a slightly changed potential everywhere (compare with the dashed curve).' }[S.mode];
+  drawU(); drawF(); drawB(); drawStar(); }
+let last = performance.now(), vis = true;
+function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (vis) { const sim = dt * 0.45, n = Math.ceil(sim / 0.0005); for (let i = 0; i < n; i++) stepDimer(sim / n); }
+  const T = 2 * Math.PI * Math.sqrt(0.5 / kStiff()), Tm = D.periods.length ? D.periods.reduce((a, b) => a + b) / D.periods.length : NaN;
+  r5.textContent = (isFinite(Tm) && !D.gone ? Tm.toFixed(3) : '–') + ' / ' + T.toFixed(3) + ' τ';
+  drawDimer(); drawU(); drawF(); requestAnimationFrame(frame); }
+const btns = (list, key, val) => list.forEach(([b, v]) => b.onclick = () => { S[key] = v; list.forEach(([c, w]) => c.classList.toggle('on', w === v)); startDimer(); up(); });
+btns([[pLJ, 'lj'], [pM, 'mo']], 'pot'); btns([[mT, 't'], [mS, 's'], [mF, 'f']], 'mode');
+bZ.onclick = () => { S.zoom = !S.zoom; bZ.classList.toggle('on', S.zoom); up(); };
+sRc.oninput = () => { S.rc = +sRc.value; startDimer(); up(); }; sA.oninput = () => { S.a = +sA.value; startDimer(); up(); };
+sE.oninput = () => { S.E = +sE.value; startDimer(); up(); };
+sZ.oninput = () => { S.Z = +sZ.value; up(); }; [[z1, 1], [z9, 9], [z12, 12]].forEach(([b, z]) => b.onclick = () => { S.Z = z; sZ.value = z; up(); });
+if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => vis = e.isIntersecting), { threshold: 0.02 }).observe(document.body);
+startDimer(); up(); requestAnimationFrame(frame);
+}
+</script></body></html>

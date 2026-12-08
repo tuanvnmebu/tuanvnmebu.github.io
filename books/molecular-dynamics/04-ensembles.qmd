@@ -1,0 +1,209 @@
+# Temperature, pressure and ensembles {#sec-ensembles}
+
+An experiment is done at a given temperature and pressure, but Newton's law knows nothing about either: it conserves energy. The key question of this chapter is: **how do temperature and pressure come out of atom velocities and forces, and how does a simulation hold them at the values we want?**
+
+## Time averages and ensemble averages
+
+A measured property is an average over time along the trajectory:
+
+$$
+\bar A = \frac{1}{t_{\mathrm{run}}} \int_0^{t_{\mathrm{run}}} A\big(\boldsymbol r^N(t), \boldsymbol p^N(t)\big)\,\mathrm{d}t .
+$$ {#eq-time-avg}
+
+Statistical mechanics instead averages over all states the system could be in, each weighted by its probability: an **ensemble average** $\langle A \rangle$. Which weight to use depends on what is held fixed:
+
+- **microcanonical (NVE)**: fixed number of atoms, volume and energy; all states with energy $E$ are equally likely;
+- **canonical (NVT)**: the system exchanges energy with a heat bath at temperature $T$; a state of energy $H$ has probability proportional to $e^{-H/k_BT}$;
+- **isothermal–isobaric (NPT)**: it also exchanges volume with a pressure bath; the weight is $e^{-(H + PV)/k_BT}$.
+
+MD rests on the **ergodic hypothesis**: a long enough trajectory visits the states with the right frequencies, so $\bar A = \langle A \rangle$. It fails when the system gets trapped: a glass, a metastable crystal structure, an atom that never crosses its barrier during the run (@sec-what-is-md), or a thermostat that is not ergodic. Then a longer run, or a different method, is needed.
+
+{{< sim file="map-ensembles" height="530" caption="Concept map: NVE is Newton's law alone. Adding a thermostat gives NVT, adding a barostat gives NPT. Every thermostat and barostat is a modified equation of motion; temperature and pressure are measured the same way in all of them." >}}
+
+## Temperature from velocities
+
+The **equipartition theorem** says that in equilibrium each quadratic term in the energy carries, on average, $\tfrac12 k_B T$. Each velocity component of each atom is such a term, so the kinetic energy defines an instantaneous **kinetic temperature**:
+
+$$
+K = \sum_i \tfrac12 m_i |\boldsymbol v_i|^2 = \tfrac12 N_f\, k_B T, \qquad N_f = 3N - 3
+$$ {#eq-temp}
+
+$N_f$ is the number of degrees of freedom: three per atom, minus three because the total momentum is fixed (LAMMPS subtracts these by default). The instantaneous $T$ fluctuates; the temperature of the system is its average.
+
+In equilibrium the velocities follow the **Maxwell–Boltzmann distribution**: each component is Gaussian with variance $k_BT/m$, and the speed $v$ has the distribution
+
+$$
+f_{3D}(v) = 4\pi \left(\frac{m}{2\pi k_B T}\right)^{3/2} v^2\, e^{-m v^2 / 2 k_B T}, \qquad
+f_{2D}(v) = \frac{m v}{k_B T}\, e^{-m v^2 / 2 k_B T} .
+$$ {#eq-mb}
+
+The two-dimensional form is the one in the simulation below. For copper at 300 K the root-mean-square speed $\sqrt{3k_BT/m}$ is about 340 m/s, or 3.4 Å/ps. LAMMPS draws initial velocities from this distribution with `velocity all create 300 12345 dist gaussian mom yes rot yes`, where `mom yes rot yes` removes any overall translation and rotation.
+
+## Pressure from the virial
+
+Pressure has two parts: the momentum carried by moving atoms (as in an ideal gas) and the forces between atoms. Both are captured by the **virial expression**:
+
+$$
+P = \frac{N k_B T}{V} + \frac{1}{3V} \left\langle \sum_{i<j} \boldsymbol r_{ij} \cdot \boldsymbol f_{ij} \right\rangle
+$$ {#eq-virial}
+
+Here $\boldsymbol r_{ij} = \boldsymbol r_i - \boldsymbol r_j$ and $\boldsymbol f_{ij}$ is the force on $i$ due to $j$. Repulsive pairs ($\boldsymbol f_{ij}$ along $\boldsymbol r_{ij}$) raise the pressure; attractive pairs lower it. In a solid at zero pressure the two terms cancel.
+
+::: {.callout-note collapse="true"}
+## Derivation: the virial pressure
+Consider $G = \sum_i \boldsymbol r_i \cdot \boldsymbol p_i$ for atoms confined in a container. Its time derivative is
+
+$$
+\frac{\mathrm{d}G}{\mathrm{d}t} = \sum_i \frac{|\boldsymbol p_i|^2}{m_i} + \sum_i \boldsymbol r_i \cdot \boldsymbol F_i = 2K + \sum_i \boldsymbol r_i \cdot \boldsymbol F_i .
+$$
+
+$G$ stays bounded, so its derivative averages to zero over a long run. Split the forces into those between atoms and those from the container walls. The walls push inward with pressure $P$ on the surface; by the divergence theorem, $\langle \sum \boldsymbol r_i \cdot \boldsymbol F_i^{\mathrm{wall}} \rangle = -\oint P\, \boldsymbol r \cdot \boldsymbol n\,\mathrm{d}S = -3PV$. For pair forces, $\sum_i \boldsymbol r_i \cdot \boldsymbol F_i^{\mathrm{int}} = \sum_{i<j} \boldsymbol r_{ij} \cdot \boldsymbol f_{ij}$ because $\boldsymbol f_{ji} = -\boldsymbol f_{ij}$. Hence $0 = 2\langle K \rangle + \langle \sum_{i<j} \boldsymbol r_{ij}\cdot\boldsymbol f_{ij} \rangle - 3PV$, and with $2\langle K\rangle = 3Nk_BT$ this is @eq-virial. In a periodic box there are no walls, but the same formula holds when $\boldsymbol r_{ij}$ is the minimum-image separation. In $d$ dimensions the factor 3 becomes $d$.
+:::
+
+The same sum, without taking the trace, gives the full **pressure tensor** $P_{\alpha\beta} = \frac{1}{V}\left[\sum_i m_i v_{i\alpha} v_{i\beta} + \sum_{i<j} r_{ij,\alpha} f_{ij,\beta}\right]$. The stress tensor of continuum mechanics is its negative, $\boldsymbol\sigma = -\boldsymbol P$: LAMMPS reports `pxx`, `pyy`, … as pressure components, in bar for `metal` units, so a **tensile** stress appears as a **negative** `pxx` (@sec-measuring).
+
+## Ensembles: what is held fixed
+
+| Ensemble | Held fixed | Fluctuates | LAMMPS | Typical use |
+|---|---|---|---|---|
+| NVE | $N$, $V$, $E$ | $T$, $P$ | `fix nve` | dynamics and transport after equilibration; energy-conservation tests |
+| NVT | $N$, $V$, $T$ | $E$, $P$ | `fix nvt`, or `fix langevin` + `fix nve` | equilibrate at a temperature; defects at fixed volume |
+| NPT | $N$, $P$, $T$ | $V$, $E$ | `fix npt` | lattice constant at temperature, thermal expansion, zero-stress state before loading |
+
+: The three common ensembles {#tbl-ensembles}
+
+The size of fluctuations is itself a physical prediction. In the canonical ensemble the kinetic energy is a sum of $N_f$ independent quadratic terms, so
+
+$$
+\frac{\sigma_K}{\langle K \rangle} = \frac{\sigma_T}{\langle T \rangle} = \sqrt{\frac{2}{N_f}} .
+$$ {#eq-fluct}
+
+For 4000 atoms this is 1.3% (about ±4 K at 300 K); for 256 atoms in two dimensions it is 6%. In NVE the temperature fluctuates less, because energy taken from the kinetic part must go into the potential part. Fluctuations carry information: the canonical energy fluctuations give the heat capacity, $C_V = \langle \delta E^2 \rangle / k_B T^2$, and the volume fluctuations in NPT give the bulk modulus, $B = k_B T \langle V \rangle / \langle \delta V^2 \rangle$. The instantaneous pressure fluctuates strongly: of order $\sqrt{k_B T B / V}$, which for a few thousand Cu atoms at 300 K is roughly a kilobar.
+
+## Thermostats: modified equations of motion
+
+A thermostat changes the equations of motion so that the system can exchange energy with an imaginary heat bath. Four families are common.
+
+**Velocity rescaling.** Multiply all velocities by $\sqrt{T_0/T}$ so that the kinetic temperature equals the target exactly. Simple, but it removes all temperature fluctuations, so the ensemble is not canonical. Use it only to heat or cool roughly at the start (`velocity all scale`, `fix temp/rescale`).
+
+**Berendsen.** Rescale gently each step, by
+
+$$
+\lambda = \sqrt{1 + \frac{\Delta t}{\tau_T}\left(\frac{T_0}{T} - 1\right)}, \qquad \text{which gives} \qquad \frac{\mathrm{d}T}{\mathrm{d}t} = \frac{T_0 - T}{\tau_T} .
+$$ {#eq-berendsen}
+
+The temperature relaxes smoothly to $T_0$ with time constant $\tau_T$. It is excellent for equilibration, but it still suppresses the fluctuations and does not produce the canonical ensemble; in long runs it can also drain energy from fast vibrations into slow collective motion. Not for production (`fix temp/berendsen`). A stochastic variant by Bussi, Donadio and Parrinello rescales to a kinetic energy drawn from the canonical distribution and does give the right ensemble (`fix temp/csvr`).
+
+::: {.callout-note collapse="true"}
+## Derivation: Berendsen relaxation and the Langevin noise strength
+**Berendsen.** After scaling, $T_{\mathrm{new}} = \lambda^2 T = T + \frac{\Delta t}{\tau_T}(T_0 - T)$. So $(T_{\mathrm{new}} - T)/\Delta t = (T_0 - T)/\tau_T$, the exponential relaxation of @eq-berendsen. Nothing in this rule knows about the distribution of $T$, which is why the fluctuations come out wrong.
+
+**Langevin.** Over a short interval $h$, friction alone multiplies a velocity component by $c = e^{-h/\tau_T}$. Add a random kick of size $b\,\xi$ with $\xi$ a standard Gaussian number: $v' = c\,v + b\,\xi$. If $v$ already has the Maxwell–Boltzmann variance $k_BT_0/m$, then $\langle v'^2\rangle = c^2 k_BT_0/m + b^2$. Requiring this to stay equal to $k_BT_0/m$ fixes $b^2 = (1 - c^2)\,k_BT_0/m$. The friction and the noise are tied together: this is the **fluctuation–dissipation** relation, and it is why Langevin dynamics samples the canonical ensemble.
+:::
+
+**Nosé–Hoover.** Add a friction variable $\xi$ that has its own equation of motion:
+
+$$
+\frac{\mathrm{d}\boldsymbol v_i}{\mathrm{d}t} = \frac{\boldsymbol F_i}{m_i} - \xi\, \boldsymbol v_i, \qquad
+\frac{\mathrm{d}\xi}{\mathrm{d}t} = \frac{1}{Q}\left( \sum_i m_i |\boldsymbol v_i|^2 - N_f k_B T_0 \right), \qquad Q = N_f k_B T_0\, \tau_T^2
+$$ {#eq-nh}
+
+When the system is too hot, $\xi$ grows and slows the atoms; when it is too cold, $\xi$ becomes negative and speeds them up. The method is deterministic and time reversible, conserves an extended energy, and, if the dynamics is ergodic, produces exactly the canonical distribution. Starting far from $T_0$, the temperature oscillates around the target with a period of order $\tau_T$ before settling. For small or very stiff systems a single Nosé–Hoover thermostat may not be ergodic; **chains** of thermostats fix this, and LAMMPS's `fix nvt` uses a chain of three by default.
+
+**Langevin.** Add a friction force and a random force to every atom:
+
+$$
+m_i \frac{\mathrm{d}\boldsymbol v_i}{\mathrm{d}t} = \boldsymbol F_i - \frac{m_i}{\tau_T}\boldsymbol v_i + \boldsymbol R_i(t), \qquad \langle R_{i\alpha}(t) R_{i\alpha}(t') \rangle = \frac{2 m_i k_B T_0}{\tau_T}\,\delta(t - t')
+$$ {#eq-langevin}
+
+Robust, canonical and local (each atom is thermostatted on its own), so it is ideal for strongly non-equilibrium runs and for heat baths at the edges of a sample. But the friction changes the dynamics: diffusion coefficients and viscosities measured under strong Langevin coupling are wrong (`fix langevin`, used together with `fix nve`).
+
+LAMMPS records the energy that each thermostat or barostat adds or removes. The thermo keyword `ecouple` is this cumulative energy and `econserve` = `etotal` + `ecouple`, which should stay constant in a healthy NVT or NPT run, just as `etotal` does in NVE.
+
+## Barostats
+
+To control pressure, the box itself becomes a variable. The **Berendsen barostat** scales the box toward the target pressure, like its thermostat: fast and robust for equilibration, but with wrong volume fluctuations. The **Parrinello–Rahman** method gives the box matrix its own equation of motion with a fictitious mass, so the box can change size and shape (for example during a phase transition). The **Martyna–Tobias–Klein** (MTK) equations combine this with Nosé–Hoover chains and give the correct NPT ensemble; LAMMPS's `fix npt` is built on them. Options decide what may change: `iso` (all three lengths together), `aniso` (each length separately) or `tri` (also the shear angles).
+
+The coupling times matter. LAMMPS recommends a thermostat damping time of about 100 time steps (`Tdamp` = 0.1 ps at 1 fs) and a barostat damping time of about 1000 time steps (`Pdamp` = 1 ps). Much shorter values make the box oscillate violently; much longer ones make equilibration slow.
+
+## Equilibration and production
+
+A run has two phases. During **equilibration** the system forgets its artificial start (a perfect lattice, random velocities): energy flows between kinetic and potential, the box adjusts its size, a liquid loses its memory of the lattice. Monitor the temperature, pressure, potential energy and volume; when they fluctuate around steady values without drifting, the system is equilibrated, and everything before that point is discarded. Only then begins **production**, where data are collected, in the ensemble that suits the property: NPT for the lattice constant, NVT or NVE for structure and diffusion.
+
+One classic trap: in a crystal, kinetic and potential energy share the thermal energy equally (each vibration is a harmonic oscillator). Velocities created at $T_0$ and run in NVE therefore settle at about $T_0/2$. Either create them at $2T_0$ or, better, equilibrate with a thermostat first.
+
+## Explore: thermostats compared
+
+The simulation holds 256 Lennard-Jones atoms in a dense fluid. The upper graph shows the temperature with the canonical band $T_0 \pm T_0\sqrt{2/N_f}$; the lower graph shows the histogram of atom speeds against the Maxwell–Boltzmann curve.
+
+{{< sim file="thermostats" height="830" caption="256 Lennard-Jones atoms with five choices of temperature control. Compare the spread of the temperature with the canonical value, kick the system to see how each thermostat responds, and compare the speed histogram with the Maxwell–Boltzmann curve." >}}
+
+1. **Nosé–Hoover.** The temperature fluctuates inside the canonical band; the measured spread is close to the canonical value (ratio near 1).
+2. **Velocity rescaling.** The temperature line goes flat: zero spread. The speed histogram still looks perfect, because each individual velocity is still Maxwell–Boltzmann. The histogram is not a sensitive test; the fluctuations of the total are.
+3. **Berendsen.** Smooth control, but the spread is only a fraction of the canonical value, and smaller for shorter $\tau_T$.
+4. **Langevin.** Correct spread, quick response to a kick. Watch the atoms: their motion is visibly damped when $\tau_T$ is short.
+5. **Kick.** Double the kinetic energy and compare the responses: Berendsen and Langevin relax exponentially, Nosé–Hoover overshoots and oscillates with a period of order $\tau_T$, velocity rescaling snaps back at once.
+6. **NVE.** No thermostat: the temperature fluctuates less than in the canonical case, and after a kick it stays at the new energy.
+
+## How to check it
+
+- **Mean temperature** equals the target within its error bar. A persistent offset means the run is too short, the coupling too weak, or the degrees of freedom are counted wrongly (for example with frozen atoms or rigid bodies).
+- **Size of temperature fluctuations** is close to $T\sqrt{2/N_f}$ (about $T\sqrt{2/(3N)}$): 1.3% for 4000 atoms. Zero fluctuation means velocity rescaling; a much smaller spread means Berendsen or too strong coupling.
+- **Damping times.** `Tdamp` about 100 steps and `Pdamp` about 1000 steps. A box that oscillates by percent or more in volume means `Pdamp` is too short.
+- **`econserve` does not drift** in NVT and NPT runs.
+- **Pressure** is averaged over a long run: instantaneous swings of hundreds of bar to a kilobar are normal for a few thousand atoms. The mean should approach the target within tens of bar.
+- **Volume and lattice constant from NPT.** At 300 K, Cu with a good EAM should give a lattice constant slightly above its 0 K value (a few tenths of a percent, from thermal expansion). From the volume fluctuations, $B = k_BT\langle V\rangle/\langle\delta V^2\rangle$ should come out near 140 GPa.
+- **Equilibration is finished** only when temperature, pressure, potential energy and volume no longer drift. Discard everything before.
+- **Production thermostat.** Use Nosé–Hoover (`fix nvt`, `fix npt`), the stochastic velocity rescaling, or Langevin; never Berendsen for production. For diffusion or viscosity, use NVE or a weakly coupled Nosé–Hoover thermostat, not a strong Langevin one.
+- **Flowing or deforming systems.** When the atoms have a streaming velocity (shear, `fix deform`), the thermostat must act on the thermal part only (`compute temp/deform` or `temp/partial`); otherwise it fights the imposed motion.
+- **NVE start for a solid.** Velocities at $T_0$ settle at about $T_0/2$; create them at $2T_0$ or equilibrate with a thermostat.
+
+## Summary
+
+|  | **NVE** | **Velocity rescaling** | **Berendsen** | **Nosé–Hoover** | **Langevin** |
+|---|---|---|---|---|---|
+| Rule | Newton only | set $T = T_0$ exactly | relax $T$ with time $\tau_T$ | friction $\xi$ with its own equation | friction plus random force |
+| Ensemble | microcanonical | none (no fluctuations) | not canonical | canonical (if ergodic; use chains) | canonical |
+| Spread of $T$ | smaller than canonical | zero | too small | correct | correct |
+| Dynamics | exact | disturbed | mildly disturbed | nearly natural for weak coupling | damped; changes $D$ |
+| LAMMPS | `fix nve` | `fix temp/rescale` | `fix temp/berendsen` | `fix nvt`, `fix npt` | `fix langevin` + `fix nve` |
+| Use for | transport, energy tests | rough heating only | equilibration | production | production, non-equilibrium, heat baths |
+
+: Five ways to control (or not control) temperature, side by side {#tbl-thermo-summary}
+
+::: {.callout-important}
+## Remember
+1. Temperature is measured from the kinetic energy (equipartition) and pressure from the kinetic energy plus the virial. Both fluctuate, by amounts that shrink like $1/\sqrt{N}$.
+2. A thermostat is a modified equation of motion. Nosé–Hoover and Langevin give the canonical ensemble; velocity rescaling and Berendsen do not, and are for equilibration only.
+3. Equilibrate until nothing drifts, then produce. Check the size of the fluctuations, not only the averages.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| ensemble average | average over all states, weighted by their probability |
+| ergodic hypothesis | a long time average equals the ensemble average |
+| microcanonical, canonical, isothermal–isobaric | NVE, NVT, NPT ensembles |
+| equipartition | each quadratic degree of freedom carries $\tfrac12 k_BT$ on average |
+| kinetic temperature | $2K/(N_f k_B)$; fluctuates around the true temperature |
+| degrees of freedom $N_f$ | $3N - 3$ for free atoms with fixed total momentum |
+| Maxwell–Boltzmann distribution | equilibrium distribution of atomic velocities |
+| virial | $\sum \boldsymbol r_{ij}\cdot\boldsymbol f_{ij}$; the force part of the pressure |
+| thermostat | modification of the equations of motion that exchanges energy with a heat bath |
+| Nosé–Hoover chain | deterministic thermostat with a friction variable (and further variables for ergodicity) |
+| Langevin thermostat | friction plus random force tied by fluctuation–dissipation |
+| barostat | lets the box size or shape change to control pressure |
+| `econserve` | total energy plus the energy exchanged with thermostats and barostats; should stay constant |
+| equilibration, production | the discarded start of a run, and the part used for measurement |
+
+## Check yourself
+
+1. A colleague runs 500 Cu atoms in NVT at 300 K and reports that the temperature stays between 299 and 301 K. Is that good news?
+2. You build a perfect Cu crystal, assign velocities at 300 K and run in NVE. What temperature do you expect after a few picoseconds?
+
+::: {.callout-tip collapse="true"}
+## Show answers
+1. No. With $N_f = 3 \times 500 - 3 = 1497$, the canonical spread is $300\sqrt{2/1497} \approx 11$ K. A spread of about 1 K is ten times too small: the run uses velocity rescaling, or a Berendsen thermostat with a very short time constant. The mean temperature may be right, but the ensemble is not canonical, and fluctuation-based quantities (heat capacity, some error bars) will be wrong.
+2. About 150 K. At the start all the thermal energy is kinetic and the atoms sit at their lattice sites. In a crystal each vibration shares its energy equally between kinetic and potential, so half of the kinetic energy flows into potential energy and the temperature drops to about half. Create the velocities at 600 K, or equilibrate with a thermostat first.
+:::

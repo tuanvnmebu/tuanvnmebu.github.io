@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lennard-Jones atoms: solid, liquid and gas</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .box { position: relative; width: 100%; aspect-ratio: 1; max-width: 420px; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 5em; }
+  #ph { font-weight: 700; color: var(--ink); }
+</style></head>
+<body>
+<div class="row">
+  <button id="bS" class="on">Solid (T = 0.2)</button><button id="bL">Liquid (T = 0.45)</button><button id="bG">Gas (T = 1.0)</button>
+  <button id="bN">Thermostat on</button><button id="bR">Reset</button><button id="bP">Pause</button>
+</div>
+<div class="ctl"><label for="sT">Thermostat temperature T</label><input type="range" id="sT" min="0.05" max="1.5" step="0.01" value="0.2"><b id="vT"></b></div>
+<div class="reads">
+  <div>temperature T<b id="rT"></b></div><div>kinetic / atom<b id="rK"></b></div><div>potential / atom<b id="rU"></b></div>
+  <div>total / atom<b id="rE"></b></div><div>neighbours within 1.5σ<b id="rC"></b></div><div>time (argon)<b id="rt"></b></div>
+</div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="box"><canvas id="cv" aria-label="Box of Lennard-Jones atoms"></canvas></div><p class="note" id="ph"></p></div>
+  <div>
+    <div class="leg" id="le"></div><div class="fig" style="min-height:210px"><svg id="fe" role="img" aria-label="Energies per atom against time"></svg></div>
+    <div class="leg" id="lt"></div><div class="fig" style="min-height:170px"><svg id="ft" role="img" aria-label="Temperature against time"></svg></div>
+  </div>
+</div>
+<p class="note">Reduced Lennard-Jones units (σ = ε = m = k<sub>B</sub> = 1). 180 atoms in a periodic box, velocity Verlet with Δt = 0.005 τ, Berendsen thermostat (τ<sub>T</sub> = 0.5) when switched on. For argon, τ ≈ 2.15 ps and T = 1 is about 120 K. In two dimensions the liquid range is narrow (roughly T ≈ 0.4 to 0.5 at this density), so the liquid appears as a droplet with some vapour around it.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/md.js"></script>
+<script>
+{
+/* ===== Parameters ===== */
+const N = 180, LBOX = 28, DT = 0.005, STEPS = 10, WIN = 50, TAU_ARGON = 2.15;
+const S = { T: 0.2, thermo: true, run: true, vis: true, data: [] };
+let md;
+function reset() { md = new MD({ layout: 'cluster', N, Lx: LBOX, T: 0.05, seed: 5, coord: true, skin: 0.4 });
+  md.setThermostat(S.thermo ? 'berendsen' : 'none', S.T, 0.5); S.data = []; }
+reset();
+
+/* ===== Drawing ===== */
+const colC = c => c >= 6 ? '#1d4ed8' : c >= 3 ? '#e0a020' : '#d9481f';   // close neighbours: crystal, liquid / surface, gas
+legend('la', [{ dot: true, c: '#1d4ed8', t: '6 neighbours (crystal)' }, { dot: true, c: '#e0a020', t: '3–5' }, { dot: true, c: '#d9481f', t: '0–2 (gas)' }]);
+legend('le', [{ c: C2, t: 'kinetic' }, { c: C1, t: 'potential' }, { c: INK, t: 'total' }]);
+legend('lt', [{ c: C2, t: 'temperature T' }, { c: C3, dash: '3 4', t: 'thermostat target' }]);
+const tw = () => { const t = md.t; return { min: Math.max(0, t - WIN), max: Math.max(WIN, t) }; };
+const drawE = plot('fe', () => ({ x: tw(), y: { min: -3, max: 1.6 }, xl: 'time t (τ)', yl: 'energy / atom (ε)',
+  series: [{ d: S.data.map(p => [p[0], p[2]]), c: C2, w: 2 }, { d: S.data.map(p => [p[0], p[3]]), c: C1, w: 2 }, { d: S.data.map(p => [p[0], p[2] + p[3]]), c: INK, w: 2.5 }] }));
+const drawT = plot('ft', () => ({ x: tw(), y: { min: 0, max: 1.6 }, xl: 'time t (τ)', yl: 'T (reduced)',
+  series: [{ d: S.data.map(p => [p[0], p[1]]), c: C2, w: 2 }], hl: S.thermo ? [{ y: S.T, c: C3 }] : [] }));
+function phase(c, U) { return c > 4.6 ? 'Mostly crystal: atoms vibrate about fixed sites.' : c > 2.6 ? 'Liquid droplet: atoms touch but keep changing neighbours.' : 'Gas: atoms fly freely and meet only in brief collisions.'; }
+function frame() {
+  if (S.run && S.vis) { for (let k = 0; k < STEPS; k++) md.step(DT);
+    S.data.push([md.t, md.temp(), md.kinetic() / md.N, md.pe / md.N]); while (S.data.length && S.data[0][0] < md.t - WIN) S.data.shift(); }
+  drawAtoms(cv, md, { color: i => colC(md.coord[i]) });
+  let c = 0; for (let i = 0; i < md.N; i++) c += md.coord[i]; c /= md.N;
+  rT.textContent = md.temp().toFixed(2); rK.textContent = (md.kinetic() / md.N).toFixed(2); rU.textContent = (md.pe / md.N).toFixed(2);
+  rE.textContent = (md.etot() / md.N).toFixed(3); rC.textContent = c.toFixed(1); rt.textContent = (md.t * TAU_ARGON).toFixed(0) + ' ps';
+  ph.textContent = phase(c) + (S.thermo ? '' : ' Thermostat off (NVE): the total energy stays constant.');
+  drawE(); drawT();
+  requestAnimationFrame(frame);
+}
+/* ===== Wiring ===== */
+const setT = T => { S.T = T; sT.value = T; vT.textContent = T.toFixed(2); md.setThermostat(S.thermo ? 'berendsen' : 'none', T, 0.5);
+  [[bS, 0.2], [bL, 0.45], [bG, 1.0]].forEach(([b, v]) => b.classList.toggle('on', Math.abs(v - T) < 1e-9)); };
+sT.oninput = () => setT(+sT.value);
+bS.onclick = () => setT(0.2); bL.onclick = () => setT(0.45); bG.onclick = () => setT(1.0);
+bN.onclick = () => { S.thermo = !S.thermo; bN.textContent = S.thermo ? 'Thermostat on' : 'Thermostat off (NVE)'; bN.classList.toggle('on', !S.thermo); setT(S.T); };
+bR.onclick = () => { reset(); setT(S.T); };
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+whenVisible(document.body, v => S.vis = v);
+setT(0.2); requestAnimationFrame(frame);
+}
+</script></body></html>

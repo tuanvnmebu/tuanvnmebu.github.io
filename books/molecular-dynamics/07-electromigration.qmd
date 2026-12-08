@@ -1,0 +1,196 @@
+# Diffusion and electromigration in copper {#sec-electromigration}
+
+Everything so far comes together here, for the problem this book was written for. A Cu–Cu hybrid bond carries a large current for years; atoms slowly drift, voids open, and the joint fails. The key question of this chapter is: **how do copper atoms move through the lattice, along boundaries and along interfaces, how does an electric current bias that motion, and which part of the problem can MD solve?**
+
+## Atoms move by hopping into vacancies
+
+In a crystal an atom can only move if a neighbouring site is empty. Copper, like other fcc metals, diffuses mainly by the **vacancy mechanism**. Two things are needed for an atom to jump: a vacancy next to it, and enough thermal energy to squeeze past its neighbours into the empty site. Both are thermally activated. The equilibrium fraction of vacant sites is
+
+$$
+c_v = e^{S_f/k_B}\, e^{-E_f / k_B T}
+$$ {#eq-cv}
+
+with a formation energy $E_f \approx 1.3$ eV for Cu and a formation entropy $S_f$ of a few $k_B$. At 1000 K this is roughly one empty site in a million. A vacancy hops to each of its neighbouring sites at the rate
+
+$$
+\Gamma = \nu\, e^{-E_m / k_B T}
+$$ {#eq-hop}
+
+with a migration energy $E_m \approx 0.7$ eV and an attempt frequency $\nu \approx 10^{13}$ s$^{-1}$, a typical atomic vibration frequency. A tagged atom moves only when a vacancy visits it, so its diffusion coefficient carries both factors:
+
+$$
+D = f\, c_v\, \frac{z\,\Gamma\, a^2}{2d} = D_0\, e^{-E_a / k_B T}, \qquad E_a = E_f + E_m \approx 2\ \text{eV}
+$$ {#eq-arrhenius}
+
+Here $z = 12$ is the number of neighbours, $a = 2.56$ Å the jump length, $d = 3$, and $f \approx 0.78$ a correlation factor (an atom that has just jumped is likely to jump straight back into the vacancy it left). The result has the **Arrhenius form**: a prefactor $D_0$ times an exponential of an activation energy over $k_B T$.
+
+{{< sim file="map-diffusion" height="522" caption="Concept map: one thermally activated hop gives three diffusion paths that obey the same Arrhenius law with different activation energies; electromigration adds a drift on top of the same random walk; MD, kinetic Monte Carlo and continuum models share the work." >}}
+
+## Three paths, one law
+
+Atoms move faster where the structure is more open: in **grain boundaries**, along **free surfaces** (for example the walls of a void), and along **interfaces** between copper and a cap or barrier layer or between the two bonded pads. There, sites are less tightly packed, defects are always present and need not be created, and barriers are lower. Each path follows the same law, $D = D_0 e^{-E_a/k_BT}$, with its own $D_0$ and $E_a$:
+
+| Path | Activation energy for Cu, roughly | Speed | Cross-section |
+|---|---|---|---|
+| lattice (vacancies) | about 2.0–2.2 eV | slowest | the whole volume |
+| grain boundaries | about 0.9–1.2 eV | fast | a layer about 0.5 nm wide per boundary |
+| free surfaces, Cu/dielectric and bonding interfaces | about 0.5–1 eV, depending on the interface | fastest | a few atomic layers |
+
+: Diffusion paths in copper (activation energies are rough ranges; values reported in the literature scatter) {#tbl-paths}
+
+Because the activation energy sits in an exponent, the path with the lowest $E_a$ wins at low temperature, even though it occupies a tiny fraction of the material. At 100 °C, $k_BT = 0.032$ eV, so $e^{-2.1/k_BT} \approx 4\times10^{-29}$ while $e^{-1.0/k_BT} \approx 3\times10^{-14}$: per atom, boundary diffusion is about fifteen orders of magnitude faster, which easily outweighs a cross-section a thousand times smaller. In a line or a pad, the effective diffusivity is roughly a weighted sum, $D_{\mathrm{eff}} \approx D_L + \frac{\delta_{gb}}{d_g} D_{gb} + \frac{\delta_i}{h} D_i$, with boundary width $\delta$, grain size $d_g$ and line or pad height $h$. In copper interconnects the interfaces and boundaries, not the lattice, control electromigration.
+
+::: {.callout-tip}
+## Same or different?
+Lattice, grain-boundary and interface diffusion are the **same** process, a random walk of thermally activated hops with the same Arrhenius law. They **differ** only in the activation energy, the prefactor and the cross-section through which atoms can flow.
+:::
+
+## The electron wind
+
+A current density $j$ in a metal of resistivity $\rho_e$ needs an electric field $E = \rho_e j$. A diffusing ion feels two forces from it: the direct force of the field on its charge, and the **electron wind**, the momentum transferred by conduction electrons that scatter off it. In copper the wind wins, so atoms are pushed along with the electron flow, toward the anode. Both are lumped into one effective valence $Z^*$:
+
+$$
+\boldsymbol F = Z^* e\, \boldsymbol E = Z^* e\, \rho_e\, \boldsymbol j
+$$ {#eq-wind}
+
+$Z^*$ is negative for Cu (the force points opposite to the conventional current) and its magnitude, of order one to ten, depends on the path; measured values scatter widely, so in continuum models it is often fitted. The force is tiny. With $|Z^*| \approx 5$, $\rho_e \approx 2\times10^{-8}$ Ω·m and $j = 10^{10}$ A/m² (1 MA/cm², a typical stress-test value), $E = 200$ V/m and the work done over one jump, $F a$, is about $3\times10^{-7}$ eV, five orders of magnitude below $k_BT$. Each hop is biased by a few parts in a million. But the bias always points the same way, for years.
+
+A small constant force on a diffusing particle produces a drift velocity proportional to the force, the **Nernst–Einstein relation**:
+
+$$
+v = \frac{D}{k_B T}\, F, \qquad J = c\,v = \frac{D c}{k_B T}\, Z^* e \rho_e j
+$$ {#eq-ne}
+
+::: {.callout-note collapse="true"}
+## Derivation: drift from biased hops (Nernst–Einstein)
+Take hops of length $a$ along $\pm x$ only (the other directions add nothing to the drift). The force does work $\pm F a$ on a hop along $\pm x$; assume it lowers the barrier of the forward hop by half of that and raises the backward one by the same amount. The rates are $\Gamma_\pm = \Gamma e^{\pm F a / 2 k_B T}$, so the mean velocity is
+
+$$
+v = a(\Gamma_+ - \Gamma_-) = 2a\Gamma \sinh\!\left(\frac{F a}{2 k_B T}\right) \approx \frac{a^2 \Gamma}{k_B T} F \qquad (F a \ll k_B T).
+$$
+
+In one dimension with two neighbours, $D = a^2\Gamma$, so $v = DF/k_BT$. The ratio $D/k_BT$ is the **mobility**: the same random hopping that makes particles spread also lets them drift under a force. The relation holds for any lattice and dimension, as long as the bias per hop is small, which for real electromigration it always is.
+:::
+
+## From flux to stress, voids and failure
+
+A uniform flux does no harm: atoms arrive as fast as they leave. Damage starts where the flux **changes**: at a via or pad edge, at a triple junction of grain boundaries, where a fast interface ends, where the current crowds. Where more atoms leave than arrive, vacancies accumulate and the metal goes into **tension**; voids nucleate. Where more arrive than leave, the metal goes into **compression**; hillocks or extrusions form.
+
+The stress in turn pushes back: atoms flow from compressed to tensile regions. In a confined line this back-flow is described by the **Korhonen model**, a diffusion equation for the hydrostatic stress $\sigma$ along the line:
+
+$$
+\frac{\partial \sigma}{\partial t} = \frac{\partial}{\partial x}\left[ \kappa \left( \frac{\partial \sigma}{\partial x} + \frac{Z^* e \rho_e j}{\Omega} \right) \right], \qquad \kappa = \frac{D_a B\, \Omega}{k_B T}
+$$ {#eq-korhonen}
+
+with $D_a$ the effective atomic diffusivity, $B$ an effective modulus of the confined metal and $\Omega$ the atomic volume ($1.18\times10^{-29}$ m³ for Cu). The wind term drives stress build-up; the gradient term relaxes it. In steady state the two balance, and the stress difference across a line of length $L$ is $|Z^*| e \rho_e j L/\Omega$. If this stays below the stress needed to nucleate a void, the line never fails: the **Blech** short-length effect. This is the continuum model that a finite-element framework solves on the real geometry, coupled to the current, the temperature and the mechanics; every parameter in @eq-korhonen comes from atomistics or experiments.
+
+Lifetimes are summarised empirically by **Black's equation** for the median time to failure:
+
+$$
+t_{50} = A\, j^{-n}\, e^{E_a / k_B T}
+$$ {#eq-black}
+
+with $n \approx 1$ when void growth controls failure and $n \approx 2$ when void nucleation does. $E_a$ measured in accelerated tests identifies the dominant path. Because it sits in an exponent, an error of 0.1 eV in $E_a$ changes an extrapolated lifetime by a factor of about three. Accurate barriers are worth a great deal.
+
+## Cu–Cu hybrid bonds
+
+In hybrid bonding, two dies or wafers with copper pads embedded in a dielectric (SiO$_2$ or SiCN) are pressed face to face. The dielectric surfaces bond first, at room temperature. An anneal, roughly 200–400 °C, then makes the slightly recessed copper expand (its thermal expansion is far larger than that of the dielectric), close the gap and bond by diffusion across the pad surfaces. The bonding interface becomes a grain boundary, or disappears where grains grow across it. What remains is the microstructure that electromigration acts on:
+
+- **interfacial voids** left where the pads did not fully close, whose surfaces are fast diffusion paths;
+- the **bonding interface** itself, a boundary that may carry contamination or residual oxide;
+- **Cu/dielectric and Cu/barrier interfaces** around each pad, again fast paths;
+- **pad edges and misalignment**, where the current crowds and the flux changes direction, giving flux divergence.
+
+Failure typically starts where fast paths, current crowding and flux divergence meet, for example voids growing along the bonding interface near a pad edge.
+
+## What MD can provide, and what it cannot
+
+| Question | Method | Role of MD |
+|---|---|---|
+| hop barrier in bulk, in a boundary, at the bonding interface | nudged elastic band (NEB) on relaxed structures | central: barriers $E_m$, saddle-point configurations |
+| diffusivity of a path and its activation energy | MD at several high temperatures, MSD or hop counting, Arrhenius fit | central, at high temperature only |
+| structure and energy of boundaries, interfaces, voids | minimisation and MD | central |
+| direction and mechanism of drift under a force | MD with an extra force per atom (`fix addforce`), exaggerated | qualitative |
+| effective valence $Z^*$ | needs the electrons: DFT or experiment | none |
+| current distribution, crowding, Joule heating | continuum electrical and thermal problem (FE) | none |
+| void nucleation and growth over seconds | kinetic Monte Carlo with MD/NEB rates | supplies the rates |
+| stress build-up and lifetime over years | Korhonen model in FE, Black's law | supplies $D_a(T)$, interface data |
+
+: Division of labour in a multiscale electromigration model {#tbl-division}
+
+The **nudged elastic band** method finds the lowest-energy path between two minimised states, for example an atom before and after a hop into a vacancy. A chain of intermediate configurations ("images") is joined by springs and relaxed: each image moves downhill perpendicular to the path while the springs keep the images evenly spaced along it. In the **climbing-image** variant the highest image is pushed up along the path to sit exactly on the saddle point, whose energy above the start is the barrier $E_m$. In LAMMPS this is the `neb` command, run on several partitions of processors, one per image.
+
+What MD cannot do is reach the time scales of the problem. A 10 ns run against a device lifetime of ten years is a gap of about $10^{16}$. MD therefore works at high temperature, with defects placed in advance (a vacancy, a void, a boundary), and its results are carried to device conditions by the Arrhenius law, by kinetic Monte Carlo, and by the continuum model.
+
+## Explore: a vacancy random walk with an electron wind
+
+The simulation is a kinetic Monte Carlo model of the hops themselves, with no vibrations in between: exactly the next level of the multiscale chain. A vacancy on a close-packed plane hops with Arrhenius rates; the wind lowers the barrier for atoms jumping toward the anode. The left panel follows one vacancy; the right panel releases 400 independent vacancies from one point.
+
+{{< sim file="vacancy-walk" height="1120" caption="Kinetic Monte Carlo walk of vacancies on a triangular lattice (Cu spacing, attempt frequency 10 THz). Set temperature, barrier and wind; watch the cloud spread and drift; compare the drift with Nernst–Einstein; and build an Arrhenius plot from the walk. The wind is exaggerated about a hundred thousand times." >}}
+
+1. **Pure diffusion.** Set the wind to zero and release a new cloud. It spreads as a round blob whose centre stays put; the variance of $x$ grows linearly in time (the dashed line is the theory, $2Dt$).
+2. **Drift.** Turn the wind up. Atoms now jump toward the anode more often than back, so the vacancies drift toward the cathode while the cloud keeps spreading at the same rate. The measured drift matches the Nernst–Einstein value $DF/k_BT$.
+3. **Time per hop.** At 900 K a grain-boundary-like hop (0.9 eV) takes about 2 ns: MD can see it. Choose *Lattice, 2.1 eV*: one hop takes milliseconds at 900 K and hours at 600 K. MD cannot.
+4. **Arrhenius plot.** Press *Arrhenius scan* for each of the three presets. Each gives a straight line of $\log D$ against $1/T$ whose slope returns the barrier you set. The dashed line marks, roughly, the smallest $D$ an MD run can resolve: only the fast paths at high temperature lie above it.
+
+## How to check it
+
+- **Arrhenius fits.** Use at least four or five temperatures over a wide range of $1/T$. The points must lie on a straight line in $\ln D$ against $1/T$; a bend means the mechanism changed (a grain boundary premelting, a surface roughening, an interface migrating). Report $E_a$ with its error, and remember that the extrapolation error grows with the distance from the fitted range.
+- **Look at the structure at every temperature.** High-temperature MD can change the very boundary or interface you want to study. Check with common neighbour analysis in OVITO before and after each run.
+- **Defect concentration.** A box with one vacancy has a vacancy fraction far above equilibrium. Diffusivities measured that way must be rescaled with $c_v(T)$ (@eq-cv) before they describe self-diffusion; include the correlation factor.
+- **NEB.** Minimise the end states first; use enough images (about 5–15) and the climbing image; check that the forces on all images converged. For bulk Cu the vacancy migration barrier from a good EAM is close to 0.7 eV: if yours differs by more than about 0.1 eV, find out why before trusting interface barriers.
+- **Wind force in MD.** Keep the work per hop well below both $k_BT$ and the barrier, so that the force biases hops rather than causing them. Check that the drift velocity is proportional to the force (Nernst–Einstein); if it is not, the force is too large and may have changed the mechanism.
+- **Units and signs.** $D$ in Å²/ps times $10^{-8}$ gives m²/s; $k_B = 8.617\times10^{-5}$ eV/K. Atoms in Cu move toward the anode (with the electrons), vacancies and voids toward the cathode.
+- **Periodic interfaces.** A bonding interface or grain boundary in a periodic box needs in-plane box lengths compatible with both crystals; otherwise the box adds an artificial strain. Check the stress in the plane after minimisation.
+
+## Summary
+
+|  | **Lattice diffusion** | **Grain-boundary diffusion** | **Surface and interface diffusion** | **Electromigration** |
+|---|---|---|---|---|
+| Mechanism | vacancy hops; vacancies must form | hops in a disordered layer | hops at low coordination | the same hops, biased by $F = Z^*e\rho_e j$ |
+| Law | $D_0 e^{-E_a/k_BT}$, $E_a = E_f + E_m$ | $D_0 e^{-E_a/k_BT}$ | $D_0 e^{-E_a/k_BT}$ | drift $v = DF/k_BT$ (@eq-ne) |
+| $E_a$ for Cu, roughly | about 2 eV | about 0.9–1.2 eV | about 0.5–1 eV | that of the dominant path |
+| Role in failure | negligible at service temperature | important in fine-grained Cu | often dominant (voids, caps, bonding interface) | flux divergence, then stress (@eq-korhonen), voids and Black's law (@eq-black) |
+| What MD gives | $E_f$, $E_m$ (NEB) | structure, $E_a$, $D$ at high $T$ | structure, $E_a$, $D$ at high $T$ | mechanism and direction; not real rates or $Z^*$ |
+
+: Diffusion paths and electromigration side by side {#tbl-em-summary}
+
+::: {.callout-important}
+## Remember
+1. Diffusion in copper is a random walk of thermally activated hops. Every path follows $D = D_0 e^{-E_a/k_BT}$; surfaces and interfaces have the lowest $E_a$ and dominate at service temperatures.
+2. Electromigration adds a tiny bias $F = Z^* e \rho_e j$ to every hop, giving a drift $v = DF/k_BT$. Damage comes from flux divergence: stress builds up (Korhonen), voids form, and the lifetime follows Black's law, exponentially sensitive to $E_a$.
+3. MD provides barriers (NEB), high-temperature diffusivities and interface structure. Kinetic Monte Carlo and the continuum (FE) model carry them to device time scales.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| vacancy mechanism | atoms move by jumping into neighbouring empty sites |
+| formation and migration energies $E_f$, $E_m$ | cost to create a vacancy; barrier for it to hop |
+| Arrhenius law | $D = D_0 e^{-E_a/k_BT}$ |
+| correlation factor $f$ | reduction of tracer diffusion because back-jumps are likely |
+| grain-boundary, surface, interface diffusion | fast diffusion along structural defects |
+| effective valence $Z^*$ | lumps the direct and wind forces: $F = Z^*e\rho_e j$ |
+| electron wind | momentum transfer from scattering conduction electrons to ions |
+| Nernst–Einstein relation | drift velocity $v = DF/k_BT$ |
+| flux divergence | place where the atomic flux changes, so atoms pile up or deplete |
+| Korhonen model | stress diffusion equation for electromigration in a confined line |
+| Blech effect | short lines do not fail because the back stress balances the wind |
+| Black's equation | $t_{50} = A j^{-n} e^{E_a/k_BT}$ |
+| nudged elastic band (NEB) | method to find the minimum-energy path and barrier between two states |
+| kinetic Monte Carlo | simulation of hops as random events with Arrhenius rates |
+| hybrid bonding | direct bonding of Cu pads and dielectric between two dies |
+
+## Check yourself
+
+An accelerated test at 300 °C and twice the use current density gives a median life of 100 hours. Take $E_a = 0.9$ eV and $n = 2$ in Black's equation.
+
+1. Estimate the median life at 105 °C and the use current.
+2. How much would the answer change if the true $E_a$ were 1.0 eV?
+
+::: {.callout-tip collapse="true"}
+## Show answers
+1. The acceleration factor is $\left(\frac{j_{\mathrm{test}}}{j_{\mathrm{use}}}\right)^n \exp\!\left[\frac{E_a}{k_B}\left(\frac{1}{T_{\mathrm{use}}} - \frac{1}{T_{\mathrm{test}}}\right)\right]$. With $T_{\mathrm{use}} = 378$ K and $T_{\mathrm{test}} = 573$ K, $\frac{1}{378} - \frac{1}{573} = 9.00\times10^{-4}$ K$^{-1}$, and $E_a/k_B = 0.9/8.617\times10^{-5} = 10\,444$ K. The exponential is $e^{9.40} \approx 1.2\times10^{4}$; the current term is $2^2 = 4$. So the life is about $100 \times 4.8\times10^{4} \approx 4.8\times10^{6}$ hours, roughly 550 years.
+2. An extra 0.1 eV multiplies the exponential by $e^{0.1 \times 9.00\times10^{-4}/8.617\times10^{-5}} = e^{1.04} \approx 2.8$, giving about 1500 years. A tenth of an electronvolt, the typical accuracy of a barrier, changes the predicted life by nearly a factor of three. This is why careful barriers from NEB and well-validated potentials matter for the continuum model.
+:::

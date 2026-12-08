@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vacancy random walk with an electron wind</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .pane { position: relative; width: 100%; aspect-ratio: 1.3; }
+  .pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 13.5em minmax(0, 1fr) 6.5em; }
+  .lab { font-size: 15px; font-weight: 600; color: var(--ink); margin: 6px 0 2px; }
+  #msg { font-weight: 600; color: var(--ink); }
+</style></head>
+<body>
+<div class="row"><button id="pS">Surface-like, 0.6 eV</button><button id="pG" class="on">Grain-boundary-like, 0.9 eV</button><button id="pL">Lattice, 2.1 eV</button></div>
+<div class="ctl"><label for="sT">Temperature T (K)</label><input type="range" id="sT" min="500" max="1400" step="10" value="900"><b id="vT"></b></div>
+<div class="ctl"><label for="sE">Hop barrier E<sub>a</sub> (eV)</label><input type="range" id="sE" min="0.4" max="2.2" step="0.05" value="0.9"><b id="vE"></b></div>
+<div class="ctl"><label for="sF">Wind F·a per hop (meV)</label><input type="range" id="sF" min="0" max="60" step="1" value="25"><b id="vF"></b></div>
+<div class="row"><button id="bRel">Release a new cloud</button><button id="bArr">Arrhenius scan at this E<sub>a</sub></button><button id="bClr">Clear Arrhenius plot</button><button id="bP">Pause</button></div>
+<div class="reads">
+  <div>mean time per hop<b id="r1"></b></div><div>D = (3/2) a² ν e<sup>−E<sub>a</sub>/k<sub>B</sub>T</sup><b id="r2"></b></div>
+  <div>cloud drift: measured<b id="r3"></b></div><div>Nernst–Einstein D F / k<sub>B</sub>T<b id="r4"></b></div><div>simulated time<b id="r5"></b></div>
+</div>
+<div class="two">
+  <div><div class="lab">One vacancy: atoms jump into it (red arrow: wind on the atoms)</div><div class="pane"><canvas id="cl" aria-label="Triangular lattice of atoms with one vacancy and its path"></canvas></div></div>
+  <div><div class="lab">400 vacancies released at the centre</div><div class="pane"><canvas id="cc" aria-label="Cloud of vacancies spreading and drifting"></canvas></div></div>
+  <div><div class="leg" id="lm"></div><div class="fig" style="min-height:220px"><svg id="fm" role="img" aria-label="Mean position and variance of the cloud against time"></svg></div></div>
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:220px"><svg id="fa" role="img" aria-label="Arrhenius plot of the diffusion coefficient"></svg></div></div>
+</div>
+<p class="note" id="msg"></p>
+<p class="note">Kinetic Monte Carlo on a triangular lattice (a close-packed plane): a = 0.256 nm (Cu), attempt frequency ν = 10¹³ s⁻¹, one effective barrier per hop; for lattice diffusion it stands for vacancy formation plus migration. The wind lowers the barrier of a hop by half the work F·a·cosθ done on the moving atom. Realistic values (|Z*| ≈ 5, ρ<sub>e</sub> ≈ 2×10⁻⁸ Ω·m, j = 10¹⁰ A/m²) give F·a ≈ 3×10⁻⁷ eV: the slider exaggerates the wind about 10⁵ times so that the drift shows within a few thousand hops.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Physics: rates of the six hops of a vacancy ===== */
+const kB = 8.617333e-5, NU = 1e13, A = 0.2556e-9, NCL = 400;
+const DIRS = Array.from({ length: 6 }, (_, j) => [Math.cos(j * Math.PI / 3), Math.sin(j * Math.PI / 3)]);
+const S = { T: 900, Ea: 0.9, Fa: 0.025, run: true, vis: true, scans: [] };
+let seed = 11; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+/* the wind pushes atoms along +x (toward the anode); a vacancy hop along +x moves an atom along −x, uphill */
+function rates(Ea, T, Fa) { const kT = kB * T; return DIRS.map(([cx]) => NU * Math.exp(-(Ea + 0.5 * Fa * cx) / kT)); }
+function picker(g) { const R = g.reduce((p, q) => p + q), cum = []; let c = 0; g.forEach(v => cum.push(c += v / R)); return { R, pick: () => { const u = rnd(); let j = 0; while (j < 5 && cum[j] < u) j++; return j; } }; }
+const D0 = () => 1.5 * A * A * NU * Math.exp(-S.Ea / (kB * S.T));
+const vNE = () => -D0() * (S.Fa / A) / (kB * S.T);           // vacancy drift, m/s (negative: toward the cathode)
+let P = picker(rates(S.Ea, S.T, S.Fa));
+
+/* ===== One vacancy on a periodic triangular patch (NX x NY sites, NY even) ===== */
+const NX = 14, NY = 10;
+const site = (i, j) => [i + 0.5 * (j & 1), j * Math.sqrt(3) / 2];
+function nbr(i, j, d) { const odd = j & 1; const t = [[i + 1, j], [i + odd, j + 1], [i - 1 + odd, j + 1], [i - 1, j], [i - 1 + odd, j - 1], [i + odd, j - 1]][d];
+  return [(t[0] + NX) % NX, (t[1] + NY) % NY]; }
+const V = { i: 7, j: 4, anim: null, trail: [], hops: 0, right: 0, left: 0 };
+function startHop() { const d = P.pick(), [ni, nj] = nbr(V.i, V.j, d); V.anim = { from: [ni, nj], to: [V.i, V.j], d, t0: performance.now() }; }
+function finishHop() { const a = V.anim; V.trail.push([V.i, V.j]); if (V.trail.length > 80) V.trail.shift(); V.i = a.from[0]; V.j = a.from[1]; V.hops++;
+  if (DIRS[a.d][0] > 0.1) V.left++; else if (DIRS[a.d][0] < -0.1) V.right++; V.anim = null; }   // the atom moves opposite to the vacancy
+
+/* ===== A cloud of independent vacancies (unbounded lattice, positions in units of a) ===== */
+let C;
+function release() { P = picker(rates(S.Ea, S.T, S.Fa)); C = { x: new Float64Array(NCL), y: new Float64Array(NCL), clk: new Float64Array(NCL), t: 0, data: [] };
+  for (let m = 0; m < NCL; m++) C.clk[m] = -Math.log(rnd()) / P.R; }
+function advance(nh) { C.t += nh / P.R;
+  for (let m = 0; m < NCL; m++) while (C.clk[m] < C.t) { const d = P.pick(); C.x[m] += DIRS[d][0]; C.y[m] += DIRS[d][1]; C.clk[m] += -Math.log(rnd()) / P.R; }
+  let sx = 0, sxx = 0; for (let m = 0; m < NCL; m++) { sx += C.x[m]; sxx += C.x[m] * C.x[m]; } const mx = sx / NCL; C.data.push([C.t, mx, sxx / NCL - mx * mx]); if (C.data.length > 3000) C.data.shift(); }
+release();
+
+/* ===== Arrhenius scan: D from 300 walkers x 300 hops at six temperatures, no wind ===== */
+function scan() { const Ts = [600, 750, 900, 1050, 1200, 1350], pts = Ts.map(T => { const pk = picker(rates(S.Ea, T, 0)); let s2 = 0, tt = 0;
+    for (let m = 0; m < 300; m++) { let x = 0, y = 0, t = 0; for (let h = 0; h < 300; h++) { const d = pk.pick(); x += DIRS[d][0]; y += DIRS[d][1]; t += -Math.log(rnd()) / pk.R; } s2 += x * x + y * y; tt += t; }
+    return [1000 / T, Math.log10(s2 / 300 * A * A / (4 * tt / 300))]; });
+  let sx = 0, sy = 0, sxx = 0, sxy = 0; pts.forEach(([x, y]) => { sx += x; sy += y; sxx += x * x; sxy += x * y; }); const n = pts.length, b = (n * sxy - sx * sy) / (n * sxx - sx * sx), a0 = (sy - b * sx) / n;
+  S.scans.push({ Ea: S.Ea, pts, b, a0, fit: -b * Math.LN10 * kB * 1000 }); if (S.scans.length > 3) S.scans.shift(); legA(); }
+
+/* ===== Drawing ===== */
+function fit(cv) { const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight; if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); } const c = cv.getContext('2d'); c.setTransform(r, 0, 0, r, 0, 0); return [c, w, h]; }
+let eph = 0;
+function drawLattice(now) {
+  const [c, w, h] = fit(cl), padT = 30, padB = 30, sc = Math.min((w - 20) / NX, (h - padT - padB) / (NY * Math.sqrt(3) / 2)), ox = (w - NX * sc) / 2 + sc * 0.25, oy = padT + sc * 0.45;
+  const X = x => ox + x * sc, Y = y => oy + y * sc, rad = 0.42 * sc;
+  c.clearRect(0, 0, w, h);
+  /* electrodes and electrons */
+  c.font = '600 14px system-ui'; c.fillStyle = '#1a1a1a'; c.textAlign = 'left'; c.fillText('cathode (−)', 4, 18); c.textAlign = 'right'; c.fillText('anode (+)', w - 4, 18);
+  if (S.Fa > 0) { eph += 0.4 + S.Fa * 40; c.fillStyle = '#1d4ed8'; c.textAlign = 'center'; c.font = '600 14px system-ui';
+    for (let k = 0; k < 7; k++) { const x = ((k * w / 7 + eph) % w); c.fillText('e⁻', x, h - 10); }
+    c.strokeStyle = '#d9481f'; c.fillStyle = '#d9481f'; c.lineWidth = 3; const ya = 13; c.beginPath(); c.moveTo(w / 2 - 34, ya); c.lineTo(w / 2 + 26, ya); c.stroke();
+    c.beginPath(); c.moveTo(w / 2 + 24, ya - 6); c.lineTo(w / 2 + 36, ya); c.lineTo(w / 2 + 24, ya + 6); c.fill(); }
+  /* trail of the vacancy */
+  c.strokeStyle = 'rgba(217,72,31,.55)'; c.lineWidth = 3; c.beginPath();
+  const tr = [...V.trail, [V.i, V.j]]; tr.forEach((p, k) => { const [x, y] = site(p[0], p[1]); if (k && (Math.abs(p[0] - tr[k - 1][0]) > 2 || Math.abs(p[1] - tr[k - 1][1]) > 2)) c.moveTo(X(x), Y(y)); else if (k) c.lineTo(X(x), Y(y)); else c.moveTo(X(x), Y(y)); }); c.stroke();
+  /* atoms */
+  let mv = null, f = 0; if (V.anim) { f = Math.min(1, (now - V.anim.t0) / 220); mv = V.anim; }
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { if (i === V.i && j === V.j) continue; let [x, y] = site(i, j);
+    if (mv && i === mv.from[0] && j === mv.from[1]) { const [x2, y2] = site(mv.to[0], mv.to[1]); if (Math.abs(x2 - x) < 2 && Math.abs(y2 - y) < 2) { x += (x2 - x) * f; y += (y2 - y) * f; } }
+    const g = c.createRadialGradient(X(x) - rad * .35, Y(y) - rad * .35, rad * .1, X(x), Y(y), rad);
+    g.addColorStop(0, '#f6d2a2'); g.addColorStop(.6, '#d08a3a'); g.addColorStop(1, '#8a5216'); c.fillStyle = g;
+    c.beginPath(); c.arc(X(x), Y(y), rad, 0, 7); c.fill(); }
+  const [vx, vy] = site(V.i, V.j); c.setLineDash([4, 3]); c.strokeStyle = '#b42318'; c.lineWidth = 2; c.beginPath(); c.arc(X(vx), Y(vy), rad, 0, 7); c.stroke(); c.setLineDash([]);
+  if (mv && f >= 1) finishHop();
+}
+function drawCloud() {
+  const [c, w, h] = fit(cc), d = C.data[C.data.length - 1] || [0, 0, 0], sd = Math.sqrt(d[2]), half = Math.max(12, 3.2 * sd + Math.abs(d[1]) / 2);
+  const sc = Math.min(w, h) / (2 * half), X = x => w / 2 + (x - d[1] / 2) * sc, Y = y => h / 2 - y * sc;
+  c.clearRect(0, 0, w, h); c.fillStyle = '#f7f8fb'; c.fillRect(0, 0, w, h);
+  c.strokeStyle = '#c3c7cf'; c.lineWidth = 1; c.beginPath(); c.moveTo(X(0), 0); c.lineTo(X(0), h); c.moveTo(0, Y(0)); c.lineTo(w, Y(0)); c.stroke();
+  c.fillStyle = 'rgba(29,78,216,.55)'; for (let m = 0; m < NCL; m++) { c.beginPath(); c.arc(X(C.x[m]), Y(C.y[m]), 2.6, 0, 7); c.fill(); }
+  c.strokeStyle = '#d9481f'; c.lineWidth = 2.5; c.beginPath(); c.ellipse(X(d[1]), Y(0), sd * sc, sd * sc, 0, 0, 7); c.stroke();
+  c.fillStyle = '#d9481f'; c.beginPath(); c.arc(X(d[1]), Y(0), 5, 0, 7); c.fill();
+  c.fillStyle = '#1a1a1a'; c.font = '600 14px system-ui'; c.textAlign = 'left'; c.fillText(`width of view: ${(2 * half).toFixed(0)} a`, 6, h - 8);
+  c.textAlign = 'right'; c.fillText('cathode ←   → anode', w - 6, 18); c.textAlign = 'left'; c.fillStyle = '#d9481f'; c.fillText('centre ± 1 std', 6, 18);
+}
+legend('lm', [{ c: C2, t: 'mean x of the cloud (a)' }, { c: C1, t: 'variance of x (a²)' }, { c: INK, dash: '6 4', t: 'theory' }]);
+const SC = [C1, C2, '#2f6b4f'];
+const legA = () => legend('la', [{ dot: true, c: INK, t: 'now (theory)' }, { c: C3, dash: '3 4', t: 'roughly the lowest D an MD run resolves' },
+  ...S.scans.map((s, k) => ({ c: SC[k], t: `walk, fitted E<sub>a</sub> = ${s.fit.toFixed(2)} eV (input ${s.Ea.toFixed(2)})`.replace(/^/, '<em style="font-style:normal">') + '</em>' }))]);
+const fmtT = s => s < 1e-9 ? (s * 1e12).toFixed(0) + ' ps' : s < 1e-6 ? (s * 1e9).toFixed(1) + ' ns' : s < 1e-3 ? (s * 1e6).toFixed(1) + ' µs' : s < 1 ? (s * 1e3).toFixed(1) + ' ms' : s < 3600 ? s.toFixed(1) + ' s' : s < 3.15e7 ? (s / 3600).toFixed(1) + ' h' : (s / 3.15e7).toFixed(1) + ' years';
+const drawM = plot('fm', () => { const g = rates(S.Ea, S.T, S.Fa), vx = g.reduce((s, q, j) => s + q * DIRS[j][0], 0), vxx = g.reduce((s, q, j) => s + q * DIRS[j][0] ** 2, 0);
+  const tm = Math.max(C.t, 200 / P.R), ds = C.data, sc = 1 / P.R;   // time axis in mean hop times
+  const ym = Math.max(10, ...ds.map(p => Math.max(Math.abs(p[1]), p[2]))) * 1.1;
+  return { x: { min: 0, max: tm / sc }, y: { min: -Math.max(10, ...ds.map(p => Math.abs(p[1]))) * 1.15, max: ym }, xl: 'time (mean hop times)', yl: 'a or a²',
+    series: [{ d: ds.map(p => [p[0] / sc, p[2]]), c: C1, w: 2.5 }, { d: ds.map(p => [p[0] / sc, p[1]]), c: C2, w: 2.5 },
+      { d: [[0, 0], [tm / sc, vxx * tm]], c: INK, w: 1.3, dash: '6 4' }, { d: [[0, 0], [tm / sc, vx * tm]], c: INK, w: 1.3, dash: '6 4' }], hl: [{ y: 0, c: '#b9bdc6' }] }; });
+const drawA = plot('fa', () => { let lo = -13, hi = -8; S.scans.forEach(s => s.pts.forEach(p => { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); }));
+  const cur = Math.log10(D0());
+  return { x: { min: 0.7, max: 1.7 }, y: { min: Math.floor(lo - 0.5), max: Math.ceil(hi + 0.5), fmt: v => pw(v) }, xl: '1000 / T (1/K)', yl: 'D (m²/s)', ml: 62,
+    series: S.scans.map((s, k) => ({ d: [[0.7, s.a0 + s.b * 0.7], [1.7, s.a0 + s.b * 1.7]], c: SC[k], w: 2 })),
+    pts: [...S.scans.map((s, k) => ({ d: s.pts, c: SC[k], r: 5 })), { d: [[1000 / S.T, cur]], c: INK, r: 5 }],
+    hl: [{ y: -12, c: C3 }] }; });
+
+/* ===== Loop ===== */
+let lastHop = 0;
+function frame(now) {
+  if (S.run && S.vis) { if (!V.anim && now - lastHop > 260) { startHop(); lastHop = now; } advance(4); if (C.t * P.R > 2500) release(); }
+  drawLattice(now); drawCloud();
+  const g = rates(S.Ea, S.T, S.Fa), R = g.reduce((p, q) => p + q), d = C.data[C.data.length - 1] || [1, 0, 0];
+  r1.textContent = fmtT(1 / R); r2.textContent = D0().toExponential(2) + ' m²/s';
+  const vm = d[0] > 0 ? d[1] * A / d[0] : 0; r3.textContent = (vm).toExponential(2) + ' m/s'; r4.textContent = vNE().toExponential(2) + ' m/s'; r5.textContent = fmtT(C.t);
+  msg.textContent = (S.Fa === 0 ? 'No wind: the cloud spreads symmetrically and its centre stays put (pure diffusion). '
+    : 'With the wind, atoms jump preferentially toward the anode, so vacancies drift toward the cathode, while the cloud keeps spreading as before. ')
+    + `In the lattice view, atoms moved ${V.right} times toward the anode and ${V.left} times toward the cathode.`;
+  drawM(); drawA(); requestAnimationFrame(frame);
+}
+/* ===== Wiring ===== */
+const upd = () => { vT.textContent = S.T + ' K'; vE.textContent = S.Ea.toFixed(2) + ' eV'; vF.textContent = (S.Fa * 1000).toFixed(0) + ' meV';
+  [[pS, 0.6], [pG, 0.9], [pL, 2.1]].forEach(([b, v]) => b.classList.toggle('on', Math.abs(v - S.Ea) < 1e-9)); release(); };
+sT.oninput = () => { S.T = +sT.value; upd(); }; sE.oninput = () => { S.Ea = +sE.value; upd(); }; sF.oninput = () => { S.Fa = +sF.value / 1000; upd(); };
+const preset = e => { S.Ea = e; sE.value = e; upd(); };
+pS.onclick = () => preset(0.6); pG.onclick = () => preset(0.9); pL.onclick = () => preset(2.1);
+bRel.onclick = () => release(); bArr.onclick = () => scan(); bClr.onclick = () => { S.scans = []; legA(); };
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => S.vis = e.isIntersecting), { threshold: 0.02 }).observe(document.body);
+legA(); upd(); requestAnimationFrame(frame);
+}
+</script></body></html>

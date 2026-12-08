@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time step, periodic images and neighbour lists in an NVE run</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .box { position: relative; width: 100%; aspect-ratio: 1; max-width: 430px; cursor: crosshair; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 14em minmax(0, 1fr) 4.5em; }
+  #msg { font-weight: 700; color: var(--ink); min-height: 1.5em; }
+  #msg.bad { color: #b42318; }
+</style></head>
+<body>
+<div class="row">
+  <button id="bImg">Show periodic images</button><button id="bCell">Show cells</button>
+  <button id="bSafe" class="on">Safe list</button><button id="bLazy">Lazy list</button>
+  <button id="bR">Reset</button><button id="bP">Pause</button>
+</div>
+<div class="ctl"><label for="sDt">Time step Δt (τ)</label><input type="range" id="sDt" min="0.001" max="0.035" step="0.001" value="0.005"><b id="vDt"></b></div>
+<div class="ctl"><label for="sSk">Neighbour skin (σ)</label><input type="range" id="sSk" min="0.05" max="1" step="0.05" value="0.3"><b id="vSk"></b></div>
+<div class="ctl"><label for="sEv">Rebuild check every n steps</label><input type="range" id="sEv" min="1" max="40" step="1" value="1"><b id="vEv"></b></div>
+<div class="row"><label style="font-size:15px;color:var(--mut);font-weight:500"><input type="checkbox" id="cChk" checked> check distances before rebuilding (rebuild only if an atom moved more than half the skin)</label></div>
+<div class="reads">
+  <div>steps per vibration<b id="r1"></b></div><div>energy drift / atom<b id="r2"></b></div><div>energy wobble / atom<b id="r3"></b></div>
+  <div>list builds<b id="r4"></b></div><div>dangerous builds<b id="r5"></b></div><div>selected atom: in list / within r<sub>c</sub><b id="r6"></b></div>
+</div>
+<div class="two">
+  <div><div class="box"><canvas id="cv" aria-label="Periodic box of atoms; click an atom to see its neighbour list"></canvas></div>
+    <div class="leg" id="la"></div></div>
+  <div><div class="leg" id="le"></div><div class="fig" style="min-height:300px"><svg id="fe" role="img" aria-label="Total energy change per atom against time"></svg></div>
+    <p class="note" id="msg"></p></div>
+</div>
+<p class="note">224 Lennard-Jones atoms in reduced units (r<sub>c</sub> = 2.5σ, shifted energy), density 0.7, started at T = 1, no thermostat (NVE). One dimer vibration lasts about 0.59 τ. Click any atom to follow it.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/md.js"></script>
+<script>
+{
+const DTsim = 0.04, PERIOD = 0.59, WIN = 40;
+const S = { dt: 0.005, skin: 0.3, every: 1, check: true, img: false, cell: false, run: true, vis: true, sel: 0, data: [], E0: 0, t0: 0 };
+let md, M = null;
+function pickEdgeAtom() { let best = 0, bd = 1e9; for (let i = 0; i < md.N; i++) { const d = Math.abs(md.x[i] - 0.8) + Math.abs(md.y[i] - md.Ly / 2); if (d < bd) { bd = d; best = i; } } return best; }
+function reset() { md = new MD({ nx: 14, ny: 16, rho: 0.7, T: 1.0, seed: 3, skin: S.skin, every: S.every, check: S.check });
+  for (let k = 0; k < 300; k++) md.step(0.002); md.builds = 0; md.dangerous = 0; S.sel = pickEdgeAtom(); restartTrace(); }
+function restartTrace() { S.data = []; S.E0 = md.etot() / md.N; S.t0 = md.t; S.kMin = 1e9; S.kMax = -1e9; }
+reset();
+
+/* ===== Neighbours of the selected atom ===== */
+function neighbours(i) { const L = [], rc2 = md.rc * md.rc;
+  for (let a = 0; a < md.N; a++) for (let k = md.nbStart[a]; k < md.nbStart[a + 1]; k++) { const b = md.nb[k];
+    if (a !== i && b !== i) continue; const j = a === i ? b : a;
+    const dx = md.mi(md.x[j] - md.x[i], md.Lx), dy = md.mi(md.y[j] - md.y[i], md.Ly); L.push({ j, dx, dy, in: dx * dx + dy * dy < rc2 }); }
+  return L; }
+
+/* ===== Drawing ===== */
+legend('la', [{ dot: true, c: '#e8590c', t: 'selected' }, { dot: true, c: '#f2b66d', t: 'in its list' }, { dot: true, c: '#b4481a', t: '<em style="font-style:normal">within r<sub>c</sub></em>' }, { c: '#1a1a1a', w: 2, t: '<em style="font-style:normal">r<sub>c</sub></em>' }, { c: '#1a1a1a', w: 1.5, dash: '5 4', t: '<em style="font-style:normal">r<sub>c</sub> + skin</em>' }]);
+legend('le', [{ c: INK, t: 'total energy change (E − E₀)/N' }]);
+function drawBox() {
+  if (md.blown) { const { ctx, w, h } = fitCanvas(cv); ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#fff1ee'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#b42318'; ctx.font = '700 20px system-ui'; ctx.textAlign = 'center'; ctx.fillText('The simulation blew up', w / 2, h / 2 - 10);
+    ctx.font = '500 15px system-ui'; ctx.fillText('Atoms overlapped; forces became huge.', w / 2, h / 2 + 16); ctx.fillText('Reduce Δt and press Reset.', w / 2, h / 2 + 38); return; }
+  const nb = neighbours(S.sel), inList = new Set(nb.map(q => q.j)), inCut = new Set(nb.filter(q => q.in).map(q => q.j));
+  M = drawAtoms(cv, md, { images: S.img, color: i => i === S.sel ? '#e8590c' : inCut.has(i) ? '#b4481a' : inList.has(i) ? '#f2b66d' : '#8fa9e6' });
+  const { ctx, X, Y, s } = M, xi = md.x[S.sel], yi = md.y[S.sel];
+  if (S.cell) { const rl = md.rc + md.skin, nx = Math.floor(md.Lx / rl), ny = Math.floor(md.Ly / rl), cx = Math.floor(xi / md.Lx * nx), cy = Math.floor(yi / md.Ly * ny);
+    ctx.save(); ctx.strokeStyle = 'rgba(106,61,138,.55)'; ctx.lineWidth = 1;
+    for (let a = 0; a <= nx; a++) { ctx.beginPath(); ctx.moveTo(X(a * md.Lx / nx), Y(0)); ctx.lineTo(X(a * md.Lx / nx), Y(md.Ly)); ctx.stroke(); }
+    for (let b = 0; b <= ny; b++) { ctx.beginPath(); ctx.moveTo(X(0), Y(b * md.Ly / ny)); ctx.lineTo(X(md.Lx), Y(b * md.Ly / ny)); ctx.stroke(); }
+    ctx.fillStyle = 'rgba(106,61,138,.10)';
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const ca = cx + a, cb = cy + b; ctx.fillRect(X(ca * md.Lx / nx), Y((cb + 1) * md.Ly / ny), md.Lx / nx * s, md.Ly / ny * s); }
+    ctx.restore(); }
+  /* lines to neighbours inside the cutoff, at their minimum-image positions */
+  ctx.save(); ctx.lineWidth = 1.6; ctx.strokeStyle = '#7a2e0e';
+  nb.filter(q => q.in).forEach(q => { ctx.beginPath(); ctx.moveTo(X(xi), Y(yi)); ctx.lineTo(X(xi + q.dx), Y(yi + q.dy)); ctx.stroke();
+    const gx = xi + q.dx, gy = yi + q.dy; if (!S.img && (gx < 0 || gx > md.Lx || gy < 0 || gy > md.Ly)) { ctx.beginPath(); ctx.setLineDash([3, 3]); ctx.arc(X(gx), Y(gy), 0.5 * s, 0, 7); ctx.stroke(); ctx.setLineDash([]); } });
+  ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(xi), Y(yi), md.rc * s, 0, 7); ctx.stroke();
+  ctx.setLineDash([6, 5]); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(X(xi), Y(yi), (md.rc + md.skin) * s, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  ctx.restore();
+  return nb;
+}
+const drawE = plot('fe', () => { const d = S.data, t1 = d.length ? d[d.length - 1][0] : 0;
+  let m = 2e-4; d.forEach(p => m = Math.max(m, Math.abs(p[1]))); m *= 1.15;
+  return { x: { min: Math.max(0, t1 - WIN), max: Math.max(WIN, t1) }, y: { min: -m, max: m, fmt: v => { if (Math.abs(v) < 1e-12) return '0'; if (Math.abs(v) >= 0.01) return fn(v); const [a, b] = v.toExponential(0).split('e'); return a + '×10' + sup(+b); } }, ml: 86,
+    xl: 'time since last change (τ)', yl: '(E − E₀)/N  (ε)', series: [{ d, c: INK, w: 2 }], hl: [{ y: 0, c: '#b9bdc6' }] }; });
+
+/* ===== Loop ===== */
+function frame() {
+  if (S.run && S.vis && !md.blown) { const n = Math.max(1, Math.round(DTsim / S.dt));
+    for (let k = 0; k < n && !md.blown; k++) md.step(S.dt);
+    if (!md.blown) { const e = md.etot() / md.N - S.E0; S.data.push([md.t - S.t0, e]); while (S.data.length > 2000) S.data.shift();
+      const kk = md.kinetic() / md.N; S.kMin = Math.min(S.kMin, kk); S.kMax = Math.max(S.kMax, kk); } }
+  const nb = drawBox() || [];
+  r1.textContent = (PERIOD / S.dt).toFixed(0);
+  const last = S.data.length ? S.data[S.data.length - 1][1] : 0, tail = S.data.slice(-200), mean = tail.reduce((a, p) => a + p[1], 0) / Math.max(1, tail.length);
+  const wob = Math.sqrt(tail.reduce((a, p) => a + (p[1] - mean) ** 2, 0) / Math.max(1, tail.length));
+  r2.textContent = md.blown ? '∞' : last.toExponential(1); r3.textContent = md.blown ? '–' : wob.toExponential(1);
+  r4.textContent = md.builds; r5.textContent = md.dangerous; r6.textContent = nb.length + ' / ' + nb.filter(q => q.in).length;
+  const drift = Math.abs(last);
+  msg.className = 'note' + (md.blown || drift > 5e-3 || md.dangerous > 0 ? ' bad' : '');
+  msg.textContent = md.blown ? 'Blown up: the time step is too long for the fastest collisions.'
+    : drift > 5e-3 && md.dangerous > 0 ? 'Energy is drifting and the list was rebuilt too late: pairs entered the cutoff without being on the list.'
+    : drift > 5e-3 ? 'Energy is drifting: the time step is too long to follow the hardest collisions.'
+    : md.dangerous > 0 ? 'Dangerous builds: atoms may have moved more than half the skin before the list was rebuilt.'
+    : 'Energy wobbles but does not drift: a healthy NVE run.';
+  drawE(); requestAnimationFrame(frame);
+}
+/* ===== Wiring ===== */
+function applyList() { md.skin = S.skin; md.every = S.every; md.check = S.check; md.build(); md.forces(); md.dangerous = 0; md.builds = 0; restartTrace();
+  vSk.textContent = S.skin.toFixed(2); vEv.textContent = S.every; sSk.value = S.skin; sEv.value = S.every; cChk.checked = S.check;
+  bSafe.classList.toggle('on', S.skin === 0.3 && S.every === 1 && S.check); bLazy.classList.toggle('on', S.skin === 0.1 && S.every === 20 && !S.check); }
+sDt.oninput = () => { S.dt = +sDt.value; vDt.textContent = S.dt.toFixed(3); restartTrace(); };
+sSk.oninput = () => { S.skin = +sSk.value; applyList(); }; sEv.oninput = () => { S.every = +sEv.value; applyList(); }; cChk.onchange = () => { S.check = cChk.checked; applyList(); };
+bSafe.onclick = () => { S.skin = 0.3; S.every = 1; S.check = true; applyList(); };
+bLazy.onclick = () => { S.skin = 0.1; S.every = 20; S.check = false; applyList(); };
+bImg.onclick = () => { S.img = !S.img; bImg.classList.toggle('on', S.img); };
+bCell.onclick = () => { S.cell = !S.cell; bCell.classList.toggle('on', S.cell); };
+bR.onclick = () => { reset(); applyList(); };
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+cv.onclick = ev => { if (!M || md.blown) return; const b = cv.getBoundingClientRect(), px = ev.clientX - b.left, py = ev.clientY - b.top;
+  let best = -1, bd = 1e9; for (let i = 0; i < md.N; i++) for (let a = (S.img ? -1 : 0); a <= (S.img ? 1 : 0); a++) for (let c = (S.img ? -1 : 0); c <= (S.img ? 1 : 0); c++) {
+    const d = Math.hypot(M.X(md.x[i] + a * md.Lx) - px, M.Y(md.y[i] + c * md.Ly) - py); if (d < bd) { bd = d; best = i; } }
+  if (best >= 0) S.sel = best; };
+whenVisible(document.body, v => S.vis = v);
+vDt.textContent = S.dt.toFixed(3); applyList(); requestAnimationFrame(frame);
+}
+</script></body></html>

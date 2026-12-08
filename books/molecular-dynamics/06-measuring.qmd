@@ -1,0 +1,177 @@
+# Measuring properties {#sec-measuring}
+
+A trajectory is millions of numbers. What you report is a handful: a diffusion coefficient, an elastic constant, a peak position in $g(r)$, each with an error bar. The key question of this chapter is: **how do you turn a trajectory into a number with an honest error bar, for structure, diffusion and mechanical properties?**
+
+{{< sim file="map-properties" height="402" caption="Concept map: structure, transport, mechanics and thermodynamics are all time averages along one equilibrated trajectory. They differ in what is averaged and in how long the average takes to converge." >}}
+
+## Averages and their error bars
+
+Every property is an average over $n$ samples taken along the production run (@sec-ensembles). If the samples were independent, the error of the mean would be the familiar $\sigma/\sqrt{n}$, with $\sigma$ the standard deviation of the samples. But successive samples of an MD run are **correlated**: the pressure at one step is almost the same as at the step before. If the correlation dies out after a time $\tau_c$, a run of length $t_{\mathrm{run}}$ contains only about $t_{\mathrm{run}}/2\tau_c$ independent samples, and
+
+$$
+\mathrm{SE}(\bar A) \approx \sigma \sqrt{\frac{2\tau_c}{t_{\mathrm{run}}}} .
+$$ {#eq-se}
+
+Sampling more often does not help once the interval is shorter than $\tau_c$; only a longer run does.
+
+**Block averaging** measures the true error without knowing $\tau_c$. Cut the series into blocks of length $B$, average each block, and compute the standard error of the block means. For small blocks the block means are still correlated and the estimate is too small; as $B$ grows past the correlation time the block means become independent and the estimate **levels off** at the true error. Repeatedly halving the series by averaging neighbouring pairs gives the whole curve at once (the method of Flyvbjerg and Petersen). If the curve never levels off, the run is too short to quote an error bar.
+
+::: {.callout-note collapse="true"}
+## Derivation: why correlations inflate the error
+For samples $A_1, \dots, A_n$ with variance $\sigma^2$ and correlation $\rho_k$ between samples $k$ apart, the variance of their mean is
+
+$$
+\operatorname{Var}(\bar A) = \frac{1}{n^2}\sum_{i,j} \operatorname{Cov}(A_i, A_j) = \frac{\sigma^2}{n}\left[1 + 2\sum_{k=1}^{n-1}\left(1 - \frac{k}{n}\right)\rho_k\right] \approx \frac{\sigma^2}{n}\left[1 + 2\sum_{k\ge1}\rho_k\right].
+$$
+
+The bracket is the **statistical inefficiency** $s$: the number of consecutive samples that count as one independent sample. With a sampling interval $\delta t$ and $\rho_k \approx e^{-k\delta t/\tau_c}$, $s \approx 2\tau_c/\delta t$ when $\delta t \ll \tau_c$, and with $n\,\delta t = t_{\mathrm{run}}$ this gives @eq-se. Block means over blocks much longer than $\tau_c$ are nearly independent, which is why the block estimate levels off at $\sqrt{\operatorname{Var}(\bar A)}$.
+:::
+
+## Structure: the radial distribution function
+
+The **radial distribution function** $g(r)$ answers: around a typical atom, how dense are the other atoms at distance $r$, compared with the average density $\rho$? In three dimensions it is computed as a histogram of pair distances:
+
+$$
+g(r) = \frac{\langle n(r) \rangle}{4\pi r^2\, \Delta r\, \rho}
+$$ {#eq-rdf}
+
+where $\langle n(r)\rangle$ is the average number of atoms in a shell of thickness $\Delta r$ at distance $r$ from an atom. (In two dimensions, $4\pi r^2\Delta r$ becomes $2\pi r\Delta r$.) At short distances $g = 0$ because atoms cannot overlap; at large distances $g \to 1$.
+
+- In a **crystal**, $g(r)$ shows sharp peaks at the neighbour shells, broadened by vibrations. For fcc Cu they sit at $a_0/\sqrt2 = 2.56$ Å, $a_0 = 3.62$ Å, $a_0\sqrt{3/2} = 4.43$ Å, and so on.
+- In a **liquid**, there is one strong first peak near the nearest-neighbour distance, then damped oscillations that die out after a few shells: short-range order only.
+- Integrating $4\pi r^2 \rho\, g(r)$ up to the first minimum gives the **coordination number**: 12 in fcc, somewhat fewer in the liquid.
+
+The Fourier transform of $g(r)$ is the structure factor measured by X-ray and neutron diffraction, so $g(r)$ of a liquid can be checked directly against experiment. In LAMMPS, `compute rdf` (averaged with `fix ave/time`) gives $g(r)$ up to the cutoff; OVITO gives it from dumps. For identifying crystal structure atom by atom, use common neighbour analysis (`compute cna/atom` or OVITO).
+
+## Transport: the mean-squared displacement and the Einstein relation
+
+Follow each atom and record how far it has moved after a time $t$. The **mean-squared displacement** (MSD) averages this over all atoms and over many starting times $t_0$:
+
+$$
+\mathrm{MSD}(t) = \left\langle \left| \boldsymbol r_i(t_0 + t) - \boldsymbol r_i(t_0) \right|^2 \right\rangle_{i,\,t_0}
+$$ {#eq-msd}
+
+At very short times atoms fly freely and $\mathrm{MSD} \approx \langle v^2 \rangle t^2$ (the **ballistic** regime). In a crystal the MSD then levels off at twice the mean-square vibration amplitude: atoms rattle in their cages but go nowhere. In a liquid, collisions randomise the motion and the MSD grows **linearly** in time, with a slope set by the diffusion coefficient $D$:
+
+$$
+\mathrm{MSD}(t) \;\to\; 2\,d\,D\,t \qquad (t \to \infty)
+$$ {#eq-einstein}
+
+with $d$ the number of dimensions: $\mathrm{MSD} = 6Dt$ in 3D, $4Dt$ in 2D. This is the **Einstein relation**.
+
+::: {.callout-note collapse="true"}
+## Derivation: the Einstein relation from the diffusion equation
+Release many tagged atoms at the origin. Their concentration $c(\boldsymbol r, t)$ obeys the diffusion equation $\partial c/\partial t = D\nabla^2 c$, whose solution is a spreading Gaussian, $c \propto t^{-d/2}\exp(-r^2/4Dt)$. Its second moment is
+
+$$
+\langle r^2 \rangle = \frac{\int r^2 c\,\mathrm{d}V}{\int c\,\mathrm{d}V} = 2dDt ,
+$$
+
+because each of the $d$ Cartesian directions contributes a variance $2Dt$. One can also check it without solving: multiply the diffusion equation by $r^2$ and integrate by parts twice, which gives $\frac{\mathrm{d}}{\mathrm{d}t}\langle r^2\rangle = 2dD$ directly. The MSD of individual atoms in equilibrium follows the same law at long times, which is what @eq-einstein states.
+:::
+
+In practice: use **unwrapped** coordinates (@sec-integration); average over atoms and time origins; fit a straight line only to the linear part, after the ballistic start and before the noisy long-lag end; divide the slope by $2d$. In LAMMPS units, 1 Å²/ps $= 10^{-8}$ m²/s; liquid metals have $D$ of the order of $10^{-9}$ m²/s. Measure $D$ in NVE or with a weak Nosé–Hoover thermostat, not with a strong Langevin thermostat, which slows the atoms down. In a periodic box, $D$ of a liquid depends slightly on the box size, so compare two sizes. In a crystal, atoms diffuse only through defects such as vacancies, and the MSD per atom is far too small to measure directly; @sec-electromigration follows the defects instead.
+
+The same information can be obtained from the **velocity autocorrelation function**, through a **Green–Kubo** relation:
+
+$$
+D = \frac{1}{d} \int_0^\infty \left\langle \boldsymbol v_i(0) \cdot \boldsymbol v_i(t) \right\rangle \mathrm{d}t
+$$ {#eq-gk}
+
+It follows from @eq-einstein by writing the displacement as the time integral of the velocity. The same pattern, an integral of a time correlation function of a flux, gives the shear viscosity (from the autocorrelation of the off-diagonal pressure $P_{xy}$) and the thermal conductivity (from the heat flux). Green–Kubo integrals need long runs because the tails of the correlation functions are noisy; checking that they converge is part of the job.
+
+## Mechanics: stress from the virial
+
+The pressure tensor of @sec-ensembles, with the opposite sign, is the **virial stress**, the MD measurement of the Cauchy stress of continuum mechanics:
+
+$$
+\sigma_{\alpha\beta} = -\frac{1}{V}\left[ \sum_i m_i v_{i\alpha} v_{i\beta} + \sum_{i<j} r_{ij,\alpha}\, f_{ij,\beta} \right]
+$$ {#eq-virial-stress}
+
+It is the bridge between the atomistic and the continuum pictures: the same tensor that appears in the balance of momentum in [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/). Two practical details cause many errors:
+
+- **Sign and units.** LAMMPS reports the pressure tensor `pxx`, `pyy`, `pzz`, `pxy`, … in bar (`metal` units), so $\sigma_{xx} = -$`pxx`. A bar under tension shows a **negative** `pxx`. 1 GPa = $10^4$ bar.
+- **Per-atom stress.** `compute stress/atom` returns, for each atom, minus its share of the bracket in @eq-virial-stress: a stress **times a volume** (bar·Å³). Summed over all atoms and divided by the box volume it gives the global stress tensor, the negative of the pressure tensor. Dividing by a per-atom volume to get a "stress at an atom" is possible but not unique (the atomic volume is not well defined at surfaces, interfaces and defects), and the result fluctuates wildly. Only averages over regions of many atoms, and over time, are meaningful as continuum stresses.
+
+## Elastic constants from small strains
+
+The elastic constants are the slopes of stress against strain for small deformations. In Voigt notation,
+
+$$
+C_{ij} \approx \frac{\sigma_i(+\varepsilon_j) - \sigma_i(-\varepsilon_j)}{2\,\varepsilon_j}
+$$ {#eq-cij}
+
+Start from the relaxed structure (at 0 K after minimisation, or the equilibrated box at temperature $T$). Apply a small strain $\pm\varepsilon_j$ (typically 0.1%–1%) to the box, relax the atoms at fixed box (at 0 K) or average the stress over time (at $T$), and take the central difference, which cancels the leading nonlinear error. For a cubic crystal three numbers remain, $C_{11}$, $C_{12}$, $C_{44}$; the bulk modulus is $B = (C_{11} + 2C_{12})/3$. For Cu, compare with roughly 170, 122 and 76 GPa (@sec-potentials). Check that the result does not change when $\varepsilon$ is halved or doubled, and that the crystal is stable: $C_{11} - C_{12} > 0$, $C_{44} > 0$, $C_{11} + 2C_{12} > 0$. At finite temperature the stresses are noisy averages, so the error bars come from block averaging. The LAMMPS distribution includes example inputs for exactly this calculation.
+
+## Tensile tests and the strain-rate caveat
+
+A tensile test stretches the box at a constant rate (`fix deform` with `erate`, often combined with `fix npt` in the lateral directions) and records the stress–strain curve. The problem is the rate. To reach 10% strain within a few nanoseconds, MD needs strain rates of **$10^{8}$–$10^{10}$ s$^{-1}$**, compared with $10^{-4}$–$1$ s$^{-1}$ in a laboratory test. At such rates, thermally activated processes (dislocation nucleation at defects, climb, diffusion) have no time to act. A perfect crystal therefore yields at stresses of several GPa, close to its theoretical strength, far above measured yield stresses of bulk copper. MD tensile tests are excellent for **mechanisms** (which defect forms first, how a grain boundary or bonding interface responds) and for **trends** (with temperature, orientation, interface structure), but their absolute strengths cannot be compared with experiment without a rate-dependent model.
+
+## Explore: structure, diffusion and error bars
+
+The simulation runs 224 Lennard-Jones atoms at a fixed density, with a thermostat. Three atoms leave a trail. The panels show, accumulated live, $g(r)$, the MSD with its linear fit, and the block-averaging curve for the error of the mean pressure.
+
+{{< sim file="rdf-msd" height="890" caption="Measuring a 2D Lennard-Jones system (reduced units): radial distribution function, mean-squared displacement with the fitted diffusion coefficient, and the block-averaged error bar of the pressure compared with the naive one." >}}
+
+1. **Liquid.** $g(r)$ has a sharp first peak near $1.1\sigma$ and a few damped wiggles. The MSD bends from a short ballistic start into a straight line; $D \approx 0.04\,\sigma^2/\tau$ from slope/4.
+2. **Error bar.** The block curve rises with block length and then levels off. Its plateau is several times the naive $\sigma/\sqrt{n}$: neighbouring samples are not independent. Quoting the naive error would claim a precision the run does not have.
+3. **Solid.** Press *Solid*. The second peak of $g(r)$ splits in two, at $\sqrt3\,a$ and $2a$ of the triangular lattice, and more peaks appear further out. The MSD jumps to a small plateau (about $0.05\sigma^2$, the vibration amplitude) and stays there: $D \approx 0$.
+4. **Hot liquid.** At $T = 1.5$ the peaks broaden and the MSD slope increases: $D$ grows with temperature (in a liquid roughly in proportion; in a solid, through the Arrhenius law of the next chapter).
+
+## How to check it
+
+- **Sample only after equilibration**, and discard the start.
+- **Error bars by block averaging.** Report the plateau value. If the block curve does not level off, the run is too short; do not quote an error.
+- **$g(r)$.** It must go to 1 at large $r$; compute it only up to half the box. The first peak should sit near the nearest-neighbour distance (2.55 Å in Cu). For liquids, compare with diffraction data if available.
+- **MSD.** Unwrapped coordinates; a clear linear regime (slope 1 on a log–log plot); $D$ = slope/6 in 3D; units Å²/ps $= 10^{-8}$ m²/s. Use NVE or weak thermostatting; check two box sizes for liquids. A solid's MSD should plateau; if it grows, the crystal has melted or contains mobile defects.
+- **Green–Kubo.** The running integral must converge to a plateau; compare $D$ with the Einstein value.
+- **Stress.** Remember $\sigma = -$pressure, bar versus GPa, and that per-atom stress is stress × volume. Average over regions and time before calling it a stress.
+- **Elastic constants.** Results independent of the strain size; $C_{12} \ne C_{44}$ for an EAM metal; values within a few percent of the potential's published ones.
+- **Tensile tests.** Always report strain rate, temperature and system size; repeat at a rate ten times lower. If the result changes strongly, it is rate-controlled. Remove the heat from plastic work with a thermostat acting on the thermal motion only.
+
+## Summary
+
+|  | **$g(r)$** | **MSD** | **Green–Kubo** | **Virial stress** | **Elastic constants** | **Tensile test** |
+|---|---|---|---|---|---|---|
+| What is averaged | pair distances | displacements over a lag $t$ | velocity (or flux) correlations | $m\boldsymbol v\boldsymbol v + \boldsymbol r\boldsymbol f$ | stress at $\pm\varepsilon$ | stress along a strain path |
+| Formula | @eq-rdf | @eq-einstein | @eq-gk | @eq-virial-stress | @eq-cij | – |
+| Gives | structure, coordination | $D$ | $D$, viscosity, conductivity | stress tensor | $C_{11}, C_{12}, C_{44}$, $B$ | yield, mechanisms |
+| LAMMPS | `compute rdf` | `compute msd` | `compute vacf`, `fix ave/correlate` | `thermo` pxx…, `compute stress/atom` | `change_box`, `minimize` | `fix deform` |
+| Main pitfall | range beyond $L/2$ | wrapped coordinates, ballistic part | noisy tails | sign, units, per-atom volume | strain too large or too small | unrealistic strain rate |
+
+: Ways to measure properties, side by side {#tbl-measure-summary}
+
+::: {.callout-important}
+## Remember
+1. Every property is a time average along one trajectory, and its error bar must account for correlations: use block averaging.
+2. Structure comes from $g(r)$; diffusion from the slope of the MSD, $\mathrm{MSD} = 2dDt$ (or Green–Kubo); stress from the virial, with $\sigma = -$pressure.
+3. Mechanical tests in MD run at $10^{8}$–$10^{10}$ s$^{-1}$: trust mechanisms and trends, not absolute strengths.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| correlation time $\tau_c$ | time over which successive samples remain correlated |
+| statistical inefficiency | number of consecutive samples worth one independent sample |
+| block averaging | error estimate from means of ever longer blocks; levels off at the true error |
+| radial distribution function $g(r)$ | density at distance $r$ around an atom, relative to the mean density |
+| coordination number | number of atoms in the first neighbour shell |
+| mean-squared displacement | $\langle \lvert\boldsymbol r(t_0 + t) - \boldsymbol r(t_0)\rvert^2\rangle$ |
+| Einstein relation | $\mathrm{MSD} = 2dDt$ at long times |
+| ballistic regime | short-time free flight, $\mathrm{MSD} \propto t^2$ |
+| Green–Kubo relation | transport coefficient as the time integral of a correlation function |
+| virial stress | MD expression for the stress tensor (@eq-virial-stress) |
+| per-atom stress | stress × volume per atom; meaningful only after averaging |
+| strain rate | rate of deformation; $10^{8}$–$10^{10}$ s$^{-1}$ in MD |
+
+## Check yourself
+
+1. A LAMMPS run of liquid copper gives an MSD (from unwrapped coordinates) that grows linearly and reaches 240 Å² at a lag of 100 ps. What is $D$ in m²/s?
+2. The same run gives a mean pressure with a naive error of ±2 bar, while the block-averaging curve levels off at ±15 bar. How many correlated samples make up one independent sample?
+
+::: {.callout-tip collapse="true"}
+## Show answers
+1. In 3D, $D = \mathrm{MSD}/(6t) = 240/(6 \times 100) = 0.4$ Å²/ps $= 4\times10^{-9}$ m²/s, the order of magnitude expected for a liquid metal. (Strictly, use the slope of the linear part rather than one point, so that the ballistic start does not bias the result.)
+2. The variance of the mean is $(15/2)^2 \approx 56$ times larger than the naive estimate, so the statistical inefficiency is about 56: roughly every 56th sample is independent. The honest error bar is ±15 bar, and halving it would need a run four times longer.
+:::

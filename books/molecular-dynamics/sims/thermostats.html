@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thermostats compared: temperature and velocity distribution</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .box { position: relative; width: 100%; aspect-ratio: 1.15; max-width: 430px; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 4.5em; }
+  #msg { font-weight: 600; color: var(--ink); }
+</style></head>
+<body>
+<div class="row" id="ths">
+  <button data-t="none">NVE (no thermostat)</button><button data-t="rescale">Velocity rescaling</button><button data-t="berendsen">Berendsen</button>
+  <button data-t="nh" class="on">Nosé–Hoover</button><button data-t="langevin">Langevin</button>
+</div>
+<div class="row"><button id="bK">Kick: double the kinetic energy</button><button id="bC">Cool: halve it</button><button id="bR">Reset</button><button id="bP">Pause</button></div>
+<div class="ctl"><label for="sT">Target temperature T₀</label><input type="range" id="sT" min="0.5" max="2" step="0.05" value="1"><b id="vT"></b></div>
+<div class="ctl"><label for="sTau">Coupling time τ<sub>T</sub> (τ)</label><input type="range" id="sTau" min="-1.3" max="0.7" step="0.05" value="-0.3"><b id="vTau"></b></div>
+<div class="reads">
+  <div>T now<b id="r1"></b></div><div>mean T<b id="r2"></b></div><div>spread of T (std)<b id="r3"></b></div>
+  <div>canonical spread T₀√(2/N<sub>f</sub>)<b id="r4"></b></div><div>ratio<b id="r5"></b></div>
+</div>
+<div class="two">
+  <div><div class="box"><canvas id="cv" aria-label="Atoms coloured by speed"></canvas></div><div class="leg" id="la"></div></div>
+  <div>
+    <div class="leg" id="lt"></div><div class="fig" style="min-height:190px"><svg id="ft" role="img" aria-label="Temperature against time"></svg></div>
+    <div class="leg" id="lh"></div><div class="fig" style="min-height:190px"><svg id="fh" role="img" aria-label="Histogram of atom speeds with the Maxwell-Boltzmann curve"></svg></div>
+  </div>
+</div>
+<p class="note" id="msg"></p>
+<p class="note">256 Lennard-Jones atoms (reduced units, density 0.6, Δt = 0.005τ), a dense fluid. The spread of T is measured over the last 40τ and compared with the canonical value for N<sub>f</sub> = 2N − 2 = 510 degrees of freedom (about 6%). For Langevin the friction is 1/τ<sub>T</sub>.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/md.js"></script>
+<script>
+{
+const DT = 0.005, STEPS = 8, WIN = 40, NB = 30, VMAX = 4.5;
+const S = { th: 'nh', T0: 1, tau: 0.5, run: true, vis: true, data: [], hist: new Float64Array(NB), hn: 0 };
+const NAMES = { none: 'NVE', rescale: 'velocity rescaling', berendsen: 'Berendsen', nh: 'Nosé–Hoover', langevin: 'Langevin' };
+let md;
+function reset() { md = new MD({ nx: 16, ny: 16, rho: 0.6, T: 1.0, seed: 4, skin: 0.4 }); md.setThermostat(S.th, S.T0, S.tau); clearStats(); }
+function clearStats() { S.data = []; S.hist.fill(0); S.hn = 0; S.tStat = md.t + 2 * Math.max(0.5, S.tau); }
+reset();
+
+/* ===== Drawing ===== */
+legend('la', [{ dot: true, c: heat(0.1), t: 'slow' }, { dot: true, c: heat(0.5), t: 'medium' }, { dot: true, c: heat(0.95), t: 'fast' }]);
+legend('lt', [{ c: C2, t: 'temperature T' }, { c: C3, dash: '3 4', t: 'target T₀' }, { fill: true, c: C1, t: 'canonical ±1 std' }]);
+legend('lh', [{ fill: true, c: C1, t: 'speeds of all atoms (recent)' }, { c: C2, t: 'Maxwell–Boltzmann at T₀ (2D)' }]);
+const drawT = plot('ft', () => { const t1 = md.t, x0 = Math.max(0, t1 - 40), x1 = Math.max(40, t1), sd = S.T0 * Math.sqrt(2 / md.nf());
+  const band = S.th === 'none' ? [] : [{ d: [[x0, S.T0 + sd], [x1, S.T0 + sd], [x1, S.T0 - sd], [x0, S.T0 - sd]], close: true, fill: C1, fo: .13, c: 'none', w: 0 }];
+  let lo = S.T0 - 4 * sd, hi = S.T0 + 4 * sd; S.data.forEach(p => { if (p[0] >= x0) { lo = Math.min(lo, p[1]); hi = Math.max(hi, p[1]); } });
+  const pd = 0.06 * (hi - lo);
+  return { x: { min: x0, max: x1 }, y: { min: Math.max(0, lo - pd), max: hi + pd }, xl: 'time t (τ)', yl: 'T (reduced)',
+    series: [...band, { d: S.data.map(p => [p[0], p[1]]), c: C2, w: 2 }], hl: [{ y: S.T0, c: C3 }] }; });
+const drawH = plot('fh', () => { const dv = VMAX / NB, tot = S.hn * dv || 1, st = [];
+  for (let b = 0; b < NB; b++) { const h = S.hist[b] / tot; st.push([b * dv, h], [(b + 1) * dv, h]); }
+  const mb = lin(0, VMAX, 120).map(v => [v, v / S.T0 * Math.exp(-v * v / (2 * S.T0))]);
+  return { x: { min: 0, max: VMAX }, y: { min: 0, max: 0.75 }, xl: 'speed |v| (σ/τ)', yl: 'probability density',
+    series: [{ d: [[0, 0], ...st, [VMAX, 0]], c: C1, w: 1.5, fill: C1, fo: .2, close: true }, { d: mb, c: C2, w: 3 }] }; });
+
+function frame() {
+  if (S.run && S.vis) { for (let k = 0; k < STEPS; k++) md.step(DT);
+    S.data.push([md.t, md.temp()]); while (S.data.length && S.data[0][0] < md.t - 50) S.data.shift();
+    for (let b = 0; b < NB; b++) S.hist[b] *= 0.97; S.hn *= 0.97;
+    for (let i = 0; i < md.N; i++) { const v = Math.hypot(md.vx[i], md.vy[i]), b = Math.floor(v / VMAX * NB); if (b < NB) S.hist[b]++; S.hn++; } }
+  const vs = Math.sqrt(S.T0);
+  drawAtoms(cv, md, { color: i => heat(Math.hypot(md.vx[i], md.vy[i]) / (2.6 * vs)) });
+  const win = S.data.filter(p => p[0] > Math.max(md.t - WIN, S.tStat)), n = win.length;
+  const m = n ? win.reduce((a, p) => a + p[1], 0) / n : NaN, sd = n > 1 ? Math.sqrt(win.reduce((a, p) => a + (p[1] - m) ** 2, 0) / (n - 1)) : NaN, sc = S.T0 * Math.sqrt(2 / md.nf());
+  r1.textContent = md.temp().toFixed(3); r2.textContent = n > 20 ? m.toFixed(3) : '…'; r3.textContent = n > 20 ? sd.toFixed(3) : '…'; r4.textContent = sc.toFixed(3);
+  r5.textContent = n > 20 ? (sd / sc).toFixed(2) : '…';
+  const ok = n > 150, ratio = sd / sc;
+  msg.textContent = !ok ? 'Collecting statistics… (the spread is measured after the system has settled)'
+    : S.th === 'rescale' ? 'Velocity rescaling pins T exactly: the spread is zero, far below the canonical value. Not a canonical ensemble.'
+    : S.th === 'berendsen' ? `Berendsen: smooth control, but the spread is only ${ratio.toFixed(2)} of the canonical value. Fine for equilibration, wrong for production.`
+    : S.th === 'none' ? 'NVE: the total energy is fixed, so T fluctuates less than in a canonical ensemble, and its mean is whatever the energy gives.'
+    : ratio > 0.75 && ratio < 1.3 ? `${NAMES[S.th]}: the spread is ${ratio.toFixed(2)} of the canonical value: close to 1, as it should be (the estimate itself is uncertain by about 10–15%).`
+    : `${NAMES[S.th]}: the spread is ${ratio.toFixed(2)} of the canonical value; wait for more statistics (or the system is still settling after a change).`;
+  drawT(); drawH(); requestAnimationFrame(frame);
+}
+/* ===== Wiring ===== */
+const setTh = t => { S.th = t; md.setThermostat(t, S.T0, S.tau); document.querySelectorAll('#ths button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); clearStats(); };
+document.querySelectorAll('#ths button').forEach(b => b.onclick = () => setTh(b.dataset.t));
+sT.oninput = () => { S.T0 = +sT.value; vT.textContent = S.T0.toFixed(2); md.setThermostat(S.th, S.T0, S.tau); clearStats(); };
+sTau.oninput = () => { S.tau = 10 ** +sTau.value; vTau.textContent = fT(S.tau); md.setThermostat(S.th, S.T0, S.tau); clearStats(); };
+const scaleKE = f => { const s = Math.sqrt(f); for (let i = 0; i < md.N; i++) { md.vx[i] *= s; md.vy[i] *= s; } clearStats(); };
+bK.onclick = () => scaleKE(2); bC.onclick = () => scaleKE(0.5);
+bR.onclick = () => reset();
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+whenVisible(document.body, v => S.vis = v);
+S.tau = 10 ** +sTau.value; vT.textContent = S.T0.toFixed(2); vTau.textContent = fT(S.tau); md.setThermostat(S.th, S.T0, S.tau);
+requestAnimationFrame(frame);
+}
+</script></body></html>
