@@ -1,12 +1,240 @@
 # Plasticity {#sec-plasticity}
 
-<!-- DRAFT STUB. Write this chapter from CONTENT-PLAN.md, chapter 19, and main.pdf ch15 (pp. 132-135).
-     Follow the pattern of 01-tensors.qmd and the rules in CLAUDE.md.
-     Simulation to build: sims/stent-plasticity.html (spec in CONTENT-PLAN.md). -->
+Bend a paper clip and it stays bent. Open a balloon-expandable stent inside an artery and it stays open after the balloon is gone. In both cases the deformation is permanent, and it took a definite stress to start it. Plasticity describes materials that are elastic below a **yield stress** and flow irreversibly above it, with little dependence on the rate of loading. **When does deformation become permanent, and how do we model it?**
 
-**When does deformation become permanent, and how do we model it?**
+The model has four ingredients: an elastic law, a yield surface, a flow rule and a hardening law. The same structure is reused for soils, foams, damage and friction (@sec-contact), so it pays to learn it once, in one dimension first.
 
-::: {.callout-note}
-## Draft
-This chapter is being written.
+## One dimension first
+
+Pull a steel bar. Up to the yield stress $\sigma_Y$ the stress–strain line is straight, with slope $E$: unload and the bar returns to its original length. Beyond $\sigma_Y$ the slope drops, and on unloading the bar comes back along a line of slope $E$ again, but it no longer reaches zero strain. The strain left at zero stress is the **plastic strain** $\varepsilon_p$.
+
+So the total strain splits into a part the material remembers elastically and a part it has given up:
+
+::: {.callout-important}
+## Key result: the four ingredients, in 1D
+1. **Strain split.** $\ \varepsilon=\varepsilon_e+\varepsilon_p$, with $\sigma=E\varepsilon_e=E(\varepsilon-\varepsilon_p)$.
+2. **Yield function.** $\ f(\sigma,\alpha)=|\sigma|-(\sigma_Y+H\alpha)\le0$, with $\alpha$ the accumulated plastic strain and $H$ the hardening modulus.
+3. **Flow rule.** $\ \dot\varepsilon_p=\dot\lambda\,\operatorname{sign}(\sigma)$, $\ \dot\alpha=\dot\lambda$.
+4. **Loading and unloading (Kuhn–Tucker).**
+$$
+\boxed{\dot\lambda\ge0,\qquad f\le0,\qquad \dot\lambda\,f=0}
+$$ {#eq-plast-kt}
+Either the state is inside the yield surface ($f<0$, no plastic flow, $\dot\lambda=0$), or it is on it and flowing ($f=0$, $\dot\lambda>0$). During flow, the **consistency condition** $\dot f=0$ fixes $\dot\lambda$.
+:::
+
+The consistency condition gives the slope of the curve during plastic loading:
+
+::: {.callout-note collapse="true"}
+## Derivation: the tangent modulus $E_T$
+During plastic loading in tension, $f=\sigma-(\sigma_Y+H\alpha)=0$ at all times, so $\dot f=\dot\sigma-H\dot\lambda=0$. The elastic law gives $\dot\sigma=E(\dot\varepsilon-\dot\lambda)$. Eliminate $\dot\lambda$:
+$$
+\dot\lambda=\frac{E\,\dot\varepsilon}{E+H},\qquad \dot\sigma=E\Big(1-\frac{E}{E+H}\Big)\dot\varepsilon=\frac{EH}{E+H}\,\dot\varepsilon .
+$$
+:::
+
+$$
+\boxed{E_T=\frac{EH}{E+H}}
+$$ {#eq-plast-tangent}
+
+Since $H\ll E$ for metals, $E_T\approx H$: past yield, the curve is nearly flat. For 316L steel with $E=193$ GPa and $H=4$ GPa, $E_T=3.9$ GPa, fifty times softer than the elastic slope.
+
+**Isotropic or kinematic hardening.** After the bar has yielded in tension to a stress $\sigma_{max}$, where does it yield again in compression? Two simple answers bracket reality:
+
+- **Isotropic hardening:** the elastic range grows equally in both directions, to $[-\sigma_{max},\ \sigma_{max}]$.
+- **Kinematic hardening:** the elastic range keeps its width $2\sigma_Y$ but moves with the stress, to $[\sigma_{max}-2\sigma_Y,\ \sigma_{max}]$. The yield function becomes $f=|\sigma-\beta|-\sigma_Y$, with a **back stress** $\beta$ that grows by $H\,\mathrm d\varepsilon_p$.
+
+Real metals yield again in compression earlier than isotropic hardening predicts. This is the **Bauschinger effect**, and kinematic hardening is the simplest law that captures it. It matters for every part loaded back and forth: a stent strut crimped, expanded and then squeezed by the artery, or a spring clip.
+
+## Yield criteria in 3D
+
+In 3D, "the stress reached $\sigma_Y$" needs one number built from six stress components. The yield function $f(\boldsymbol\sigma)=0$ is a surface in stress space; inside it the material is elastic.
+
+::: {.callout-important}
+## Key result: von Mises and Tresca
+$$
+\boxed{\sigma_e=\sqrt{\tfrac32\,s_{ij}s_{ij}}=\sigma_Y}
+\qquad\text{(von Mises, } s_{ij}=\sigma_{ij}-\tfrac13\sigma_{kk}\delta_{ij})
+$$ {#eq-plast-mises}
+$$
+\boxed{\sigma_1-\sigma_3=\sigma_Y}\qquad\text{(Tresca, } \sigma_1\ge\sigma_2\ge\sigma_3)
+$$ {#eq-plast-tresca}
+In principal stresses $\sigma_e=\sqrt{\tfrac12\big[(\sigma_1-\sigma_2)^2+(\sigma_2-\sigma_3)^2+(\sigma_3-\sigma_1)^2\big]}$. Both are calibrated in a uniaxial test, so they agree there.
+:::
+
+In plane stress ($\sigma_3=0$), von Mises is the ellipse $\sigma_1^2-\sigma_1\sigma_2+\sigma_2^2=\sigma_Y^2$ and Tresca the hexagon $\max(|\sigma_1|,|\sigma_2|,|\sigma_1-\sigma_2|)=\sigma_Y$, drawn in the simulation below. The hexagon lies inside the ellipse: Tresca is slightly conservative, by at most 15.5 %, in pure shear ($\tau_Y=\sigma_Y/2$ against $\sigma_Y/\sqrt3=0.577\,\sigma_Y$) and for a closed-end tube ($\sigma_2=\sigma_1/2$).
+
+| Criterion | $f(\boldsymbol\sigma)=0$ | Material |
+|---|---|---|
+| von Mises ($J_2$) | $\sigma_e-\sigma_Y=0$ | ductile metals: smooth, pressure-independent |
+| Tresca | $\sigma_1-\sigma_3-\sigma_Y=0$ | metals: hexagon, slightly conservative |
+| Drucker–Prager | $\sigma_e+3a\,\sigma_h-k=0$ | soils, concrete, foams, polymers: pressure raises strength |
+| Mohr–Coulomb | $\tau=c-\sigma_n\tan\phi$ on the critical plane | soils, rock, granular media |
+| Hill (1948) | quadratic, anisotropic | rolled sheet metal |
+
+: Yield criteria; $\sigma_h=\tfrac13\sigma_{kk}$ is the hydrostatic stress {#tbl-plast-criteria}
+
+::: {.callout-tip}
+## Physical meaning: why metals ignore pressure
+Plastic flow in a metal is the glide of dislocations on slip planes, driven by shear. A hydrostatic pressure produces no shear, so it neither starts nor stops yield, and plastic flow conserves volume. That is why both criteria above use only the deviator $\boldsymbol s$ (@sec-stress). Granular and porous materials are different: pressure squeezes the grains together and raises the friction between them, so their yield surface depends on $\sigma_h$, and they can compact or dilate plastically.
+:::
+
+## Flow rule and hardening
+
+The yield function says *when* the material flows. The **flow rule** says *in which direction* the plastic strain grows. For metals the answer is: normal to the yield surface.
+
+::: {.callout-important}
+## Key result: $J_2$ plasticity with isotropic hardening
+$$
+\boxed{\dot{\boldsymbol\varepsilon}_p=\dot\lambda\,\frac{\partial f}{\partial\boldsymbol\sigma}=\dot\lambda\,\frac32\,\frac{\boldsymbol s}{\sigma_e}}
+\qquad
+\dot\varepsilon^p_{ij}=\dot\lambda\,\frac{3\,s_{ij}}{2\,\sigma_e},
+\qquad
+f=\sigma_e-\sigma_Y(\bar\varepsilon_p)\le0
+$$ {#eq-plast-flow}
+with the equivalent plastic strain rate $\dot{\bar\varepsilon}_p=\sqrt{\tfrac23\,\dot{\boldsymbol\varepsilon}_p:\dot{\boldsymbol\varepsilon}_p}=\dot\lambda$ and the same Kuhn–Tucker conditions as @eq-plast-kt.
+:::
+
+Three consequences follow at once. The plastic strain rate is parallel to the deviator, so a uniaxial pull gives plastic strains in the ratio $1:-\tfrac12:-\tfrac12$. Its trace is zero, $\operatorname{tr}\dot{\boldsymbol\varepsilon}_p=0$: plastic flow does not change the volume, so a yielding metal behaves as if $\nu=\tfrac12$. And the work done by plastic flow, $\boldsymbol\sigma:\dot{\boldsymbol\varepsilon}_p=\sigma_e\dot\lambda\ge0$, is always dissipated, as the second law demands (@sec-constitutive).
+
+::: {.callout-tip}
+## Physical meaning: normality and the second law
+The flow rule normal to the yield surface follows from Hill's principle of maximum plastic dissipation: among all stresses inside the yield surface, the actual one makes $\boldsymbol\sigma:\dot{\boldsymbol\varepsilon}_p$ largest. Normality makes the tangent stiffness symmetric and guarantees a unique, stable solution. Soils do not obey it (they dilate less than normality predicts) and use a separate plastic potential, at the price of non-symmetric tangents.
+:::
+
+| Law | Yield surface | Captures |
+|---|---|---|
+| isotropic | grows uniformly: $\sigma_Y(\bar\varepsilon_p)$ | monotonic loading |
+| kinematic (Prager, Armstrong–Frederick) | moves: $f=\lvert\boldsymbol s-\boldsymbol\beta\rvert_e-\sigma_Y$ | Bauschinger effect, ratcheting, cyclic loading |
+| combined (Chaboche) | grows and moves | low-cycle fatigue, cyclic plasticity |
+| power law (Ludwik, Hollomon) | $\sigma=K\varepsilon_p^n$, $n\approx0.1$–$0.5$ | fitting a tensile curve |
+
+: Hardening laws {#tbl-plast-hardening}
+
+## Finite-strain plasticity
+
+At large strain the additive split $\boldsymbol\varepsilon=\boldsymbol\varepsilon_e+\boldsymbol\varepsilon_p$ is replaced by a product of deformation gradients (@sec-kinematics):
+$$
+\boldsymbol F=\boldsymbol F_e\,\boldsymbol F_p,\qquad \det\boldsymbol F_p=1 .
+$$
+$\boldsymbol F_p$ carries the body to a stress-free intermediate shape (plastic flow conserves volume); $\boldsymbol F_e$ then stretches and rotates the lattice, and the stress is computed from $\boldsymbol F_e$ alone. The flow rule acts on the plastic velocity gradient $\dot{\boldsymbol F}_p\boldsymbol F_p^{-1}$. Codes that use rate forms instead must use an objective stress rate (@sec-constitutive).
+
+## Plasticity in a finite element code
+
+A finite element code knows the strain at each integration point at the end of a step and must find the stress. It does so with the **return mapping**: assume the step is elastic; if that violates the yield condition, project the stress back onto the (hardened) yield surface.
+
+::: {.callout-important}
+## Key result: return mapping (radial return)
+Given the new strain $\varepsilon_{n+1}$ and the old $\varepsilon_p^n$, $\alpha_n$ (1D, isotropic hardening):
+
+1. **Elastic trial:** $\ \sigma^{tr}=E(\varepsilon_{n+1}-\varepsilon_p^n)$, $\ f^{tr}=|\sigma^{tr}|-(\sigma_Y+H\alpha_n)$.
+2. **Check:** if $f^{tr}\le0$ the step is elastic: accept $\sigma^{tr}$.
+3. **Correct:** otherwise
+$$
+\boxed{\Delta\lambda=\frac{f^{tr}}{E+H},\qquad \sigma_{n+1}=\sigma^{tr}-E\,\Delta\lambda\,\operatorname{sign}(\sigma^{tr})}
+$$ {#eq-plast-return}
+and $\varepsilon_p^{n+1}=\varepsilon_p^n+\Delta\lambda\operatorname{sign}(\sigma^{tr})$, $\alpha_{n+1}=\alpha_n+\Delta\lambda$.
+
+In 3D with von Mises the same three steps act on the deviator, along the fixed direction $\boldsymbol s^{tr}/|\boldsymbol s^{tr}|$ (hence *radial* return), with $\Delta\lambda=f^{tr}/(3G+H)$. The algorithm is exact for linear hardening and unconditionally stable.
+:::
+
+::: {.callout-warning}
+## Pitfall: plastic input data
+- Codes such as Abaqus expect **true stress versus plastic strain**, starting at plastic strain 0. A test gives engineering stress and total strain: convert with $\sigma_{true}=\sigma_{eng}(1+\varepsilon_{eng})$, $\varepsilon_{true}=\ln(1+\varepsilon_{eng})$, $\varepsilon_p=\varepsilon_{true}-\sigma_{true}/E$, valid only up to necking.
+- The last data point is extended as perfectly plastic: a model loaded beyond the data flows without limit.
+- Fully integrated linear elements lock under incompressible plastic flow; use reduced integration or hybrid elements.
+- Use the consistent (algorithmic) tangent, or Newton's method loses its quadratic convergence.
+:::
+
+## Application: expanding a stent
+
+::: {.callout-note .app}
+## Application: why a stent must yield
+A balloon-expandable stent is a tube of thin struts, laser-cut from 316L stainless steel or a cobalt–chromium alloy and crimped onto a folded balloon. In the artery the balloon is inflated: the struts bend open at their crowns (the "hinges"), the local strain there passes the yield strain $\sigma_Y/E\approx0.15$–$0.2\,\%$ many times over, and the hinges deform plastically. When the balloon is deflated, the stent unloads elastically and springs back a little, by about $\sigma/E$ at each hinge: the **elastic recoil**. Without plasticity it would close again completely. Finite element models of this expansion are standard in stent design [@migliavacca2002].
+
+Two design trade-offs follow from the 1D model. A higher yield stress gives a stronger stent but, for the same expansion, more recoil, since recoil scales with $\sigma_Y/E$. And the artery wall pushes back on the stent, so the real recoil is larger than the free recoil of the struts alone.
+:::
+
+## Explore: expanding a stent
+
+The simulation follows one hinge of the stent ring as a single 1D material point, integrated with the return mapping @eq-plast-return. The drawing shows the ring in a cross-section of an artery with a plaque; its radius follows the hinge strain.
+
+{{< sim file="stent-plasticity" height="1080" caption="A stent ring is expanded by a balloon, released and then crushed. Top: the artery cross-section and the σ–ε path of a hinge. Bottom: von Mises and Tresca yield loci in plane stress, with a radial load path." >}}
+
+1. **Expand, then release.** The path rises along slope $E$ to $\sigma_Y=300$ MPa, then along $E_T\approx3.9$ GPa to 352.7 MPa at 1.5 % strain. Released, it comes back along slope $E$: the recoil is $352.7/193\,000=0.18\,\%$, about 12 % of the expansion, and the ring stays open with $\varepsilon_p=1.32\,\%$.
+2. **Change the material.** CoCr L605 has $\sigma_Y/E=0.21\,\%$ against 0.16 % for 316L, so the same expansion gives more recoil (about 15 %).
+3. **Crush it (reverse loading).** With isotropic hardening, reverse yield waits until $-352.7$ MPa. Switch to kinematic hardening and repeat: reverse yield starts at $52.7-300=-247$ MPa. That is the Bauschinger effect: the elastic range (shaded band) has moved, not grown.
+4. **Plastic work.** The work $\int\sigma\,\mathrm d\varepsilon_p$ grows only while the material flows; it is never recovered on unloading.
+5. **Yield loci.** Move the ratio $\sigma_2/\sigma_1$. The two criteria agree in uniaxial and equibiaxial tension; they differ most in pure shear and for a closed tube, where Tresca is 15.5 % lower.
+
+## Worked example: one return-mapping step
+
+::: {.callout-note .example}
+## Worked example: one return-mapping step with numbers
+Steel: $E=200$ GPa, $\sigma_Y=250$ MPa, linear hardening $H=2$ GPa. A material point, initially unstressed, receives a strain increment to $\varepsilon=0.002$ in one step. What stress and plastic strain does the code compute?
+:::
+
+**Trial.** $\sigma^{tr}=E\varepsilon=200\,000\times0.002=400$ MPa; $f^{tr}=400-250=150$ MPa $>0$: the step is plastic.
+
+**Correct.** $\Delta\lambda=f^{tr}/(E+H)=150/202\,000=7.43\times10^{-4}$. Then $\sigma=400-200\,000\times7.43\times10^{-4}=251.5$ MPa and $\varepsilon_p=7.43\times10^{-4}$.
+
+**Check.** The new state lies on the hardened yield surface: $\sigma_Y+H\varepsilon_p=250+2000\times7.43\times10^{-4}=251.5$ MPa. The elastic strain $251.5/200\,000=1.257\times10^{-3}$ plus the plastic $0.743\times10^{-3}$ equals the total $0.002$.
+
+## How to check it
+
+- **Elastic limit.** Below yield the model must be plain Hooke's law: $\varepsilon_p=0$, and unloading returns to zero strain. Set $\sigma_Y$ very large and the results must match a linear elastic run exactly.
+- **Return to the surface.** After every plastic step, $f$ must be zero to round-off: $\sigma_e=\sigma_Y(\bar\varepsilon_p)$. A positive $f$ left over means the correction was skipped or used $E$ instead of $E+H$ (or $3G$ instead of $3G+H$ in 3D).
+- **Strain bookkeeping.** $\varepsilon_e+\varepsilon_p$ must equal the total strain, and in $J_2$ plasticity $\operatorname{tr}\boldsymbol\varepsilon_p=0$. A plastic volume change in a metal model signals a wrong flow direction.
+- **Unloading slope.** Unloading must follow slope $E$, never $E_T$. A curve that comes back along the hardening slope has lost its loading/unloading switch.
+- **Expected sizes.** Yield strains of metals are 0.1–0.5 % ($\sigma_Y/E$); stent hinges reach 10–30 % local strain, struts in the straight parts stay nearly elastic; the free recoil of a stent is a few percent of its diameter.
+- **Units of the input curve.** If a model of a stent yields far too early or too late, check that the input is true stress versus plastic strain, not engineering stress versus total strain.
+
+## Summary
+
+The tree puts the four ingredients side by side: the elastic part is exactly Hooke's law; what plasticity adds is a yield function, a flow rule and a hardening law with its loading switch.
+
+{{< sim file="map-plasticity" height="560" caption="How the ideas of plasticity connect: the elastic part is unchanged; yield function, flow rule and hardening are new." >}}
+
+|  | **Elastic** | **Perfectly plastic** | **Isotropic hardening** | **Kinematic hardening** |
+|---|---|---|---|---|
+| Law after first yield | — | $\lvert\sigma\rvert=\sigma_Y$ | $\lvert\sigma\rvert=\sigma_Y+H\alpha$ | $\lvert\sigma-\beta\rvert=\sigma_Y$ |
+| Slope while flowing | $E$ | 0 | $EH/(E+H)$ | $EH/(E+H)$ |
+| Unloading | along $E$, to zero strain | along $E$, leaves $\varepsilon_p$ | along $E$, leaves $\varepsilon_p$ | along $E$, leaves $\varepsilon_p$ |
+| Reverse yield after $\sigma_{max}$ | none | $-\sigma_Y$ | $-\sigma_{max}$ | $\sigma_{max}-2\sigma_Y$ (Bauschinger) |
+| Typical use | below yield | limit loads, collapse | monotonic forming | cyclic loading, stents, fatigue |
+
+: Elastic and plastic models side by side {#tbl-plast-summary}
+
+::: {.callout-important}
+## Remember
+1. **Four ingredients:** strain split, yield function, flow rule, hardening, tied together by the Kuhn–Tucker conditions $\dot\lambda\ge0$, $f\le0$, $\dot\lambda f=0$.
+2. **Metals yield in shear:** von Mises and Tresca depend only on the deviator, so pressure does not cause yield and plastic flow keeps the volume.
+3. **Codes use the return mapping:** elastic trial, check, project back. Unloading is always elastic, so a stent recoils by $\sigma/E$ and keeps its plastic strain.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| yield stress $\sigma_Y$ | stress at which plastic (permanent) deformation starts |
+| plastic strain $\varepsilon_p$ | strain left after unloading to zero stress |
+| hardening modulus $H$ | rise of the yield stress per unit plastic strain |
+| Bauschinger effect | earlier yield on reversed loading after forward plastic flow |
+| von Mises criterion | yield when $\sigma_e=\sqrt{\tfrac32\boldsymbol s:\boldsymbol s}$ reaches $\sigma_Y$ |
+| Tresca criterion | yield when the largest shear stress $(\sigma_1-\sigma_3)/2$ reaches $\sigma_Y/2$ |
+| flow rule, normality | plastic strain rate normal to the yield surface |
+| consistency condition | $\dot f=0$ during plastic flow; it fixes $\dot\lambda$ |
+| return mapping | elastic trial step followed by projection onto the yield surface |
+| springback (elastic recoil) | elastic recovery on unloading, $\sigma/E$ |
+
+## Further reading
+
+The classical theory of yield criteria, flow rules and normality is in @hill1950; the return mapping and its consistent tangent in @simo1998 [chs. 1–3]; a compact engineering account with finite strain in @bower2009. Finite element analysis of balloon-expandable stents: @migliavacca2002.
+
+## Check yourself
+
+Why does a hydrostatic pressure not make a metal yield, however large it is? Would the same be true of a foam or a soil?
+
+::: {.callout-tip .answer collapse="true"}
+## Show answer
+A hydrostatic stress $\boldsymbol\sigma=-p\boldsymbol I$ has zero deviator, $\boldsymbol s=\boldsymbol 0$, so $\sigma_e=0$ and $\sigma_1-\sigma_3=0$: both von Mises and Tresca give $f=-\sigma_Y<0$, inside the yield surface for any $p$. Physically, metals flow by dislocation glide, which needs shear, and pressure makes none. A foam or a soil is different: pressure crushes the cells or pushes the grains together, so their yield surfaces (Drucker–Prager, Mohr–Coulomb, or a cap model) depend on $\sigma_h$, and they do yield, by compaction, under enough pressure.
 :::

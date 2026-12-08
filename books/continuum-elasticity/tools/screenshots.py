@@ -15,7 +15,10 @@ SIMS = ROOT / "sims"
 
 # Clicks to perform before the screenshot so the picture shows the simulation in action:
 #   "sim-name": [("#button-id", milliseconds_to_wait_after_click), ...]
-ACTIONS = {}
+ACTIONS = {
+    "stent-plasticity": [("#bE", 2600), ("#bR", 1600)],
+    "clot-consolidation": [("#go", 4500)],
+}
 
 # Page width per simulation (default 760 px; concept trees sims/map-*.html are shot at 900 px).
 WIDTH = {"overview-map": 1000}
