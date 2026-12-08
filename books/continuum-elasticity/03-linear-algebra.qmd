@@ -1,38 +1,261 @@
 # Linear algebra for mechanics {#sec-linalg}
 
-<!-- DRAFT STUB. Write this chapter from CONTENT-PLAN.md, chapter 3, and _source/chapters/ch02_linear_algebra.tex.
-     Follow the pattern of _example-chapter.qmd and the rules in CLAUDE.md.
-     Simulation to build: sims/spring-stiffness.html (spec in CONTENT-PLAN.md). Insert it with the sim shortcode in the Explore section. -->
-
-**When does $\mathbf K\mathbf u=\mathbf f$ have a solution, and what do the eigenvalues of a stiffness matrix tell us?**
-
-::: {.callout-note}
-## Draft
-This chapter is being written.
-:::
+Every discretised model ends as a matrix problem. A finite element model of an artery is $\mathbf K\mathbf u=\mathbf f$; its vibrations are $\mathbf K\boldsymbol\phi=\omega^2\mathbf M\boldsymbol\phi$; fitting a clot's modulus to rheometer data is a least-squares problem. This chapter collects the linear algebra behind them, each result with its mechanical meaning. **When does $\mathbf K\mathbf u=\mathbf f$ have a solution, and what do the eigenvalues of a stiffness matrix tell us?**
 
 ## Three questions about a linear system
 
+For any system $\mathbf A\mathbf x=\mathbf b$ we ask three things: does a solution **exist**, is it **unique**, and how **sensitive** is it to small errors in $\mathbf b$? The first two are answered by the subspaces of the matrix; the third by its condition number (later in this chapter).
+
+| Subspace | Definition | Meaning for a stiffness matrix $\mathbf K$ |
+|---|---|---|
+| column space (range) | all products $\mathbf A\mathbf x$ | the load vectors the structure can balance |
+| null space (kernel) | all $\mathbf x$ with $\mathbf A\mathbf x=\mathbf 0$ | displacements that cost no energy: rigid-body motions, mechanisms |
+| row space | range of $\mathbf A^T$ | deformation modes that do store energy |
+| left null space | all $\mathbf y$ with $\mathbf A^T\mathbf y=\mathbf 0$ | equal to the null space when $\mathbf K$ is symmetric |
+
+: The four subspaces of a matrix and their mechanical meaning {#tbl-la-subspaces}
+
+::: {.callout-important}
+## Key result: solvability (Fredholm alternative)
+$$
+\boxed{\mathbf A\mathbf x=\mathbf b\ \text{has a solution}\iff \mathbf y^T\mathbf b=0\ \text{for every}\ \mathbf y\ \text{with}\ \mathbf A^T\mathbf y=\mathbf 0}
+$$ {#eq-la-fredholm}
+The solution is unique if and only if the null space of $\mathbf A$ contains only $\mathbf 0$ ($\operatorname{rank}\mathbf A=n$).
+:::
+
+::: {.callout-note .app}
+## Application: why an unsupported finite element model will not solve
+A free 3D body has six rigid-body modes (three translations, three rotations), so its $\mathbf K$ has a six-dimensional null space and is singular. A static solution exists only if the load is self-equilibrated (orthogonal to the rigid modes: zero net force and zero net moment), and even then it is fixed only up to a rigid motion. The solver message "zero pivot" or "numerical singularity" almost always means a missing support or a mechanism, not a bug in the solver. Fix: add supports that remove the six rigid modes without restraining the deformation.
+:::
+
 ## Symmetric positive-definite matrices
+
+The energy stored in a linear elastic structure is a quadratic form of its displacements. Energy cannot depend on the order in which we list the degrees of freedom, and a stable structure must resist every deformation, which gives the two properties that matter most.
+
+::: {.callout-important}
+## Key result: energy, stiffness and definiteness
+$$
+U=\tfrac12\,\mathbf u^T\mathbf K\mathbf u,\qquad
+\boxed{\mathbf K=\mathbf K^T},\qquad
+\boxed{\mathbf u^T\mathbf K\mathbf u>0\ \text{for all}\ \mathbf u\neq\mathbf 0\iff\text{every deformation costs energy}}
+$$ {#eq-la-spd}
+In index form, $U=\tfrac12K_{ij}u_iu_j$ with $K_{ij}=K_{ji}$.
+:::
+
+| Test | Comment |
+|---|---|
+| all eigenvalues $>0$ | the definition in practice; costly for large matrices |
+| all pivots of Gaussian elimination $>0$ | what a solver sees: a negative pivot signals an instability |
+| Cholesky factor $\mathbf A=\mathbf L\mathbf L^T$ exists | the cheapest test, and the fastest solver |
+| all leading principal minors $>0$ | Sylvester's criterion, for small matrices by hand |
+| $\mathbf A=\mathbf B^T\mathbf B$ with independent columns of $\mathbf B$ | how $\mathbf K=\int\mathbf B^T\mathbf D\mathbf B\,\mathrm dV$ is built in FEM |
+
+: Equivalent tests for a symmetric matrix to be positive definite {#tbl-la-spd-tests}
+
+::: {.callout-tip}
+## Physical meaning: definiteness is stability
+**Positive definite:** every perturbation raises the energy, so the equilibrium is stable; the energy is a bowl. **Semi-definite:** some perturbations cost nothing (rigid modes, mechanisms); the bowl becomes a valley. **Indefinite:** some perturbation *lowers* the energy; the bowl becomes a saddle and the structure buckles (@sec-beams). A nonlinear solver that reports "negative eigenvalues in the system matrix" has found exactly this.
+:::
 
 ## Eigenproblems and the Rayleigh quotient
 
+An eigenproblem asks for the directions that a matrix only stretches. In mechanics they are everywhere:
+
+| Problem | Equation | The eigenvalue is |
+|---|---|---|
+| principal stress | $\boldsymbol\sigma\boldsymbol n=\sigma\boldsymbol n$ | the normal stress on a shear-free plane |
+| principal stretch | $\boldsymbol C\boldsymbol N=\lambda^2\boldsymbol N$ | the squared stretch of a fibre |
+| free vibration | $\mathbf K\boldsymbol\phi=\omega^2\mathbf M\boldsymbol\phi$ | the squared natural frequency |
+| linear buckling | $(\mathbf K+\lambda\mathbf K_g)\boldsymbol\phi=\mathbf 0$ | the load factor at which stiffness is lost |
+
+: Eigenproblems in mechanics {#tbl-la-eigen}
+
+::: {.callout-important}
+## Key result: the symmetric eigenproblem
+If $\mathbf A=\mathbf A^T$ is real, all its eigenvalues are real and its eigenvectors can be chosen orthonormal:
+$$
+\boxed{\mathbf A=\mathbf Q\boldsymbol\Lambda\mathbf Q^T=\sum_k\lambda_k\,\mathbf q_k\mathbf q_k^T},\qquad \mathbf Q^T\mathbf Q=\mathbf I .
+$$ {#eq-la-symeig}
+For vibration, $\mathbf K\boldsymbol\phi=\omega^2\mathbf M\boldsymbol\phi$ with $\mathbf M$ positive definite, the modes are $\mathbf M$-orthogonal: $\boldsymbol\phi_i^T\mathbf M\boldsymbol\phi_j=\delta_{ij}$ and $\boldsymbol\phi_i^T\mathbf K\boldsymbol\phi_j=\omega_i^2\delta_{ij}$.
+:::
+
+::: {.callout-note collapse="true"}
+## Derivation: modal decomposition
+Write $\mathbf u(t)=\sum_kq_k(t)\boldsymbol\phi_k$ in $\mathbf M\ddot{\mathbf u}+\mathbf C\dot{\mathbf u}+\mathbf K\mathbf u=\mathbf f(t)$ and multiply from the left by $\boldsymbol\phi_j^T$. Orthogonality removes every term with $k\neq j$:
+$$
+\ddot q_j+2\zeta_j\omega_j\dot q_j+\omega_j^2q_j=\boldsymbol\phi_j^T\mathbf f(t),
+$$
+provided the damping matrix is also diagonal in the modes (for example $\mathbf C=\alpha\mathbf M+\beta\mathbf K$). One large coupled problem becomes many independent one-degree-of-freedom oscillators (@sec-waves).
+:::
+
+The **Rayleigh quotient** is the ratio of stiffness energy to inertia for a trial shape $\mathbf x$:
+
+::: {.callout-important}
+## Key result: Rayleigh quotient
+$$
+\boxed{R(\mathbf x)=\frac{\mathbf x^T\mathbf K\mathbf x}{\mathbf x^T\mathbf M\mathbf x}},\qquad
+\omega_1^2=\min_{\mathbf x\neq\mathbf 0}R(\mathbf x),\qquad R(\boldsymbol\phi_k)=\omega_k^2 .
+$$ {#eq-la-rayleigh}
+Any trial shape gives an **upper bound** on the lowest eigenvalue, and an error $\epsilon$ in the shape gives an error of only $O(\epsilon^2)$ in the eigenvalue.
+:::
+
+This is why a crude guess of a mode shape gives a good frequency, and why a **coarse mesh overestimates frequencies**: a coarse mesh can only represent a restricted family of shapes, so the minimum of $R$ over that family can only be higher than the true minimum. Refining the mesh enlarges the family and the frequencies come down towards the exact values.
+
 ## Singular value decomposition
+
+The eigenvalue decomposition needs a square, preferably symmetric, matrix. The **singular value decomposition** (SVD) works for any matrix and has a clear picture: rotate, stretch along the axes, rotate again.
+
+::: {.callout-important}
+## Key result: SVD of any $m\times n$ matrix
+$$
+\boxed{\mathbf A=\mathbf U\boldsymbol\Sigma\mathbf V^T=\sum_{k=1}^{r}\sigma_k\,\mathbf u_k\mathbf v_k^T},\qquad \sigma_1\ge\sigma_2\ge\dots\ge\sigma_r>0,
+$$ {#eq-la-svd}
+with $\mathbf U$ ($m\times m$) and $\mathbf V$ ($n\times n$) orthogonal and $r=\operatorname{rank}\mathbf A$.
+:::
+
+| Use | Formula | In mechanics |
+|---|---|---|
+| polar decomposition | $\boldsymbol F=\mathbf U\boldsymbol\Sigma\mathbf V^T=(\mathbf U\mathbf V^T)(\mathbf V\boldsymbol\Sigma\mathbf V^T)$ | rotation $\boldsymbol R=\mathbf U\mathbf V^T$, stretch $\boldsymbol U=\mathbf V\boldsymbol\Sigma\mathbf V^T$; the $\sigma_k$ are the principal stretches (@sec-kinematics) |
+| rank and null space | zero $\sigma_k$ and their $\mathbf v_k$ | rigid modes; parameter combinations that data cannot identify |
+| least squares | $\mathbf x^\dagger=\mathbf V\boldsymbol\Sigma^{-1}\mathbf U^T\mathbf b$ | fitting a clot's moduli to measured data |
+| best rank-$k$ approximation | keep the $k$ largest $\sigma_k$ | reduced-order models of pulsatile blood flow |
+| condition number | $\kappa=\sigma_1/\sigma_r$ | how much noise in data is amplified |
+
+: What the SVD gives {#tbl-la-svd}
+
+::: {.callout-tip}
+## Physical meaning: small singular values amplify noise
+In the least-squares solution $\mathbf x^\dagger=\sum_k(\mathbf u_k^T\mathbf b/\sigma_k)\,\mathbf v_k$, noise in the data $\mathbf b$ is divided by $\sigma_k$. A few tiny singular values blow the fit up. Dropping them (truncated SVD) or damping them (Tikhonov regularisation) is how material parameters are identified stably from noisy measurements.
+:::
 
 ## Norms and conditioning
 
+Even when a unique solution exists, it may be untrustworthy. The **condition number** measures how much a relative error in the data can grow in the solution.
+
+::: {.callout-important}
+## Key result: error amplification
+$$
+\boxed{\frac{\|\delta\mathbf x\|}{\|\mathbf x\|}\le\kappa(\mathbf A)\,\frac{\|\delta\mathbf b\|}{\|\mathbf b\|}},\qquad
+\kappa(\mathbf A)=\|\mathbf A\|\,\|\mathbf A^{-1}\|=\frac{\sigma_{\max}}{\sigma_{\min}}\quad\Big(=\frac{\lambda_{\max}}{\lambda_{\min}}\ \text{for an SPD matrix}\Big).
+$$ {#eq-la-cond}
+Rule of thumb: with double precision (about 16 digits), expect to lose $\log_{10}\kappa$ significant digits.
+:::
+
+| Cause | Effect on $\kappa$ | Remedy |
+|---|---|---|
+| mesh refinement, element size $h$ | $\kappa\sim h^{-2}$ | normal; use good solvers and preconditioners |
+| stiff and soft parts together | $\kappa\sim E_{\max}/E_{\min}$ | a steel stent ($2\times10^{11}$ Pa) in a clot ($10^4$ Pa) gives $\kappa\sim10^7$ before meshing; treat the stent as rigid, or substructure |
+| near incompressibility | $\kappa\sim K/G$ | mixed displacement–pressure elements |
+| distorted elements | large | remesh; check the element Jacobian |
+| penalty constraints or contact | $\kappa\sim$ penalty | Lagrange multipliers or augmented Lagrangian (@sec-contact) |
+
+: Where ill-conditioning comes from in finite element models {#tbl-la-conditioning}
+
 ## Large systems in one paragraph
+
+Split the unknowns into those we keep ($a$) and those we eliminate ($b$). Eliminating $\mathbf x_b$ leaves a smaller system with the **Schur complement**:
+$$
+\begin{bmatrix}\mathbf A&\mathbf B\\ \mathbf B^T&\mathbf D\end{bmatrix}
+\begin{bmatrix}\mathbf x_a\\ \mathbf x_b\end{bmatrix}=
+\begin{bmatrix}\mathbf f_a\\ \mathbf f_b\end{bmatrix}
+\quad\Longrightarrow\quad
+\boxed{\big(\mathbf A-\mathbf B\mathbf D^{-1}\mathbf B^T\big)\mathbf x_a=\mathbf f_a-\mathbf B\mathbf D^{-1}\mathbf f_b}
+$$ {#eq-la-schur}
+The same algebra is called static condensation (element interior nodes), Guyan reduction (dynamics), and the effective stiffness of a network: eliminate the internal nodes of a fibrin network and the boundary nodes see a stiffness that is always *softer* than if the internal nodes were forced to follow the boundary, because letting them relax can only lower the energy. For the solve itself, sparse direct solvers (Cholesky or LU) are robust and the default in commercial codes; iterative solvers (conjugate gradients for SPD matrices, GMRES otherwise, multigrid for Poisson-like problems) need far less memory but converge at a rate set by $\sqrt\kappa$.
+
+::: {.callout-warning}
+## Pitfall: never invert a matrix
+Solve $\mathbf K\mathbf u=\mathbf f$ by factorising $\mathbf K$ once and back-substituting; never form $\mathbf K^{-1}$. The inverse of a sparse matrix is dense, costs $O(n^3)$ operations, and is less accurate. In MATLAB or NumPy write `K\f` or `solve(K, f)`, not `inv(K)*f`.
+:::
 
 ## Worked example: an unsupported model
 
+::: {.callout-note .example}
+## Worked example: why an unsupported model has a singular stiffness matrix
+Two nodes joined by a spring of stiffness $k$ (a single fibrin fibre between two platelets) move along a line. Write the stiffness matrix. Can you solve $\mathbf K\mathbf u=\mathbf f$ for $\mathbf f=(0,F)^T$? What must change to make it solvable?
+:::
+
+**Assemble.** The spring force is $k(u_2-u_1)$, so
+$$
+\mathbf K=k\begin{bmatrix}1&-1\\-1&1\end{bmatrix},\qquad \det\mathbf K=0 .
+$$
+
+**Null space.** $\mathbf K\,(1,1)^T=\mathbf 0$: moving both nodes by the same amount stretches nothing. That rigid-body translation is why $\mathbf K$ is singular.
+
+**Solvability.** By @eq-la-fredholm a solution exists only if $\mathbf f$ is orthogonal to $(1,1)^T$, that is $f_1+f_2=0$: the loads must balance. $\mathbf f=(0,F)$ does not, so the free pair accelerates away; no static solution exists.
+
+**Fix.** Anchor node 1 ($u_1=0$, a platelet stuck to the vessel wall): delete its row and column, leaving $k\,u_2=F$, so $u_2=F/k$. In 3D a free body has six rigid modes, and the supports must remove all six without restraining the deformation.
+
+**What it means.** "Zero pivot" in a finite element run is almost always a rigid mode or a mechanism. Count the supports before suspecting the solver.
+
 ## Explore: the energy bowl of a spring chain
 
-<!-- SIM: spring-stiffness -->
+The simulation shows two platelets held by fibrin fibres between a stent strut and the vessel wall: wall – $k_1$ – platelet 1 – $k_2$ – platelet 2 – $k_3$ – wall, with a force $f_2$ on platelet 2. The stiffness matrix and the potential energy are
+$$
+\mathbf K=\begin{bmatrix}k_1+k_2&-k_2\\-k_2&k_2+k_3\end{bmatrix},\qquad
+\Pi(u_1,u_2)=\tfrac12\,\mathbf u^T\mathbf K\mathbf u-\mathbf f^T\mathbf u .
+$$ {#eq-la-chain}
+The chart draws the contour lines of $\Pi$ over the plane of the two displacements. The minimum of $\Pi$ is the solution of $\mathbf K\mathbf u=\mathbf f$.
+
+{{< sim file="spring-stiffness" height="720" caption="Two platelets on fibrin fibres between a stent strut and the vessel wall. Change the stiffnesses, remove the walls and move the force; the energy bowl changes shape with the eigenvalues of K." >}}
+
+1. **Balanced chain** ($k_1=k_2=k_3$). The eigenvalues are $\lambda_1=1$ and $\lambda_2=3$ (in units of $k_1$): a bowl with elliptical contours whose axes are the eigenvectors $(1,1)$ (both platelets move together, soft) and $(1,-1)$ (they move apart, stiff). With $f_2=0.5$ nN the minimum is at $\mathbf u=(0.167,\,0.333)$ µm.
+2. **Stiff strut in soft clot** ($k_2/k_1=100$). Now $\lambda_2=201$ and $\kappa=201$: the bowl becomes a long, thin trough. Moving the two platelets apart is very costly, moving them together is cheap, and a small error in $\mathbf f$ moves the minimum far along the trough.
+3. **One wall only.** The chain is still supported, $\mathbf K$ is still positive definite, and $u_2=f_2(1/k_1+1/k_2)$: two springs in series.
+4. **Free chain.** Remove both walls: $\lambda_1=0$, $\det\mathbf K=0$, and the bowl becomes a valley along $(1,1)$. With an unbalanced load there is no minimum at all, and the chain slides away.
+
+## How to check it
+
+- **Count zero eigenvalues.** An unsupported 3D model must show exactly six (near-)zero eigenvalues, a 2D model three. One more means a mechanism: a hinge, an element with no stiffness, a node attached to nothing.
+- **Reactions balance the loads.** The sum of the support reactions must equal the applied load in every direction. A mismatch of more than round-off means part of the load went into a rigid motion or into a wrong constraint.
+- **Symmetric in, real out.** A stiffness or mass matrix from an elastic model must be symmetric; its eigenvalues must be real and its natural frequencies positive. Complex or negative values point to a non-symmetric assembly, a sign error, or a compressive pre-stress (buckling).
+- **Frequencies fall as the mesh is refined.** By the Rayleigh quotient, finite element frequencies converge from above. If they rise on refinement, the elements are not conforming or the mass matrix is inconsistent.
+- **Digits lost.** Estimate $\log_{10}\kappa$: a stent in a clot gives $\kappa\approx2\times10^{11}/10^4\approx2\times10^7$, so about 7 of the 16 digits are lost before the mesh adds its own factor. Results printed to 10 significant figures are then not meaningful.
 
 ## Summary
 
-<!-- Summary table comparing the cases side by side, then a 'Remember' callout with three ideas. -->
+The tree reads one stiffness matrix in three ways: does a solution exist, is the structure stable, and can the digits be trusted?
+
+{{< sim file="map-linalg" height="470" caption="How the ideas of this chapter connect: the null space decides solvability, the eigenvalues decide stability and vibration, the condition number decides accuracy." >}}
+
+|  | **Positive definite** | **Positive semi-definite** | **Indefinite** |
+|---|---|---|---|
+| Energy $\tfrac12\mathbf u^T\mathbf K\mathbf u$ | $>0$ for every $\mathbf u\neq\mathbf 0$ | $\ge0$; zero along some directions | negative along some directions |
+| Shape of $\Pi$ | bowl with one minimum | valley (flat along the null space) | saddle |
+| Eigenvalues | all $>0$ | some $=0$ | some $<0$ |
+| $\mathbf K\mathbf u=\mathbf f$ | unique solution | solvable only for balanced loads, not unique | solution exists but is unstable |
+| Mechanical meaning | supported, stable structure | rigid-body mode or mechanism | buckling, snap-through |
+
+: Positive definite, semi-definite and indefinite stiffness side by side {#tbl-la-summary}
+
+::: {.callout-important}
+## Remember
+1. **The null space of $\mathbf K$ is the set of motions that cost no energy.** A singular stiffness matrix means a missing support or a mechanism; the load must then be balanced, and the answer is not unique.
+2. **Positive definite means stable.** The eigenvalues of $\mathbf K$ (with $\mathbf M$) give the stiffness of each mode, the natural frequencies, and, when one turns negative, buckling. The Rayleigh quotient bounds the lowest one from above.
+3. **The condition number $\kappa=\lambda_{\max}/\lambda_{\min}$ says how many digits to trust.** Stiff parts next to soft ones, such as a stent in a clot, make it large.
+:::
 
 ## Key terms
 
+| Term | Meaning |
+|---|---|
+| positive definite | $\mathbf u^T\mathbf K\mathbf u>0$ for all $\mathbf u\neq\mathbf 0$: every deformation costs energy |
+| rigid-body mode | a displacement in the null space of $\mathbf K$: moves the body without deforming it |
+| eigenvalue | $\lambda$ with $\mathbf A\mathbf x=\lambda\mathbf x$: the stretch of $\mathbf A$ along its own direction $\mathbf x$ |
+| Rayleigh quotient | $R(\mathbf x)=\mathbf x^T\mathbf K\mathbf x/\mathbf x^T\mathbf M\mathbf x$; an upper bound on the lowest eigenvalue |
+| singular value decomposition | $\mathbf A=\mathbf U\boldsymbol\Sigma\mathbf V^T$: rotate, stretch, rotate |
+| condition number | $\kappa=\sigma_{\max}/\sigma_{\min}$: worst-case amplification of relative errors |
+| Schur complement | $\mathbf A-\mathbf B\mathbf D^{-1}\mathbf B^T$: the stiffness left after eliminating some unknowns |
+
+## Further reading
+
+Linear algebra with an applied view: @strang2023. Eigenproblems, conditioning and solvers in finite element practice: @hughes2000. The energy view of stiffness and the Rayleigh quotient: @reddy2017. Why soft and stiff parts together are hard to model, with clot and thrombus examples: @johnson2017.
+
 ## Check yourself
+
+A finite element model of a bracket runs fine under gravity, but fails with "zero pivot" when gravity is removed and only a pressure is applied. What is the likely cause?
+
+::: {.callout-tip .answer collapse="true"}
+## Show answer
+In a linear analysis $\mathbf K$ does not depend on the load, so with the same supports both cases would solve. Something that held the part under gravity must be missing under pressure. The usual culprit is a **load-dependent support**: the bracket sits on a surface through contact, which is closed and acts as a support when gravity presses the part down, but opens (or is never engaged) under the pressure. With the contact open the part has a rigid-body mode: $\mathbf K$ has a zero eigenvalue, the pressure load is not orthogonal to it, and the solver meets a zero pivot. The fix is to add real boundary conditions that remove the six rigid modes (or weak stabilising springs while contact closes), then check that the reactions add up to the applied load.
+:::
