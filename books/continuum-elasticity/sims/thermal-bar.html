@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stress from a prevented strain: a heated bar and a contracting clot</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 11.5em minmax(0, 1fr) 6.4em; }
+  .lab { font-size: 14px; color: var(--mut); font-weight: 600; margin-right: 2px; }
+  #dr text { font-size: 16px; }
+  .bad { color: #b02020; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="m1" class="on">Hot bar between two walls</button><button id="m2">Clot retraction between vessel walls</button></div>
+<div id="p1">
+  <div class="row"><span class="lab">Bar:</span><button id="bSt" class="on">Steel</button><button id="bAl">Aluminium</button><button id="bCu">Copper</button></div>
+  <div class="ctl"><label for="dT">Temperature rise Δθ</label><input type="range" id="dT" min="0" max="150" step="1" value="50"><b id="vT"></b></div>
+  <div class="ctl"><label for="gap">Initial gap g</label><input type="range" id="gap" min="0" max="1" step="0.01" value="0"><b id="vG"></b></div>
+  <div class="ctl"><label for="dia">Bar diameter d</label><input type="range" id="dia" min="5" max="50" step="1" value="20"><b id="vD"></b></div>
+</div>
+<div id="p2" hidden>
+  <div class="row"><span class="lab">Clot:</span><button id="cF" class="on">Fresh, E = 10 kPa</button><button id="cR">Retracted, E = 40 kPa</button><button id="go">▶ Platelets contract</button></div>
+  <div class="ctl"><label for="con">Free contraction c</label><input type="range" id="con" min="0" max="30" step="0.5" value="10"><b id="vC"></b></div>
+  <div class="ctl"><label for="adh">Wall adhesion strength</label><input type="range" id="adh" min="0.5" max="10" step="0.1" value="3"><b id="vA"></b></div>
+</div>
+<!-- 2. Drawing and chart -->
+<div class="two">
+  <div class="fig" style="min-height:250px"><svg id="dr" viewBox="0 0 420 250" role="img" aria-label="Drawing of the constrained body"></svg></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:250px"><svg id="f" role="img" aria-label="Stress against the imposed strain"></svg></div></div>
+</div>
+<!-- 3. Live readouts -->
+<div class="reads" id="rd"></div>
+<p class="note" id="nt"></p>
+<p class="note" id="nt2"></p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* ===== 4. Physics =====
+   Mode 1: total strain = sigma/E + alpha*dT.  The bar (length L) expands freely until the gap g closes, at
+   dT* = g/(alpha L); after that its length is fixed:  sigma = -E (alpha dT - g/L).
+   Limits: yield at -sigY; Euler buckling of a fixed-fixed bar, sig_cr = pi^2 E d^2 / (4 L^2) (P_cr = 4 pi^2 E I / L^2, I = pi d^4/64).
+   Mode 2: platelets impose an eigenstrain -c on the clot. Held at both walls, its length cannot change: sigma = E c (tension).
+   It stays attached while sigma < adhesion strength; then it lets go and contracts freely, with zero stress. */
+bioDefs();
+const L = 1;                                        // bar length, m
+const MAT = { bSt: { n: 'Steel', E: 200e9, a: 12e-6, sy: 250e6 }, bAl: { n: 'Aluminium 6061-T6', E: 70e9, a: 23e-6, sy: 275e6 }, bCu: { n: 'Copper (annealed)', E: 117e9, a: 17e-6, sy: 70e6 } };
+const CLOT = { cF: 10, cR: 40 };                    // kPa
+const el = id => document.getElementById(id);
+const S = { mode: 1, mat: 'bSt', clot: 'cF', anim: null };
+function bar() {
+  const m = MAT[S.mat], dT = +el('dT').value, g = +el('gap').value / 1000, d = +el('dia').value / 1000;
+  const dTs = g / (m.a * L), free = m.a * dT * L, sig = dT <= dTs ? 0 : -m.E * (m.a * dT - g / L);
+  const scr = Math.PI ** 2 * m.E * d * d / (4 * L * L), dTy = dTs + m.sy / (m.E * m.a), dTb = dTs + scr / (m.E * m.a);
+  return { m, dT, g, d, dTs, free, sig, scr, dTy, dTb, first: dTb < dTy ? 'buckle' : 'yield' };
+}
+function clot() {
+  const E = CLOT[S.clot], c = +el('con').value / 100, sa = +el('adh').value, sig = E * c, cstar = sa / E;
+  return { E, c, sa, sig, cstar, attached: sig < sa };
+}
+
+/* ===== 5a. Drawing, mode 1 ===== */
+const PX = 300;                                     // 1 m of bar = 300 px
+const MMX = 30;                                     // 1 mm of expansion or gap drawn as 30 px (exaggerated)
+function flame(x, y, s) { return `<path d="M${x} ${y}c${-5 * s} ${-6 * s} ${-3 * s} ${-12 * s} ${0} ${-18 * s}c${1 * s} ${6 * s} ${7 * s} ${8 * s} ${4 * s} ${18 * s}z" fill="#f59e0b" opacity=".9"/><path d="M${x} ${y}c${-2 * s} ${-3 * s} ${-1 * s} ${-7 * s} ${0} ${-9 * s}c${1 * s} ${3 * s} ${3 * s} ${5 * s} ${1.5 * s} ${9 * s}z" fill="#dc2626"/>`; }
+function draw1(b) {
+  const X0 = 40, Y = 120, h = 8 + 0.6 * b.d * 1000, gpx = b.g * 1000 * MMX, ext = Math.min(b.free, b.g) * 1000 * MMX, xr = X0 + PX + gpx;
+  const buck = b.first === 'buckle' && b.dT >= b.dTb, yld = b.first === 'yield' && b.dT >= b.dTy;
+  let s = bioSupport(X0, Y, 120, 'L') + bioSupport(xr, Y, 120, 'R');
+  const tint = mix('#ffffff', '#ff5a1f', Math.min(1, b.dT / 150));
+  const xe = X0 + PX + ext, A = buck ? 22 : 0, w = x => A * (1 - Math.cos(2 * Math.PI * (x - X0) / (xe - X0))) / 2;
+  let top = [], bot = []; for (let i = 0; i <= 60; i++) { const x = X0 + (xe - X0) * i / 60; top.push([x, Y - h / 2 - w(x)]); bot.unshift([x, Y + h / 2 - w(x)]); }
+  const path = 'M' + top.concat(bot).map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L') + 'Z';
+  s += `<g filter="url(#sh)"><path d="${path}" fill="url(#steel)" stroke="${BIO.ink}" stroke-width="1.4"/><path d="${path}" fill="${tint}" opacity=".45"/></g>`;
+  if (yld) s += `<path d="${path}" fill="none" stroke="#b02020" stroke-width="3" stroke-dasharray="6 4"/>`;
+  if (b.dT > 0) for (let i = 0; i < 7; i++) s += flame(X0 + 30 + i * 40, Y + h / 2 + 36, 0.6 + 0.6 * b.dT / 150);
+  if (b.sig < 0) { const L2 = Math.min(46, 8 + Math.abs(b.sig) / 6e6); s += bioArrow(X0 + 2 + L2 + 4, Y - h / 2 - 18, X0 + 6, Y - h / 2 - 18, 'F', 3) + bioArrow(xr - L2 - 6, Y - h / 2 - 18, xr - 6, Y - h / 2 - 18, 'F', 3); }
+  if (b.g > 0 && b.free < b.g) s += `<line x1="${xe}" y1="${Y + h / 2 + 8}" x2="${xr}" y2="${Y + h / 2 + 8}" stroke="${BIO.ink}" stroke-width="1.4"/>` + bioText((xe + xr) / 2, Y + h / 2 + 26, 'gap', 'tk', 'text-anchor="middle"');
+  s += bioText(X0 + PX / 2, 30, `L = 1 m, Δθ = ${b.dT} K`, 'tl', 'text-anchor="middle"');
+  s += bioText(X0 + PX / 2, 238, `expansion and gap drawn ×${(MMX * 1000 / PX * 1).toFixed(0)}`, 'tk', 'text-anchor="middle"');
+  if (buck) s += bioText(X0 + PX / 2, Y - 50, 'buckled!', 'tl', 'text-anchor="middle" fill="#b02020"');
+  if (yld) s += bioText(X0 + PX / 2, Y - 50, 'yielding!', 'tl', 'text-anchor="middle" fill="#b02020"');
+  el('dr').innerHTML = s;
+}
+
+/* ===== 5b. Drawing, mode 2: a vessel running vertically, the clot spanning it between the two walls ===== */
+const XL = 74, XR = 346, YC = 125, HC = 92;
+const NET = bioNetwork(XL, YC - HC / 2, XR - XL, HC, 20, 17);
+const PLT = [[112, 100], [170, 140], [228, 98], [286, 146], [320, 108], [140, 150], [255, 125]];
+const CEL = [[95, 128], [150, 112], [205, 150], [262, 104], [305, 132], [190, 92]];
+function draw2(k) {
+  const c = k.c, att = k.attached;
+  // attached: length fixed, height shrinks by c in the middle (ends held at the walls); free: shrinks by c in both directions towards the left wall
+  const map = att ? (x, y) => { const t = Math.min(1, Math.max(0, (x - XL) / (XR - XL))), f = 1 - c * Math.max(0, Math.sin(Math.PI * t)) ** .6; return [x, YC + (y - YC) * f]; }
+                  : (x, y) => [XL + (x - XL) * (1 - c), YC + (y - YC) * (1 - c)];
+  let s = `<rect x="${XL}" y="10" width="${XR - XL}" height="230" fill="url(#plasmag)"/>`;
+  s += `<rect x="${XL - 16}" y="10" width="16" height="230" fill="url(#vwallT)" transform="rotate(0)"/><rect x="${XR}" y="10" width="16" height="230" fill="url(#vwallB)"/>`;
+  s += `<line x1="${XL}" y1="10" x2="${XL}" y2="240" stroke="${BIO.wallDark}" stroke-width="1.4"/><line x1="${XR}" y1="10" x2="${XR}" y2="240" stroke="${BIO.wallDark}" stroke-width="1.4"/>`;
+  // red cells: stuck upstream while the clot blocks the vessel, flowing through the gap once it lets go
+  const R = bioRng(12); for (let i = 0; i < 9; i++) { const x = XL + 14 + R() * (XR - XL - 28), y0 = 18 + R() * 50, y = att ? y0 : (y0 + S.flow * (0.7 + .5 * R())) % 230 + 10;
+    if (att || x > XL + (XR - XL) * (1 - c) + 8 || y < YC - HC / 2 - 4 || y > YC + HC / 2 + 4) s += bioRBC(x, y, 5, 360 * R()); }
+  const outline = []; for (let i = 0; i <= 40; i++) { const x = XL + (XR - XL) * i / 40; outline.push(map(x, YC - HC / 2)); }
+  for (let i = 40; i >= 0; i--) { const x = XL + (XR - XL) * i / 40; outline.push(map(x, YC + HC / 2)); }
+  s += bioClot(outline, NET, map, CEL, { fw: 1.2, r: 4.8 });
+  PLT.forEach(([x, y], i) => { const p = map(x, y); s += bioPlatelet(p[0], p[1], 4.6, true, 20 * i); });
+  if (att && k.sig > 0.02) { const Lf = Math.min(44, 8 + 9 * k.sig); s += bioArrow(XL + 6, YC, XL + 6 + Lf, YC, 'F', 3.2) + bioArrow(XR - 6, YC, XR - 6 - Lf, YC, 'F', 3.2); }
+  s += bioText(210, 248 - 4, att ? 'held at both walls' : 'let go of the right wall', 'tl', `text-anchor="middle" fill="${att ? BIO.ink : '#b02020'}"`);
+  s += bioText(XL + 4, 30, 'flow ↓', 'tl', `fill="${BIO.flow}"`);
+  el('dr').innerHTML = s;
+}
+
+/* ===== 6. Chart ===== */
+const chart = plot('f', () => {
+  if (S.mode === 1) { const b = bar(), lim = b.first === 'buckle' ? b.dTb : b.dTy, sg = t => t <= b.dTs ? 0 : -b.m.E * (b.m.a * t - b.g / L) / 1e6;
+    const a = lin(0, Math.min(150, lim), 150).map(t => [t, sg(t)]), z = lim < 150 ? lin(lim, 150, 60).map(t => [t, sg(t)]) : [];
+    const ymin = Math.min(-b.m.E * b.m.a * 150 / 1e6, -b.m.sy / 1e6) * 1.08;
+    return { ml: 68, x: { min: 0, max: 150 }, y: { min: ymin, max: 20 }, xl: 'temperature rise Δθ (K)', yl: 'stress σ (MPa)',
+      series: [{ d: a, c: C1, w: 3 }, { d: z, c: C1, w: 2, dash: '3 5', op: .6 }], pts: [{ d: [[b.dT, b.sig / 1e6]], c: C2, r: 6.5 }],
+      hl: [{ y: -b.m.sy / 1e6, t: 'yield −σY', c: '#b02020' }, { y: -b.scr / 1e6, t: 'Euler buckling −σcr', c: '#7c3aed' }],
+      vl: b.dTs > 0 && b.dTs < 150 ? [{ x: b.dTs, t: 'contact Δθ*', dy: 30 }] : [] }; }
+  const k = clot(), cs = Math.min(30, 100 * k.cstar), a = lin(0, cs, 60).map(c => [c, k.E * c / 100]);
+  return { x: { min: 0, max: 30 }, y: { min: 0, max: Math.max(k.sa * 1.25, 4) }, xl: 'free contraction c (%)', yl: 'stress on the wall σ (kPa)',
+    series: [{ d: a, c: C1, w: 3 }, { d: cs < 30 ? [[cs, k.sa], [cs, 0], [30, 0]] : [], c: '#b02020', w: 2.5, dash: '6 4' }], pts: [{ d: [[100 * k.c, k.attached ? k.sig : 0]], c: C2, r: 6.5 }],
+    hl: [{ y: k.sa, t: 'adhesion strength', c: '#b02020' }] };
+});
+
+/* ===== 7. Readouts and wiring ===== */
+const fM = v => (v / 1e6).toFixed(Math.abs(v) < 1e7 ? 1 : 0) + ' MPa';
+function up() {
+  if (S.mode === 1) { const b = bar(); draw1(b);
+    el('vT').textContent = b.dT + ' K'; el('vG').textContent = (b.g * 1000).toFixed(2) + ' mm'; el('vD').textContent = (b.d * 1000).toFixed(0) + ' mm';
+    el('rd').innerHTML = `<div>${b.dT > Math.min(b.dTb, b.dTy) ? "elastic estimate of σ" : "stress σ"}<b>${b.sig === 0 ? '0' : fM(b.sig)}</b></div><div>contact at Δθ*<b>${b.dTs.toFixed(1)} K</b></div><div>free expansion αΔθL<b>${(b.free * 1000).toFixed(2)} mm</b></div><div>yield −σY reached at<b>${b.dTy.toFixed(0)} K</b></div><div>buckling −σcr = ${fM(-b.scr)} at<b>${b.dTb.toFixed(0)} K</b></div>`;
+    el('nt').innerHTML = b.dT <= b.dTs ? `The bar expands freely (${(b.free * 1000).toFixed(2)} mm) and carries no stress: thermal strain alone never causes stress.`
+      : `Once the gap is closed the length is fixed, and every further kelvin adds −Eα = ${(-b.m.E * b.m.a / 1e6).toFixed(2)} MPa. <b class="bad">${b.first === 'buckle' ? 'Buckling' : 'Yield'} comes first</b>, at Δθ = ${Math.min(b.dTb, b.dTy).toFixed(0)} K${b.first === 'buckle' ? ': a slender bar bows out long before the steel yields. Make it thicker to change the order.' : ': the bar is stocky enough not to buckle.'}`;
+    el('nt2').textContent = 'Lengths and diameters are drawn to scale, except the expansion and the gap. Yield stresses are typical values.'; }
+  else { const k = clot(); draw2(k);
+    el('vC').textContent = (100 * k.c).toFixed(1) + ' %'; el('vA').textContent = k.sa.toFixed(1) + ' kPa';
+    el('rd').innerHTML = `<div>stress if held, σ = E c<b>${k.sig.toFixed(2)} kPa</b></div><div>pull on each wall<b>${k.attached ? k.sig.toFixed(2) + ' kPa' : '0 (let go)'}</b></div><div>contraction at which it lets go, c* = s/E<b>${(100 * k.cstar).toFixed(1)} %</b></div>`;
+    el('nt').innerHTML = k.attached ? `Held at both walls, the clot cannot shorten, so the prevented contraction becomes a tensile stress σ = E c, the same law as a cooled bar between walls. It also thins in the free direction.`
+      : `<b class="bad">The pull E c exceeds the adhesion strength</b>: the clot lets go of the wall, contracts freely with zero stress, and blood flows again through the gap. A stiffer (retracted) clot reaches this point at a smaller contraction.`;
+    el('nt2').textContent = 'Illustrative values, linear estimate. Real clots contract by tens of percent in volume and stiffen as they do.'; }
+  chart();
+}
+function setMode(m) { if (S.anim) cancelAnimationFrame(S.anim), S.anim = null; S.mode = m; el('m1').classList.toggle('on', m === 1); el('m2').classList.toggle('on', m === 2); el('p1').hidden = m !== 1; el('p2').hidden = m !== 2;
+  legend('lg', m === 1 ? [{ c: C1, t: 'elastic stress' }, { c: '#b02020', dash: '3 4', t: 'yield' }, { c: '#7c3aed', dash: '3 4', t: 'Euler buckling' }] : [{ c: C1, t: 'σ = E c (held)' }, { c: '#b02020', dash: '6 4', t: 'let go: σ = 0' }]);
+  up(); }
+S.flow = 0;
+Object.keys(MAT).forEach(k => el(k).onclick = () => { S.mat = k; Object.keys(MAT).forEach(q => el(q).classList.toggle('on', q === k)); up(); });
+Object.keys(CLOT).forEach(k => el(k).onclick = () => { S.clot = k; Object.keys(CLOT).forEach(q => el(q).classList.toggle('on', q === k)); up(); });
+['dT', 'gap', 'dia', 'con', 'adh'].forEach(i => el(i).addEventListener('input', up));
+el('go').onclick = () => { if (S.anim) return; let t0 = null; el('con').value = 0;
+  const loop = now => { if (t0 === null) t0 = now; const u = Math.min(1, (now - t0) / 4000); el('con').value = (30 * u).toFixed(1); if (!clot().attached) S.flow += 3; up(); if (u < 1) S.anim = requestAnimationFrame(loop); else S.anim = null; };
+  S.anim = requestAnimationFrame(loop); };
+el('m1').onclick = () => setMode(1); el('m2').onclick = () => setMode(2);
+setMode(1);
+}
+</script></body></html>

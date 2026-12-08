@@ -1,36 +1,217 @@
 # Plane problems, thermal stress and the boundary-value problem {#sec-bvp}
 
-<!-- DRAFT STUB. Write this chapter from CONTENT-PLAN.md, chapter 10, and _source/chapters/ch11_linear_elasticity.tex §3–4 and worked examples.
-     Follow the pattern of _example-chapter.qmd and the rules in CLAUDE.md.
-     Simulation to build: sims/thermal-bar.html (spec in CONTENT-PLAN.md). Insert it with the sim shortcode in the Explore section. -->
-
-**How do we pose and solve a linear elastic problem, and which simplifications are allowed?**
-
-::: {.callout-note}
-## Draft
-This chapter is being written.
-:::
+@sec-hooke gave the material law. This chapter puts it together with kinematics, equilibrium and boundary conditions into a complete problem: the linear elastic **boundary-value problem**. Most real problems are then simplified, to two dimensions or to a stress caused by a prevented strain, before they are solved. **How do we pose and solve a linear elastic problem, and which simplifications are allowed?**
 
 ## Plane strain and plane stress
 
+Many bodies are effectively two-dimensional. Two opposite cases allow us to drop the third direction $x_3$:
+
+- **Plane strain**: the body is long in $x_3$ and held so that it cannot stretch along it (a dam, a tunnel, a long pipe, a segment of artery tethered by the surrounding tissue). Every cross-section deforms in the same way, and $\varepsilon_{33}=0$.
+- **Plane stress**: the body is thin in $x_3$ and loaded in its own plane (a plate, a film, a membrane). Its faces are free, so $\sigma_{33}=0$ throughout the thickness.
+
+|  | **Plane strain** | **Plane stress** |
+|---|---|---|
+| assumption | $\varepsilon_{33}=\varepsilon_{13}=\varepsilon_{23}=0$ | $\sigma_{33}=\sigma_{13}=\sigma_{23}=0$ |
+| valid for | long bodies constrained along $x_3$ | thin plates and films loaded in their plane |
+| out-of-plane component | $\sigma_{33}=\nu(\sigma_{11}+\sigma_{22})$ | $\varepsilon_{33}=-\dfrac{\nu}{1-\nu}(\varepsilon_{11}+\varepsilon_{22})$ |
+| in-plane law | 3D law with $\varepsilon_{33}=0$: $\ \sigma_{11}=\dfrac{E}{(1+\nu)(1-2\nu)}\big[(1-\nu)\varepsilon_{11}+\nu\varepsilon_{22}\big]$ | $\sigma_{11}=\dfrac{E}{1-\nu^2}(\varepsilon_{11}+\nu\varepsilon_{22})$ |
+| shear | $\sigma_{12}=2G\varepsilon_{12}$ | $\sigma_{12}=2G\varepsilon_{12}$ |
+| effective modulus | $E'=E/(1-\nu^2)$ | $E$ |
+
+: Plane strain and plane stress {#tbl-bvp-plane}
+
+::: {.callout-warning}
+## Pitfall: plane strain is not "no stress out of plane"
+In plane strain the out-of-plane stress is $\sigma_{33}=\nu(\sigma_{11}+\sigma_{22})$, not zero. It enters the pressure and the von Mises stress. For a nearly incompressible material ($\nu\to\tfrac12$: rubber, tissue, a clot) plane strain is also much stiffer than plane stress, because the material cannot escape along $x_3$.
+:::
+
 ## Thermal strain
+
+Heat a body and it expands; cool it and it shrinks. That expansion is a strain that needs no stress, so the elastic part of the strain is only what is left over:
+
+::: {.callout-important}
+## Key result: Hooke's law with thermal strain
+$$
+\boxed{\boldsymbol\varepsilon=\mathbb S:\boldsymbol\sigma+\alpha\,\Delta\theta\,\boldsymbol I}
+\qquad\Longleftrightarrow\qquad
+\boxed{\boldsymbol\sigma=\mathbb C:\big(\boldsymbol\varepsilon-\alpha\,\Delta\theta\,\boldsymbol I\big)}
+\qquad\Big(\sigma_{ij}=C_{ijkl}\big(\varepsilon_{kl}-\alpha\Delta\theta\,\delta_{kl}\big)\Big)
+$$ {#eq-bvp-thermal}
+A free body heated uniformly expands without stress. Stress appears only where the expansion is **prevented**:
+
+- bar clamped at both ends: $\sigma=-E\alpha\Delta\theta$;
+- thin film bonded to a thick substrate: $\sigma=-\dfrac{E_f}{1-\nu_f}\,(\alpha_f-\alpha_s)\,\Delta\theta$ (equal in both in-plane directions).
+:::
+
+The term $\alpha\Delta\theta\boldsymbol I$ is one example of an **eigenstrain** $\boldsymbol\varepsilon^*$: a strain the material would take by itself, with no stress, if nothing held it. The general law is $\boldsymbol\sigma=\mathbb C:(\boldsymbol\varepsilon-\boldsymbol\varepsilon^*)$, and many effects share it:
+
+| Eigenstrain $\boldsymbol\varepsilon^*$ | Cause | Where it matters |
+|---|---|---|
+| $\alpha\Delta\theta\,\boldsymbol I$ | temperature change | rails, pipelines, solder joints, thin films |
+| $\beta\,\Delta c\,\boldsymbol I$ | swelling by a solvent or by water | hydrogels, wood, battery electrodes |
+| growth tensor | cells adding or removing material | growing tissue, residual stress in arteries |
+| $-c\,\boldsymbol I$ | platelets pulling the fibrin network together | clot contraction (retraction) |
+| transformation strain | phase change | martensite, shape-memory stents |
+
+: Eigenstrains: the same law, different causes {#tbl-bvp-eigen}
+
+::: {.callout-tip}
+## Physical meaning: stress from a prevented strain
+Thermal stress is the modulus times the part of the free strain that the supports prevent. The size of the part and the length of the bar do not appear. Clot retraction follows the same rule: activated platelets pull the fibrin fibres together and the clot would shrink by tens of percent in volume if it were free [@kim2017; @tutwiler2016]. Held by the vessel wall, the prevented shrinkage becomes a tensile stress that pulls on the wall, or tears the clot off it.
+:::
 
 ## Field equations and the Navier equation
 
+Collect the equations of Parts B and C. At every point of the body there are 15 unknowns, and 15 equations to find them:
+
+::: {.callout-important}
+## Key result: the field equations of linear elasticity
+$$
+\varepsilon_{ij}=\tfrac12\big(u_{i,j}+u_{j,i}\big)\quad(6),\qquad
+\sigma_{ij}=C_{ijkl}\big(\varepsilon_{kl}-\varepsilon^*_{kl}\big)\quad(6),\qquad
+\sigma_{ij,j}+\rho b_i=\rho\,\ddot u_i\quad(3),
+$$ {#eq-bvp-field}
+with the boundary conditions $u_i=u_i^*$ on $S_u$ and $\sigma_{ij}n_j=t_i^*$ on $S_t$. For an isotropic material without eigenstrain, eliminate $\boldsymbol\varepsilon$ and $\boldsymbol\sigma$ to obtain three equations in $\boldsymbol u$ alone, the **Navier equation**:
+$$
+\boxed{(\lambda+\mu)\,\nabla(\nabla\cdot\boldsymbol u)+\mu\,\nabla^2\boldsymbol u+\rho\boldsymbol b=\rho\,\ddot{\boldsymbol u}}
+\qquad\Big((\lambda+\mu)\,u_{j,ji}+\mu\,u_{i,jj}+\rho b_i=\rho\,\ddot u_i\Big)
+$$ {#eq-bvp-navier}
+:::
+
+::: {.callout-note collapse="true"}
+## Derivation: from the field equations to Navier
+Insert the strain into isotropic Hooke's law (@eq-hooke-iso):
+$$
+\sigma_{ij}=\lambda\,u_{k,k}\,\delta_{ij}+\mu\,(u_{i,j}+u_{j,i}).
+$$
+Take the divergence (derivative with respect to $x_j$, summed):
+$$
+\sigma_{ij,j}=\lambda\,u_{k,ki}+\mu\,u_{i,jj}+\mu\,u_{j,ij}=(\lambda+\mu)\,u_{j,ji}+\mu\,u_{i,jj},
+$$
+using $u_{k,ki}=u_{j,ji}$ (rename the dummy index) and $u_{j,ij}=u_{j,ji}$ (the order of derivatives does not matter). Insert into $\sigma_{ij,j}+\rho b_i=\rho\ddot u_i$.
+:::
+
+The Navier equation is the solid-mechanics counterpart of the Navier–Stokes equation of a fluid: both are the momentum balance with a material law substituted, and they differ only in that law (displacement and $\mu$ here, velocity and viscosity there). Finite element codes solve its weak form, the principle of virtual work of @sec-balance.
+
 ## Four theorems that make linear elasticity work
+
+| Theorem | Statement | What it lets you do |
+|---|---|---|
+| **uniqueness** (Kirchhoff) | if $\mathbb C$ is positive definite, the solution is unique (up to a rigid motion when only tractions are given) | trust any solution you find, by any method |
+| **superposition** | solutions for separate loads add | stress concentration factors, influence functions, load cases in FE |
+| **Saint-Venant's principle** | two load systems with the same resultant force and moment give the same stresses far from where they act (beyond about one size of the loaded region) | replace a bolt or a grip by a resultant force, except near it |
+| **reciprocity** (Betti, Maxwell) | the displacement at A due to a unit load at B equals the displacement at B due to a unit load at A | symmetric stiffness matrices; @sec-energy |
+
+: Four theorems of linear elasticity {#tbl-bvp-theorems}
+
+Superposition fails as soon as anything is nonlinear: large rotations, contact (a clot pressed against a stent strut opens and closes contact as the load changes, @sec-contact), yield, or loads that turn with the body. Saint-Venant's principle is why a tensile test on a clot strip measures a uniform stress in the middle of the sample, even though the grips squeeze its ends in a complicated way.
 
 ## Worked example: a bar heated between two walls
 
+::: {.callout-note .example}
+## Problem
+A steel bar ($E=200$ GPa, $\alpha=12\times10^{-6}$/K, yield stress 250 MPa) of length $L=1$ m fits exactly between two rigid walls. It is heated uniformly by $\Delta\theta=50$ K. What is the stress? What if one end were free? What if there were a gap of 0.3 mm? Can the bar buckle?
+:::
+
+**Set-up.** Total strain = elastic + thermal: $\varepsilon=\sigma/E+\alpha\Delta\theta$ (@eq-bvp-thermal in 1D). The boundary conditions decide everything.
+
+**Both ends fixed.** $u(0)=u(L)=0$, so $\varepsilon=0$ and $\boxed{\sigma=-E\alpha\Delta\theta=-120\ \text{MPa}}$ (compression). The length and the cross-section do not appear.
+
+**One end free.** The bar expands by $\alpha\Delta\theta L=0.6$ mm and $\sigma=0$. Thermal strain alone never causes stress; only a constraint does.
+
+**A gap $g=0.3$ mm.** The bar first closes the gap freely, at $\Delta\theta^*=g/\alpha L=25$ K, then is held: $\varepsilon=g/L$, so $\sigma=-E(\alpha\Delta\theta-g/L)=-60$ MPa.
+
+**Check.** Against yield: $120<250$ MPa, elastic. Against buckling: a fixed–fixed bar of diameter $d$ buckles at $\sigma_{cr}=\pi^2Ed^2/4L^2$ (@sec-beams). For $d=20$ mm, $\sigma_{cr}=197$ MPa, safe; for $d=10$ mm, $\sigma_{cr}=49$ MPa, and the bar buckles at only $\Delta\theta=21$ K.
+
+**What to say.** "Thermal stress = modulus × the part of the thermal strain the supports prevent." The same logic gives the stress in a film bonded to a substrate, in a swelling gel confined by a wall, and in a clot that contracts while attached to a vessel.
+
 ## Worked example: a rubber pad between plates
 
-## Explore: a heated bar between two walls
+::: {.callout-note .example}
+## Problem
+A rubber disk (shear modulus $G=1$ MPa, nearly incompressible) of diameter $D=50$ mm and thickness $h=5$ mm is compressed between two steel plates. Estimate its compression stiffness. Does it matter whether the plates are lubricated or the rubber is glued to them? How would you model each case?
+:::
 
-<!-- SIM: thermal-bar -->
+**Frictionless plates.** The rubber can expand sideways freely: a uniaxial stress state, with $E=3G=3$ MPa. Stiffness $k=EA/h=3\times10^6\times1.96\times10^{-3}/0.005\approx1.2$ kN/mm.
+
+**Bonded plates.** The faces cannot expand, so the rubber can only bulge at its free edge, and it is much stiffer. The **shape factor** is $S=$ loaded area / free (bulging) area $=\dfrac{\pi D^2/4}{\pi Dh}=\dfrac{D}{4h}=2.5$. A standard estimate for a bonded disk is $E_c\approx E(1+2S^2)=13.5E$: about 14 times stiffer, $k\approx16$ kN/mm.
+
+**Finite element boundary conditions.** Frictionless: on each plate face prescribe only the normal displacement, and leave the in-plane displacements free (rollers). Bonded: prescribe all displacement components on the faces. Use mixed $\boldsymbol u$–$p$ (hybrid) elements for the nearly incompressible rubber, or the model locks and comes out far too stiff.
+
+**What to say.** For an incompressible material, which surfaces can move sideways matters more than the modulus. That is why bridge bearings are thin rubber layers bonded between steel plates: stiff in compression, soft in shear. A clot squeezed between a stent strut and the vessel wall behaves the same way.
+
+## Explore: stress from a prevented strain
+
+The simulation has two modes with the same mathematics.
+
+**Hot bar between two walls.** A bar of length 1 m sits between two rigid walls, with an initial gap $g$. Heat it by $\Delta\theta$. The chart shows the stress against $\Delta\theta$, with the yield stress and the Euler buckling stress of a fixed–fixed bar, $\sigma_{cr}=\pi^2Ed^2/4L^2$, as dashed lines.
+
+**Clot retraction between vessel walls.** A clot spans the vessel, attached to both walls. Activated platelets impose a contraction $c$ (an eigenstrain $-c$). Held at both walls, the clot cannot shorten, and carries $\sigma=Ec$. When that pull exceeds the strength of its adhesion to the wall, the clot lets go.
+
+{{< sim file="thermal-bar" height="640" caption="Stress from a prevented strain. A heated bar between two walls (with a gap, yield and buckling limits), and a contracting clot held between two vessel walls (with a wall adhesion limit)." >}}
+
+1. **Gap zero, steel, 50 K.** The stress is $-120$ MPa, as in the worked example. Change the diameter: the stress does not change, but the buckling line moves.
+2. **Open the gap.** Nothing happens until the gap closes at $\Delta\theta^*=g/\alpha L$; after that the slope is $-E\alpha$ (−2.4 MPa/K for steel).
+3. **Which limit first?** A slender bar buckles before it yields; a stocky one yields first. Copper, with its low yield stress, yields at only 35 K.
+4. **Clot mode.** The wall stress grows as $Ec$. Switch to the retracted clot (four times stiffer): it pulls four times harder for the same contraction and lets go at a quarter of the contraction. Press *Platelets contract* to watch it happen.
+
+## How to check it
+
+- **Free body, zero stress.** Any model with thermal or other eigenstrain must give zero stress when the body is free to expand uniformly. A non-zero stress in a free, uniformly heated part means the eigenstrain is applied as a load instead of as a strain.
+- **Fully constrained limit.** A bar held at both ends must give $\sigma=-E\alpha\Delta\theta$, independent of its length and area (steel: $-2.4$ MPa per kelvin). A film on a thick substrate must give $\sigma=-E_f(\alpha_f-\alpha_s)\Delta\theta/(1-\nu_f)$.
+- **Count unknowns and boundary conditions.** One condition per boundary point and direction: displacement or traction, never both, never neither. A model with only tractions must still be held against rigid motion, or the stiffness matrix is singular (@sec-linalg).
+- **Plane strain versus plane stress.** For $\nu=0.3$ the two differ by 10 % in the effective modulus; for a nearly incompressible clot or rubber they differ by a large factor. Check which one the geometry justifies before trusting the numbers.
+- **Saint-Venant distance.** Stresses near a grip, a bolt or a point load are not the resultant divided by the area. Read stresses at least one width away from where the load enters.
+- **Expected sizes.** Thermal stress in a constrained steel part: about 100 MPa for 40–50 K. Contraction stress of a clot held at both ends: of order kPa. A clot stress in MPa means a unit error.
 
 ## Summary
 
-<!-- Summary table comparing the cases side by side, then a 'Remember' callout with three ideas. -->
+{{< sim file="map-bvp" height="510" caption="How the ideas of this chapter connect: the 15 unknowns and 15 equations of linear elasticity, its boundary conditions, and the ways to simplify it." >}}
+
+|  | **3D** | **Plane strain** | **Plane stress** |
+|---|---|---|---|
+| assumption | none | $\varepsilon_{i3}=0$ | $\sigma_{i3}=0$ |
+| typical body | compact parts, joints | long, axially constrained: dams, pipes, a tethered artery | thin, loaded in plane: plates, films, membranes |
+| out-of-plane | solved for | $\sigma_{33}=\nu(\sigma_{11}+\sigma_{22})$ | $\varepsilon_{33}=-\frac{\nu}{1-\nu}(\varepsilon_{11}+\varepsilon_{22})$ |
+| modulus to use (crack, contact, bending of strips) | $E$ with all components | $E/(1-\nu^2)$ | $E$ |
+| unknowns per point | 15 | 8 | 8 |
+
+: 3D, plane strain and plane stress side by side {#tbl-bvp-summary}
+
+::: {.callout-important}
+## Remember
+1. **15 unknowns, 15 equations**, plus one boundary condition per point and direction. For an isotropic solid they reduce to the three Navier equations in $\boldsymbol u$.
+2. **A prevented strain causes stress, a free one does not.** $\boldsymbol\sigma=\mathbb C:(\boldsymbol\varepsilon-\boldsymbol\varepsilon^*)$ covers heating, swelling, growth and clot contraction alike.
+3. **Simplify with reason.** Plane strain for long constrained bodies, plane stress for thin ones; superposition and Saint-Venant hold only for the linear problem, and only away from the load.
+:::
 
 ## Key terms
 
+| Term | Meaning |
+|---|---|
+| plane strain | no strain along $x_3$: long bodies constrained along their length |
+| plane stress | no stress on planes normal to $x_3$: thin bodies loaded in their plane |
+| thermal strain | $\alpha\Delta\theta\,\boldsymbol I$: the stress-free expansion due to heating |
+| eigenstrain $\boldsymbol\varepsilon^*$ | a stress-free strain the material would take if unconstrained |
+| Navier equation | equilibrium written in displacements: $(\lambda+\mu)\nabla(\nabla\cdot\boldsymbol u)+\mu\nabla^2\boldsymbol u+\rho\boldsymbol b=\rho\ddot{\boldsymbol u}$ |
+| uniqueness | a positive-definite $\mathbb C$ gives one solution only |
+| superposition | solutions for separate loads add (linear problems only) |
+| Saint-Venant's principle | statically equivalent loads give the same stress far from where they act |
+| shape factor | loaded area over free area of a rubber pad; governs its compression stiffness |
+
+## Further reading
+
+Plane problems, thermal stress and the field equations: @bower2009 [sec. 3.1–3.2, 5.1–5.2], @barber2010 [ch. 1–2], @timoshenko1970 and @sadd2025. Inclusions and eigenstrains: @eshelby1957. Thin-film stress: @stoney1909, treated in @sec-classical. Clot contraction, the eigenstrain of the clot example: @kim2017 and @tutwiler2016.
+
 ## Check yourself
+
+A copper film is deposited on a silicon wafer at a high temperature and then cooled by 200 K. Estimate the stress in the film ($\alpha_{\mathrm{Cu}}\approx17\times10^{-6}$/K, $\alpha_{\mathrm{Si}}\approx3\times10^{-6}$/K, $E_f/(1-\nu_f)\approx170$ GPa). Is it tension or compression?
+
+::: {.callout-tip .answer collapse="true"}
+## Show answer
+The thick wafer imposes its own (small) thermal strain on the thin film, so the film's in-plane strain is prevented by $(\alpha_f-\alpha_s)\Delta\theta$ in both directions (an equibiaxial eigenstrain). With $\Delta\theta=-200$ K:
+$$
+\sigma=-\frac{E_f}{1-\nu_f}\,(\alpha_f-\alpha_s)\,\Delta\theta=-170\times10^9\times14\times10^{-6}\times(-200)\approx+0.48\ \text{GPa}.
+$$
+Tension: copper wants to shrink more than silicon on cooling, and the wafer holds it back. The value is far above the yield stress of bulk copper, which is why thin copper films yield, crack or creep during thermal cycling. The factor $1/(1-\nu_f)$ comes from the biaxial constraint: plane stress in the film, with strain prevented in both in-plane directions.
+:::
