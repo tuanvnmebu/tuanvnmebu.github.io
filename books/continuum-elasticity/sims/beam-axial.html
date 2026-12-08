@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A fibrin fibre pulled, pushed and buckled</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 11em minmax(0, 1fr) 7.5em; }
+  #reg { font-weight: 700; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="p1">Clot contracting: N = −0.9 P<sub>cr</sub></button><button id="p2">No axial force</button><button id="p3">Stretched: N = 5 P<sub>cr</sub></button><button id="p4">Strongly stretched: N = 50 P<sub>cr</sub></button></div>
+<div class="ctl"><label for="s">Axial force N / P<sub>cr</sub></label><input type="range" id="s" min="-1" max="1" step="0.002" value="0"><b id="sv"></b></div>
+<!-- 2. Drawing of the fibre -->
+<svg id="scene" viewBox="0 0 760 210" width="100%" role="img" aria-label="A fibrin fibre between two network junctions, loaded sideways and pulled or pushed along its axis"></svg>
+<!-- 3. Live readouts -->
+<div class="reads">
+  <div>midspan deflection w<sub>mid</sub>/w₀<b id="r1"></b></div>
+  <div>midspan moment M<sub>mid</sub>/M₀<b id="r2"></b></div>
+  <div>load carried by tension<b id="r3"></b></div>
+  <div>bending length ℓ<sub>b</sub>/L<b id="r4"></b></div>
+  <div>regime<b id="reg"></b></div>
+</div>
+<!-- 4. Charts -->
+<div class="two">
+  <div><div class="leg" id="lg1"></div><div class="fig" style="min-height:250px"><svg id="f1" role="img" aria-label="Deflection along the fibre"></svg></div></div>
+  <div><div class="leg" id="lg2"></div><div class="fig" style="min-height:250px"><svg id="f2" role="img" aria-label="Amplification of deflection and moment against axial force"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Fibre example: L = 5 μm, d = 100 nm, E = 10 MPa, so EI = 4.9×10⁻²³ N·m² and P<sub>cr</sub> = π²EI/L² ≈ 19 pN. Deflections in the drawing are exaggerated.</p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 5. Physics. Simply supported beam (pinned junctions), uniform load q, axial force N (tension > 0):
+      EI w'''' - N w'' = q.  Exact Fourier sine series (n odd):
+      w(x) = sum q_n sin(k_n x) / [k_n^2 (EI k_n^2 + N)],  k_n = n pi / L,  q_n = 4q/(n pi).
+   Units: L = 1, EI = 1, q = 1, so P_cr = pi^2, w0 = 5/384, M0 = 1/8.  nu = N / P_cr. */
+bioDefs();
+const el = id => document.getElementById(id), PI = Math.PI, PCR = PI * PI, W0 = 5 / 384, M0 = 1 / 8, NT = 120;
+const PCR_FIBRE = PI * PI * 10e6 * PI * Math.pow(100e-9, 4) / 64 / Math.pow(5e-6, 2);   // N, about 1.94e-11
+const nuOf = s => s < 0 ? 0.98 * s : Math.pow(51, s) - 1;            // slider -> N/Pcr (linear in compression, log in tension)
+const sOf = nu => nu < 0 ? nu / 0.98 : Math.log(1 + nu) / Math.log(51);
+function coef(nu) { const N = nu * PCR, a = []; for (let j = 0; j < NT; j++) { const n = 2 * j + 1, k = n * PI; a.push([k, 4 / (n * PI) / (k * k * (k * k + N))]); } return a; }
+const wAt = (a, x) => a.reduce((s, [k, c]) => s + c * Math.sin(k * x), 0);
+const mAt = (a, x) => a.reduce((s, [k, c]) => s + c * k * k * Math.sin(k * x), 0);   // M = -EI w'' (sagging positive)
+function solve(nu) { const a = coef(nu), wm = wAt(a, .5), mm = mAt(a, .5);
+  return { a, r: wm / W0, m: mm / M0, share: nu * PCR * wm / M0, lb: nu > 0 ? 1 / (PI * Math.sqrt(nu)) : null }; }
+// amplification curves for chart 2 (precomputed on 1 + N/Pcr from 0.02 to 51, log spaced)
+const AMP = lsp(0.02, 51, 160).map(x => { const S = solve(x - 1); return [x, S.r, S.m]; });
+
+/* 6. Drawing: the fibre between two junctions of a clot network */
+const X1 = 110, X2 = 650, YB = 112, SPAN = X2 - X1;
+const R = bioRng(21), BG = Array.from({ length: 9 }, () => [30 + 700 * R(), 20 + 170 * R(), 360 * R()]);
+function scene(S, nu) {
+  let s = `<rect x="0" y="0" width="760" height="210" rx="10" fill="#fbf1ea"/>`;
+  BG.forEach(([x, y, r]) => { s += bioRBC(x, y, 6, r, .35); });
+  // other fibres meeting at the two junctions (the rest of the network)
+  [[X1, -1], [X2, 1]].forEach(([x, sg]) => { s += bioFibre(x, YB, x + sg * 70, 18, 2.2) + bioFibre(x, YB, x + sg * 85, 200, 2.2) + bioFibre(x, YB, x + sg * 105, YB + 8, 2.2); });
+  // exaggerated deflection: midspan drawn at 70 r/(r + 1.2) px, shape from the series
+  const amp = 70 * S.r / (S.r + 1.2), wm = wAt(S.a, .5), pts = [];
+  for (let i = 0; i <= 80; i++) { const x = i / 80; pts.push([X1 + SPAN * x, YB + amp * wAt(S.a, x) / wm]); }
+  // transverse load q: small arrows pressing down on the fibre
+  for (let i = 1; i < 12; i++) { const x = i / 12, px = X1 + SPAN * x, py = YB + amp * wAt(S.a, x) / wm; s += bioArrow(px, py - 34, px, py - 6, 'F', 2); }
+  s += bioText(X1 + SPAN / 2, 24, 'q  (sideways push of plasma flow and cells)', 'tl', `text-anchor="middle" fill="${BIO.force}"`);
+  s += `<g filter="url(#sh)">${(() => { let d = 'M' + pts.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L');
+    return `<path d="${d}" stroke="${BIO.fibrinEdge}" stroke-width="9" fill="none" stroke-linecap="round"/><path d="${d}" stroke="${BIO.fibrin}" stroke-width="7" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#fffaf2" stroke-width="2" fill="none" stroke-linecap="round" opacity=".8" transform="translate(0 -1.5)"/>`; })()}</g>`;
+  // junction knots (pinned: no deflection, free to rotate)
+  [X1, X2].forEach(x => { s += `<circle cx="${x}" cy="${YB}" r="9" fill="#d9b48a" stroke="#7a5230" stroke-width="1.5"/>`; });
+  // axial force arrows; in compression, activated platelets pulling the network together
+  if (Math.abs(nu) > 0.005) { const L = 18 + 22 * Math.log10(1 + 9 * Math.min(1, Math.abs(nu) / (nu > 0 ? 50 : .98)) * (nu > 0 ? 1 : 1)) * 2.2;
+    if (nu > 0) { s += bioArrow(X1 - 14, YB, X1 - 14 - L, YB) + bioArrow(X2 + 14, YB, X2 + 14 + L, YB); s += bioText(X2 + 22, YB - 14, 'N', 'tl', `fill="${BIO.force}"`) + bioText(X1 - 32, YB - 14, 'N', 'tl', `fill="${BIO.force}"`); }
+    else { s += bioArrow(X1 - 16 - L, YB, X1 - 14, YB) + bioArrow(X2 + 16 + L, YB, X2 + 14, YB); s += bioText(X2 + 22, YB - 14, 'P', 'tl', `fill="${BIO.force}"`) + bioText(X1 - 32, YB - 14, 'P', 'tl', `fill="${BIO.force}"`);
+      s += bioPlatelet(X1 - 26 - L, YB + 28, 7, true, 10) + bioPlatelet(X2 + 26 + L, YB + 28, 7, true, 40); } }
+  s += bioText(X1, YB + 34, 'junction', 'tk', 'text-anchor="middle"') + bioText(X2, YB + 34, 'junction', 'tk', 'text-anchor="middle"');
+  s += bioText(X1 + SPAN / 2, 200, nu > 0.005 ? `fibre stretched, N = ${fT(nu)} P_cr = ${fT(nu * PCR_FIBRE * 1e12)} pN` : nu < -0.005 ? `fibre compressed, P = ${fT(-nu)} P_cr = ${fT(-nu * PCR_FIBRE * 1e12)} pN` : 'no axial force: an ordinary beam', 'tl', 'text-anchor="middle"');
+  el('scene').innerHTML = s;
+}
+
+/* 7. Charts */
+legend('lg1', [{ c: C1, t: 'w(x)/w₀, this N' }, { c: C3, dash: '6 4', t: 'N = 0 (beam)' }, { c: C2, dash: '2 4', w: 3, t: 'string limit' }]);
+legend('lg2', [{ c: C1, t: 'exact w_mid / w₀' }, { c: C2, dash: '2 5', w: 3, t: 'one-term estimate 1/(1 + N/P_cr)' }]);
+let CUR = null, NU = null;          // NU: exact value set by a preset button, until the slider is moved
+const draw1 = plot('f1', () => { const S = CUR.S, nu = CUR.nu, xs = lin(0, 1, 100);
+  const ymax = 1.12 * Math.max(S.r, nu > 0.5 ? 0.25 / (2 * nu * PCR) / W0 : 0, 0.004), ref = solve(0).a;
+  const ser = S.r < 0.4 ? [] : [{ d: xs.map(x => [x, wAt(ref, x) / W0]), c: C3, dash: '6 4', w: 2 }];   // hide the N = 0 curve when it is far off the scale
+  if (nu > 0.5) ser.push({ d: xs.map(x => [x, x * (1 - x) / (2 * nu * PCR) / W0]), c: C2, dash: '2 4', w: 3 });
+  ser.push({ d: xs.map(x => [x, wAt(S.a, x) / W0]), c: C1, w: 3 });
+  return { x: { min: 0, max: 1 }, y: { min: 0, max: ymax }, xl: 'position along the fibre, x / L', yl: 'deflection w / w₀', series: ser, ml: 66,
+    notes: S.r < 0.4 ? [{ x: .5, y: ymax * .1, t: 'N = 0 curve: off the scale', a: 'middle', cl: 'tk' }] : [] }; });
+const draw2 = plot('f2', () => { const nu = CUR.nu, S = CUR.S, ticks = [0.02, 0.1, 1, 11, 51];
+  return { x: { min: 0.02, max: 51, log: true, ticks, fmt: v => { const n = v - 1; return Math.abs(n) < 1e-9 ? '0' : (n < 0 ? '−' : '') + String(+Math.abs(n).toFixed(2)); } }, y: { min: 0.003, max: 100, log: true },
+    xl: 'axial force N / P_cr  (log scale of 1 + N/P_cr)', yl: 'amplification w_mid / w₀',
+    bands: [{ x0: 0.02, x1: 0.5, c: '#d9481f', o: .08, t: 'near buckling' }, { x0: 11, x1: 51, c: '#1d4ed8', o: .07, t: 'string' }],
+    series: [{ d: AMP.map(p => [p[0], p[1]]), c: C1, w: 3.2 }, { d: AMP.map(p => [p[0], 1 / p[0]]), c: C2, dash: '2 5', w: 3 }],
+    pts: [{ d: [[1 + nu, S.r]], c: C1, r: 6.5 }], vl: [{ x: 1, t: 'N = 0' }], ml: 52 }; });
+
+/* 8. Wiring */
+function up() {
+  const nu = NU ?? nuOf(+el('s').value), S = solve(nu); CUR = { nu, S };
+  el('sv').textContent = (nu >= 0 ? '+' : '−') + fT(Math.abs(nu));
+  el('r1').textContent = fT(S.r); el('r2').textContent = fT(S.m);
+  el('r3').textContent = nu > 0.005 ? (100 * S.share).toFixed(0) + ' %' : nu < -0.005 ? 'none (adds P·w)' : '0 %';
+  el('r4').textContent = S.lb ? fT(S.lb) : '—';
+  const reg = nu <= -0.5 ? ['near buckling', BIO.force] : nu < 1 ? ['beam', BIO.ink] : nu < 10 ? ['beam → string', BIO.ink] : ['string', C1];
+  el('reg').textContent = reg[0]; el('reg').style.color = reg[1];
+  el('nt').innerHTML = nu <= -0.5 ? `<b>Compression softens.</b> The axial push adds the moment P·w, which bends the fibre more, which adds more moment: the deflection is amplified by about 1/(1 − P/P<sub>cr</sub>) = ${fT(1 / (1 + nu))} and grows without limit as P → P<sub>cr</sub> (buckling).`
+    : nu < 1 ? `<b>Beam.</b> Bending carries the load: the midspan moment is about qL²/8. A small axial force changes the deflection by about 1/(1 + N/P<sub>cr</sub>).`
+    : nu < 10 ? `<b>Tension stiffens.</b> Part of the load (${(100 * S.share).toFixed(0)} %) is now carried by the tension acting through the deflection, N·w, so less bending is needed. Bending length ℓ<sub>b</sub> = √(EI/N) = ${fT(S.lb)} L.`
+    : `<b>String.</b> ℓ<sub>b</sub> = ${fT(S.lb)} L ≪ L: the fibre is a string, w ≈ qx(L − x)/2N (dashed orange), with bending left only in thin layers near the junctions. Its stiffness now comes from tension, not from EI.`;
+  scene(S, nu); draw1(); draw2();
+}
+const PRE = { p1: -0.9, p2: 0, p3: 5, p4: 50 };
+Object.entries(PRE).forEach(([k, nu]) => el(k).onclick = () => { el('s').value = sOf(nu); NU = nu; Object.keys(PRE).forEach(q => el(q).classList.toggle('on', q === k)); up(); });
+el('s').addEventListener('input', () => { NU = null; Object.keys(PRE).forEach(q => el(q).classList.remove('on')); up(); });
+el('p2').click();
+}
+</script></body></html>
