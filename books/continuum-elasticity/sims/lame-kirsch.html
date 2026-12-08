@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A thick artery and a hole in a vessel wall</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .two { align-items: start; }
+  .ctl { grid-template-columns: 11em minmax(0, 1fr) 6.4em; }
+  button.sm { padding: 6px 10px; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="mL" class="on">Thick-walled artery (Lamé)</button><button id="mK">Hole in a vessel wall (Kirsch)</button></div>
+<div id="cL">
+  <div class="row"><button class="sm" id="pArt">Artery: a = 2 mm, h = 0.6 mm</button><button class="sm" id="beat">▶ Heartbeat</button></div>
+  <div class="ctl"><label for="ba">Wall ratio b/a</label><input type="range" id="ba" min="1.05" max="4" step="0.01" value="1.3"><b id="vba"></b></div>
+  <div class="ctl"><label for="pp">Blood pressure p</label><input type="range" id="pp" min="40" max="200" step="1" value="100"><b id="vpp"></b></div>
+</div>
+<div id="cK" style="display:none">
+  <div class="row"><button class="sm" data-k="uni">Uniaxial</button><button class="sm" data-k="eq">Equibiaxial</button><button class="sm" data-k="sh">Pure shear</button><button class="sm" data-k="ves">Vessel wall 2:1</button></div>
+</div>
+<div class="two">
+  <div><div class="leg" id="lg0"></div><div class="fig" style="min-height:300px"><svg id="scene" viewBox="0 0 340 310" role="img" aria-label="Drawing of the artery cross-section or of the vessel wall with an opening"></svg></div></div>
+  <div><div class="leg" id="lg1"></div><div class="fig" style="min-height:300px"><svg id="f1" role="img" aria-label="Stress chart"></svg></div></div>
+</div>
+<div id="w2" style="display:none"><div class="leg" id="lg2"></div><div class="fig" style="min-height:200px"><svg id="f2" role="img" aria-label="Stress along the ligament next to the hole"></svg></div></div>
+<!-- 2. Live readouts -->
+<div class="reads" id="reads"></div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 3. Physics.
+   Lamé, internal pressure p only, radii a < r < b:
+     σrr = p a²/(b² − a²) (1 − b²/r²),  σθθ = p a²/(b² − a²) (1 + b²/r²);  peak σθθ(a) = p (b² + a²)/(b² − a²)
+     thin-wall estimate with the inner radius: σθθ ≈ p a/h, h = b − a.
+   Kirsch, circular hole of radius a in a wide plate, remote principal stresses σ1 (along x) and σ2 (along y):
+     on the rim  σθθ(θ) = (σ1 + σ2) − 2 (σ1 − σ2) cos 2θ        (θ from the x axis)
+     along the y axis (the ligament across σ1):  σxx(r) = σ1/2 (2 + a²/r² + 3a⁴/r⁴) + σ2/2 (a²/r² − 3a⁴/r⁴)
+   Kt = largest σθθ on the rim / σ1. */
+bioDefs();
+const el = id => document.getElementById(id);
+const MMHG = 0.13332;                        // kPa per mmHg
+const CASES = { uni: [1, 0, 'Uniaxial σ1 = σ'], eq: [1, 1, 'Equibiaxial σ1 = σ2 = σ'], sh: [1, -1, 'Pure shear τ, drawn in its principal axes: σ1 = τ, σ2 = −τ'], ves: [1, .5, 'Vessel wall: hoop σθ = pR/h along x, axial σz = σθ/2 along y'] };
+const S = { mode: 'L', kc: 'uni', beat: false, t: 0, pNow: 100 };
+const heat = v => v >= 0 ? (v < .5 ? mix('#fbeeee', '#e58a7a', 2 * v) : mix('#e58a7a', '#7a0f1f', 2 * v - 1)) : mix('#fbeeee', '#2b59c3', Math.min(1, -v));
+
+/* 4. Lamé scene and chart */
+function lame() {
+  const k = +el('ba').value, p = S.beat ? S.pNow : +el('pp').value, pk = p * MMHG;
+  const A = 1 / (k * k - 1), sT = r => A * (1 + k * k / (r * r)), sR = r => A * (1 - k * k / (r * r));   // r in units of a, per unit p
+  const peak = sT(1), thin = 1 / (k - 1), err = (peak - thin) / peak;
+  // scene: cross-section of the artery, wall shaded by hoop stress
+  const cx = 160, cy = 150, B = 122, bulge = S.beat ? 1 + .035 * (S.pNow - 80) / 40 : 1, b = B * bulge, a = b / k;
+  let s = `<defs><radialGradient id="hoop" gradientUnits="userSpaceOnUse" cx="${cx}" cy="${cy}" r="${b}">`;
+  for (let i = 0; i <= 12; i++) { const r = 1 + (k - 1) * i / 12; s += `<stop offset="${(r / k).toFixed(4)}" stop-color="${heat(sT(r) / peak)}"/>`; }
+  s += `</radialGradient></defs>`;
+  s += `<g filter="url(#sh)"><circle cx="${cx}" cy="${cy}" r="${b}" fill="url(#hoop)" stroke="${BIO.wallDark}" stroke-width="1.5"/></g>`;
+  s += `<circle cx="${cx}" cy="${cy}" r="${a}" fill="url(#plasmag)" stroke="${BIO.wallDark}" stroke-width="1.5"/>`;
+  const R = bioRng(5); for (let i = 0; i < Math.min(18, Math.round(a * a / 120)); i++) { const rr = (a - 7) * Math.sqrt(R()), th = 6.283 * R() + S.t * .4; s += bioRBC(cx + rr * Math.cos(th), cy + rr * Math.sin(th), Math.min(5, a / 6), 360 * R(), .9); }
+  if (a > 22) for (let i = 0; i < 8; i++) { const th = i * Math.PI / 4 + .2, L = Math.min(22, a * .35); s += bioArrow(cx + (a - L - 2) * Math.cos(th), cy + (a - L - 2) * Math.sin(th), cx + (a - 2) * Math.cos(th), cy + (a - 2) * Math.sin(th), 'F', 2.2); }
+  // radius marks
+  s += `<line x1="${cx}" y1="${cy}" x2="${cx + a}" y2="${cy}" stroke="${INK}" stroke-width="1.4" stroke-dasharray="3 3"/><line x1="${cx}" y1="${cy + 4}" x2="${cx}" y2="${cy + b + 8}" stroke="${INK}" stroke-width="1.4" stroke-dasharray="3 3"/>`;
+  s += bioText(cx + a / 2, cy - 6, 'a', 'tl', 'text-anchor="middle" font-style="italic"') + bioText(cx + 6, cy + b + 2, 'b', 'tl', 'font-style="italic"');
+  s += bioText(4, 18, `p = ${p.toFixed(0)} mmHg`, 'tl', `fill="${BIO.force}"`);
+  // colour key
+  for (let i = 0; i < 10; i++) s += `<rect x="${296}" y="${70 + 16 * (9 - i)}" width="18" height="16" fill="${heat((i + .5) / 10)}"/>`;
+  s += `<rect x="296" y="70" width="18" height="160" fill="none" stroke="#8b8f99"/>` + bioText(305, 62, 'σθθ', 'tl', 'text-anchor="middle"') + bioText(305, 248, 'low', 'tk', 'text-anchor="middle"') + bioText(305, 266, '', 'tk');
+  el('scene').innerHTML = s;
+  el('reads').innerHTML = `<div>peak hoop σθθ(a) / p<b>${peak.toFixed(2)}</b></div><div>thin-wall p a/h / p<b>${thin.toFixed(2)}</b></div><div>thin wall is low by<b>${(100 * err).toFixed(1)} %</b></div>
+    <div>peak σθθ<b>${(peak * pk).toFixed(1)} kPa</b></div><div>σθθ at the outer wall<b>${(sT(k) * pk).toFixed(1)} kPa</b></div><div>σrr at the bore<b>${(-pk).toFixed(1)} kPa</b></div>`;
+  el('nt').innerHTML = `The hoop stress is largest at the inner wall and falls as 1/r² across it; the radial stress goes from −p at the bore to 0 at the outer surface. ${k < 1.15 ? 'For a thin wall the two estimates agree.' : k > 2 ? 'A thick wall does not help much: the inner layers still carry most of the load.' : 'An artery with h/a = 0.3 is not thin: the thin-wall formula is about 15 % low at the bore.'}`;
+  return { k, sT, sR, thin, peak };
+}
+let LM = null;
+legend('lg0', []);
+/* 5. Kirsch scene and charts */
+function kirsch() {
+  const [s1, s2, lab] = CASES[S.kc], rim = t => (s1 + s2) - 2 * (s1 - s2) * Math.cos(2 * t);
+  let mx = -1e9, tm = 0, mn = 1e9; for (let i = 0; i <= 720; i++) { const t = i * Math.PI / 720, v = rim(t); if (v > mx) { mx = v; tm = t; } mn = Math.min(mn, v); }
+  const sc = Math.max(Math.abs(mx), Math.abs(mn));
+  const cx = 160, cy = 150, H = 108, a = 38;
+  let s = `<rect x="${cx - H}" y="${cy - H}" width="${2 * H}" height="${2 * H}" rx="6" fill="url(#vwallT)" stroke="${BIO.wallDark}" stroke-width="1.4" filter="url(#sh)"/>`;
+  const R = bioRng(3); for (let i = 0; i < 60; i++) { const x = cx - H + 8 + (2 * H - 16) * R(), y = cy - H + 8 + (2 * H - 16) * R(); if (Math.hypot(x - cx, y - cy) > a + 10) s += `<path d="M${f1(x)} ${f1(y)}q6 ${f1(4 * R() - 2)} 12 0" stroke="#c97a7a" stroke-width="1.2" fill="none" opacity=".7"/>`; }
+  // the opening: the lumen of a side branch
+  s += `<circle cx="${cx}" cy="${cy}" r="${a}" fill="#5a0d14"/><circle cx="${cx}" cy="${cy}" r="${a - 6}" fill="#7a1a20"/>` + bioRBC(cx - 8, cy - 6, 5, 20, .9) + bioRBC(cx + 9, cy + 7, 5, 100, .9);
+  // rim coloured by the hoop stress around the hole
+  for (let i = 0; i < 72; i++) { const t0 = i * Math.PI / 36, t1 = t0 + Math.PI / 36, v = rim(t0 + Math.PI / 72) / sc;
+    s += `<path d="M${f1(cx + a * Math.cos(t0))} ${f1(cy - a * Math.sin(t0))}A${a} ${a} 0 0 0 ${f1(cx + a * Math.cos(t1))} ${f1(cy - a * Math.sin(t1))}" stroke="${heat(v)}" stroke-width="11" fill="none"/>`; }
+  [tm, tm + Math.PI].forEach(t => { const x = cx + (a + 4) * Math.cos(t), y = cy - (a + 4) * Math.sin(t); s += `<circle cx="${f1(x)}" cy="${f1(y)}" r="5" fill="${C2}" stroke="#fff" stroke-width="1.5"/>`; });
+  s += bioText(cx + (a + 14) * Math.cos(tm) + (Math.cos(tm) < -.3 ? -4 : 4), cy - (a + 14) * Math.sin(tm) + 5, `${mx.toFixed(1)} σ₁`, 'tl', `fill="${C2}" text-anchor="${Math.cos(tm) < -.3 ? 'end' : 'start'}"`);
+  // remote stresses on the edges: outward = tension, inward = compression
+  const edge = (v, horiz) => { let o = ''; if (Math.abs(v) < 1e-9) return o; const L = 26 * Math.abs(v);
+    [-1, 1].forEach(sg => [-60, 0, 60].forEach(d => {
+      if (horiz) { const x = cx + sg * H, y = cy + d; o += v > 0 ? bioArrow(x, y, x + sg * L, y, 'F', 2.4) : bioArrow(x + sg * (L + 4), y, x + sg * 4, y, 'F', 2.4); }
+      else { const x = cx + d, y = cy + sg * H; o += v > 0 ? bioArrow(x, y, x, y + sg * L, 'F', 2.4) : bioArrow(x, y + sg * (L + 4), x, y + sg * 4, 'F', 2.4); } })); return o; };
+  s += edge(s1, true) + edge(s2, false);
+  s += bioText(cx + H - 4, cy - H + 18, 'σ₁ (x)', 'tl', 'text-anchor="end"') + bioText(cx - H + 6, cy - H + 18, { 1: 'σ₂ = σ₁', 0: 'σ₂ = 0', '-1': 'σ₂ = −σ₁', 0.5: 'σ₂ = ½σ₁' }[s2], 'tl');
+  s += bioText(cx, 306, S.kc === 'ves' ? 'x = hoop (around the vessel), y = along it' : 'side-branch opening in the wall', 'tk', 'text-anchor="middle"');
+  el('scene').innerHTML = s;
+  el('reads').innerHTML = `<div>K_t = max σθθ / σ₁<b>${mx.toFixed(2)}</b></div><div>where<b>θ = ${(tm * 180 / Math.PI).toFixed(0)}° and ${(tm * 180 / Math.PI + 180).toFixed(0)}°</b></div><div>lowest σθθ / σ₁<b>${mn.toFixed(2)}</b></div><div>σxx/σ₁ at r = 3a<b>${lig(3).toFixed(3)}</b></div>`;
+  el('nt').innerHTML = `${lab}. The peak does not depend on the size of the hole: only on its shape and the ratio of the remote stresses. Along the ligament the disturbance dies out within about 3a (Saint-Venant).${S.kc === 'ves' ? ' A side branch in a pressurized vessel sees 2.5 times the hoop stress at the sides of its opening.' : ''}`;
+  return rim;
+}
+const lig = r => { const [s1, s2] = CASES[S.kc]; return s1 / 2 * (2 + 1 / r ** 2 + 3 / r ** 4) + s2 / 2 * (1 / r ** 2 - 3 / r ** 4); };
+let RIM = null;
+const d1 = plot('f1', () => {
+  if (S.mode === 'L') { const k = LM.k, rs = lin(1, k, 120);
+    return { x: { min: 1, max: k }, y: { min: -1.1, max: Math.max(LM.peak, LM.thin) * 1.1 }, xl: 'radius r / a (bore → outside)', yl: 'stress / p',
+      series: [{ d: rs.map(r => [r, LM.sT(r)]), c: C2, w: 3 }, { d: rs.map(r => [r, LM.sR(r)]), c: C1, w: 3 }], hl: [{ y: LM.thin, t: 'thin wall p a/h', c: INK }, { y: 0 }] }; }
+  const ts = lin(0, 360, 360);
+  return { x: { min: 0, max: 360, ticks: [0, 90, 180, 270, 360] }, y: { min: Math.min(-1.2, ...ts.map(t => RIM(t * Math.PI / 180))) - .2, max: Math.max(...ts.map(t => RIM(t * Math.PI / 180))) + .4 }, xl: 'angle θ around the hole (°)', yl: 'σθθ / σ₁',
+    series: [{ d: ts.map(t => [t, RIM(t * Math.PI / 180)]), c: C2, w: 3 }], hl: [{ y: 0 }, { y: 1, t: 'remote σ₁', c: INK }] }; });
+const d2 = plot('f2', () => { const rs = lin(1, 5, 160);
+  return { x: { min: 1, max: 5 }, y: { min: Math.min(0, ...rs.map(lig)) - .1, max: Math.max(...rs.map(lig)) + .3 }, xl: 'distance from the centre r / a, across σ₁', yl: 'σxx / σ₁',
+    series: [{ d: rs.map(r => [r, lig(r)]), c: C2, w: 3 }], hl: [{ y: CASES[S.kc][0], t: 'remote σ₁', c: INK }], vl: [{ x: 3, t: 'r = 3a' }] }; });
+
+/* 6. Wiring */
+function up() {
+  if (S.mode === 'L') { el('vba').textContent = (+el('ba').value).toFixed(2); el('vpp').textContent = (S.beat ? S.pNow : +el('pp').value).toFixed(0) + ' mmHg';
+    LM = lame(); legend('lg1', [{ c: C2, w: 3, t: 'hoop σθθ' }, { c: C1, w: 3, t: 'radial σrr' }, { c: INK, dash: '3 4', t: 'thin wall' }]); }
+  else { RIM = kirsch(); legend('lg1', [{ c: C2, w: 3, t: 'σθθ on the rim of the hole' }]); legend('lg2', [{ c: C2, w: 3, t: 'σxx along the ligament (y axis)' }]); d2(); }
+  d1();
+}
+function setMode(m) { S.mode = m; el('mL').classList.toggle('on', m === 'L'); el('mK').classList.toggle('on', m === 'K');
+  el('cL').style.display = m === 'L' ? '' : 'none'; el('cK').style.display = m === 'K' ? '' : 'none'; el('w2').style.display = m === 'K' ? '' : 'none'; up(); }
+document.querySelectorAll('#cK button').forEach(b => b.onclick = () => { S.kc = b.dataset.k; document.querySelectorAll('#cK button').forEach(q => q.classList.toggle('on', q === b)); up(); });
+document.querySelector('#cK button').classList.add('on');
+el('mL').onclick = () => setMode('L'); el('mK').onclick = () => setMode('K');
+['ba', 'pp'].forEach(i => el(i).addEventListener('input', () => { if (i === 'ba') el('pArt').classList.toggle('on', Math.abs(+el('ba').value - 1.3) < 1e-9); up(); }));
+el('pArt').onclick = () => { el('ba').value = 1.3; el('pArt').classList.add('on'); up(); };
+el('pArt').classList.add('on');
+el('beat').onclick = () => { S.beat = !S.beat; el('beat').classList.toggle('on', S.beat); el('beat').textContent = S.beat ? '❚❚ Heartbeat' : '▶ Heartbeat'; up(); };
+let last = performance.now();
+(function loop(now) { const dt = Math.min(.05, (now - last) / 1000); last = now; S.t += dt;
+  if (S.mode === 'L' && S.beat) { const ph = (S.t * 1.2) % 1, w = ph < .35 ? Math.sin(Math.PI * ph / .35) : 0; S.pNow = 80 + 40 * w; up(); }
+  else if (S.mode === 'L') lame();
+  requestAnimationFrame(loop); })(last);
+setMode('L');
+}
+</script></body></html>
