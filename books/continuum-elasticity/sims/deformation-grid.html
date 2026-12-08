@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deforming a clot sample: F, strain and stretch</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 7.6em minmax(0, 1fr) 3.8em; }
+  .reads { gap: 6px 18px; }
+  .reads b { font-size: 17px; }
+  .grp { font-size: 14px; font-weight: 700; color: var(--ink); margin: 8px 0 0; }
+  #warn { color: #b02020; font-weight: 600; }
+  #pbox[hidden] { display: none; }
+  #f { overflow: hidden; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="uni" class="on">Uniaxial λ (tensile test)</button><button id="shear">Simple shear γ (rheometer)</button><button id="pure">Pure shear</button><button id="rot">Rigid rotation θ (clot tumbling)</button><button id="go">▶ Animate from rest</button></div>
+<div class="two">
+  <div>
+    <div class="ctl" id="pbox"><label for="par" id="plab">Stretch λ</label><input type="range" id="par"><b id="pv"></b></div>
+    <div class="ctl"><label for="f11">F₁₁</label><input type="range" id="f11" min="-1" max="2.5" step="0.01"><b id="v11"></b></div>
+    <div class="ctl"><label for="f12">F₁₂</label><input type="range" id="f12" min="-1.5" max="1.5" step="0.01"><b id="v12"></b></div>
+    <div class="ctl"><label for="f21">F₂₁</label><input type="range" id="f21" min="-1.5" max="1.5" step="0.01"><b id="v21"></b></div>
+    <div class="ctl"><label for="f22">F₂₂</label><input type="range" id="f22" min="-1" max="2.5" step="0.01"><b id="v22"></b></div>
+    <!-- 2. Live readouts -->
+    <p class="grp">Volume and stretch</p>
+    <div class="reads"><div>J = det F<b id="rJ"></b></div><div>λ₁, λ₂<b id="rL"></b></div><div>rotation of R<b id="rR"></b></div></div>
+    <p class="grp">Small strain ε = sym(F) − I</p>
+    <div class="reads"><div>ε₁₁<b id="e11"></b></div><div>ε₂₂<b id="e22"></b></div><div>ε₁₂<b id="e12"></b></div></div>
+    <p class="grp">Green–Lagrange E = ½(FᵀF − I)</p>
+    <div class="reads"><div>E₁₁<b id="E11"></b></div><div>E₂₂<b id="E22"></b></div><div>E₁₂<b id="E12"></b></div></div>
+  </div>
+  <!-- 3. Drawing -->
+  <div>
+    <div class="leg" id="lg"></div>
+    <div class="fig" style="min-height:380px"><svg id="f" viewBox="-195 -195 390 390" role="img" aria-label="A square clot sample with a grid and a circle, before and after the deformation F"></svg></div>
+  </div>
+</div>
+<div class="leg" id="lg2"></div>
+<div class="fig" style="min-height:220px"><svg id="g" role="img" aria-label="Three strain measures against the preset parameter"></svg></div>
+<p class="note" id="nt"></p>
+<p class="note">Illustrative: a clot is drawn, but kinematics is pure geometry and holds for any material.</p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 4. State and maths.  F maps the reference square [-1,1]² of clot to its deformed shape: x = F X.
+   Small strain ε = sym(F) − I; Green–Lagrange E = ½(FᵀF − I); polar decomposition F = R U = V R
+   (2D: R turns by atan2(F21 − F12, F11 + F22)); principal stretches λ = eigenvalues of U; log strain ln V.
+   F33 is 1 (plane strain) except in the uniaxial preset, where F33 = λ^(-1/2) keeps the 3D volume (J = 1). */
+bioDefs();
+const el = id => document.getElementById(id), ids = ['f11', 'f12', 'f21', 'f22'];
+const PRE = {
+  uni:   { lab: 'Stretch λ', min: .5, max: 2.5, step: .01, v: 1.6, rest: 1, F: p => [[p, 0], [0, 1 / Math.sqrt(p)]], F33: p => 1 / Math.sqrt(p), comp: [0, 0], yl: 'normal strain along e₁', fmt: v => v.toFixed(2) },
+  shear: { lab: 'Shear γ', min: 0, max: 2, step: .01, v: 1, rest: 0, F: g => [[1, g], [0, 1]], F33: () => 1, comp: [0, 1], yl: 'shear strain (12 component)', fmt: v => v.toFixed(2) },
+  pure:  { lab: 'Stretch λ', min: .5, max: 2.5, step: .01, v: 1.6, rest: 1, F: p => [[p, 0], [0, 1 / p]], F33: () => 1, comp: [0, 0], yl: 'normal strain along e₁', fmt: v => v.toFixed(2) },
+  rot:   { lab: 'Angle θ', min: 0, max: 90, step: 1, v: 45, rest: 0, F: t => { const a = t * Math.PI / 180; return [[Math.cos(a), -Math.sin(a)], [Math.sin(a), Math.cos(a)]]; }, F33: () => 1, comp: [0, 0], yl: 'normal strain along e₁', fmt: v => v.toFixed(0) + '°' }
+};
+let P = 'uni', anim = null;
+const U = 80, px = (x, y) => [U * x, -U * y];
+const net = bioNetwork(-1, -1, 2, 2, 0.27, 21);
+const R0 = bioRng(9), CELLS = []; while (CELLS.length < 16) CELLS.push([1.8 * R0() - .9, 1.8 * R0() - .9]);
+const mul = (A, v) => [A[0][0] * v[0] + A[0][1] * v[1], A[1][0] * v[0] + A[1][1] * v[1]];
+const sgn = v => (Math.abs(v) < .0005 ? 0 : v);
+const f2 = v => sgn(v).toFixed(2), pc = v => (100 * sgn(v)).toFixed(0) + '%';
+function eigS(a, b, d) { const m = (a + d) / 2, r = Math.hypot((a - d) / 2, b), ph = .5 * Math.atan2(2 * b, a - d); return { l: [m + r, m - r], n: [[Math.cos(ph), Math.sin(ph)], [-Math.sin(ph), Math.cos(ph)]] }; }
+function kin(F, F33) {
+  const J2 = F[0][0] * F[1][1] - F[0][1] * F[1][0], J = J2 * F33;
+  const eps = [F[0][0] - 1, F[1][1] - 1, (F[0][1] + F[1][0]) / 2];
+  const C = [F[0][0] ** 2 + F[1][0] ** 2, F[0][0] * F[0][1] + F[1][0] * F[1][1], F[0][1] ** 2 + F[1][1] ** 2];
+  const E = [(C[0] - 1) / 2, (C[2] - 1) / 2, C[1] / 2];
+  if (J2 <= 1e-6) return { J, eps, E, bad: true };
+  const th = Math.atan2(F[1][0] - F[0][1], F[0][0] + F[1][1]), c = Math.cos(th), s = Math.sin(th);
+  const B = [F[0][0] ** 2 + F[0][1] ** 2, F[0][0] * F[1][0] + F[0][1] * F[1][1], F[1][0] ** 2 + F[1][1] ** 2];
+  const eb = eigS(B[0], B[1], B[2]), lam = eb.l.map(Math.sqrt);        // V = sqrt(B): same eigenvectors, stretches λ
+  const lnV = [0, 0, 0]; eb.n.forEach((n, a) => { const L = Math.log(lam[a]); lnV[0] += L * n[0] * n[0]; lnV[1] += L * n[1] * n[1]; lnV[2] += L * n[0] * n[1]; });
+  return { J, eps, E, th, lam, n: eb.n, lnV, bad: false };
+}
+const comp = (v, ij) => ij[0] === ij[1] ? v[ij[0]] : v[2];              // [11, 22, 12] storage
+
+/* 5. Drawing */
+legend('lg', [{ c: '#8a8f9c', dash: '4 4', t: 'before' }, { c: C1, w: 3, t: 'circle → ellipse' }, { c: '#e8a317', w: 3, t: 'principal stretches' }, { c: BIO.clot, fill: true, t: 'clot after (white lines: grid)' }]);
+legend('lg2', [{ c: C2, t: 'small strain ε' }, { c: C1, t: 'Green–Lagrange E' }, { c: '#2f6b4f', dash: '7 4', t: 'log strain ln V' }, { c: INK, dot: true, t: 'now' }]);
+function hardware(F) {
+  if (!P) return '';
+  const Q = (x, y) => { const v = mul(F, [x, y]); return px(v[0], v[1]); };
+  let h = '';
+  if (P === 'uni' || P === 'pure') {                                     // grips on the left and right faces
+    [-1, 1].forEach(sd => { const a = Q(sd, -1), b = Q(sd, 1), x = a[0] + sd * 9, y1 = Math.min(a[1], b[1]) - 16, y2 = Math.max(a[1], b[1]) + 16;
+      h += `<g filter="url(#sh)"><rect x="${x - 9}" y="${y1}" width="18" height="${y2 - y1}" rx="3" fill="url(#steelH)" stroke="#3b4149" stroke-width="1.2"/></g>`;
+      h += bioArrow(x + sd * 12, 0, x + sd * 48, 0, 'F', 3); });
+    if (P === 'pure') [-1, 1].forEach(sd => { const a = Q(0, sd); h += bioArrow(0, a[1] - 46 * sd, 0, a[1] - 10 * sd, 'K', 2.2); });
+  } else if (P === 'shear') {                                            // rheometer plates top and bottom
+    const t0 = Q(-1.25, 1), t1 = Q(1.25, 1), b0 = Q(-1.25, -1), b1 = Q(1.25, -1);
+    h += `<g filter="url(#sh)"><rect x="${t0[0]}" y="${t0[1] - 16}" width="${t1[0] - t0[0]}" height="15" rx="3" fill="url(#steel)" stroke="#3b4149" stroke-width="1.2"/>`;
+    h += `<rect x="${b0[0]}" y="${b0[1] + 1}" width="${b1[0] - b0[0]}" height="15" rx="3" fill="url(#steel)" stroke="#3b4149" stroke-width="1.2"/></g>`;
+    h += bioSupport(b0[0] + (b1[0] - b0[0]) / 2, b0[1] + 16, b1[0] - b0[0], 'B', 9);
+    h += bioArrow(t1[0] + 6, t1[1] - 8, t1[0] + 46, t1[1] - 8, 'F', 3);
+  } else if (P === 'rot') {                                              // curved arrow: the clot turns as a whole
+    const r = 1.55 * U, a1 = -0.25, a2 = -0.25 - (+el('par').value) * Math.PI / 180;
+    if (a1 - a2 > .05) { const p1 = [r * Math.cos(a1), r * Math.sin(a1)], p2 = [r * Math.cos(a2), r * Math.sin(a2)];
+      h += `<path d="M${p1[0].toFixed(1)} ${p1[1].toFixed(1)}A${r} ${r} 0 0 0 ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}" fill="none" stroke="${BIO.force}" stroke-width="3"/>`;
+      const tx = -Math.sin(a2), ty = Math.cos(a2); h += bioArrow(p2[0] + 14 * tx, p2[1] + 14 * ty, p2[0] - 2 * tx, p2[1] - 2 * ty, 'F', 3); }
+  }
+  return h;
+}
+function drawScene(F, K) {
+  const map = (x, y) => { const v = mul(F, [x, y]); return px(v[0], v[1]); };
+  let s = '';
+  // reference grid, square and circle (dashed grey)
+  for (let k = -2; k <= 2; k++) { const t = k / 2;
+    s += `<line x1="${-U}" y1="${-U * t}" x2="${U}" y2="${-U * t}" stroke="#b9bdc7" stroke-width="1" stroke-dasharray="3 4"/><line x1="${U * t}" y1="${-U}" x2="${U * t}" y2="${U}" stroke="#b9bdc7" stroke-width="1" stroke-dasharray="3 4"/>`; }
+  s += hardware(F);
+  if (!K.bad) {
+    // the clot after the deformation: an exact square mapped by F (sampled densely), network and red cells mapped too
+    const sq = []; for (let i = 0; i < 4; i++) for (let k = 0; k < 12; k++) { const t = -1 + 2 * k / 12, c = [[t, -1], [1, t], [-t, 1], [-1, -t]][i]; sq.push(map(c[0], c[1])); }
+    s += bioClot(sq, net, map, CELLS, { fw: 1, r: 4.4 }).replace('opacity=".85"', 'opacity=".5"');
+    // deformed grid lines (white)
+    let d = '';
+    for (let k = -1; k <= 1; k++) { const t = k / 2, a = map(-1, t), b = map(1, t), c = map(t, -1), e = map(t, 1);
+      d += `M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}M${c[0].toFixed(1)} ${c[1].toFixed(1)}L${e[0].toFixed(1)} ${e[1].toFixed(1)}`; }
+    s += `<path d="${d}" stroke="#fff" stroke-width="1.3" opacity=".7" fill="none"/>`;
+    // circle of radius 0.72 and its image (an ellipse)
+    const ell = []; for (let k = 0; k <= 72; k++) { const a = k / 72 * 2 * Math.PI; ell.push(map(.72 * Math.cos(a), .72 * Math.sin(a))); }
+    const ep = 'M' + ell.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L');
+    s += `<path d="${ep}" fill="none" stroke="#fff" stroke-width="5" opacity=".9"/><path d="${ep}" fill="none" stroke="${C1}" stroke-width="2.6"/>`;
+    // principal stretch axes of V, drawn along the ellipse axes
+    K.n.forEach((n, a) => { const L = .72 * U * K.lam[a], x = L * n[0], y = -L * n[1];
+      s += `<line x1="${(-x).toFixed(1)}" y1="${(-y).toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#fff" stroke-width="5" opacity=".8"/>`;
+      s += `<line x1="${(-x).toFixed(1)}" y1="${(-y).toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#e8a317" stroke-width="2.8"/>`;
+      s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#e8a317" stroke="#fff" stroke-width="1.5"/>`;
+      const ux = x / Math.max(1, Math.hypot(x, y)), uy = y / Math.max(1, Math.hypot(x, y)), lx = x + 16 * ux, ly = y + 16 * uy + 5;
+      s += bioText(lx, ly, `λ${a ? '₂' : '₁'} = ${K.lam[a].toFixed(2)}`, 'tl', `text-anchor="${Math.abs(ux) < .4 ? 'middle' : ux > 0 ? 'start' : 'end'}"`); });
+  }
+  s += `<rect x="${-U}" y="${-U}" width="${2 * U}" height="${2 * U}" fill="none" stroke="#6b7080" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  s += `<circle r="${.72 * U}" fill="none" stroke="#6b7080" stroke-width="1.3" stroke-dasharray="4 4"/>`;
+  el('f').innerHTML = s;
+}
+const drawG = plot('g', () => {
+  if (!P) return { x: { min: 0, max: 1 }, y: { min: -1, max: 1 }, xl: 'pick a preset to trace the three strain measures', yl: 'strain' };
+  const q = PRE[P], xs = lin(q.min, q.max, 120), cur = +el('par').value;
+  const S = xs.map(p => kin(q.F(p), q.F33(p)));
+  const ser = (key) => xs.map((p, i) => [p, comp(S[i][key], q.comp)]);
+  const all = ['eps', 'E', 'lnV'].flatMap(k => ser(k).map(v => v[1]));
+  const lo = Math.min(-0.1, ...all), hi = Math.max(0.1, ...all), K = kin(q.F(cur), q.F33(cur));
+  return { x: { min: q.min, max: q.max }, y: { min: lo, max: hi }, xl: q.lab + (P === 'rot' ? ' (degrees)' : ''), yl: q.yl,
+    series: [{ d: ser('eps'), c: C2, w: 3 }, { d: ser('E'), c: C1, w: 3 }, { d: ser('lnV'), c: '#2f6b4f', w: 3, dash: '7 4' }],
+    pts: [{ d: [[cur, comp(K.eps, q.comp)]], c: C2 }, { d: [[cur, comp(K.E, q.comp)]], c: C1 }, { d: [[cur, comp(K.lnV, q.comp)]], c: '#2f6b4f' }],
+    vl: [{ x: cur, t: 'now', c: INK }], hl: [{ y: 0 }] };
+});
+
+/* 6. Readouts and wiring */
+function getF() { return [[+el('f11').value, +el('f12').value], [+el('f21').value, +el('f22').value]]; }
+function setF(F) { el('f11').value = F[0][0]; el('f12').value = F[0][1]; el('f21').value = F[1][0]; el('f22').value = F[1][1]; }
+function up() {
+  const p = +el('par').value, F = P ? PRE[P].F(p) : getF(), K = kin(F, P ? PRE[P].F33(p) : 1);
+  if (P) setF(F);
+  ids.forEach(i => el('v' + i.slice(1)).textContent = (+F[+i[1] - 1][+i[2] - 1]).toFixed(2));
+  if (P) el('pv').textContent = PRE[P].fmt(p);
+  el('rJ').textContent = f2(K.J);
+  el('e11').textContent = pc(K.eps[0]); el('e22').textContent = pc(K.eps[1]); el('e12').textContent = pc(K.eps[2]);
+  el('E11').textContent = pc(K.E[0]); el('E22').textContent = pc(K.E[1]); el('E12').textContent = pc(K.E[2]);
+  el('rL').textContent = K.bad ? '–' : `${K.lam[0].toFixed(2)}, ${K.lam[1].toFixed(2)}`;
+  el('rR').textContent = K.bad ? '–' : (sgn(K.th * 180 / Math.PI)).toFixed(1) + '°';
+  drawScene(F, K); drawG();
+  let t;
+  if (K.bad) t = '<span id="warn">det F ≤ 0: the sample is squashed flat or turned inside out. No real deformation can do this (J > 0).</span>';
+  else if (P === 'rot') t = `Rigid rotation by θ = ${p}°: no fibre changes length and no angle changes, so E = 0 and λ₁ = λ₂ = 1. Yet the small strain reports ε₁₁ = ε₂₂ = cos θ − 1 = ${pc(K.eps[0])}. ${p >= 89.5 ? 'At 90° it claims the clot has shrunk by 100%.' : 'Push θ to 90°.'}`;
+  else if (P === 'shear') t = `Simple shear: J = ${f2(K.J)}, so the area (volume) of the clot is kept, and λ₁λ₂ = ${(K.lam[0] * K.lam[1]).toFixed(2)}. R turns by ${(K.th * 180 / Math.PI).toFixed(1)}° = −arctan(γ/2): simple shear is a pure shear plus a rotation. Note E₂₂ = γ²/2 = ${pc(K.E[1])} while ε₂₂ = 0.`;
+  else if (P === 'uni') t = `Uniaxial stretch of a nearly incompressible clot: F₁₁ = λ, and both lateral directions shrink to λ^(−1/2), so J = 1 in 3D (only the in-plane part is drawn). Here ε₁₁ = ${pc(K.eps[0])}, E₁₁ = ${pc(K.E[0])}, ln λ = ${pc(Math.log(p))}: three measures, three numbers, all equal only for small strain.`;
+  else if (P === 'pure') t = `Pure shear: stretch λ along e₁, 1/λ along e₂, the third direction fixed, so J = 1 and R = I (no rotation): the principal axes stay on e₁ and e₂.`;
+  else t = `General F: J = ${f2(K.J)}. The circle becomes an ellipse whose axes are the principal stretches; R turns them by ${(K.th * 180 / Math.PI).toFixed(1)}°.`;
+  el('nt').innerHTML = t;
+}
+function setP(k) {
+  if (anim) { cancelAnimationFrame(anim); anim = null; }
+  P = k; Object.keys(PRE).forEach(q => el(q).classList.toggle('on', q === k));
+  el('pbox').hidden = !k; el('go').disabled = !k;
+  if (k) { const q = PRE[k], s = el('par'); s.min = q.min; s.max = q.max; s.step = q.step; s.value = q.v; el('plab').textContent = q.lab; }
+  up();
+}
+el('par').addEventListener('input', () => { if (anim) { cancelAnimationFrame(anim); anim = null; } up(); });
+ids.forEach(i => el(i).addEventListener('input', () => { if (P) { P = null; Object.keys(PRE).forEach(q => el(q).classList.remove('on')); el('pbox').hidden = true; el('go').disabled = true; } up(); }));
+Object.keys(PRE).forEach(k => el(k).onclick = () => setP(k));
+el('go').onclick = () => { if (!P) return; if (anim) cancelAnimationFrame(anim);
+  const q = PRE[P], target = +el('par').value === q.rest ? q.v : +el('par').value, t0 = performance.now();
+  const step = n => { const u = Math.min(1, (n - t0) / 1800), e = u < .5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);
+    el('par').value = q.rest + (target - q.rest) * e; up(); anim = u < 1 ? requestAnimationFrame(step) : null; };
+  anim = requestAnimationFrame(step); };
+setP('uni');
+}
+</script></body></html>

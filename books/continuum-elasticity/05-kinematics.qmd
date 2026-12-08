@@ -1,38 +1,326 @@
 # Kinematics: deformation and strain {#sec-kinematics}
 
-<!-- DRAFT STUB. Write this chapter from CONTENT-PLAN.md, chapter 5, and _source/chapters/ch06_kinematics.tex.
-     Follow the pattern of _example-chapter.qmd and the rules in CLAUDE.md.
-     Simulation to build: sims/deformation-grid.html (spec in CONTENT-PLAN.md). Insert it with the sim shortcode in the Explore section. -->
-
-**How do we measure how much a piece of material has stretched, sheared and rotated?**
-
-::: {.callout-note}
-## Draft
-This chapter is being written.
-:::
+Kinematics is pure geometry: how points move and how small pieces of material stretch, shear and rotate. It does not care whether the body is steel, blood or a fibrin gel, and it is the first of the ingredients that close every problem. Everything in this chapter is built from one object, the deformation gradient $\boldsymbol F$. **How do we measure how much a piece of material has stretched, sheared and rotated?**
 
 ## Configurations and the displacement field
 
+Before we can talk about strain we need two shapes to compare. The **reference configuration** $\Omega_0$ is the shape we measure from, usually the unloaded body: a fresh clot before blood flow pushes on it, an artery at zero pressure. The **current configuration** $\Omega$ is the shape at time $t$. A deformation is a one-to-one map from one to the other.
+
+::: {.callout-important}
+## Notation used in the rest of the notes
+| Symbol | Meaning |
+|---|---|
+| $\boldsymbol X$, $\boldsymbol x$ | position of a material point before and after deformation |
+| $\boldsymbol u=\boldsymbol x-\boldsymbol X$ | displacement; $\boldsymbol v=\dot{\boldsymbol u}$ velocity, $\boldsymbol a=\ddot{\boldsymbol u}$ acceleration |
+| $\boldsymbol b$ | body force per unit **mass** ($\rho\boldsymbol b$ per unit volume) |
+| $\dot{(\;)}$ | material time derivative: following the particle, $\boldsymbol X$ fixed |
+| $(\;)_{,j}$ | $\partial/\partial x_j$ (current position); reference gradients are written $\partial/\partial X_J$ |
+
+$$
+\boxed{x_i=X_i+u_i(\boldsymbol X,t)},\qquad v_i=\frac{\partial u_i}{\partial t}\Big|_{\boldsymbol X},\qquad a_i=\frac{\partial v_i}{\partial t}\Big|_{\boldsymbol X}
+$$ {#eq-kin-motion}
+An **admissible** deformation is one-to-one, continuous and differentiable, and never turns material inside out: $J=\det\boldsymbol F>0$.
+:::
+
+The same motion can be described in two ways. A solid mechanician follows each particle; a fluid dynamicist watches fixed points in space while the blood streams past.
+
+|  | **Lagrangian (material)** | **Eulerian (spatial)** |
+|---|---|---|
+| fields are functions of | $\boldsymbol X$: follow a particle | $\boldsymbol x$: watch a fixed point in space |
+| natural for | solids: artery wall, clot, stent | fluids: blood flow, plasma |
+| acceleration | $a_i=\partial v_i/\partial t\,\vert_{\boldsymbol X}$ | $a_i=\partial v_i/\partial t\,\vert_{\boldsymbol x}+v_k\,v_{i,k}$ |
+
+: Two ways to describe the same motion {#tbl-kin-lagrange-euler}
+
+The extra term $v_kv_{i,k}$ is the **convective acceleration**. A red cell entering a narrowing (a stenosis) speeds up even in a perfectly steady flow, because it moves to a place where the velocity is larger. A Lagrangian solid code never sees this term: it follows the particle.
+
 ## Deformation gradient, volume and area
+
+Take a short material line $\mathrm d\boldsymbol X$, say a short piece of fibrin fibre in the undeformed clot. After the deformation it becomes $\mathrm d\boldsymbol x$. For a short enough line the relation is linear, and the linear map is the deformation gradient.
+
+::: {.callout-note collapse="true"}
+## Derivation: from displacement to $\boldsymbol F$
+The two ends of the line move with the displacement field:
+$$
+\mathrm dx_i=\big[X_i+\mathrm dX_i+u_i(\boldsymbol X+\mathrm d\boldsymbol X)\big]-\big[X_i+u_i(\boldsymbol X)\big]\approx\mathrm dX_i+\frac{\partial u_i}{\partial X_K}\mathrm dX_K .
+$$
+Collect the terms: $\mathrm dx_i=F_{iK}\,\mathrm dX_K$ with $F_{iK}=\delta_{iK}+\partial u_i/\partial X_K$.
+:::
+
+::: {.callout-important}
+## Key result: the deformation gradient
+$$
+\boxed{\mathrm d\boldsymbol x=\boldsymbol F\,\mathrm d\boldsymbol X}\qquad
+\boxed{F_{iK}=\frac{\partial x_i}{\partial X_K}=\delta_{iK}+\frac{\partial u_i}{\partial X_K}}
+$$ {#eq-kin-F}
+:::
+
+::: {.callout-tip}
+## Physical meaning
+However complex the deformation, a short enough line element is only **stretched and rotated**: the map $\mathrm d\boldsymbol X\mapsto\mathrm d\boldsymbol x$ is linear, and $\boldsymbol F$ is that map. Every strain measure in this chapter is built from $\boldsymbol F$. It is the linear map of @sec-tensors, applied to material fibres.
+:::
+
+**Successive deformations multiply.** If $\boldsymbol F_1$ takes the reference to an intermediate shape and $\boldsymbol F_2$ takes that to the final one, the chain rule gives $\boldsymbol F=\boldsymbol F_2\boldsymbol F_1$, or $F_{iK}=F^{(2)}_{ij}F^{(1)}_{jK}$. This product rule is the basis of $\boldsymbol F=\boldsymbol F_e\boldsymbol F_p$ in plasticity (@sec-plasticity), of thermal expansion, and of growth and contraction models: a clot that first contracts (platelets pulling, $\boldsymbol F_c$) and is then stretched by the flow ($\boldsymbol F_e$) has $\boldsymbol F=\boldsymbol F_e\boldsymbol F_c$.
+
+$\boldsymbol F$ also tells us how volumes and areas change. Volumes scale with the determinant; oriented areas follow **Nanson's formula**.
+
+::: {.callout-important}
+## Key result: volume, density and area
+$$
+\boxed{J=\det\boldsymbol F=\frac{\mathrm dV}{\mathrm dV_0}}\qquad \rho=\frac{\rho_0}{J}\qquad
+\boxed{\boldsymbol n\,\mathrm dA=J\,\boldsymbol F^{-T}\boldsymbol N\,\mathrm dA_0}\quad\big(n_i\,\mathrm dA=J\,F^{-1}_{Ki}N_K\,\mathrm dA_0\big)
+$$ {#eq-kin-nanson}
+$J>0$ always: material cannot vanish. $J=1$ for an incompressible material.
+:::
+
+::: {.callout-note collapse="true"}
+## Derivation: why $J$ and Nanson
+*Volume.* Three edges $\mathrm d\boldsymbol X^{(1)},\mathrm d\boldsymbol X^{(2)},\mathrm d\boldsymbol X^{(3)}$ span $\mathrm dV_0=\epsilon_{lmn}\mathrm dX^{(1)}_l\mathrm dX^{(2)}_m\mathrm dX^{(3)}_n$. After the map, with the determinant identity of @sec-tensors, $\mathrm dV=\epsilon_{ijk}F_{il}F_{jm}F_{kn}\mathrm dX^{(1)}_l\mathrm dX^{(2)}_m\mathrm dX^{(3)}_n=\det\boldsymbol F\,\mathrm dV_0$.
+
+*Area.* A material line $\mathrm d\boldsymbol X$ crossing a face sweeps a small cylinder: $\mathrm dV=\boldsymbol n\,\mathrm dA\cdot\mathrm d\boldsymbol x=J\,\boldsymbol N\,\mathrm dA_0\cdot\mathrm d\boldsymbol X$. Insert $\mathrm d\boldsymbol X=\boldsymbol F^{-1}\mathrm d\boldsymbol x$; since this holds for every $\mathrm d\boldsymbol x$, $\boldsymbol n\,\mathrm dA=J\boldsymbol F^{-T}\boldsymbol N\,\mathrm dA_0$.
+:::
+
+A clot is mostly water and keeps its volume when it is quickly stretched or sheared ($J\approx1$). Over minutes, when platelets contract it and serum is squeezed out, its volume falls to a fraction of the original: $J$ drops well below 1, and the density of the remaining fibrin network rises as $\rho_0/J$ (@sec-poro).
 
 ## Infinitesimal strain and rotation
 
+When every displacement gradient is small, $|u_{i,j}|\ll1$, the reference and current positions are interchangeable in derivatives, and the displacement gradient splits, as every tensor does (@sec-tensors), into a symmetric and a skew part.
+
+::: {.callout-important}
+## Key result: small strain and small rotation
+$$
+\boxed{u_{i,j}=\underbrace{\tfrac12(u_{i,j}+u_{j,i})}_{\varepsilon_{ij}\ \text{strain}}+\underbrace{\tfrac12(u_{i,j}-u_{j,i})}_{\omega_{ij}\ \text{rotation}}}
+\qquad
+\boldsymbol\varepsilon=\operatorname{sym}\nabla\boldsymbol u,\quad\boldsymbol\omega=\operatorname{skew}\nabla\boldsymbol u
+$$ {#eq-kin-smallstrain}
+:::
+
+The components have a direct meaning. A diagonal component $\varepsilon_{11}=\Delta l/l_0$ is the change of length per unit length of a fibre along $\boldsymbol e_1$. An off-diagonal component is half the loss of the right angle between two fibres: $\gamma_{12}=2\varepsilon_{12}$. The skew part $\boldsymbol\omega$ turns the element without changing any length or angle.
+
+| Property | Formula |
+|---|---|
+| strain of a fibre along unit $\boldsymbol m$ | $\dfrac{l-l_0}{l_0}\approx m_i\,\varepsilon_{ij}\,m_j$ |
+| volume change | $\varepsilon_{kk}=u_{k,k}\approx J-1$ |
+| volume + shape | $\varepsilon_{ij}=\tfrac13\varepsilon_{kk}\delta_{ij}+e_{ij}$, with $e_{kk}=0$ |
+| principal strains | $\varepsilon_{ij}n_j=e\,n_i$: a cube aligned with $\boldsymbol n_{1,2,3}$ is only stretched, never sheared |
+| rotation vector | $\boldsymbol\theta=\tfrac12\nabla\times\boldsymbol u$, $\ \theta_i=\tfrac12\epsilon_{ijk}u_{k,j}$ |
+| validity | all $\vert u_{i,j}\vert\ll1$: small strains **and** small rotations |
+
+: Properties of the infinitesimal strain and rotation {#tbl-kin-smallstrain}
+
+::: {.callout-warning}
+## Pitfall: the factor 2 in shear
+The engineering shear strain is $\gamma_{ij}=2\varepsilon_{ij}$ ($i\neq j$). Most finite element codes store strain in Voigt form $[\varepsilon_{11},\varepsilon_{22},\varepsilon_{33},\gamma_{12},\gamma_{13},\gamma_{23}]$ and report $\gamma$. A user subroutine that forgets the factor 2 gets the shear stiffness wrong by a factor of two.
+:::
+
+**Compatibility.** Six strains come from only three displacements, so they cannot be chosen freely. In 2D a strain field integrates to a single-valued displacement only if
+$$
+\boxed{\varepsilon_{11,22}+\varepsilon_{22,11}=2\,\varepsilon_{12,12}}
+$$ {#eq-kin-compat}
+A finite element model interpolates $\boldsymbol u$, so compatibility holds automatically. It matters when strains or stresses are guessed directly, as with the Airy stress functions of @sec-classical.
+
 ## Finite strain measures
+
+Soft tissue, clots and slender fibres rotate a lot. Small strain cannot cope with that.
+
+::: {.callout-warning}
+## Pitfall: $\boldsymbol\varepsilon$ fails under large rotation
+Rotate a body rigidly by $\theta$ about $\boldsymbol e_3$. Then $\boldsymbol F=\boldsymbol R$, and $\varepsilon_{11}=\varepsilon_{22}=\cos\theta-1\neq0$, although nothing is stretched. At $\theta=90^\circ$ the small strain reports $-100\%$: the clot has supposedly vanished. A clot tumbling in the blood stream turns through such angles in a fraction of a second.
+:::
+
+The cure is to compare **squared lengths**. A fibre $\mathrm d\boldsymbol X$ has, after deformation,
+$$
+|\mathrm d\boldsymbol x|^2=\mathrm d\boldsymbol X\cdot\boldsymbol F^T\boldsymbol F\,\mathrm d\boldsymbol X ,
+$$
+which is blind to rotation because $\boldsymbol R^T\boldsymbol R=\boldsymbol I$. This defines a family of finite strain measures. With the stretch $\lambda=l/l_0$ of a fibre that points along $\boldsymbol M$ before and $\boldsymbol n$ after:
+
+| Name | Definition | Meaning for a fibre | Used for |
+|---|---|---|---|
+| right Cauchy–Green | $\boldsymbol C=\boldsymbol F^T\boldsymbol F$ | $\lambda^2=\boldsymbol M\cdot\boldsymbol C\boldsymbol M$ | energies $W(\boldsymbol C)$ |
+| left Cauchy–Green | $\boldsymbol B=\boldsymbol F\boldsymbol F^T$ | $\lambda^{-2}=\boldsymbol n\cdot\boldsymbol B^{-1}\boldsymbol n$ | $\boldsymbol\sigma$ written with $\boldsymbol B$ |
+| Green–Lagrange | $\boldsymbol E=\tfrac12(\boldsymbol C-\boldsymbol I)$ | $\dfrac{l^2-l_0^2}{2l_0^2}=\boldsymbol M\cdot\boldsymbol E\boldsymbol M$ | total Lagrangian FEM |
+| Euler–Almansi | $\boldsymbol e=\tfrac12(\boldsymbol I-\boldsymbol B^{-1})$ | $\dfrac{l^2-l_0^2}{2l^2}=\boldsymbol n\cdot\boldsymbol e\,\boldsymbol n$ | current-configuration forms |
+
+: Finite strain measures {#tbl-kin-finite}
+
+In terms of the displacement,
+$$
+\boxed{E_{IJ}=\tfrac12\big(u_{I,J}+u_{J,I}+u_{K,I}\,u_{K,J}\big)}
+$$ {#eq-kin-E}
+The quadratic term is exactly what removes the rotation. Drop it ($|u_{i,j}|\ll1$) and both $\boldsymbol E$ and $\boldsymbol e$ reduce to $\boldsymbol\varepsilon$.
 
 ## Polar decomposition and stretches
 
+Any deformation of a small element can be done in two steps: stretch it along three perpendicular directions, then turn it.
+
+::: {.callout-important}
+## Key result: polar decomposition
+Every $\boldsymbol F$ with $J>0$ splits uniquely into a stretch and a rotation:
+$$
+\boxed{\boldsymbol F=\boldsymbol R\,\boldsymbol U=\boldsymbol V\,\boldsymbol R}\qquad \boldsymbol U=\sqrt{\boldsymbol C},\quad \boldsymbol V=\sqrt{\boldsymbol B},\quad \boldsymbol R^T\boldsymbol R=\boldsymbol I,\ \det\boldsymbol R=1
+$$ {#eq-kin-polar}
+$\boldsymbol U$ (right stretch) acts in the reference configuration, $\boldsymbol V$ (left stretch) in the current one, and $\boldsymbol V=\boldsymbol R\boldsymbol U\boldsymbol R^T$.
+:::
+
+To compute it: eigen-decompose $\boldsymbol C=\sum_a\lambda_a^2\,\boldsymbol N_a\otimes\boldsymbol N_a$. The $\lambda_a>0$ are the **principal stretches**, and the spectral form of @sec-tensors gives
+$$
+\boldsymbol U=\sum_a\lambda_a\,\boldsymbol N_a\otimes\boldsymbol N_a,\qquad \boldsymbol R=\boldsymbol F\boldsymbol U^{-1},\qquad \boldsymbol n_a=\boldsymbol R\boldsymbol N_a,\qquad \boldsymbol V=\sum_a\lambda_a\,\boldsymbol n_a\otimes\boldsymbol n_a .
+$$
+The invariants of $\boldsymbol C$ follow from the stretches: $I_1=\lambda_1^2+\lambda_2^2+\lambda_3^2$, $I_2=\lambda_1^2\lambda_2^2+\lambda_2^2\lambda_3^2+\lambda_3^2\lambda_1^2$, $I_3=J^2$. In 2D the rotation angle is simply $\tan\theta_R=(F_{21}-F_{12})/(F_{11}+F_{22})$.
+
+**Generalized strains.** Any function of the stretches that vanishes at $\lambda=1$ with unit slope is a valid strain. The Seth–Hill family is
+$$
+\boldsymbol E^{(m)}=\sum_a\frac{\lambda_a^m-1}{m}\,\boldsymbol N_a\otimes\boldsymbol N_a,\qquad
+\boldsymbol E^{(0)}=\ln\boldsymbol U=\sum_a\ln\lambda_a\,\boldsymbol N_a\otimes\boldsymbol N_a .
+$$
+$m=2$ gives Green–Lagrange, $m=1$ the Biot (nominal) strain $\boldsymbol U-\boldsymbol I$, and $m=0$ the **logarithmic** (Hencky) strain. Abaqus reports the spatial version $\ln\boldsymbol V$ as `LE`. All of them agree with $\boldsymbol\varepsilon$ for small strain and differ for large strain: stretch a clot strip to $\lambda=1.6$ and the three measures read $60\%$ (nominal), $78\%$ (Green–Lagrange) and $47\%$ (logarithmic). None is wrong; a material law must simply say which one it uses.
+
 ## Rates of deformation
+
+For flowing blood, or a clot deforming in time, the natural quantity is the rate of deformation.
+
+::: {.callout-important}
+## Key result: velocity gradient, stretching rate, spin
+$$
+\boxed{\boldsymbol L=\frac{\partial\boldsymbol v}{\partial\boldsymbol x}=\dot{\boldsymbol F}\boldsymbol F^{-1}}\qquad
+\boldsymbol D=\tfrac12(\boldsymbol L+\boldsymbol L^T),\qquad \boldsymbol W=\tfrac12(\boldsymbol L-\boldsymbol L^T),\qquad \boldsymbol L=\boldsymbol D+\boldsymbol W
+$$ {#eq-kin-L}
+:::
+
+| Quantity | Formula | Meaning |
+|---|---|---|
+| stretching rate of a fibre | $\dfrac1l\dfrac{\mathrm dl}{\mathrm dt}=\boldsymbol n\cdot\boldsymbol D\,\boldsymbol n$ | $\boldsymbol D$ stretches; $\boldsymbol n\cdot\boldsymbol W\boldsymbol n=0$ |
+| spin, vorticity | $\boldsymbol W$, $\ \nabla\times\boldsymbol v=2\,\operatorname{axial}(\boldsymbol W)$ | average angular velocity of fibres |
+| volume rate | $\dot J=J\operatorname{tr}\boldsymbol D=J\,\nabla\cdot\boldsymbol v$ | $\operatorname{tr}\boldsymbol D=0$: isochoric flow (blood) |
+| Lagrangian strain rate | $\dot{\boldsymbol E}=\boldsymbol F^T\boldsymbol D\boldsymbol F$ | $\boldsymbol D$ pulled back to $\Omega_0$ |
+| small strain | $\boldsymbol D\approx\dot{\boldsymbol\varepsilon}$, $\ \boldsymbol W\approx\dot{\boldsymbol\omega}$ | |
+
+: What the rates measure {#tbl-kin-rates}
+
+In a vessel, blood flow is simple shear in time: near the wall the shear rate $\dot\gamma=2D_{12}$ is a few hundred per second in large arteries and can exceed $10^4\ \text{s}^{-1}$ in a tight stenosis, where it activates platelets.
+
+::: {.callout-note collapse="true"}
+## Derivation: why $\boldsymbol L=\dot{\boldsymbol F}\boldsymbol F^{-1}$ and $\dot l/l=\boldsymbol n\cdot\boldsymbol D\boldsymbol n$
+$\mathrm d\boldsymbol v=\frac{\mathrm d}{\mathrm dt}(\boldsymbol F\,\mathrm d\boldsymbol X)=\dot{\boldsymbol F}\,\mathrm d\boldsymbol X=\dot{\boldsymbol F}\boldsymbol F^{-1}\mathrm d\boldsymbol x$. For a fibre $\mathrm d\boldsymbol x=l\,\boldsymbol n$: $\dot l\,\boldsymbol n+l\,\dot{\boldsymbol n}=\boldsymbol L\,l\boldsymbol n$. Dot with $\boldsymbol n$; since $\boldsymbol n\cdot\dot{\boldsymbol n}=0$ (unit vector) and $\boldsymbol n\cdot\boldsymbol W\boldsymbol n=0$ (skew), $\dot l/l=\boldsymbol n\cdot\boldsymbol D\boldsymbol n$.
+:::
+
+The last tool of kinematics is how to differentiate an integral over a volume that moves with the material. It turns every balance law of @sec-balance into a local equation.
+
+::: {.callout-important}
+## Key result: Reynolds transport theorem
+For any field $\phi$ and a material volume $V(t)$ that moves with the body,
+$$
+\boxed{\frac{\mathrm d}{\mathrm dt}\int_{V(t)}\phi\,\mathrm dV=\int_{V(t)}\big(\dot\phi+\phi\,\nabla\cdot\boldsymbol v\big)\,\mathrm dV=\int_{V(t)}\frac{\partial\phi}{\partial t}\Big|_{\boldsymbol x}\mathrm dV+\oint_{\partial V}\phi\,\boldsymbol v\cdot\boldsymbol n\,\mathrm dA}
+$$ {#eq-kin-reynolds}
+With mass conservation, $\dfrac{\mathrm d}{\mathrm dt}\displaystyle\int_V\rho\,\phi\,\mathrm dV=\int_V\rho\,\dot\phi\,\mathrm dV$.
+:::
+
+The proof is three lines: map the integral to $\Omega_0$ with $\mathrm dV=J\,\mathrm dV_0$, differentiate under the integral sign using $\dot J=J\nabla\cdot\boldsymbol v$, and map back.
 
 ## Homogeneous deformations
 
-## Explore: deforming a grid
+Material tests are designed so that $\boldsymbol F$ is the same everywhere in the sample. Five such deformations cover almost every experiment on clots, tissues and rubbers, and every fitted material model.
 
-<!-- SIM: deformation-grid -->
+| Deformation | $\boldsymbol F$ (incompressible, $J=1$) | $I_1=\operatorname{tr}\boldsymbol C$ | Test |
+|---|---|---|---|
+| uniaxial | $\operatorname{diag}(\lambda,\lambda^{-1/2},\lambda^{-1/2})$ | $\lambda^2+2/\lambda$ | tensile test on a clot strip, fibre stretch |
+| equibiaxial | $\operatorname{diag}(\lambda,\lambda,\lambda^{-2})$ | $2\lambda^2+\lambda^{-4}$ | membrane inflation, biaxial rig for vessel wall |
+| pure (planar) shear | $\operatorname{diag}(\lambda,1,\lambda^{-1})$ | $\lambda^2+1+\lambda^{-2}$ | wide strip in tension |
+| simple shear | $\boldsymbol I+\gamma\,\boldsymbol e_1\otimes\boldsymbol e_2$ | $3+\gamma^2$ | rheometer, lap shear |
+| dilatation | $J^{1/3}\boldsymbol I$ | $3J^{2/3}$ | confined compression, swelling, clot contraction |
+
+: Homogeneous test deformations {#tbl-kin-homogeneous}
+
+::: {.callout-note .app}
+## Application: a clot in a rheometer
+A rheometer shears a disc of clot between two plates: simple shear,
+$$
+\boldsymbol F=\begin{bmatrix}1&\gamma&0\\0&1&0\\0&0&1\end{bmatrix},\qquad
+\boldsymbol C=\begin{bmatrix}1&\gamma&0\\\gamma&1+\gamma^2&0\\0&0&1\end{bmatrix},\qquad J=1,\quad \lambda_{1,2}=\sqrt{1+\gamma^2/4}\pm\gamma/2 .
+$$
+The polar decomposition is a pure stretch with $\lambda_1\lambda_2=1$ followed by a rotation of $-\arctan(\gamma/2)$. So **simple shear = pure shear + rotation**: a rheometer and a planar tension test probe the same response of the clot, seen through a rotation. At $\gamma=1$ the stretches are 1.62 and 0.62 and the rotation is $26.6^\circ$. Note also $E_{22}=\gamma^2/2$: the fibres across the gap are stretched at second order, even though the gap does not change. This is why sheared fibrin networks pull the plates together (a negative normal stress, @sec-stress).
+:::
+
+**Volume and shape apart.** Nearly incompressible solids (clots, tissue, rubber) separate the volume change from the change of shape:
+$$
+\boldsymbol F=\big(J^{1/3}\boldsymbol I\big)\,\bar{\boldsymbol F},\qquad \bar{\boldsymbol F}=J^{-1/3}\boldsymbol F,\qquad \det\bar{\boldsymbol F}=1 .
+$$
+It is the finite-strain version of the spherical–deviatoric split of @sec-tensors.
+
+## Explore: deforming a clot sample
+
+The simulation deforms a square sample of clot by a 2D deformation gradient $\boldsymbol F$. The dashed grey square, grid and circle are the reference shape; the clot, its white grid lines and the blue ellipse are the deformed shape. The orange axes are the principal stretches, the axes of the ellipse. The chart traces three strain measures as the preset is applied: small strain $\boldsymbol\varepsilon$, Green–Lagrange $\boldsymbol E$ and the logarithmic strain $\ln\boldsymbol V$.
+
+{{< sim file="deformation-grid" height="910" caption="A clot sample deformed by F: tensile test, rheometer (simple shear), pure shear and rigid rotation. Readouts give J, the small and Green–Lagrange strains, the principal stretches and the rotation of R; the chart compares three strain measures." >}}
+
+1. **Uniaxial λ.** At $\lambda=1.6$ the three measures read $\varepsilon_{11}=60\%$, $E_{11}=78\%$ and $\ln\lambda=47\%$. Below about 5 % they are indistinguishable. The lateral directions shrink to $\lambda^{-1/2}$, so the clot keeps its volume.
+2. **Simple shear γ.** $J=1$: the area does not change. The principal stretches are 1.62 and 0.62 at $\gamma=1$, and $\boldsymbol R$ turns by $-26.6^\circ$. Watch the principal axes start at $45^\circ$ and turn towards the plates as $\gamma$ grows.
+3. **Rigid rotation θ.** Turn the clot by $45^\circ$: $\boldsymbol E=\boldsymbol 0$ and $\lambda_1=\lambda_2=1$, but $\varepsilon_{11}=\cos45^\circ-1=-29\%$. At $90^\circ$ small strain reports $-100\%$.
+4. **Move the $F_{ij}$ sliders yourself.** Make $\det\boldsymbol F\le0$ and the sample is turned inside out: not an admissible deformation.
+
+## How to check it
+
+- **Rigid motion gives zero strain.** For $\boldsymbol F=\boldsymbol R$, any finite strain measure must give $\boldsymbol E=\boldsymbol 0$ and $\lambda_a=1$. If your strain is not zero, it is small strain used outside its range.
+- **Small-strain limit.** For $|u_{i,j}|\lesssim0.01$, $\boldsymbol\varepsilon$, $\boldsymbol E$ and $\ln\boldsymbol V$ agree to about 1 % of their value; at $\lambda=1.1$ they already read 10 %, 10.5 % and 9.5 %.
+- **Volume.** $J=\lambda_1\lambda_2\lambda_3>0$. A clot stretched or sheared quickly should show $J$ within a few per cent of 1; a contracted clot can lose more than half of its volume ($J<0.5$) as serum is expelled.
+- **Simple shear.** $J=1$ exactly and $\lambda_1\lambda_2=1$; if a code reports a volume change in a rheometer test, check the boundary conditions.
+- **Typical mistake: forgetting the factor 2.** $\gamma_{12}=2\varepsilon_{12}$. Symptom: a shear modulus off by exactly a factor of 2.
+- **Typical mistake: mixing gradients.** $\partial/\partial\boldsymbol X$ and $\partial/\partial\boldsymbol x$ differ at large strain ($\nabla_{\boldsymbol X}=\boldsymbol F^T\nabla_{\boldsymbol x}$). Symptom: results that depend on whether the mesh is updated.
 
 ## Summary
 
-<!-- Summary table comparing the cases side by side, then a 'Remember' callout with three ideas. -->
+Every kinematic quantity of the chapter is built from one map, $\boldsymbol F$. The tree shows the four families and what separates them.
+
+{{< sim file="map-kinematics" height="450" caption="How the ideas of this chapter connect: every measure of deformation is built from F. Reference measures ignore rotation; spatial ones live in the deformed shape; small strain is the limit of all of them." >}}
+
+|  | **Small strain** $\boldsymbol\varepsilon$ | **Green–Lagrange** $\boldsymbol E$ | **Logarithmic** $\ln\boldsymbol V$ |
+|---|---|---|---|
+| definition | $\operatorname{sym}\nabla\boldsymbol u$ | $\tfrac12(\boldsymbol F^T\boldsymbol F-\boldsymbol I)$ | $\sum_a\ln\lambda_a\,\boldsymbol n_a\otimes\boldsymbol n_a$ |
+| fibre at stretch $\lambda$ | $\lambda-1$ | $(\lambda^2-1)/2$ | $\ln\lambda$ |
+| blind to rotation? | no: $\cos\theta-1$ under rotation | yes | yes |
+| valid range | small strain **and** small rotation | any | any |
+| configuration | either (they coincide) | reference | current |
+| where used | linear elasticity (Part C) | total Lagrangian FEM, $W(\boldsymbol C)$ | Abaqus `LE`, metal plasticity |
+
+: Three strain measures side by side {#tbl-kin-summary}
+
+::: {.callout-important}
+## Remember
+1. **$\boldsymbol F=\partial\boldsymbol x/\partial\boldsymbol X$ is the whole of kinematics.** It maps fibres; $J=\det\boldsymbol F$ maps volumes; Nanson's formula maps areas.
+2. **Small strain $\boldsymbol\varepsilon$ fails under large rotation.** Finite measures ($\boldsymbol C$, $\boldsymbol E$, $\ln\boldsymbol V$) compare squared lengths and ignore rotation.
+3. **$\boldsymbol F=\boldsymbol R\boldsymbol U$:** every deformation is a stretch along principal directions followed by a rotation; rates split the same way, $\boldsymbol L=\boldsymbol D+\boldsymbol W$.
+:::
 
 ## Key terms
 
+| Term | Meaning |
+|---|---|
+| reference / current configuration | the shape we measure from / the shape at time $t$ |
+| deformation gradient $\boldsymbol F$ | linear map from a material fibre before to the same fibre after |
+| Jacobian $J$ | $\det\boldsymbol F$, volume ratio $\mathrm dV/\mathrm dV_0$; must be positive |
+| Nanson's formula | how oriented areas map: $\boldsymbol n\,\mathrm dA=J\boldsymbol F^{-T}\boldsymbol N\,\mathrm dA_0$ |
+| infinitesimal strain $\boldsymbol\varepsilon$ | symmetric part of $\nabla\boldsymbol u$; valid for small strain and rotation |
+| Green–Lagrange strain $\boldsymbol E$ | $\tfrac12(\boldsymbol C-\boldsymbol I)$; zero under any rigid rotation |
+| polar decomposition | $\boldsymbol F=\boldsymbol R\boldsymbol U=\boldsymbol V\boldsymbol R$: stretch and rotation |
+| principal stretch $\lambda_a$ | eigenvalue of $\boldsymbol U$ or $\boldsymbol V$; length ratio of a principal fibre |
+| rate of deformation $\boldsymbol D$ | symmetric part of the velocity gradient; stretching rate of fibres |
+| spin $\boldsymbol W$ | skew part of the velocity gradient; angular velocity of fibres |
+
+## Further reading
+
+Kinematics at this level: @bower2009 [ch. 2] and @lai2010; the finite-strain measures and the polar decomposition in depth: @holzapfel2000 [ch. 2] and @gurtin2010. Large deformations of clots in shear and tension, and the strain measures used to report them: @brown2009 and @litvinov2017.
+
 ## Check yourself
+
+A rod is rotated by $90^\circ$ without being stretched. What do $\boldsymbol\varepsilon$, $\boldsymbol E$ and $\ln\boldsymbol V$ report?
+
+::: {.callout-tip .answer collapse="true"}
+## Show answer
+With $\boldsymbol F=\boldsymbol R(90^\circ)=\begin{bmatrix}0&-1\\1&0\end{bmatrix}$:
+
+- **Small strain:** $\boldsymbol\varepsilon=\operatorname{sym}\boldsymbol F-\boldsymbol I$ has $\varepsilon_{11}=\varepsilon_{22}=-1$: a strain of $-100\%$, as if the rod had shrunk to nothing.
+- **Green–Lagrange:** $\boldsymbol C=\boldsymbol R^T\boldsymbol R=\boldsymbol I$, so $\boldsymbol E=\boldsymbol 0$.
+- **Logarithmic:** $\boldsymbol V=\boldsymbol I$ (all stretches are 1), so $\ln\boldsymbol V=\boldsymbol 0$.
+
+Only the measures built from squared lengths are blind to the rotation, as they must be.
+:::
