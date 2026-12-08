@@ -1,6 +1,6 @@
 # Project notes for Claude Code
 
-This repository is the owner's **personal website** at `https://tuanvnmebu.github.io/`. It holds a home page plus several **books** (interactive study notes), each in its own folder under `books/`.
+This repository is the owner's **personal website** at `https://tuanvnmebu.github.io/`. It holds three website pages (Home, Research, Notes) plus several **books** (interactive study notes), each in its own folder under `books/`.
 
 The owner reads Vietnamese and prefers explanations in Vietnamese, with technical terms kept in English. Book content is in English.
 
@@ -14,8 +14,13 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 ## Layout
 
-- `_quarto.yml`, `index.qmd`, `about.qmd`, `styles.css`: the home page (a Quarto website). `index.qmd` lists the books from `books.yml`.
-- `books.yml`: one entry per book shown on the home page (title, description, path, image, categories).
+- `_quarto.yml`: the website (a Quarto website with 3 pages, navbar Research · Notes · email · GitHub).
+- `index.qmd`: home page and About in one (photo/initials, interests, education, the two latest notes). The old `about.html` redirects here (alias).
+- `research.qmd`: research projects and methods.
+- `notes.qmd`: the Notes page, which lists every book from `books.yml` as cards.
+- `_books.ejs`: the card template used by `index.qmd` and `notes.qmd`.
+- `site.css`: styles of the website pages (colours in `:root`). `styles.css`: fonts, shared with the books' look.
+- `books.yml`: one entry per book shown on the Notes page (title, description, path, image, optional `pdf` and `status`, categories). The home page shows the first two.
 - `books/<name>/`: one Quarto **book** project per topic, published at `/<name>/`. Each has its own `_quarto.yml`, chapters, `sims/` and `CLAUDE.md` with the chapter and simulation conventions.
 - `books/_template/`: empty book to copy when starting a new topic. Folders starting with `_` are not built.
 - `tools/build_all.sh`: renders the home page, then each book, and copies every `books/<name>/_book/` into `_site/<name>/`.
@@ -27,9 +32,9 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 **Start a new book called `<name>`** (lowercase, hyphens, no spaces; it becomes the URL):
 1. `cp -r books/_template books/<name>`
 2. Fill in the TODO items in `books/<name>/_quarto.yml` and `books/<name>/index.qmd`, and the map in `books/<name>/sims/overview-map.html`.
-3. Add an entry to `books.yml` with `path: <name>/index.html` and `image: <name>/sims/overview-map.png`.
+3. Add an entry to `books.yml` with `path: <name>/index.html`, `image: <name>/sims/overview-map.png`, `pdf: <name>/<output-file>.pdf` (the `output-file` in the book's `_quarto.yml`) and, while it is being written, `status: "In progress"`.
 
-**Bring in an existing book folder**: move it to `books/<name>/`, delete its own `.git/` and `.github/` folders (the root repository and workflow take over), and add the `← All notes` navbar link (see `books/_template/_quarto.yml`).
+**Bring in an existing book folder**: move it to `books/<name>/`, delete its own `.git/` and `.github/` folders (the root repository and workflow take over), and copy the breadcrumb navbar (Anh Tuan Le › Notes › book title) from `books/_template/_quarto.yml` plus its CSS from the end of `books/_template/styles.css`.
 
 **Build locally**: `bash tools/build_all.sh --html` (fast) or `bash tools/build_all.sh` (with PDFs), then open `_site/index.html`. For one book only: `cd books/<name> && quarto preview`.
 
