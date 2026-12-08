@@ -1,0 +1,102 @@
+# Project notes for Claude Code
+
+This folder is a **Quarto book** of interactive study notes: a website with embedded simulations, plus a PDF version, published to GitHub Pages by `.github/workflows/publish.yml` on every push to `main`.
+
+The owner reads Vietnamese and prefers explanations in Vietnamese, with technical terms kept in English. **The book content is in English.**
+
+## This project
+
+- **Subject:** *Continuum Mechanics: Foundations and Linear Elasticity*. Three parts, 14 chapters: A. Mathematical toolkit (1–4), B. The continuum framework (5–8), C. Linear elasticity (9–14).
+- **Source:** the owner's own book, LaTeX in `_source/` (`_source/chapters/*.tex`, macros in `_source/main.tex`, figures visible in `_source/main.pdf`). `_source/` is git-ignored and never published (names starting with `_` are skipped by Quarto). The owner holds the copyright, so rewording and reusing it is fine.
+- **What each chapter contains:** `CONTENT-PLAN.md`. It is the approved outline: sections, key equations, the simulation spec, summary table, key terms and check-yourself question. Follow it; propose changes to the owner instead of silently departing from it.
+- **Status:** the frame is done (`_quarto.yml`, `index.qmd`, `sims/overview-map.html` and `.png`, one stub `.qmd` per chapter with its section headings). Chapters are written one at a time.
+
+## Working rules
+
+- Make only the changes asked for. For anything larger than a small edit, propose a plan first and wait for approval.
+- Work chapter by chapter. After each chapter: build the simulation, take its screenshot, run `quarto render --to html`, and show the owner before going on.
+- Show the diff (`git diff`) before committing. Commit and push only when the owner says so.
+- Never overwrite the owner's own edits without showing them first.
+
+## Layout
+
+- `_quarto.yml`: title, author, footer, chapter order in parts, PDF fonts and sizes. Only `repo-url` is still to be set (after the repo exists).
+- `index.qmd`: the Overview (chapter 0) with the clickable map, the four ingredients, notation and source.
+- `01-…qmd` to `14-…qmd`: chapters (stubs until written).
+- `_example-chapter.qmd`: example chapter showing every building block. Use it as the pattern. Not part of the book.
+- `CONTENT-PLAN.md`: the approved outline (not published).
+- `authoring-guide.qmd`: appendix with syntax for authors.
+- `styles.css`: website fonts and sizes (Times-style STIX Two). `mathjax-font.html`: matching math font.
+- `sims/*.html`: standalone interactive simulations. `sims/example-decay.html` is the reference for the house style.
+- `sims/lib/plot.js`, `sims/lib/sim.css`: shared plotting helper and styles. New simulations must use them.
+- `sims/*.png`: screenshot of each simulation, used in the PDF.
+- `sims/overview-map.html`: the map on the Overview page (`ROOT`, `SOURCE`, `COLS` at the top). Already filled in and linked to every chapter.
+- `_extensions/sim/`: the `{{< sim file="name" height="500" caption="..." >}}` shortcode.
+- `figures/`: static figures (PNG). Figure sources drawn as HTML/SVG go in `figures/src/` and are listed in `FIGURES` in `tools/screenshots.py`.
+- `tools/screenshots.py`: regenerates the PNGs.
+- `_HUONG-DAN-VI.md`: the owner's working guide in Vietnamese (not published).
+
+## Chapter conventions
+
+- Title with a label `{#sec-...}` (already in each stub); numbered display equations `{#eq-...}`; cross-references with `@sec-`, `@eq-`, `@fig-`, `@tbl-`. Cross-reference only chapters that exist on this site (see the table in `CONTENT-PLAN.md`); anything else in the source book is "further reading", without a link.
+- Keep math in `$...$`. Teach one idea at a time: plain words first, then the equation, then a simulation that shows it working.
+- One combined simulation per chapter, in the `## Explore: …` section (move it earlier if it fits better next to one section), plus a summary table that compares the cases side by side.
+- Remove the "Draft" callout and the stub comments when a chapter is written.
+- End every chapter with a "Remember" callout (3 ideas), a "Key terms" table and a "Check yourself" question with a collapsed answer callout.
+
+### Translating the LaTeX source
+
+Expand the book's macros to plain LaTeX that works in both MathJax and the PDF:
+
+| Book macro | Write |
+|---|---|
+| `\vv{u}`, `\ten{\sigma}` | `\boldsymbol{u}`, `\boldsymbol{\sigma}` (not `\bm`) |
+| `\tenfour{C}` | `\mathbb{C}` |
+| `\mat{K}` | `\mathbf{K}` |
+| `\dd` | `\mathrm{d}` |
+| `\pd{a}{b}`, `\pdt{a}`, `\Dt{a}` | `\frac{\partial a}{\partial b}`, `\frac{\partial a}{\partial t}`, `\frac{D a}{D t}` |
+| `\divg`, `\grd`, `\lap` | `\nabla\cdot`, `\nabla`, `\nabla^2` |
+| `\tr`, `\dev`, `\sym` | `\operatorname{tr}`, `\operatorname{dev}`, `\operatorname{sym}` |
+| `\si{\micro\meter}`, `\,MPa` | `$\mu$m` in text; `\,\text{MPa}` inside math |
+
+Map the book's boxes to Quarto callouts:
+
+| Book box | Quarto |
+|---|---|
+| `keybox` (key result) | `::: {.callout-important}` with title `## Key result` (or the box's own title) |
+| `derivbox` (derivation) | `::: {.callout-note collapse="true"}` with title `## Derivation: …` |
+| `intbox` (physical meaning) | `::: {.callout-tip}` with title `## Physical meaning` (or the box's title) |
+| `appbox` (application) | `::: {.callout-note}` with title `## Application: …` |
+| `warnbox` (pitfall) | `::: {.callout-warning}` with title `## Pitfall: …` |
+| `exbox` + `\exstep` (worked example) | `## Worked example: …` section; problem statement in a `callout-note`; each step as a bold lead-in paragraph (**Set-up.** …) |
+| `concepts` list | pick one for "Check yourself"; others may become extra questions in a collapsed callout |
+
+Tables: use Markdown pipe tables with a caption `: … {#tbl-…}`. Skip TikZ figures unless a figure is essential; then redraw it as a small HTML/SVG page in `figures/src/`, add it to `FIGURES` in `tools/screenshots.py`, and include the PNG. At most one or two static figures per chapter; the simulation is the main picture.
+
+## Simulation conventions
+
+- Start from `sims/example-decay.html`. Use `plot()` and `legend()` from `sims/lib/plot.js` and the classes in `sims/lib/sim.css`. Drawings of the mechanism (beam, bar, element, grid) may be plain SVG, or drawn with the `extra` hook of `plot()`.
+- Text must be clearly legible: at least 14 px, dark ink, no pale grey labels.
+- Animate the physical mechanism when it helps (a drawing that moves together with a graph traced live).
+- The spec of each simulation (controls, readouts, formulas) is in `CONTENT-PLAN.md`. Check the numbers against a hand calculation before showing the owner.
+- Every simulation needs a PNG: add any clicks it needs to `ACTIONS` in `tools/screenshots.py`, then run it.
+- If a chapter is added later, also add its box to `COLS` in `sims/overview-map.html` and refresh `overview-map.png`.
+
+## Commands
+
+```bash
+quarto preview                 # live preview
+quarto render --to html        # quick website build into _book/
+quarto render                  # website + PDF (needs: quarto install tinytex)
+python tools/screenshots.py    # refresh PNGs (needs: pip install playwright && playwright install chromium)
+python tools/screenshots.py mohr-circle   # one simulation only
+```
+
+## Publishing to GitHub Pages
+
+1. `gh auth login` (the owner completes this in the browser).
+2. `git init && git add . && git commit -m "Frame of the notes"` (check `git status` first: `_source/` must not appear).
+3. `gh repo create REPO-NAME --public --source=. --push`
+4. `gh api -X POST repos/{owner}/REPO-NAME/pages -f build_type=workflow`
+5. `gh workflow run publish.yml` and `gh run watch`.
+6. Site: `https://{owner}.github.io/REPO-NAME/`. Then set `repo-url` in `_quarto.yml` and the repo homepage: `gh repo edit --homepage <site-url>`.

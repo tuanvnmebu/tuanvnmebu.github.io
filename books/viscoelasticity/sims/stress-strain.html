@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stretching a blood clot: stress and strain</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  .bar svg text { stroke: none; font: 16.5px system-ui, sans-serif; }
+  .bar svg text.b { font-weight: 600; }
+  .bar svg text.s { font-size: 14px; }
+  .ctl { grid-template-columns: 9em minmax(0, 1fr) 6em; }
+</style></head>
+<body>
+<div class="row">
+  <button id="play">▶ Pull and release</button>
+  <button id="mStiff" class="on">Retracted clot, E = 40 kPa</button>
+  <button id="mSoft">Fresh clot, E = 10 kPa</button>
+  <button id="clr">Clear graph</button>
+</div>
+<div class="ctl"><span>Force <i>F</i></span><input id="sF" type="range" min="0" max="8" step="0.1" value="6"><b id="vF"></b></div>
+<div class="ctl"><span>Area <i>A</i></span><input id="sA" type="range" min="4" max="8" step="0.5" value="4"><b id="vA"></b></div>
+<div class="two">
+  <div class="bar">
+    <svg id="bar" viewBox="0 0 420 200" width="100%" role="img" aria-label="A strip of blood clot held between two grips and pulled by a force"></svg>
+    <div class="reads">
+      <span>stress σ = F/A<b id="rS"></b></span>
+      <span>strain ε = ΔL/L₀<b id="rE"></b></span>
+      <span>modulus E = σ/ε<b id="rM"></b></span>
+    </div>
+  </div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:240px"><svg id="g" role="img" aria-label="Stress against strain"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Illustrative values. Real clots stiffen at large strains; here we stay in the small-strain, linear range.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Parameters: edit here ===== */
+const L0 = 10;                          // original length of the clot strip, mm
+const MAT = { stiff: { E: 40, c: C1, n: 'retracted clot, E = 40 kPa' },   // E in kPa
+              soft:  { E: 10, c: C2, n: 'fresh clot, E = 10 kPa' } };
+const FMAX = 8;                         // largest force, mN.  F/A in mN/mm² is kPa.
+
+/* ===== State ===== */
+const S = { F: 6, A: 4, m: 'stiff', anim: null };
+const reach = { stiff: 0, soft: 0 };   // largest strain reached so far with each clot (%)
+const sig = () => S.F / S.A;            // kPa
+const eps = () => sig() / MAT[S.m].E;   // strain (fraction)
+
+/* ===== Fixed "material points" of the clot (u along, v across), so fibres and cells move with the stretch ===== */
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const NODES = Array.from({ length: 46 }, () => [rnd(), rnd() * 2 - 1]);
+const FIBRES = []; NODES.forEach((p, i) => NODES.forEach((q, j) => { if (j > i && Math.hypot((p[0] - q[0]) * 5, p[1] - q[1]) < .62) FIBRES.push([p, q]); }));
+const CELLS = Array.from({ length: 26 }, () => [.03 + rnd() * .94, (rnd() * 2 - 1) * .7, rnd() * 180]);
+
+/* ===== Drawing of the clot in the grips (to scale: 10 mm = 200 px) ===== */
+const INK = '#1a1a1a', MUT = '#5c6170';
+function grip(x, cy, side) {
+  let o = `<rect x="${x}" y="${cy - 30}" width="20" height="60" rx="3" fill="url(#steel)" stroke="#3b4149" stroke-width="1"/>`;
+  for (let y = cy - 24; y <= cy + 24; y += 8) o += `<line x1="${side > 0 ? x + 20 : x}" y1="${y}" x2="${side > 0 ? x + 16 : x + 4}" y2="${y + 4}" stroke="#3b4149"/>`;
+  return o + `<circle cx="${x + 10}" cy="${cy - 20}" r="2.6" fill="#3b4149"/><circle cx="${x + 10}" cy="${cy + 20}" r="2.6" fill="#3b4149"/>`;
+}
+function drawBar() {
+  const e = eps(), s = sig(), x0 = 46, Lp = 200, cy = 88;
+  const h = 15 * Math.sqrt(S.A), xe = x0 + Lp * (1 + e), X = u => x0 + u * (xe - x0), Y = v => cy + v * h / 2;
+  let o = `<defs>
+    <linearGradient id="clot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9e1b24"/><stop offset=".55" stop-color="#6d0d15"/><stop offset="1" stop-color="#4a070d"/></linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6b737e"/><stop offset=".45" stop-color="#eef1f4"/><stop offset="1" stop-color="#7c8591"/></linearGradient>
+    <radialGradient id="rbc"><stop offset="0" stop-color="#e57373"/><stop offset=".55" stop-color="#c62828"/><stop offset="1" stop-color="#8e1414"/></radialGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="3"/></filter></defs>`;
+  // frame: fixed wall behind the left grip
+  o += `<rect x="4" y="${cy - 46}" width="10" height="92" fill="#d6d1c7"/>`;
+  for (let y = cy - 42; y <= cy + 42; y += 9) o += `<line x1="5" y1="${y + 6}" x2="13" y2="${y}" stroke="#8d877c"/>`;
+  o += `<line x1="14" y1="${cy - 46}" x2="14" y2="${cy + 46}" stroke="${INK}" stroke-width="2"/><rect x="14" y="${cy - 3}" width="12" height="6" fill="url(#steel)"/>`;
+  // soft shadow, then the clot: an organic, slightly wavy strip
+  o += `<ellipse cx="${(x0 + xe) / 2}" cy="${cy + h / 2 + 6}" rx="${(xe - x0) / 2}" ry="4" fill="#000" opacity=".22" filter="url(#blur)"/>`;
+  const N = 40, wav = (u, k) => 1.6 * Math.sin(u * 23 + k) + 1.1 * Math.sin(u * 51 + 2 * k);
+  let top = '', bot = '';
+  for (let i = 0; i <= N; i++) { const u = i / N; top += `${i ? 'L' : 'M'}${X(u).toFixed(1)} ${(cy - h / 2 + wav(u, 0)).toFixed(1)}`; }
+  for (let i = N; i >= 0; i--) { const u = i / N; bot += `L${X(u).toFixed(1)} ${(cy + h / 2 + wav(u, 1.3)).toFixed(1)}`; }
+  const path = top + bot + 'Z';
+  o += `<clipPath id="cp"><path d="${path}"/></clipPath><path d="${path}" fill="url(#clot)"/>`;
+  // fibrin network: fibres stretch and line up with the load; they show more as the stress grows
+  const fo = (.35 + .5 * Math.min(1, s / 2)).toFixed(2);
+  o += `<g clip-path="url(#cp)"><path d="${FIBRES.map(([p, q]) => `M${X(p[0]).toFixed(1)} ${Y(p[1] * .9).toFixed(1)}L${X(q[0]).toFixed(1)} ${Y(q[1] * .9).toFixed(1)}`).join('')}" stroke="#f6dcc8" stroke-width=".8" opacity="${fo}" fill="none"/>`;
+  // red blood cells trapped in the network keep their own size
+  CELLS.forEach(([u, v, r]) => { o += `<g transform="translate(${X(u).toFixed(1)} ${Y(v).toFixed(1)}) rotate(${r.toFixed(0)})"><ellipse rx="3.6" ry="2.5" fill="url(#rbc)"/><ellipse rx="1.5" ry="1" fill="#7f1010" opacity=".55"/></g>`; });
+  o += `<path d="M${X(.03)} ${cy - h / 2 + 4}H${X(.97)}" stroke="#fff" stroke-width="2" opacity=".25" stroke-linecap="round"/></g>`;
+  o += `<path d="${path}" fill="none" stroke="#3d050a" stroke-width="1"/>`;
+  // grips
+  o += grip(x0 - 20, cy, 1) + grip(xe, cy, -1);
+  // original length L0 and its dimension
+  o += `<path d="M${x0} ${cy - 38}v-8M${x0} ${cy - 42}H${x0 + Lp}M${x0 + Lp} ${cy - 38}v-8" fill="none" stroke="${MUT}"/>`;
+  o += `<text x="${x0 + Lp / 2}" y="${cy - 50}" text-anchor="middle" fill="${MUT}">L₀ = ${L0} mm</text>`;
+  // force arrow on the moving grip
+  if (S.F > 0) { const L = 10 + 46 * S.F / FMAX, xa = xe + 20;
+    o += `<line x1="${xa}" y1="${cy}" x2="${xa + L}" y2="${cy}" stroke="${C2}" stroke-width="3"/><path d="M${xa + L} ${cy - 6}l9 6l-9 6z" fill="${C2}"/>`;
+    o += `<text x="${Math.min(xa + L + 9, 418)}" y="${cy - 36}" text-anchor="end" class="b" fill="${C2}">F = ${S.F.toFixed(1)} mN</text>`; }
+  // ΔL dimension
+  const yb = cy + 44, xs = x0 + Lp;
+  o += `<line x1="${xs}" y1="${cy + h / 2 + 2}" x2="${xs}" y2="${yb + 4}" stroke="${MUT}" stroke-dasharray="2 3"/>`;
+  if (xe - xs > 1) o += `<path d="M${xs} ${yb}H${xe}M${xe} ${yb - 5}v10" fill="none" stroke="${INK}"/>`;
+  o += `<text x="${x0 - 20}" y="${yb + 22}" class="b" fill="${INK}">A = ${S.A} mm²</text>`;
+  o += `<text x="${xs}" y="${yb + 22}" class="b" fill="${INK}">ΔL = ${(e * L0).toFixed(2)} mm</text>`;
+  o += `<text x="410" y="194" text-anchor="end" class="s" fill="${MUT}">drawn to scale</text>`;
+  bar.innerHTML = o;
+}
+
+/* ===== Stress-strain graph ===== */
+legend('lg', [{ c: C1, t: MAT.stiff.n }, { c: C2, t: MAT.soft.n }, { dot: true, c: INK, t: 'now' }]);
+const drawG = plot('g', () => ({
+  x: { min: 0, max: 20 }, y: { min: 0, max: 2 }, xl: 'strain ε (%)', yl: 'stress σ (kPa)',
+  series: Object.keys(MAT).flatMap(k => [
+    { d: [[0, 0], [20, MAT[k].E * 0.2]], c: MAT[k].c, w: 1.2, dash: '3 5', op: .45 },
+    { d: [[0, 0], [reach[k], MAT[k].E * reach[k] / 100]], c: MAT[k].c, w: 3.5 } ]),
+  pts: [{ d: [[eps() * 100, sig()]], c: MAT[S.m].c, r: 6 }],
+  notes: [{ x: 4, y: 1.6, t: 'slope = E', cl: 'tl', a: 'end', dx: -6 }]
+}));
+
+/* ===== Update everything ===== */
+function up() {
+  reach[S.m] = Math.max(reach[S.m], eps() * 100);
+  vF.textContent = S.F.toFixed(1) + ' mN'; vA.textContent = S.A + ' mm²';
+  sF.value = S.F; sA.value = S.A;
+  rS.textContent = (sig() * 1000).toFixed(0) + ' Pa';
+  rE.textContent = (eps() * 100).toFixed(1) + ' %';
+  rM.textContent = S.F > 0 ? MAT[S.m].E + ' kPa' : '–';
+  nt.textContent = S.A > 4
+    ? 'A thicker strip spreads the same force over more area: stress and strain both fall, but the point stays on the same line. E belongs to the clot, not to the size of the sample.'
+    : 'Drag the force or press the button. Stress and strain grow together along a straight line whose slope is E. Switch clot to compare slopes: the retracted clot is stiffer.';
+  drawBar(); drawG();
+}
+
+/* ===== Animation: pull up to the largest force, hold, release ===== */
+function stop() { if (S.anim) cancelAnimationFrame(S.anim); S.anim = null; play.textContent = '▶ Pull and release'; play.classList.remove('on'); }
+play.onclick = () => {
+  if (S.anim) return stop();
+  const t0 = performance.now(), F0 = S.F, up_ = 2.4, hold = 0.7, down = 1.8;
+  play.textContent = '■ Stop'; play.classList.add('on');
+  const step = now => {
+    const t = (now - t0) / 1000, r = v => Math.round(v * 10) / 10;
+    if (t < up_) S.F = r(F0 + (FMAX - F0) * t / up_);
+    else if (t < up_ + hold) S.F = FMAX;
+    else if (t < up_ + hold + down) S.F = r(FMAX * (1 - (t - up_ - hold) / down));
+    else { S.F = 0; up(); return stop(); }
+    up(); S.anim = requestAnimationFrame(step);
+  };
+  S.anim = requestAnimationFrame(step);
+};
+sF.oninput = () => { stop(); S.F = +sF.value; up(); };
+sA.oninput = () => { S.A = +sA.value; up(); };
+const setM = m => { S.m = m; mStiff.classList.toggle('on', m === 'stiff'); mSoft.classList.toggle('on', m === 'soft'); up(); };
+mStiff.onclick = () => setM('stiff'); mSoft.onclick = () => setM('soft');
+clr.onclick = () => { reach.stiff = reach.soft = 0; up(); };
+up();
+}
+</script></body></html>

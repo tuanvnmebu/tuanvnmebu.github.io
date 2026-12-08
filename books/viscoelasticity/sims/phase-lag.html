@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase lag and energy loss</title><link rel="stylesheet" href="lib/sim.css"></head>
+<body>
+<div class="row" id="pre"></div>
+<div class="ctl"><label for="del">Phase angle δ</label><input type="range" id="del" min="0" max="90" step="1" value="30"><b id="dv"></b></div>
+<div class="reads"><div>E′ / |E*| = cos δ<b id="r1"></b></div><div>E″ / |E*| = sin δ<b id="r2"></b></div><div>tan δ<b id="r3"></b></div><div>W<sub>dis</sub> / W<sub>st</sub> = 2π tan δ<b id="r4"></b></div></div>
+<div class="two">
+ <div><div class="leg" id="la"></div><div class="fig" style="min-height:230px"><svg id="fa" role="img" aria-label="Stress and strain waves"></svg></div><p class="note">Stress peaks a time δ/ω before strain.</p></div>
+ <div><div class="leg" id="lb"></div><div class="fig" style="min-height:230px"><svg id="fb" role="img" aria-label="Hysteresis loop"></svg></div><p class="note">The loop area is the energy turned into heat each cycle.</p></div>
+</div>
+<script src="lib/plot.js"></script>
+<script>
+{
+const S = { d: 30 }, P = Math.PI, PR = [['Spring', 0], ['Rubber', 5], ['Leathery', 40], ['Liquid', 90]];
+pre.innerHTML = PR.map(p => `<button data-d="${p[1]}">${p[0]} ${p[1]}°</button>`).join('');
+legend('la', [{ c: C1, t: 'strain ε' }, { c: C2, dash: '7 5', t: 'stress σ' }]); legend('lb', [{ c: C2, fill: true, t: 'energy lost per cycle' }]);
+const dA = plot('fa', () => { const d = S.d * P / 180, xs = lin(0, 4 * P, 200); return { x: { min: 0, max: 4 * P, ticks: [0, P, 2 * P, 3 * P, 4 * P], fmt: v => ['0', 'π', '2π', '3π', '4π'][Math.round(v / P)] }, y: { min: -1.25, max: 1.45, ticks: [-1, 0, 1] }, xl: 'ωt',
+  series: [{ d: xs.map(x => [x, Math.cos(x)]), c: C1 }, { d: xs.map(x => [x, Math.cos(x + d)]), c: C2, dash: '7 5' }],
+  extra: (X, Y) => { if (d < .02) return ''; const a = X(2 * P - d), b = X(2 * P), y = Y(1.22); return `<path d="M${a} ${y}H${b}M${a} ${y - 5}V${y + 5}M${b} ${y - 5}V${y + 5}" stroke="${INK}" stroke-width="1.5" fill="none"/><text x="${(a + b) / 2}" y="${y - 8}" text-anchor="middle" class="tl">δ</text>`; } }; });
+const dB = plot('fb', () => { const d = S.d * P / 180, th = lin(0, 2 * P, 160); return { x: { min: -1.3, max: 1.3, ticks: [-1, 0, 1] }, y: { min: -1.3, max: 1.3, ticks: [-1, 0, 1] }, xl: 'ε / ε₀', yl: 'σ / σ₀',
+  series: [{ d: th.map(t => [Math.cos(t), Math.cos(t + d)]), c: C2, close: true, fill: C2, fo: .18 }] }; });
+function up() { const d = S.d * P / 180; dv.textContent = S.d + '°'; r1.textContent = Math.cos(d).toFixed(2); r2.textContent = Math.sin(d).toFixed(2);
+  r3.textContent = S.d >= 89.5 ? '∞' : Math.tan(d).toFixed(2); r4.textContent = S.d >= 89.5 ? '∞' : (2 * P * Math.tan(d)).toFixed(2);
+  document.querySelectorAll('#pre button').forEach(b => b.classList.toggle('on', +b.dataset.d === S.d)); dA(); dB(); }
+del.addEventListener('input', () => { S.d = +del.value; up(); });
+pre.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.d = +b.dataset.d; del.value = S.d; up(); });
+up();
+}
+</script></body></html>

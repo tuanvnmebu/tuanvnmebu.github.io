@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time-temperature superposition</title><link rel="stylesheet" href="lib/sim.css"></head>
+<body>
+<div class="row"><button id="shift">Shift onto the master curve</button></div>
+<div class="leg" id="la"></div>
+<div class="fig" style="min-height:300px"><svg id="fa" role="img" aria-label="Relaxation tests at eight temperatures shifting into a master curve"></svg></div>
+<p class="note">Each segment is a three-decade test at one temperature, rebuilt from the polyurethane data of Roylance Problems 18–19. Shifting each by log a<sub>T</sub> builds one curve at 0 °C spanning ten decades.</p>
+<div class="leg" id="lb"></div>
+<div class="fig" style="min-height:240px"><svg id="fb" role="img" aria-label="Shift factor against temperature"></svg></div>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* Prony fit of the 0 °C master curve (psi, minutes) and measured shift factors */
+const PK = [43665.3, 37559.7, 8483, 649.6, 259.7, 2.7], PT = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1], KE = 480;
+const prony = t => KE + PK.reduce((s, k, j) => s + k * Math.exp(-t / PT[j]), 0);
+const TT = [[5, -.6], [0, 0], [-5, .8], [-10, 1.45], [-15, 2.3], [-20, 3.5], [-25, 4.45], [-30, 5.2]];
+const S = { u: 0, on: false }, RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const col = i => mix(C2, C1, i / 7);
+legend('la', TT.map((r, i) => ({ c: col(i), t: (r[0] > 0 ? '+' : '') + r[0] + ' °C' })));
+const dA = plot('fa', () => { const w = lin(-1, 2, 40), u = S.u; return { x: { min: -7, max: 3, ticks: range(-7, 3), fmt: v => pw(v) }, y: { min: 300, max: 1e5, log: true },
+  xl: u > .5 ? 'reduced time t / a_T (min)' : 'test time t (min)', yl: 'E_rel (psi)',
+  series: [{ d: lin(-7, 3, 200).map(x => [x, prony(10 ** x)]), c: C3, w: 7, op: .25 * u }].concat(TT.map((r, i) => ({ d: w.map(x => [x - u * r[1], prony(10 ** (x - r[1]))]), c: col(i), w: 2.8 }))),
+  notes: [{ x: -6.8, y: 420, t: u > .5 ? 'master curve at 0 °C' : 'every test covers 10⁻¹ to 10² min' }] }; });
+shift.onclick = () => { S.on = !S.on; shift.textContent = S.on ? 'Show the raw tests' : 'Shift onto the master curve'; shift.classList.toggle('on', S.on);
+  const a = S.u, b = S.on ? 1 : 0; if (RM) { S.u = b; dA(); return; } const t0 = performance.now();
+  const step = n => { const f = Math.min(1, (n - t0) / 1100), e = f < .5 ? 2 * f * f : 1 - ((-2 * f + 2) ** 2) / 2; S.u = a + (b - a) * e; dA(); if (f < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); };
+const wlf = T => -17.4 * (T + 35) / (51.6 + T + 35);
+legend('lb', [{ c: INK, dot: true, t: 'measured log a_T' }, { c: C1, t: 'WLF, Tg = −35 °C' }, { c: C2, dash: '7 5', t: 'Arrhenius, E† = 222 kJ/mol' }]);
+plot('fb', () => { const Ts = lin(-34, 10, 80); return { x: { min: -35, max: 10 }, y: { min: -1.5, max: 6.5 }, xl: 'temperature (°C)', yl: 'log a_T',
+  series: [{ d: Ts.map(T => [T, wlf(T) - wlf(0)]), c: C1, w: 2.8 }, { d: Ts.map(T => [T, 222e3 / (2.303 * 8.314) * (1 / (T + 273.15) - 1 / 273.15)]), c: C2, w: 2.8, dash: '7 5' }],
+  pts: [{ d: TT, c: INK, r: 5 }], notes: [{ x: 9, y: 5.6, a: 'end', t: 'colder: slower, larger a_T' }] }; });
+}
+</script></body></html>

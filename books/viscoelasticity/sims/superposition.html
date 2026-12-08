@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boltzmann superposition</title><link rel="stylesheet" href="lib/sim.css"></head>
+<body>
+<div class="ctl"><label for="tu">Reverse the load at t =</label><input type="range" id="tu" min="2" max="9" step="0.5" value="4.5"><b id="tuv"></b></div>
+<div class="fig" style="min-height:130px"><svg id="fa" role="img" aria-label="Stress history"></svg></div>
+<div class="leg" id="lb"></div>
+<div class="fig" style="min-height:280px"><svg id="fb" role="img" aria-label="Strain as a sum of creep curves"></svg></div>
+<p class="note">Creep compliance of a standard linear solid with C<sub>g</sub> = 5, C<sub>r</sub> = 10, τ = 2 (Roylance, Problem 11). Thin lines: the creep curve launched by each stress jump. Thick line: their sum.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const S = { tu: 4.5 }, Cc = t => t < 0 ? 0 : 5 + 5 * (1 - Math.exp(-t / 2));
+legend('lb', [{ c: C1, w: 1.6, dash: '5 4', t: '+1 at t = 1' }, { c: C2, w: 1.6, dash: '5 4', t: '−2 at the reversal' }, { c: C3, w: 1.6, dash: '5 4', t: '+1 at unloading' }, { c: INK, w: 3.5, t: 'total strain' }]);
+const dA = plot('fa', () => { const u = S.tu; return { mt: 10, x: { min: 0, max: 14 }, y: { min: -1.5, max: 1.5, ticks: [-1, 0, 1] }, yl: 'stress σ',
+  series: [{ d: [[0, 0], [1, 0], [1, 1], [u, 1], [u, -1], [u + .5, -1], [u + .5, 0], [14, 0]], c: INK, w: 2.5 }],
+  notes: [{ x: 1.1, y: 1, dy: -6, t: 'load' }, { x: u + .6, y: -1, dy: 4, t: 'reverse, then unload' }] }; });
+const dB = plot('fb', () => { const u = S.tu, J = [[1, 1, C1], [u, -2, C2], [u + .5, 1, C3]], ts = lin(0, 14, 420);
+  return { x: { min: 0, max: 14 }, y: { min: -22, max: 13 }, xl: 'time', yl: 'strain ε',
+    series: J.map(j => ({ d: ts.filter(t => t >= j[0]).map(t => [t, j[1] * Cc(t - j[0])]), c: j[2], w: 1.6, dash: '5 4' }))
+      .concat([{ d: ts.map(t => [t, J.reduce((s, j) => s + j[1] * Cc(t - j[0]), 0)]), c: INK, w: 3.5 }]) }; });
+tu.addEventListener('input', () => { S.tu = +tu.value; tuv.textContent = S.tu; dA(); dB(); }); tuv.textContent = S.tu;
+}
+</script></body></html>

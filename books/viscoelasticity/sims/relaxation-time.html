@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relaxation time</title><link rel="stylesheet" href="lib/sim.css"></head>
+<body>
+<div class="ctl"><label for="k">Spring stiffness k (GPa)</label><input type="range" id="k" min="0.5" max="5" step="0.1" value="1"><b id="kv"></b></div>
+<div class="ctl"><label for="eta">Dashpot viscosity η (GPa·s)</label><input type="range" id="eta" min="-0.3" max="2" step="0.02" value="1"><b id="ev"></b></div>
+<div class="row"><button id="blin" class="on">Linear time axis</button><button id="blog">Log time axis</button>
+<span class="reads" style="margin:0 0 0 8px"><span>τ = η/k <b id="tv"></b></span></span></div>
+<div class="two">
+ <div><div class="leg" id="l1"></div><div class="fig" style="min-height:230px"><svg id="f1" role="img" aria-label="Maxwell stress relaxation"></svg></div><p class="note">Maxwell model, strain held constant: stress decays as e<sup>−t/τ</sup>.</p></div>
+ <div><div class="leg" id="l2"></div><div class="fig" style="min-height:230px"><svg id="f2" role="img" aria-label="Creep of Maxwell and Kelvin-Voigt models"></svg></div><p class="note">Stress held constant: the Maxwell model flows forever; the Kelvin–Voigt model creeps to a limit.</p></div>
+</div>
+<script src="lib/plot.js"></script>
+<script>
+{
+const S = { log: false };
+const P = () => { const kk = +k.value, e = 10 ** +eta.value; return { k: kk, eta: e, tau: e / kk }; };
+legend('l1', [{ c: C1, t: 'σ(t)/σ₀' }]); legend('l2', [{ c: C2, t: 'Maxwell' }, { c: C1, dash: '7 5', t: 'Kelvin–Voigt' }]);
+const xr = () => S.log ? { min: .01, max: 1000, log: true } : { min: 0, max: 120 };
+const tgrid = () => S.log ? lsp(.01, 1000, 300) : lin(0, 120, 300);
+const d1 = plot('f1', () => { const p = P(); return { x: xr(), y: { min: 0, max: 1.08, ticks: [0, .37, 1], fmt: v => v === .37 ? '1/e' : String(v) }, xl: 'time (s)', yl: 'σ / σ₀',
+  series: [{ d: tgrid().map(t => [t, Math.exp(-t / p.tau)]), c: C1, w: 3 }], vl: [{ x: p.tau, t: 'τ', c: C1 }], hl: [{ y: 1 / Math.E }] }; });
+const d2 = plot('f2', () => { const p = P(); return { x: xr(), y: { min: 0, max: 4 }, xl: 'time (s)', yl: 'strain × k / σ₀',
+  series: [{ d: tgrid().map(t => [t, 1 + t / p.tau]), c: C2, w: 3 }, { d: tgrid().map(t => [t, 1 - Math.exp(-t / p.tau)]), c: C1, w: 3, dash: '7 5' }], vl: [{ x: p.tau, t: 'τ' }] }; });
+function up() { const p = P(); kv.textContent = p.k.toFixed(1); ev.textContent = fT(p.eta); tv.textContent = fT(p.tau) + ' s'; d1(); d2(); }
+[k, eta].forEach(e => e.addEventListener('input', up));
+blin.onclick = () => { S.log = false; blin.classList.add('on'); blog.classList.remove('on'); up(); };
+blog.onclick = () => { S.log = true; blog.classList.add('on'); blin.classList.remove('on'); up(); };
+up();
+}
+</script></body></html>

@@ -1,0 +1,129 @@
+# Design: Laplace transform and the correspondence principle {#sec-design}
+
+This chapter shows how to bring viscoelasticity into structural analysis, so that parts made of polymers can be designed with the same handbook solutions used for elastic materials.
+
+## The Laplace transform
+
+The Laplace transform converts a function of time into a function of a new variable $s$:
+
+$$
+\bar f(s) = \mathcal{L}[f(t)] = \int_0^\infty f(t)\,e^{-st}\,dt
+$$ {#eq-laplace}
+
+Its key property: if the function is zero before $t = 0$, a time derivative becomes multiplication by $s$:
+
+$$
+\mathcal{L}\!\left[\frac{df}{dt}\right] = s\,\bar f(s)
+$$
+
+Some useful pairs:
+
+| $f(t)$ | $\bar f(s)$ |
+|---|---|
+| $u(t)$ (unit step) | $1/s$ |
+| $t$ | $1/s^2$ |
+| $e^{-at}$ | $1/(s+a)$ |
+| $\frac{1}{a}\left(1 - e^{-at}\right)$ | $1/\big(s(s+a)\big)$ |
+| $\int_0^t f(t-\xi)\,g(\xi)\,d\xi$ | $\bar f(s)\,\bar g(s)$ |
+
+: Laplace transform pairs {#tbl-laplace}
+
+## Hooke's law in the Laplace plane
+
+Transforming a model's differential equation turns it into algebra. For the standard linear solid:
+
+$$
+\bar\sigma(s) = \bar E(s)\,\bar\varepsilon(s), \qquad
+\bar E(s) = k_e + \frac{k_1\,s}{s + 1/\tau}
+$$ {#eq-associated}
+
+@eq-associated looks like Hooke's law and is called the **associated viscoelastic constitutive equation**. To find the stress for a given strain history:
+
+1. Transform the strain: $\bar\varepsilon(s)$.
+2. Multiply: $\bar\sigma(s) = \bar E(s)\,\bar\varepsilon(s)$.
+3. Invert the transform to get $\sigma(t)$.
+
+For example, a step strain $\varepsilon_0 u(t)$ has $\bar\varepsilon = \varepsilon_0/s$, so $\bar\sigma/\varepsilon_0 = k_e/s + k_1/(s + 1/\tau)$. Inverting with @tbl-laplace gives $E_{rel}(t) = k_e + k_1 e^{-t/\tau}$, as in @eq-sls-relax. Finding a strain for a given stress is harder because $\bar E$ appears in the denominator; symbolic software such as SymPy or Maple helps.
+
+## Multiaxial stress: use shear and bulk moduli
+
+Most structural formulas contain $E$ and Poisson's ratio $\nu$. It is often better to use the shear modulus $G$ and the bulk modulus $K$, through the elastic relations
+
+$$
+E = \frac{9GK}{3K + G}, \qquad \nu = \frac{3K - 2G}{6K + 2G}
+$$ {#eq-gk}
+
+These relations involve no time, so they hold for the viscoelastic operators in the Laplace plane too, with $\bar E$, $\bar G$, $\bar K$ and $\bar\nu$. In polymers $K$ is much larger than $G$ and relaxes much less, which suggests two simplifications:
+
+- **Elastic bulk response:** $K$ constant, only shear is viscoelastic.
+- **Incompressible:** $K \to \infty$, so $G = E/3$ and $\nu = 1/2$.
+
+For example, PVC at 75 °C with constant $K = 1.33$ GPa and shear relaxing from 800 MPa to 1.67 MPa ($\tau = 100$ s) gives a time-dependent Poisson's ratio
+
+$$
+\nu(t) = 0.5 - 0.25\,e^{-t/120}
+$$
+
+rising from 0.25 (glassy) to 0.5 (rubbery). An isotropic material needs two viscoelastic functions; an orthotropic one needs nine, and a fully anisotropic (triclinic) one twenty-one.
+
+## Stresses often do not change; displacements do
+
+In many problems the stress does not depend on material properties. The hoop stress in a thin-walled open-ended pipe of radius $r$ and wall thickness $b$ under pressure $p$ is
+
+$$
+\sigma_\theta = \frac{p\,r}{b}
+$$
+
+with or without viscoelasticity. The radial expansion, however, contains the compliance:
+
+$$
+\delta r = \frac{p\,r^2}{b}\,C
+$$ {#eq-pipe}
+
+Under constant pressure $p_0$, simply use $C = C_{crp}(t)$. If the pressure also varies with time, it is **wrong** to substitute $p(t)$ directly, because past pressures still act. The correct result is the convolution
+
+$$
+\delta r(t) = \frac{r^2}{b} \int_{-\infty}^{t} C_{crp}(t - \xi)\,\frac{dp(\xi)}{d\xi}\,d\xi
+$$ {#eq-pipe-conv}
+
+{{< sim file="pressure-vessel" height="540" caption="Pipe under steadily rising pressure: the correct convolution result compared with the shortcut of multiplying today's pressure by today's compliance." >}}
+
+## The correspondence principle
+
+If the loads and supports can be written as a function of position times a function of time, $f(x)\,g(t)$, then the transformed problem has the same geometry as the original. It is an **associated elastic problem**, so any elastic solution from a handbook can be reused:
+
+1. Check that the boundary conditions are separable in space and time.
+2. Find the elastic solution for the same geometry and loads (for example in Roark or Timoshenko).
+3. Replace the elastic constants by viscoelastic operators: $E, \nu \to \bar G(s), \bar K(s)$.
+4. Replace the loads by their transforms, for example $p_0 \to p_0/s$.
+5. Invert the transform to return to the time domain.
+
+For a closed-ended pipe, the elastic solution $\delta r = \dfrac{p r^2}{bE}\left(1 - \dfrac{\nu}{2}\right)$ becomes, for the PVC above under constant pressure,
+
+$$
+\delta r(t) = \frac{r^2 p_0}{b}\left[\frac{1}{4G_r} + \frac{1}{6K}
+- \left(\frac{1}{4G_r} - \frac{1}{4G_g}\right)e^{-t/\tau_c}\right],
+\qquad \tau_c = \tau\,\frac{G_g}{G_r}
+$$
+
+The change in Poisson's ratio turns out to be negligible next to the large drop in modulus.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Laplace transform | turns derivatives into multiplication by $s$ |
+| associated constitutive equation | $\bar\sigma = \bar E(s)\,\bar\varepsilon$ |
+| shear modulus $G$, bulk modulus $K$ | resistance to change of shape / of volume |
+| incompressible | $K \to \infty$, $\nu = 1/2$ |
+| correspondence principle | reuse elastic solutions via the Laplace transform |
+| associated elastic problem | the transformed problem, same geometry as the original |
+
+## Check yourself
+
+An open-ended pipe ($r = 2$ in, $b = 0.2$ in) holds a constant pressure of 100 psi. Its material has $C_g = 1/(3\times10^5)$ and $C_r = 1/(3\times10^4)$ psi$^{-1}$. What are the radial expansions immediately and after a very long time?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+$p r^2/b = 100 \times 4 / 0.2 = 2000$ psi·in. Immediately, $\delta r = 2000\,C_g \approx 0.0067$ in. After a long time, $\delta r = 2000\,C_r \approx 0.067$ in: ten times larger, because the material has relaxed from glassy to rubbery.
+:::

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viscoelastic pipe under rising pressure</title><link rel="stylesheet" href="lib/sim.css"></head>
+<body>
+<div class="ctl"><label for="tau">Material time τ (months)</label><input type="range" id="tau" min="0.2" max="5" step="0.1" value="1"><b id="tv"></b></div>
+<div class="reads"><div>Correct δr at 12 months<b id="r1"></b></div><div>Shortcut δr at 12 months<b id="r2"></b></div><div>Shortcut error<b id="r3"></b></div></div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:300px"><svg id="f" role="img" aria-label="Radial growth of a pipe under ramped pressure"></svg></div>
+<p class="note">Open-ended pipe: r = 2 in, wall b = 0.2 in, pressure rising 100 psi per month, C<sub>g</sub> = 1/(3·10⁵) and C<sub>r</sub> = 1/(3·10⁴) psi⁻¹ (Roylance, Example 13). The shortcut multiplies today's pressure by today's compliance and ignores the history.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const Cg = 1 / 3e5, Cr = 1 / 3e4, F = 20 * 100;   // r^2/b = 20 in, Rp = 100 psi/month
+const correct = (t, T) => F * (t * Cr - T * (Cr - Cg) * (1 - Math.exp(-t / T)));
+const naive = (t, T) => F * t * (Cg + (Cr - Cg) * (1 - Math.exp(-t / T)));
+legend('lg', [{ c: C1, t: 'correct: convolution integral' }, { c: C2, dash: '7 5', t: 'shortcut: p(t) × C_crp(t)' }, { c: C3, dash: '3 5', w: 1.5, t: 'purely glassy / purely rubbery' }]);
+const draw = plot('f', () => { const T = +tau.value, ts = lin(0, 12, 160); return { x: { min: 0, max: 12 }, y: { min: 0, max: .85 }, xl: 'time (months)', yl: 'radial growth δr (in)',
+  series: [{ d: [[0, 0], [12, F * 12 * Cg]], c: C3, w: 1.5, dash: '3 5' }, { d: [[0, 0], [12, F * 12 * Cr]], c: C3, w: 1.5, dash: '3 5' }, { d: ts.map(t => [t, naive(t, T)]), c: C2, w: 2.8, dash: '7 5' }, { d: ts.map(t => [t, correct(t, T)]), c: C1, w: 3 }] }; });
+function up() { const T = +tau.value, a = correct(12, T), b = naive(12, T); tv.textContent = T.toFixed(1); r1.textContent = a.toFixed(3) + ' in'; r2.textContent = b.toFixed(3) + ' in'; r3.textContent = '+' + ((b / a - 1) * 100).toFixed(0) + '%'; draw(); }
+tau.addEventListener('input', up); up();
+}
+</script></body></html>

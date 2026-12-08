@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frequency sweep of a standard linear solid</title><link rel="stylesheet" href="lib/sim.css"></head>
+<body>
+<div class="ctl"><label for="eg">Glassy modulus E<sub>g</sub></label><input type="range" id="eg" min="20" max="3000" step="10" value="1000"><b id="egv"></b></div>
+<div class="ctl"><label for="er">Rubbery modulus E<sub>r</sub></label><input type="range" id="er" min="1" max="100" step="1" value="10"><b id="erv"></b></div>
+<div class="ctl"><label for="lt">Relaxation time τ (s)</label><input type="range" id="lt" min="-2" max="2" step="0.05" value="0"><b id="ltv"></b></div>
+<div class="reads"><div>Loss peak at ω = 1/τ<b id="r1"></b></div><div>Peak tan δ<b id="r2"></b></div></div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:300px"><svg id="f" role="img" aria-label="Storage and loss modulus against frequency"></svg></div>
+<p class="note">Slow shaking (low ω): the chains keep up, so the material is soft and rubbery. Fast shaking (high ω): they cannot, so it is stiff and glassy. Energy loss peaks in between.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const P = () => { const Eg = +eg.value, Er = Math.min(+er.value, Eg / 2), tau = 10 ** +lt.value; return { Eg, Er, tau, k1: Eg - Er }; };
+legend('lg', [{ c: C1, t: 'E′(ω), storage' }, { c: C2, dash: '7 5', t: 'E″(ω), loss' }]);
+const draw = plot('f', () => { const p = P(), ws = lsp(1e-4, 1e4, 300); return { x: { min: 1e-4, max: 1e4, log: true }, y: { min: p.Er / 10, max: p.Eg * 3, log: true }, xl: 'frequency ω (rad/s)', yl: 'modulus',
+  series: [{ d: ws.map(w => { const x = (w * p.tau) ** 2; return [w, p.Er + p.k1 * x / (1 + x)]; }), c: C1, w: 3 }, { d: ws.map(w => { const x = w * p.tau; return [w, p.k1 * x / (1 + x * x)]; }), c: C2, w: 3, dash: '7 5' }],
+  vl: [{ x: 1 / p.tau, t: 'ωτ = 1' }], notes: [{ x: 1.5e-4, y: p.Er, dy: -8, t: 'rubbery' }, { x: 7e3, y: p.Eg, dy: -8, a: 'end', t: 'glassy' }] }; });
+function up() { const p = P(); egv.textContent = p.Eg; erv.textContent = p.Er; ltv.textContent = fT(p.tau); r1.textContent = fT(1 / p.tau) + ' rad/s'; r2.textContent = (p.k1 / (2 * Math.sqrt(p.Er * p.Eg))).toFixed(2); draw(); }
+[eg, er, lt].forEach(e => e.addEventListener('input', up)); up();
+}
+</script></body></html>

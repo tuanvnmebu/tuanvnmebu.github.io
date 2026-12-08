@@ -1,0 +1,113 @@
+# Maxwell, standard linear solid and Wiechert models {#sec-models}
+
+The two-element models of @sec-spring-dashpot each miss something. Adding elements fixes that, and leads to the form used in engineering software today.
+
+## The standard linear solid
+
+Put a spring $k_e$ in parallel with a Maxwell arm (spring $k_1$ in series with a dashpot $\eta$). The parallel spring provides an **equilibrium** (rubbery) stiffness that remains after the stress in the Maxwell arm has relaxed away. This three-parameter model is the **standard linear solid** (SLS); see @fig-models.
+
+### Relaxation modulus
+
+Under a step strain $\varepsilon_0$, the parallel spring carries a constant stress $k_e\varepsilon_0$ and the Maxwell arm relaxes exactly as in @eq-maxwell-relax. Adding the two:
+
+$$
+E_{rel}(t) = k_e + k_1\, e^{-t/\tau}, \qquad \tau = \frac{\eta}{k_1}
+$$ {#eq-sls-relax}
+
+At $t = 0$ both springs act, $E_{rel}(0) = k_e + k_1 = E_g$. At long times only $k_e$ remains, $E_{rel}(\infty) = k_e = E_r$.
+
+### Creep compliance
+
+Solving the same model for the strain under constant stress (most easily with the Laplace transform, see @sec-design) gives
+
+$$
+C_{crp}(t) = C_g + (C_r - C_g)\left(1 - e^{-t/\tau_c}\right)
+$$ {#eq-sls-creep}
+
+with
+
+$$
+C_g = \frac{1}{k_e + k_1}, \qquad C_r = \frac{1}{k_e}, \qquad \tau_c = \tau\,\frac{k_e + k_1}{k_e} = \tau\,\frac{E_g}{E_r}
+$$ {#eq-sls-params}
+
+The creep (retardation) time $\tau_c$ is longer than the relaxation time $\tau$ by the ratio of the glassy to the rubbery modulus. This is a general result, not specific to this model.
+
+### Fitting the SLS to data
+
+The three parameters are chosen to match three features of a measured relaxation curve:
+
+$$
+k_e = E_r, \qquad k_1 = E_g - E_r, \qquad
+\tau = \text{the time at which } E_{rel} = E_r + \frac{E_g - E_r}{e}
+$$ {#eq-sls-fit}
+
+The fit passes through those three points, but its transition from $E_g$ to $E_r$ takes only about two decades of time. Real polymers relax much more gradually.
+
+## The Wiechert model and the Prony series
+
+A real polymer does not relax with a single relaxation time. Short, simple chain segments relax quickly; long ones relax slowly. The result is a **distribution of relaxation times**. The **Wiechert model** captures it with as many Maxwell arms in parallel as needed:
+
+$$
+E_{rel}(t) = k_e + \sum_{j} k_j\, e^{-t/\tau_j}
+$$ {#eq-prony}
+
+This sum of exponentials is called a **Prony series**. It is the form most finite-element programs use for viscoelastic materials.
+
+### Fitting by collocation
+
+1. Set $k_e$ to the long-time (rubbery) modulus.
+2. Choose one relaxation time $\tau_j$ per decade of the data.
+3. Force the model through the data at times $t_i = \tau_i$. This gives a set of linear equations for the unknown $k_j$:
+$$
+\sum_{j} k_j\, e^{-t_i/\tau_j} = E_{rel}(t_i) - k_e
+$$
+The coefficient matrix is almost triangular, so it is easy to solve.
+
+{{< sim file="model-fits" height="560" caption="Increase the number of Maxwell arms and watch the fit follow the measured relaxation curve of a polyurethane. One arm is the standard linear solid." >}}
+
+## Constant strain rate: why the stress–strain curve bends
+
+Pull a Wiechert material at a constant strain rate $R$, so $\varepsilon = Rt$. Each arm gives a closed-form result, and the stress is
+
+$$
+\sigma(t) = k_e R\,t + \sum_j k_j R\,\tau_j\left(1 - e^{-t/\tau_j}\right)
+$$ {#eq-ramp}
+
+The stress–strain curve is **not** straight, even though the material is linear. Its slope at strain $\varepsilon$ equals the relaxation modulus evaluated at the corresponding time:
+
+$$
+\frac{d\sigma}{d\varepsilon} = E_{rel}(t)\Big|_{t = \varepsilon/R}
+$$ {#eq-ramp-slope}
+
+## Numerical solution for arbitrary loading
+
+When the strain history has no convenient formula, step each arm forward in small time increments $\Delta t$:
+
+$$
+\sigma_j^{t} = \frac{k_j\left(\varepsilon^{t} - \varepsilon^{t-1}\right) + \sigma_j^{t-1}}{1 + \Delta t/\tau_j},
+\qquad
+\sigma^{t} = k_e\,\varepsilon^{t} + \sum_j \sigma_j^{t}
+$$ {#eq-recursive}
+
+The computer only needs the material constants and the previous stress in each arm.
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| standard linear solid (SLS) | spring $k_e$ in parallel with a Maxwell arm |
+| equilibrium modulus $k_e$ | stiffness left after full relaxation, $E_r$ |
+| Wiechert model | $k_e$ in parallel with many Maxwell arms |
+| Prony series | $E_{rel} = k_e + \sum k_j e^{-t/\tau_j}$ |
+| relaxation spectrum | the set of $k_j$ and $\tau_j$ |
+| collocation | fitting by forcing the model through chosen data points |
+| Kelvin model | Voigt elements in series; the creep-side counterpart of Wiechert |
+
+## Check yourself
+
+A relaxation test gives $E_g = 100$ MPa, $E_r = 10$ MPa, and the modulus reaches $10 + 90/e \approx 43$ MPa after 5 s. Write the SLS relaxation modulus and find its creep time $\tau_c$.
+
+::: {.callout-tip collapse="true"}
+## Show answer
+$k_e = 10$ MPa, $k_1 = 90$ MPa, $\tau = 5$ s, so $E_{rel}(t) = 10 + 90\,e^{-t/5}$ MPa. Then $\tau_c = \tau E_g/E_r = 5 \times 100/10 = 50$ s.
+:::

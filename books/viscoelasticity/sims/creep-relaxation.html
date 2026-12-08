@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creep and stress relaxation tests</title><link rel="stylesheet" href="lib/sim.css"></head>
+<body>
+<div class="row"><button id="bc" class="on">Creep test</button><button id="br">Stress relaxation test</button><button id="bb">Compare both</button></div>
+<div class="ctl"><label for="eg">Glassy modulus E<sub>g</sub></label><input type="range" id="eg" min="20" max="1000" step="10" value="100"><b id="egv"></b></div>
+<div class="ctl"><label for="er">Rubbery modulus E<sub>r</sub></label><input type="range" id="er" min="1" max="50" step="1" value="10"><b id="erv"></b></div>
+<div class="ctl"><label for="lt">Relaxation time τ (s)</label><input type="range" id="lt" min="-1" max="1" step="0.05" value="0"><b id="ltv"></b></div>
+<div class="reads"><div>τ (relaxation)<b id="r1"></b></div><div>τ<sub>c</sub> = τ E<sub>g</sub>/E<sub>r</sub> (creep)<b id="r2"></b></div></div>
+<div class="two">
+ <div><div class="leg" id="la"></div><div class="fig" style="min-height:200px"><svg id="fa" role="img" aria-label="Input held constant"></svg></div></div>
+ <div><div class="leg" id="lb"></div><div class="fig" style="min-height:200px"><svg id="fb" role="img" aria-label="Measured response"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* Standard linear solid: E_rel = Er + (Eg − Er) e^(−t/τ);  C_crp = Cg + (Cr − Cg)(1 − e^(−t/τc)) */
+const S = { mode: 'c' };
+const P = () => { const Eg = +eg.value, Er = Math.min(+er.value, Eg / 2), tau = 10 ** +lt.value; return { Eg, Er, tau, tc: tau * Eg / Er }; };
+const ts = lsp(1e-3, 1e5, 300);
+const drawA = plot('fa', () => { const c = S.mode === 'c';
+  if (S.mode === 'b') return { x: { min: 1e-3, max: 1e5, log: true }, y: { min: 0, max: 1.2, ticks: [0, 1] }, xl: 'time (s)', yl: 'held constant',
+    series: [{ d: ts.map(t => [t, 1]), c: C1, w: 2.5 }], notes: [{ x: 2e-3, y: 1, dy: -8, t: 'σ₀ in creep, ε₀ in relaxation' }] };
+  return { x: { min: 1e-3, max: 1e5, log: true }, y: { min: 0, max: 1.2, ticks: [0, 1] }, xl: 'time (s)', yl: c ? 'stress σ / σ₀' : 'strain ε / ε₀',
+    series: [{ d: ts.map(t => [t, 1]), c: C3, w: 2.5 }], notes: [{ x: 2e-3, y: 1, dy: -8, t: c ? 'we hold the stress' : 'we hold the strain' }] }; });
+const drawB = plot('fb', () => { const p = P(), Cg = 1 / p.Eg, Cr = 1 / p.Er;
+  const Erel = t => p.Er + (p.Eg - p.Er) * Math.exp(-t / p.tau), Cc = t => Cg + (Cr - Cg) * (1 - Math.exp(-t / p.tc));
+  if (S.mode === 'c') return { x: { min: 1e-3, max: 1e5, log: true }, y: { min: 0, max: Cr * 1.15 }, xl: 'time (s)', yl: 'C_crp(t) = ε(t)/σ₀',
+    series: [{ d: ts.map(t => [t, Cc(t)]), c: C2, w: 3 }], vl: [{ x: p.tc, t: 'τc', c: C2 }], hl: [{ y: Cg, t: 'Cg' }, { y: Cr, t: 'Cr' }] };
+  if (S.mode === 'r') return { x: { min: 1e-3, max: 1e5, log: true }, y: { min: 0, max: p.Eg * 1.15 }, xl: 'time (s)', yl: 'E_rel(t) = σ(t)/ε₀',
+    series: [{ d: ts.map(t => [t, Erel(t)]), c: C1, w: 3 }], vl: [{ x: p.tau, t: 'τ', c: C1 }], hl: [{ y: p.Eg, t: 'Eg' }, { y: p.Er, t: 'Er' }] };
+  return { x: { min: 1e-3, max: 1e5, log: true }, y: { min: p.Er / 2, max: p.Eg * 2, log: true }, xl: 'time (s)', yl: 'modulus',
+    series: [{ d: ts.map(t => [t, Erel(t)]), c: C1, w: 3 }, { d: ts.map(t => [t, 1 / Cc(t)]), c: C2, w: 3, dash: '7 5' }], vl: [{ x: p.tau, t: 'τ', c: C1 }, { x: p.tc, t: 'τc', c: C2, dy: 30 }] }; });
+function up() { const p = P(); egv.textContent = p.Eg; erv.textContent = p.Er; ltv.textContent = fT(p.tau); r1.textContent = fT(p.tau) + ' s'; r2.textContent = fT(p.tc) + ' s';
+  const L = { c: [[{ c: C3, t: 'input: constant stress' }], [{ c: C2, t: 'output: creep compliance' }], 'Strain jumps to the glassy value at once, then creeps up toward the rubbery value.'],
+    r: [[{ c: C3, t: 'input: constant strain' }], [{ c: C1, t: 'output: relaxation modulus' }], 'Stress jumps to the glassy value at once, then relaxes down toward the rubbery value.'],
+    b: [[{ c: C1, t: 'input held constant' }], [{ c: C1, t: 'E_rel(t)' }, { c: C2, dash: '7 5', t: '1/C_crp(t)' }], 'Same material, two tests: relaxation reaches equilibrium sooner than creep, so E_rel(t) is not 1/C_crp(t).'] }[S.mode];
+  legend('la', L[0]); legend('lb', L[1]); nt.textContent = L[2]; drawA(); drawB(); }
+[eg, er, lt].forEach(e => e.addEventListener('input', up));
+const btn = { c: bc, r: br, b: bb }; Object.entries(btn).forEach(([k, b]) => b.onclick = () => { S.mode = k; Object.values(btn).forEach(x => x.classList.toggle('on', x === b)); up(); });
+up();
+}
+</script></body></html>

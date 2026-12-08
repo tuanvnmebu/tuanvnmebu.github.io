@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linearity test</title><link rel="stylesheet" href="lib/sim.css"></head>
+<body>
+<div class="row"><button id="bl" class="on">Linear material</button><button id="bn">Nonlinear material</button></div>
+<div class="two">
+ <div><div class="leg" id="l1"></div><div class="fig" style="min-height:220px"><svg id="f1" role="img" aria-label="Creep strain at three stresses"></svg></div><p class="note">1. Creep at three stress levels.</p></div>
+ <div><div class="leg" id="l2"></div><div class="fig" style="min-height:220px"><svg id="f2" role="img" aria-label="Strain divided by stress"></svg></div><p class="note">2. Divide each curve by its stress.</p></div>
+ <div><div class="leg" id="l3"></div><div class="fig" style="min-height:220px"><svg id="f3" role="img" aria-label="Isochronous stress-strain curves"></svg></div><p class="note">3. Read stress and strain at fixed times (isochronous curves).</p></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* Linear: eps = sigma * C(t).  Nonlinear: compliance grows with stress and creep speeds up at high stress. */
+const S = { lin: true }, SIG = [1, 2, 4], TI = [1, 10, 100];
+const C = (t, s) => { if (S.lin) return 1 + 9 * (1 - Math.exp(-t / 10));
+  const tc = 10 / (1 + 0.35 * (s - 1)); return (1 + 0.1 * (s - 1)) * (1 + 9 * (1 - Math.exp(-t / tc))); };
+const eps = (t, s) => s * C(t, s);
+const col = i => mix(C1, C2, i / 2), ts = lsp(0.01, 1e3, 200);
+legend('l1', SIG.map((s, i) => ({ c: col(i), t: s + 'σ₀' }))); legend('l2', SIG.map((s, i) => ({ c: col(i), t: 'ε / ' + s + 'σ₀' }))); legend('l3', TI.map((t, i) => ({ c: mix(C3, INK, i / 2), t: 't = ' + t })));
+const d1 = plot('f1', () => ({ x: { min: .01, max: 1e3, log: true }, y: { min: 0, max: S.lin ? 44 : 70 }, xl: 'time (log)', yl: 'strain',
+  series: SIG.map((s, i) => ({ d: ts.map(t => [t, eps(t, s)]), c: col(i), w: 2.5 })) }));
+const d2 = plot('f2', () => ({ x: { min: .01, max: 1e3, log: true }, y: { min: 0, max: S.lin ? 11 : 16 }, xl: 'time (log)', yl: 'ε / σ',
+  series: SIG.map((s, i) => ({ d: ts.map(t => [t, eps(t, s) / s]), c: col(i), w: i === 0 ? 5 : 2.5, dash: i ? '7 5' : 'none' })) }));
+const d3 = plot('f3', () => { const ss = lin(0, 4, 60); return { x: { min: 0, max: S.lin ? 44 : 70 }, y: { min: 0, max: 4.4 }, xl: 'strain', yl: 'stress',
+  series: TI.map((t, i) => ({ d: ss.map(s => [eps(t, s), s]), c: mix(C3, INK, i / 2), w: 2.5 })), pts: TI.map((t, i) => ({ d: SIG.map(s => [eps(t, s), s]), c: mix(C3, INK, i / 2) })) }; });
+function up() { nt.textContent = S.lin ? 'Linear: the three curves collapse onto one compliance curve, and every isochronous line is straight.' : 'Nonlinear: the curves do not collapse, and the isochronous lines bend. Linear theory would give wrong answers here.'; d1(); d2(); d3(); }
+bl.onclick = () => { S.lin = true; bl.classList.add('on'); bn.classList.remove('on'); up(); };
+bn.onclick = () => { S.lin = false; bn.classList.add('on'); bl.classList.remove('on'); up(); };
+up();
+}
+</script></body></html>

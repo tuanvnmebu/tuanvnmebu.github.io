@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fitting relaxation data with Maxwell arms</title><link rel="stylesheet" href="lib/sim.css"></head>
+<body>
+<div class="ctl"><label for="n">Number of Maxwell arms</label><input type="range" id="n" min="1" max="6" step="1" value="1"><b id="nv"></b></div>
+<div class="row"><button id="bm">Show single Maxwell element</button></div>
+<div class="reads"><div>Model<b id="mn"></b></div><div>Typical error<b id="err"></b></div></div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:320px"><svg id="f" role="img" aria-label="Relaxation data with model fits"></svg></div>
+<p class="note">Dots: master relaxation curve of a polyurethane at 0 °C (Roylance, Problem 19). Fits by collocation: one relaxation time per decade, forced through the data at those times.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Data (time in minutes, modulus in psi) ===== */
+const DATA = [[1e-6, 56280], [1e-5, 22880], [1e-4, 4450], [1e-3, 957], [1e-2, 578], [1e-1, 481], [1, 480]];
+const KE = 480, EG = 91100, S = { mx: false };
+const Edata = t => { const L = Math.log10(t); for (let i = 0; i < DATA.length - 1; i++) { const a = Math.log10(DATA[i][0]), b = Math.log10(DATA[i + 1][0]);
+  if (L >= a && L <= b) { const f = (L - a) / (b - a); return 10 ** (Math.log10(DATA[i][1]) * (1 - f) + Math.log10(DATA[i + 1][1]) * f); } } return L < -6 ? DATA[0][1] : KE; };
+function solve(A, b) { const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r; [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let j = c; j <= n; j++) M[r][j] -= f * M[c][j]; } }
+  return M.map((r, i) => r[n] / r[i]); }
+function fit(n) {
+  if (n === 1) { const target = KE + (EG - KE) / Math.E; let lo = -8, hi = 0; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; (Edata(10 ** m) > target ? lo = m : hi = m); }
+    return { tau: [10 ** ((lo + hi) / 2)], k: [EG - KE] }; }
+  const tau = lin(-6, -1, n - 1).map(v => 10 ** v), A = tau.map(ti => tau.map(tj => Math.exp(-ti / tj)));
+  return { tau, k: solve(A, tau.map(ti => Edata(ti) - KE)) }; }
+const model = (F, t) => KE + F.k.reduce((s, k, j) => s + k * Math.exp(-t / F.tau[j]), 0);
+legend('lg', [{ c: INK, dot: true, t: 'measured' }, { c: C1, t: 'model' }, { c: C3, dash: '2 5', t: 'single Maxwell element (no spring k_e)' }]);
+const draw = plot('f', () => { const n = +document.getElementById('n').value, F = fit(n), ts = lsp(1e-8, 10, 300), tS = fit(1).tau[0];
+  const s = [{ d: ts.map(t => [t, model(F, t)]), c: C1, w: 3 }];
+  if (S.mx) s.unshift({ d: ts.map(t => [t, EG * Math.exp(-t / tS)]), c: C3, w: 2.5, dash: '2 5' });
+  return { x: { min: 1e-8, max: 10, log: true }, y: { min: 100, max: 2e5, log: true }, xl: 'time (min)', yl: 'E_rel (psi)', series: s, pts: [{ d: DATA, c: INK, r: 5 }],
+    vl: F.tau.map((t, i) => ({ x: t, t: i === 0 ? 'τⱼ' : '', c: '#c9ccd6' })) }; });
+function up() { const n = +document.getElementById('n').value, F = fit(n);
+  nv.textContent = n; mn.textContent = n === 1 ? 'Standard linear solid' : 'Wiechert, ' + n + ' arms';
+  const e = DATA.reduce((s, d) => s + Math.abs(Math.log10(model(F, d[0]) / d[1])), 0) / DATA.length; err.textContent = '×' + (10 ** e).toFixed(2); draw(); }
+document.getElementById('n').addEventListener('input', up);
+bm.onclick = () => { S.mx = !S.mx; bm.classList.toggle('on', S.mx); draw(); };
+up();
+}
+</script></body></html>
