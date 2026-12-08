@@ -52,8 +52,9 @@ function bioArrow(x1, y1, x2, y2, kind = 'F', w = 2.8) {
   return `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(bx)}" y2="${f1(by)}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/><path d="M${f1(x2)} ${f1(y2)}L${f1(bx + nx)} ${f1(by + ny)}L${f1(bx - nx)} ${f1(by - ny)}Z" fill="${c}"/>`;
 }
 
-/* Text label; cls 'tl' = bold ink, 'tk' = regular ink. Extra attributes in a (e.g. 'text-anchor="middle" fill="#d9481f"'). */
-const bioText = (x, y, t, cls = 'tl', a = '') => `<text x="${f1(x)}" y="${f1(y)}" class="${cls}" ${a}>${t}</text>`;
+/* Text label; cls 'tl' = bold ink, 'tk' = regular ink. Extra attributes in a (e.g. 'text-anchor="middle" fill="#d9481f"').
+   A fill="..." attribute is turned into style="fill:..." so that it wins over the .tl/.tk colour in sim.css. */
+const bioText = (x, y, t, cls = 'tl', a = '') => `<text x="${f1(x)}" y="${f1(y)}" class="${cls}" ${a.replace(/fill="([^"]*)"/, 'style="fill:$1"')}>${t}</text>`;
 
 /* ---------- blood ---------- */
 /* Red blood cell seen at an angle: a biconcave disc, r = radius in px, rot in degrees. */
