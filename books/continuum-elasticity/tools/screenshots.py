@@ -16,6 +16,9 @@ SIMS = ROOT / "sims"
 # Clicks to perform before the screenshot so the picture shows the simulation in action:
 #   "sim-name": [("#button-id", milliseconds_to_wait_after_click), ...]
 ACTIONS = {
+    "constitutive-checks": [("#kK", 300), ("#go", 3800)],
+    "beam-axial": [("#p3", 600)],
+    "pulse-wave": [("#tC", 2700)],
     "divergence-flux": [("#fS", 1500)],
     "spring-stiffness": [("#pS", 1000)],
     "stent-plasticity": [("#bE", 2600), ("#bR", 1600)],
