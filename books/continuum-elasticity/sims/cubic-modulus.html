@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Directional Young's modulus: crystals and aligned clots</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 8.4em minmax(0, 1fr) 5.2em; }
+  .two { align-items: start; }
+  #warn { color: #b02020; font-weight: 600; }
+  button.sm { padding: 6px 10px; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="mC" class="on">Cubic crystal</button><button id="mT">Flow-aligned fibrin network</button></div>
+<div class="row" id="pre"></div>
+<div class="two">
+  <div>
+    <div class="ctl"><label for="s1" id="l1"></label><input type="range" id="s1"><b id="v1"></b></div>
+    <div class="ctl"><label for="s2" id="l2"></label><input type="range" id="s2"><b id="v2"></b></div>
+    <div class="ctl"><label for="s3" id="l3"></label><input type="range" id="s3"><b id="v3"></b></div>
+    <div class="ctl"><label for="th" id="lth">Direction θ</label><input type="range" id="th" min="0" max="180" step="1" value="30"><b id="vth"></b></div>
+    <div class="fig" style="min-height:215px"><svg id="scene" viewBox="0 0 360 215" role="img" aria-label="Drawing of the material and the test direction"></svg></div>
+  </div>
+  <div>
+    <div class="leg" id="lg"></div>
+    <div class="fig" style="min-height:330px"><svg id="polar" viewBox="-205 -178 410 356" role="img" aria-label="Polar plot of Young's modulus against direction"></svg></div>
+  </div>
+</div>
+<!-- 2. Live readouts -->
+<div class="reads" id="reads"></div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 3. Physics.
+   Cubic crystal (Voigt constants C11, C12, C44 on the cube axes):
+     S11 = (C11 + C12)/[(C11 - C12)(C11 + 2 C12)],  S12 = -C12/[(C11 - C12)(C11 + 2 C12)],  S44 = 1/C44
+     1/E(n) = S11 - 2 (S11 - S12 - S44/2) (n1²n2² + n2²n3² + n3²n1²),   Zener A = 2 C44/(C11 - C12),  K = (C11 + 2 C12)/3.
+     Polycrystal (dashed circle): Hill average of the Voigt (uniform strain) and Reuss (uniform stress) moduli.
+   Transversely isotropic network with fibre direction m, in a plane containing m (θ measured from m):
+     1/E(θ) = cos⁴θ/E_L + sin⁴θ/E_T + (1/G_LT - 2 ν_LT/E_L) sin²θ cos²θ,  with ν_LT = 0.45. */
+bioDefs();
+const el = id => document.getElementById(id);
+const CRY = { Al: [108, 62, 28], Cu: [168, 121, 75], Fe: [230, 135, 117], Si: [166, 64, 80], W: [523, 203, 160] };
+const LAT = { Al: 'fcc', Cu: 'fcc', Fe: 'bcc', Si: 'dia', W: 'bcc' };
+const ATOM = { Al: ['#eef1f5', '#9aa3ad'], Cu: ['#f6c08f', '#b4622a'], Fe: ['#c9ced6', '#5d6570'], Si: ['#b8c2d9', '#4b5a7a'], W: ['#d9dde3', '#6d737c'] };
+const TIP = { rand: [10, 10, 3.45], flow: [40, 10, 4], strong: [80, 8, 3] };   // E_L, E_T, G_LT in kPa (illustrative)
+const NU_LT = 0.45, E_RANDOM = 10;
+const S = { mode: 'C', cry: 'Cu', plane: '001', tp: 'flow', t: 0 };
+
+function cubic(c11, c12, c44) {
+  const d = (c11 - c12) * (c11 + 2 * c12), S11 = (c11 + c12) / d, S12 = -c12 / d, S44 = 1 / c44, J = S11 - S12 - S44 / 2;
+  const K = (c11 + 2 * c12) / 3, GV = (c11 - c12 + 3 * c44) / 5, GR = 5 / (4 * (S11 - S12) + 3 * S44);
+  const EV = 9 * K * GV / (3 * K + GV), ER = 9 * K * GR / (3 * K + GR);
+  return { ok: c11 > Math.abs(c12) && c11 + 2 * c12 > 0 && c44 > 0, E: g => 1 / (S11 - 2 * J * g), A: 2 * c44 / (c11 - c12), K, EH: (EV + ER) / 2 };
+}
+/* direction in the plotted plane at angle t (rad): returns the orientation factor g = n1²n2² + n2²n3² + n3²n1² */
+const gOf = t => { const c = Math.cos(t), s = Math.sin(t);
+  if (S.plane === '001') return c * c * s * s;                    // n = (cos t, sin t, 0), t from [100]
+  return c ** 4 / 4 + c * c * s * s; };                           // n = (cos t/√2, cos t/√2, sin t), t from [110]
+const ti = (EL, ET, G, t) => { const c = Math.cos(t), s = Math.sin(t); return 1 / (c ** 4 / EL + s ** 4 / ET + (1 / G - 2 * NU_LT / EL) * s * s * c * c); };
+
+/* 4. Controls that change with the mode */
+const SL = { C: [['C₁₁ (GPa)', 20, 600, 1], ['C₁₂ (GPa)', 0, 400, 1], ['C₄₄ (GPa)', 5, 300, 1]],
+             T: [['E_L along m (kPa)', 2, 100, .5], ['E_T across (kPa)', 2, 100, .5], ['G_LT shear (kPa)', .5, 40, .05]] };
+function setSliders(vals) { SL[S.mode].forEach((d, i) => { const s = el('s' + (i + 1)); s.min = d[1]; s.max = d[2]; s.step = d[3]; s.value = vals[i]; el('l' + (i + 1)).textContent = d[0]; }); }
+function buttons() {
+  const p = el('pre');
+  if (S.mode === 'C') p.innerHTML = Object.keys(CRY).map(k => `<button class="sm" data-k="${k}">${k}</button>`).join('') + '<span style="width:14px"></span><button class="sm" data-p="001">(001) plane</button><button class="sm" data-p="110">(1̄10) plane</button>';
+  else p.innerHTML = '<button class="sm" data-k="rand">Random network (isotropic)</button><button class="sm" data-k="flow">Flow-aligned clot</button><button class="sm" data-k="strong">Strongly aligned</button>';
+  p.querySelectorAll('button').forEach(b => b.onclick = () => {
+    if (b.dataset.p) { S.plane = b.dataset.p; }
+    else if (S.mode === 'C') { S.cry = b.dataset.k; setSliders(CRY[S.cry]); }
+    else { S.tp = b.dataset.k; setSliders(TIP[S.tp]); }
+    mark(); up(); });
+  mark();
+}
+function mark() { el('pre').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.p ? b.dataset.p === S.plane : b.dataset.k === (S.mode === 'C' ? S.cry : S.tp))); }
+
+/* 5. Polar plot */
+function polar(Ef, Eref, refLab, labs, thSel, unit) {
+  let mx = 0; for (let i = 0; i <= 360; i++) mx = Math.max(mx, Ef(i * Math.PI / 180), Eref);
+  const tk = nice(0, mx * 1.02, 4), Rm = tk[tk.length - 1] >= mx ? tk[tk.length - 1] : mx, R = 150, sc = R / Rm;
+  let s = '';
+  tk.forEach(v => { if (v > 0) s += `<circle r="${(v * sc).toFixed(1)}" fill="none" stroke="#e3e5ea" stroke-width="1"/>`; });
+  for (let a = 0; a < 180; a += 30) { const c = Math.cos(a * Math.PI / 180), si = Math.sin(a * Math.PI / 180); s += `<line x1="${-R * c}" y1="${R * si}" x2="${R * c}" y2="${-R * si}" stroke="#e3e5ea"/>`; }
+  const ra = 1.96; tk.forEach(v => { if (v > 0) s += `<text x="${(v * sc * Math.cos(ra)).toFixed(1)}" y="${(-v * sc * Math.sin(ra) + 5).toFixed(1)}" class="tk" text-anchor="middle">${fn(v)}</text>`; });
+  s += `<circle r="${(Eref * sc).toFixed(1)}" fill="none" stroke="${C3}" stroke-width="2.2" stroke-dasharray="6 5"/>`;
+  let d = ''; for (let i = 0; i <= 360; i++) { const t = i * Math.PI / 180, r = Ef(t) * sc; d += (i ? 'L' : 'M') + (r * Math.cos(t)).toFixed(1) + ' ' + (-r * Math.sin(t)).toFixed(1); }
+  s += `<path d="${d}Z" fill="${C1}" fill-opacity=".12" stroke="${C1}" stroke-width="3"/>`;
+  labs.forEach(([a, t, c]) => { const r = R + 14, x = r * Math.cos(a), y = -r * Math.sin(a); s += `<circle cx="${(Rm * sc * Math.cos(a)).toFixed(1)}" cy="${(-Rm * sc * Math.sin(a)).toFixed(1)}" r="3" fill="${c || INK}"/><text x="${x.toFixed(1)}" y="${(y + 5).toFixed(1)}" text-anchor="${Math.abs(Math.cos(a)) < .3 ? 'middle' : Math.cos(a) > 0 ? 'start' : 'end'}" class="tl" ${c ? `style="fill:${c}"` : ''}>${t}</text>`; });
+  const t = thSel, r = Ef(t) * sc; s += bioArrow(0, 0, r * Math.cos(t), -r * Math.sin(t), 'F', 2.6) + `<circle cx="${(r * Math.cos(t)).toFixed(1)}" cy="${(-r * Math.sin(t)).toFixed(1)}" r="5.5" fill="${C2}" stroke="#fff" stroke-width="1.5"/>`;
+  s += `<text x="-200" y="172" class="tk">rings: E in ${unit}</text>`;
+  el('polar').innerHTML = s;
+}
+
+/* 6. Scenes */
+function cubeScene(thSel) {
+  const s0 = 96, ox = 118, oy = 166, P = (x, y, z) => [ox + (y - .45 * x) * s0, oy + (.34 * x - z) * s0];   // oblique view: x towards the viewer
+  const pt = p => p.map(v => v.toFixed(1)).join(' '), poly = (a, f, o = 1) => `<path d="M${a.map(pt).join('L')}Z" fill="${f}" opacity="${o}" stroke="#4b5563" stroke-width="1"/>`;
+  let s = '';
+  // faces (back first), then the plotted plane
+  s += poly([P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1)], '#eef1f5', .95) + poly([P(0, 0, 0), P(0, 1, 0), P(0, 1, 1), P(0, 0, 1)], '#e6e9ef', .95) + poly([P(0, 0, 0), P(1, 0, 0), P(1, 1, 0), P(0, 1, 0)], '#dde1e8', .95);
+  s += S.plane === '001' ? poly([P(0, 0, .5), P(1, 0, .5), P(1, 1, .5), P(0, 1, .5)], C1, .16) : poly([P(0, 0, 0), P(1, 1, 0), P(1, 1, 1), P(0, 0, 1)], C1, .16);
+  const [ca, cb] = ATOM[S.cry] || ['#e5e7eb', '#6b7280'], lat = LAT[S.cry] || 'sc', A = [];
+  for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [0, 1]) A.push([x, y, z]);
+  if (lat === 'fcc' || lat === 'dia') A.push([.5, .5, 0], [.5, .5, 1], [.5, 0, .5], [.5, 1, .5], [0, .5, .5], [1, .5, .5]);
+  if (lat === 'bcc') A.push([.5, .5, .5]);
+  if (lat === 'dia') A.push([.25, .25, .25], [.75, .75, .25], [.75, .25, .75], [.25, .75, .75]);
+  s += `<defs><radialGradient id="atom" cx=".35" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="${ca}"/><stop offset="1" stop-color="${cb}"/></radialGradient></defs>`;
+  // front edges
+  [[[1, 0, 0], [1, 1, 0]], [[0, 1, 0], [1, 1, 0]], [[1, 1, 0], [1, 1, 1]], [[1, 0, 0], [1, 0, 1]], [[0, 1, 0], [0, 1, 1]], [[1, 0, 1], [1, 1, 1]], [[0, 1, 1], [1, 1, 1]], [[0, 0, 1], [1, 0, 1]], [[0, 0, 1], [0, 1, 1]]].forEach(([a, b]) => { s += `<line x1="${P(...a)[0].toFixed(1)}" y1="${P(...a)[1].toFixed(1)}" x2="${P(...b)[0].toFixed(1)}" y2="${P(...b)[1].toFixed(1)}" stroke="#4b5563" stroke-width="1.3"/>`; });
+  A.sort((p, q) => (p[0] - .1 * p[1]) - (q[0] - .1 * q[1])).forEach(a => { const p = P(...a); s += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${a.some(v => v % 1 && v !== .5) ? 5 : 7.5}" fill="url(#atom)" stroke="${cb}" stroke-width=".6" filter="url(#sh)"/>`; });
+  // the three special directions from the origin corner
+  const o = P(0, 0, 0), dir = (v, c, t, k) => { const q = P(...v); return bioArrow(o[0], o[1], q[0], q[1], 'K', 2.6).replace(/#1a1a1a/g, c) + bioText(q[0] + (k[0] || 0), q[1] + (k[1] || 0), t, 'tl', `fill="${c}"`); };
+  s += dir([1, 0, 0], '#2f6b4f', '[100]', [-44, 16]) + dir([1, 1, 0], '#b5531f', '[110]', [8, 16]) + dir([1, 1, 1], '#5b3fa0', '[111]', [8, -6]);
+  // the test direction n(θ) in the plotted plane
+  const c = Math.cos(thSel), si = Math.sin(thSel), n = S.plane === '001' ? [c, si, 0] : [c / Math.SQRT2, c / Math.SQRT2, si], L = .62, q = P(.5 + L * n[0] * .9, .5 + L * n[1] * .9, (S.plane === '001' ? .5 : .5) + L * n[2] * .9), m = P(.5, .5, .5);
+  s += bioArrow(m[0], m[1], q[0], q[1], 'F', 3) + bioText(q[0] + 6, q[1] - 4, 'n', 'tl', `fill="${C2}" font-style="italic"`);
+  s += bioText(4, 18, `${S.cry || 'custom'} unit cell${LAT[S.cry] ? ' (' + { fcc: 'fcc', bcc: 'bcc', dia: 'diamond' }[LAT[S.cry]] + ')' : ''}`, 'tl');
+  s += bioText(250, 186, 'shaded: plane', 'tk') + bioText(250, 205, 'of the polar plot', 'tk');
+  return s;
+}
+const NET = (() => { const R = bioRng(17), f = []; for (let i = 0; i < 70; i++) f.push([R(), R(), R() * 2 - 1, .5 + R()]); return f; })();
+function clotScene(EL, ET, thSel) {
+  const x1 = 6, x2 = 354, yT = 40, yB = 170, al = Math.min(1, Math.max(0, Math.log(EL / ET) / Math.log(8)));   // 0 = random, 1 = strongly aligned
+  let s = bioVessel(x1, x2, yT, yB, 11) + bioCells(x1, yT + 2, x2 - x1, 46, 7, 5, S.t * 40, 4.2);
+  // clot mound on the lower wall, its fibres turned towards the flow direction
+  const pts = []; for (let i = 0; i <= 40; i++) { const a = Math.PI * i / 40; pts.push([180 - 150 * Math.cos(a), yB - 70 * Math.sin(a) * (1 + .04 * Math.sin(7 * a))]); }
+  s += `<g filter="url(#sh)"><path d="${pathOf(pts, true)}" fill="url(#clotg)" stroke="#3d050a"/></g><clipPath id="cl"><path d="${pathOf(pts, true)}"/></clipPath><g clip-path="url(#cl)">`;
+  NET.forEach(([u, v, w, l]) => { const ang = w * (Math.PI / 2) * (1 - .88 * al), L = 24 * l, cx = 30 + 300 * u, cy = yB - 4 - 64 * v; s += bioFibre(cx - L * Math.cos(ang) / 2, cy + L * Math.sin(ang) / 2, cx + L * Math.cos(ang) / 2, cy - L * Math.sin(ang) / 2, 1.5); });
+  for (let i = 0; i < 9; i++) s += bioRBC(55 + 30 * i, yB - 14 - 30 * ((i * 37) % 10) / 10, 4.2, i * 40, .85);
+  s += '</g>';
+  // fibre direction m (along the flow) and the test direction θ
+  const cx = 180, cy = 128;
+  s += bioArrow(cx - 44, cy, cx + 50, cy, 'K', 2.4).replace(/#1a1a1a/g, '#f6e3c8') + bioText(cx + 54, cy + 5, 'm', 'tl', 'fill="#fff" stroke="#4a070d" font-style="italic"');
+  s += bioArrow(cx, cy, cx + 50 * Math.cos(thSel), cy - 50 * Math.sin(thSel), 'F', 3);
+  s += bioArrow(x1 + 14, yT + 16, x1 + 70, yT + 16, 'V', 2.6) + bioText(x1 + 76, yT + 21, 'blood flow', 'tl', `fill="${BIO.flow}"`);
+  s += bioText(4, 18, al < .05 ? 'random network: no preferred direction' : 'fibrin fibres aligned with the flow', 'tl');
+  s += bioText(4, 208, 'orange: test direction, at θ from m', 'tk');
+  return s;
+}
+
+/* 7. Update */
+legend('lg', [{ c: C1, t: 'E(n)' }, { c: C3, dash: '6 5', t: 'isotropic reference' }, { c: C2, dot: true, t: 'test direction' }]);
+const R3 = v => v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+function up() {
+  const v = [1, 2, 3].map(i => +el('s' + i).value), th = +el('th').value * Math.PI / 180;
+  [1, 2, 3].forEach(i => el('v' + i).textContent = R3(v[i - 1]));
+  el('vth').textContent = el('th').value + '°';
+  let reads = '', note = '';
+  if (S.mode === 'C') {
+    const c = cubic(...v);
+    const known = Object.keys(CRY).find(k => CRY[k].every((x, i) => Math.abs(x - v[i]) < 1e-9)); S.cry = known || null; mark();
+    el('scene').innerHTML = cubeScene(th);
+    if (!c.ok) { el('polar').innerHTML = ''; el('reads').innerHTML = ''; el('nt').innerHTML = '<span id="warn">Not a stable material: a cubic crystal needs C₁₁ > |C₁₂|, C₁₁ + 2C₁₂ > 0 and C₄₄ > 0 (positive strain energy).</span>'; return; }
+    const labs = S.plane === '001' ? [[0, '[100]', '#2f6b4f'], [Math.PI / 4, '[110]', '#b5531f'], [Math.PI / 2, '[010]', '#2f6b4f'], [3 * Math.PI / 4, '[1̄10]', '#b5531f']]
+      : [[0, '[110]', '#b5531f'], [Math.atan(Math.SQRT1_2), '[111]', '#5b3fa0'], [Math.PI / 2, '[001]', '#2f6b4f'], [Math.PI - Math.atan(Math.SQRT1_2), '[1̄1̄1]', '#5b3fa0']];
+    polar(t => c.E(gOf(t)), c.EH, 'polycrystal', labs, th, 'GPa');
+    const E1 = c.E(0), E2 = c.E(.25), E3 = c.E(1 / 3);
+    reads = `<div>Zener A<b>${c.A.toFixed(2)}</b></div><div>E⟨100⟩<b>${R3(E1)} GPa</b></div><div>E⟨110⟩<b>${R3(E2)} GPa</b></div><div>E⟨111⟩<b>${R3(E3)} GPa</b></div><div>E⟨111⟩/E⟨100⟩<b>${(E3 / E1).toFixed(2)}</b></div><div>bulk K<b>${R3(c.K)} GPa</b></div><div>E(θ)<b>${R3(c.E(gOf(th)))} GPa</b></div><div>polycrystal E<b>${R3(c.EH)} GPa</b></div>`;
+    note = Math.abs(c.A - 1) < .02 ? 'A ≈ 1: the crystal is elastically isotropic. E is the same in every direction and the curve lies on the dashed circle.'
+      : c.A > 1 ? `A = ${c.A.toFixed(2)} > 1: stiffest along ⟨111⟩ (the cube diagonals), softest along ⟨100⟩ (the cube edges). The dashed circle is the Young's modulus of a polycrystal with random grains (Voigt–Reuss–Hill average): it lies between the extremes.`
+      : `A = ${c.A.toFixed(2)} < 1: now ⟨100⟩ is the stiffest direction and ⟨111⟩ the softest.`;
+    note += ' The bulk modulus K does not depend on direction.';
+  } else {
+    const [EL, ET, G] = v, f = t => ti(EL, ET, G, t);
+    const known = Object.keys(TIP).find(k => TIP[k].every((x, i) => Math.abs(x - v[i]) < 1e-9)); S.tp = known || null; mark();
+    el('scene').innerHTML = clotScene(EL, ET, th);
+    let tmin = 0, Emin = Infinity; for (let i = 0; i <= 900; i++) { const t = i * Math.PI / 1800, e = f(t); if (e < Emin) { Emin = e; tmin = t; } }
+    if (!(Emin > 0)) { el('polar').innerHTML = ''; el('nt').innerHTML = '<span id="warn">Not a stable material: increase G_LT.</span>'; return; }
+    polar(f, E_RANDOM, 'random clot', [[0, 'm', BIO.clot], [Math.PI / 2, '⊥ m', BIO.clot], [Math.PI, 'm', BIO.clot]], th, 'kPa');
+    reads = `<div>E along m<b>${R3(EL)} kPa</b></div><div>E across m<b>${R3(ET)} kPa</b></div><div>E_L / E_T<b>${(EL / ET).toFixed(1)}</b></div><div>E(θ)<b>${R3(f(th))} kPa</b></div><div>softest direction<b>${f(0) / Emin < 1.002 && ET / Emin < 1.002 ? 'none' : (tmin * 180 / Math.PI).toFixed(0) + '° from m'}</b></div>`;
+    note = Math.abs(EL - ET) < 1e-9 && Math.abs(G - EL / (2 * (1 + NU_LT))) < .02 ? 'Random network: with E_L = E_T and G_LT = E/2(1 + ν) the formula gives the same E in every direction (the circle). Illustrative values; ν_LT = 0.45.'
+      : `Flow has lined up the fibrin fibres along m: the clot is ${(EL / ET).toFixed(1)} times stiffer along the flow than across it. ${tmin > .05 && tmin < 1.52 ? `Because G_LT is small, the softest direction is not across the fibres but at ${(tmin * 180 / Math.PI).toFixed(0)}°, where the fibres are loaded in shear. ` : ''}Dashed: the unaligned clot (10 kPa). Illustrative values; ν_LT = 0.45.`;
+  }
+  el('reads').innerHTML = reads; el('nt').innerHTML = note;
+}
+function setMode(m) { S.mode = m; el('mC').classList.toggle('on', m === 'C'); el('mT').classList.toggle('on', m === 'T');
+  buttons(); setSliders(m === 'C' ? CRY[S.cry || 'Cu'] : TIP[S.tp || 'flow']); if (m === 'C' && !S.cry) S.cry = 'Cu'; up(); }
+['s1', 's2', 's3', 'th'].forEach(i => el(i).addEventListener('input', up));
+el('mC').onclick = () => setMode('C'); el('mT').onclick = () => setMode('T');
+let last = performance.now();
+(function loop(now) { const dt = Math.min(.05, (now - last) / 1000); last = now; if (S.mode === 'T') { S.t += dt; el('scene').innerHTML = clotScene(+el('s1').value, +el('s2').value, +el('th').value * Math.PI / 180); } requestAnimationFrame(loop); })(last);
+setMode('C');
+}
+</script></body></html>
