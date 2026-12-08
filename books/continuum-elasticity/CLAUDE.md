@@ -10,7 +10,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - **Running example:** blood, clots and vessels. Every simulation is staged in a blood-and-clot scene (see `CONTENT-PLAN.md`, *Running example*).
 - **Source:** the owner's own book, LaTeX in `_source/` (`_source/chapters/*.tex`, macros in `_source/main.tex`, figures visible in `_source/main.pdf`). `_source/` is git-ignored and never published (names starting with `_` are skipped by Quarto). The owner holds the copyright, so rewording and reusing it is fine.
 - **What each chapter contains:** `CONTENT-PLAN.md`. It is the approved outline: sections, key equations, the simulation spec, summary table, key terms and check-yourself question. Follow it; propose changes to the owner instead of silently departing from it.
-- **Status:** the frame is done (`_quarto.yml`, `index.qmd`, `sims/overview-map.html` and `.png`, one stub `.qmd` per chapter with its section headings). Chapters are written one at a time.
+- **Status (2026-12-08):** all 20 chapters are written, each with its simulation, concept tree, "How to check it" section and PNGs; the website and the PDF build without warnings. Further changes are revisions requested by the owner.
 
 ## Working rules
 
