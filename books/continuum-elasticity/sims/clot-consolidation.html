@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squeezing a clot: poroelastic consolidation</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 11.5em minmax(0, 1fr) 6.4em; }
+  #cup { display: block; width: 100%; max-width: 400px; margin: 0 auto; }
+  #ph { font-size: 15px; color: var(--ink); margin: 4px 0 6px; font-weight: 500; min-height: 2.9em; }
+  #warn { color: #b02020; font-weight: 600; }
+</style></head>
+<body>
+<!-- 1. Controls -->
+<div class="row"><button id="go">▶ Apply the load</button><button id="b0">Reset</button><span style="width:10px"></span>
+  <button id="pF" class="on">Fresh clot</button><button id="pC">Contracted clot</button><button id="pG">Hydrogel</button></div>
+<div class="ctl"><label for="s0">Load σ₀</label><input type="range" id="s0" min="0.1" max="1" step="0.05" value="0.5"><b id="s0v"></b></div>
+<div class="ctl"><label for="hh">Clot height h</label><input type="range" id="hh" min="1" max="10" step="0.5" value="5"><b id="hhv"></b></div>
+<div class="ctl"><label for="kk">Permeability κ</label><input type="range" id="kk" min="-17" max="-12" step="0.1" value="-13"><b id="kkv"></b></div>
+<div class="ctl"><label for="ha">Confined modulus H<sub>A</sub></label><input type="range" id="ha" min="2" max="50" step="1" value="10"><b id="hav"></b></div>
+<p id="ph"></p>
+<div class="two">
+  <div><svg id="cup" viewBox="0 0 400 340" role="img" aria-label="A clot in a rigid cup compressed by a porous piston; plasma flows out through the piston"></svg></div>
+  <div>
+    <div class="leg" id="lg1"></div>
+    <div class="fig" style="min-height:300px"><svg id="f1" role="img" aria-label="Pore pressure profiles through the clot at several times"></svg></div>
+  </div>
+</div>
+<!-- 2. Live readouts -->
+<div class="reads">
+  <div>time t<b id="r0"></b></div><div>c = κH<sub>A</sub>/η<b id="r1"></b></div><div>τ = h²/c<b id="r2"></b></div><div>t₅₀ = 0.197 h²/c<b id="r3"></b></div>
+  <div>final strain σ₀/H<sub>A</sub><b id="r4"></b></div><div>consolidation U<b id="r5"></b></div><div>load on the plasma<b id="r6"></b></div>
+</div>
+<div class="leg" id="lg2"></div>
+<div class="fig" style="min-height:230px"><svg id="f2" role="img" aria-label="Settlement against time on a log scale"></svg></div>
+<p class="note">Illustrative values; plasma viscosity η = 1.2 mPa·s. Confined compression, drained through the piston only (Terzaghi's solution, 200 terms). Linear theory: keep σ₀/H<sub>A</sub> below about 10 %.</p>
+<script src="lib/plot.js"></script><script src="lib/bio.js"></script>
+<script>
+{
+/* 4. State and physics: Terzaghi one-dimensional consolidation, drained at the top (z = 0), sealed at the base (z = h).
+   p(z,t) = Σ (2σ0/M) sin(M z/h) exp(−M² T),  M = (2m+1)π/2,  T = c t/h²,  c = κ H_A/η.
+   Degree of consolidation U(T) = 1 − Σ (2/M²) exp(−M² T); settlement s = U σ0 h/H_A. */
+bioDefs();
+const el = id => document.getElementById(id), ETA = 1.2e-3, NT = 200;
+const MS = Array.from({ length: NT }, (_, m) => (2 * m + 1) * Math.PI / 2);
+const PRE = { pF: [-13, 10], pC: [-14, 30], pG: [-17, 10] };      // log10 κ, H_A (kPa)
+let tNow = 0, raf = null, u = 0;
+const P = () => ({ s0: +el('s0').value * 1e3, h: +el('hh').value * 1e-3, k: 10 ** +el('kk').value, HA: +el('ha').value * 1e3 });
+const coef = q => q.k * q.HA / ETA;
+const pz = (z, T) => { if (T <= 0) return z > 0 ? 1 : 0; let s = 0; for (const M of MS) { const e = Math.exp(-M * M * T); if (e < 1e-12) break; s += 2 / M * Math.sin(M * z) * e; } return s; };   // p/σ0, z = depth/h
+const dpz = (z, T) => { let s = 0; for (const M of MS) { const e = Math.exp(-M * M * T); if (e < 1e-12) break; s += 2 * Math.cos(M * z) * e; } return s; };          // h/σ0 ∂p/∂z
+const UT = T => { if (T <= 0) return 0; if (T < 1e-4) return 2 * Math.sqrt(T / Math.PI); let s = 0; for (const M of MS) s += 2 / (M * M) * Math.exp(-M * M * T); return 1 - s; };
+const fT = s => s < 1 ? s.toPrecision(2) + ' s' : s < 120 ? s.toFixed(1) + ' s' : s < 7200 ? (s / 60).toFixed(1) + ' min' : s < 172800 ? (s / 3600).toFixed(1) + ' h' : (s / 86400).toFixed(1) + ' days';
+
+/* 5. Drawing: rigid cup, clot (fibrin + red cells), porous piston, load, expelled plasma, pressure bar */
+const CL = 70, CR = 270, BASE = 312, H0 = 196;                 // cup inner walls and base (px); clot height drawn at t = 0
+const net = bioNetwork(CL + 2, BASE - H0, CR - CL - 4, H0, 24, 7);
+const CELLS = (() => { const R = bioRng(12), c = []; while (c.length < 22) c.push([CL + 8 + R() * (CR - CL - 16), BASE - 8 - R() * (H0 - 16)]); return c; })();
+const DROPS = Array.from({ length: 26 }, (_, i) => ({ x: CL + 10 + ((i * 37) % 180), y: Math.random() }));
+let pool = 0;
+function profile(T, F, q) {            // drawn height of each material point: compression strain (σ0 − p)/H_A, exaggerated by F
+  const n = 60, w = [0]; for (let i = 1; i <= n; i++) { const Y = i / n, z = 1 - (Y - .5 / n); w.push(w[i - 1] + (1 - pz(z, T)) / n); }
+  const e = F * q.s0 / q.HA; return Y => { const i = Math.min(n, Math.max(0, Math.round(Y * n))); return Y - e * w[i]; };   // new height / h for reference height Y
+}
+function drawCup(T, q, F) {
+  const sh = profile(T, F, q), Hd = Y => BASE - H0 * sh(Y), top = Hd(1);
+  const map = (x, y) => [x, Hd((BASE - y) / H0)];
+  let s = '';
+  // load arrows and the label
+  for (let k = 0; k < 5; k++) { const x = CL + 22 + k * 39; s += bioArrow(x, top - 62, x, top - 22, 'F', 2.8); }
+  s += bioText(CL + 100, top - 68, `σ₀ = ${(q.s0 / 1e3).toFixed(2)} kPa`, 'tl', `text-anchor="middle" fill="${BIO.force}"`);
+  // expelled plasma pooled above the piston
+  const poolH = H0 * (1 - sh(1)); if (poolH > .5) s += `<rect x="${CL}" y="${top - 13 - poolH}" width="${CR - CL}" height="${poolH}" fill="#f2d98f" opacity=".75"/>`;
+  // clot body with fibrin network and red cells, compressed from the top down
+  const pts = []; for (let i = 0; i <= 20; i++) pts.push(map(CL, BASE - H0 * i / 20)); for (let i = 0; i <= 20; i++) pts.push(map(CR, BASE - H0 * (20 - i) / 20));
+  s += bioClot(pts.map((p, i) => [p[0] + (i <= 20 ? 0 : 0), p[1]]), net, map, CELLS, { fw: 1.1, r: 4.6, shadow: false, fill: 'clotg' });
+  // plasma droplets moving up through the pores with the local Darcy flux
+  DROPS.forEach(d => { const yy = Hd(d.y); if (yy > top + 4) s += `<ellipse cx="${d.x}" cy="${f1(yy)}" rx="2.6" ry="3.4" fill="#fbe7a1" stroke="#b8932f" stroke-width=".6" opacity=".95"/>`; });
+  // porous piston
+  s += `<g filter="url(#sh)"><rect x="${CL - 1}" y="${f1(top - 13)}" width="${CR - CL + 2}" height="13" rx="2" fill="url(#steel)" stroke="#3b4149" stroke-width="1"/></g>`;
+  for (let x = CL + 8; x < CR - 4; x += 11) s += `<circle cx="${x}" cy="${f1(top - 6.5)}" r="2.1" fill="#2b2f36"/>`;
+  // rigid cup: walls and base (hatched)
+  s += `<rect x="${CL - 14}" y="40" width="14" height="${BASE - 40 + 14}" fill="url(#hatch)"/><rect x="${CR}" y="40" width="14" height="${BASE - 40 + 14}" fill="url(#hatch)"/><rect x="${CL - 14}" y="${BASE}" width="${CR - CL + 28}" height="14" fill="url(#hatch)"/>`;
+  s += `<path d="M${CL} 40V${BASE}H${CR}V40" fill="none" stroke="${BIO.ink}" stroke-width="2.4"/>`;
+  // pore-pressure bar beside the cup, aligned with the clot
+  const bx = CR + 34, bw = 18, nb = 30;
+  for (let i = 0; i < nb; i++) { const Y0 = i / nb, Y1 = (i + 1) / nb, pv = pz(1 - (Y0 + Y1) / 2, T);
+    s += `<rect x="${bx}" y="${f1(Hd(Y1))}" width="${bw}" height="${f1(Hd(Y0) - Hd(Y1) + .4)}" fill="${mix('#f4f7ff', '#1d4ed8', pv)}"/>`; }
+  s += `<rect x="${bx}" y="${f1(top)}" width="${bw}" height="${f1(BASE - top)}" fill="none" stroke="${BIO.ink}" stroke-width="1.2"/>`;
+  s += bioText(bx + bw / 2, BASE + 26, 'pore p', 'tl', 'text-anchor="middle"');
+  s += bioText(bx + bw + 6, top + 12, '0', 'tk') + bioText(bx + bw + 6, BASE, pz(1, T) > .02 ? (pz(1, T)).toFixed(2) + 'σ₀' : '0', 'tk');
+  s += bioText(CL + 100, BASE + 28, 'clot: fibrin network + plasma', 'tl', 'text-anchor="middle"');
+  if (F > 1.01) s += bioText(6, 22, `settlement drawn ×${F.toFixed(0)}`, 'tk');
+  el('cup').innerHTML = s;
+}
+
+/* Chart 1: isochrones p/σ0 against height above the base; Chart 2: settlement against log time */
+const ISO = [0.005, 0.02, 0.05, 0.1, 0.2, 0.4, 0.8];
+legend('lg1', [{ c: C3, w: 1.6, t: 'T = ct/h² = 0.005 … 0.8' }, { c: C1, w: 3, t: 'now' }]);
+legend('lg2', [{ c: C1, t: 's(t)/s∞, Terzaghi' }, { c: C2, dot: 1, t: 'now' }]);
+const Ys = lin(0, 1, 80);
+const draw1 = plot('f1', () => { const T = Tnow();
+  const ser = ISO.map(t => ({ d: Ys.map(Y => [pz(1 - Y, t), Y]), c: C3, w: 1.5 }));
+  ser.push({ d: Ys.map(Y => [T > 0 ? pz(1 - Y, T) : (Y < 1 ? 1 : 0), Y]), c: C1, w: 3.2 });
+  return { x: { min: 0, max: 1.05 }, y: { min: 0, max: 1 }, xl: 'pore pressure p / σ₀', yl: 'height above base / h', series: ser,
+    notes: [{ x: .03, y: .94, t: 'drained top: p = 0', cl: 'tl' }, { x: .03, y: .05, t: 'sealed base', cl: 'tk' }] }; });
+const draw2 = plot('f2', () => { const q = P(), tau = q.h * q.h / coef(q), ts = lsp(1e-4 * tau, 10 * tau, 240), t = tNow;
+  return { x: { min: 1e-4 * tau, max: 10 * tau, log: true, fmt: v => fT(v) }, y: { min: 0, max: 1.05 }, xl: 'time t (log scale)', yl: 's / s∞',
+    series: [{ d: ts.map(x => [x, UT(x / tau)]), c: C1, w: 3 }], pts: t > 0 ? [{ d: [[t, UT(t / tau)]], c: C2, r: 5.5 }] : [],
+    vl: [{ x: tau, t: 'τ = h²/c', c: C1 }, { x: .197 * tau, t: 't₅₀', c: C3, left: true }], hl: [{ y: .5 }] }; });
+
+/* 6. Readouts, animation and wiring */
+function Tnow() { const q = P(); return tNow * coef(q) / (q.h * q.h); }
+function render() {
+  const q = P(), c = coef(q), tau = q.h * q.h / c, T = Tnow(), U = UT(T), e = q.s0 / q.HA, F = Math.max(1, Math.round(.1 / e));
+  drawCup(T, q, F); draw1(); draw2();
+  el('r0').textContent = tNow > 0 ? fT(tNow) : '0⁺'; el('r1').textContent = c.toExponential(2) + ' m²/s'; el('r2').textContent = fT(tau);
+  el('r3').textContent = fT(.197 * tau); el('r4').innerHTML = (100 * e).toFixed(1) + ' %' + (e > .1 ? ' <span id="warn">(large)</span>' : '');
+  el('r5').textContent = (100 * U).toFixed(1) + ' %'; el('r6').textContent = (100 * (1 - U)).toFixed(0) + ' %';
+}
+const say = t => el('ph').innerHTML = t;
+function stop() { if (raf) { cancelAnimationFrame(raf); raf = null; } }
+function play() { stop(); u = 0; tNow = 0; let last = performance.now();
+  say('At t = 0⁺ the plasma cannot leave yet: it carries the whole load and the clot does not move. Then it drains through the piston, from the top down…');
+  const loop = now => { const dt = Math.min(.05, (now - last) / 1000); last = now; u = Math.min(1, u + dt / 9);
+    const q = P(), tau = q.h * q.h / coef(q), T0 = Tnow(); tNow = tau * 10 ** (-3 + 3.6 * u);
+    // droplets: speed proportional to the local Darcy flux, normalised so the motion stays visible
+    DROPS.forEach(d => { const z = 1 - d.y, v = Math.abs(dpz(z, Tnow())) / Math.max(1, Math.abs(dpz(0, Tnow()))); d.y += dt * (.15 + .9 * v) * (1 - UT(Tnow())); if (d.y > 1) d.y = Math.random() * .5; });
+    render();
+    if (u < 1) raf = requestAnimationFrame(loop); else { raf = null; say(`Done: U = ${(100 * UT(Tnow())).toFixed(1)} %. The load has passed from the plasma to the fibrin network, which now carries it alone (drained). The settlement took about τ = h²/c = ${fT(tau)}. Halve h and it takes four times less.`); } };
+  raf = requestAnimationFrame(loop);
+}
+function reset() { stop(); tNow = 0; u = 0; DROPS.forEach((d, i) => d.y = ((i * 0.37) % 1) * .95);
+  el('s0v').textContent = (+el('s0').value).toFixed(2) + ' kPa'; el('hhv').textContent = (+el('hh').value).toFixed(1) + ' mm';
+  el('kkv').innerHTML = '10<sup>' + (+el('kk').value).toFixed(1) + '</sup> m²'; el('hav').textContent = el('ha').value + ' kPa';
+  render(); say('Press <b>Apply the load</b>: a step stress σ₀ on the porous piston at t = 0.'); }
+el('go').onclick = play; el('b0').onclick = reset;
+['s0', 'hh', 'kk', 'ha'].forEach(i => el(i).addEventListener('input', () => { if (i === 'kk' || i === 'ha') Object.keys(PRE).forEach(k => el(k).classList.remove('on')); reset(); }));
+Object.keys(PRE).forEach(k => el(k).onclick = () => { el('kk').value = PRE[k][0]; el('ha').value = PRE[k][1]; Object.keys(PRE).forEach(q => el(q).classList.toggle('on', q === k)); reset(); });
+reset();
+}
+</script></body></html>
