@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test rig: incompressible hyperelastic solid in five tests</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .pic svg text { stroke: none; font: 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .pic svg text.b { font-weight: 700; }
+  .ctl { grid-template-columns: 12em minmax(0, 1fr) 5em; }
+  .reads b { font-size: 17px; }
+  .lab { font-size: 15px; color: var(--mut); font-weight: 500; }
+</style></head>
+<body>
+<div class="row"><button id="t_uni" class="on">Uniaxial</button><button id="t_bi">Equibiaxial</button><button id="t_ps">Pure shear</button><button id="t_ss">Simple shear</button><button id="t_tube">Tube inflation</button></div>
+<div class="row"><span class="lab">Material:</span><button id="mNH" class="on">neo-Hookean</button><button id="mMR">Mooney–Rivlin</button>
+  <span id="endsRow" style="display:none"><span class="lab">&nbsp; Tube ends:</span> <button id="eFix" class="on">held, λ<sub>z</sub> = 1</button> <button id="eFree">closed, free to lengthen</button></span></div>
+<div class="row"><button id="play">▶ Load and unload</button></div>
+<div class="ctl"><label for="sV" id="lV">Stretch λ</label><input id="sV" type="range" min="0.6" max="3" step="0.01" value="2"><b id="vV"></b></div>
+<div class="ctl"><label for="sB">Mooney–Rivlin C₀₁ share</label><input id="sB" type="range" min="0" max="0.5" step="0.01" value="0.3"><b id="vB"></b></div>
+<div class="two">
+  <div class="pic"><svg id="pic" viewBox="0 0 360 300" width="100%" role="img" aria-label="The specimen in the chosen test, deformed"></svg></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:300px"><svg id="g" role="img" aria-label="Stress against stretch or shear for the chosen test"></svg></div></div>
+</div>
+<div class="reads" id="rd"></div>
+<p class="note" id="nt"></p>
+<p class="note">Incompressible, σ = −p I + 2W₁ b − 2W₂ b⁻¹ with W₁ = C₁₀, W₂ = C₀₁, C₁₀ + C₀₁ = μ/2. Stresses in units of μ; tube pressure in units of μH/R (thin wall, H and R before loading).</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const PUR = '#6b3fa0';
+const S = { m: 'uni', mr: false, beta: .3, closed: false, v: 2, anim: null };
+const W = () => { const b = S.mr ? S.beta : 0; return [(1 - b) / 2, b / 2]; };   // W1, W2 in units of μ
+const MODE = {
+  uni:  { x: [0.6, 3], v0: 1, v1: 2.5, lab: 'Stretch λ', xl: 'stretch λ' },
+  bi:   { x: [0.8, 2], v0: 1, v1: 1.8, lab: 'Stretch λ (both ways)', xl: 'stretch λ' },
+  ps:   { x: [1, 3],   v0: 1, v1: 2.5, lab: 'Stretch λ', xl: 'stretch λ (direction 1)' },
+  ss:   { x: [0, 2],   v0: 0, v1: 1.6, lab: 'Shear γ', xl: 'amount of shear γ' },
+  tube: { x: [1, 3],   v0: 1, v1: 2.6, lab: 'Hoop stretch λθ', xl: 'hoop stretch λθ = r/R' } };
+
+/* ===== Closed-form solutions (incompressible; σ = −pI + 2W1 b − 2W2 b⁻¹) ===== */
+function solve(m, v) {
+  const [W1, W2] = W();
+  if (m === 'uni') { const l = v, p = 2 * W1 / l - 2 * W2 * l;          // σ22 = σ33 = 0
+    return { p, s11: 2 * (l * l - 1 / l) * (W1 + W2 / l), I1: l * l + 2 / l, I2: 2 * l + 1 / (l * l) }; }
+  if (m === 'bi') { const l = v, p = 2 * W1 * l ** -4 - 2 * W2 * l ** 4; // σ33 = 0
+    return { p, s11: 2 * (l * l - l ** -4) * (W1 + l * l * W2), I1: 2 * l * l + l ** -4, I2: l ** 4 + 2 / (l * l) }; }
+  if (m === 'ps') { const l = v, p = 2 * W1 / (l * l) - 2 * W2 * l * l;  // F = diag(λ, 1, 1/λ), σ33 = 0
+    return { p, s11: 2 * (l * l - 1 / (l * l)) * (W1 + W2), s22: 2 * (1 - 1 / (l * l)) * (W1 + l * l * W2), I1: l * l + 1 + 1 / (l * l), I2: l * l + 1 + 1 / (l * l) }; }
+  if (m === 'ss') { const g = v;                                           // σ33 = 0 → p = 2W1 − 2W2
+    return { p: 2 * W1 - 2 * W2, s12: 2 * g * (W1 + W2), s11: 2 * g * g * W1, s22: -2 * g * g * W2, I1: 3 + g * g, I2: 3 + g * g }; }
+  // thin tube: σr ≈ 0 fixes p; pressure p_in = σθ h / r = σθ (H/R) / (λθ² λz)
+  const memb = (lt, lz) => { const lr = 1 / (lt * lz);
+    return { lr, st: 2 * W1 * (lt * lt - lr * lr) - 2 * W2 * (1 / (lt * lt) - 1 / (lr * lr)), sz: 2 * W1 * (lz * lz - lr * lr) - 2 * W2 * (1 / (lz * lz) - 1 / (lr * lr)), p: 2 * W1 * lr * lr - 2 * W2 / (lr * lr) }; };
+  const tube = (lt, closed) => { let lz = 1;
+    if (closed) { let a = .3, b = 5; for (let i = 0; i < 60; i++) { const c = (a + b) / 2, q = memb(lt, c); if (q.sz - q.st / 2 > 0) b = c; else a = c; } lz = (a + b) / 2; }
+    const q = memb(lt, lz); return { lz, ...q, pin: q.st / (lt * lt * lz) }; };
+  const fx = tube(v, false), cl = tube(v, true), cur = S.closed ? cl : fx;
+  return { p: cur.p, st: cur.st, sz: cur.sz, lz: cur.lz, lr: cur.lr, pin: cur.pin, pinF: fx.pin, pinC: cl.pin, I1: v * v + cur.lz ** 2 + cur.lr ** 2, I2: (v * cur.lz) ** 2 + (cur.lz * cur.lr) ** 2 + (cur.lr * v) ** 2 };
+}
+
+/* ===== Drawings ===== */
+const grad = `<defs><linearGradient id="tis" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0c2bf"/><stop offset="1" stop-color="#cf7d79"/></linearGradient>
+  <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef1f4"/><stop offset="1" stop-color="#7c8591"/></linearGradient></defs>`;
+const arrow = (x, y, dx, dy, c = C2) => { const L = Math.hypot(dx, dy); if (L < 2) return ''; const ux = dx / L, uy = dy / L;
+  return `<line x1="${x}" y1="${y}" x2="${x + dx}" y2="${y + dy}" stroke="${c}" stroke-width="3"/><path d="M${x + dx + ux * 9} ${y + dy + uy * 9}L${x + dx - uy * 6} ${y + dy + ux * 6}L${x + dx + uy * 6} ${y + dy - ux * 6}Z" fill="${c}"/>`; };
+const grid = (x0, y0, w, h, n = 6) => { let d = ''; for (let i = 1; i < n; i++) d += `M${x0 + w * i / n} ${y0}v${h}M${x0} ${y0 + h * i / n}h${w}`; return `<path d="${d}" stroke="#fff" opacity=".75"/>`; };
+function drawPic(r) {
+  const v = S.v, m = S.m; let o = grad, cap = '';
+  if (m === 'uni' || m === 'bi') { const H = 48, a = v, b = m === 'bi' ? v : 1 / Math.sqrt(v), w = H * a, h = H * b, O = [180, 150];
+    o += `<rect x="${O[0] - H}" y="${O[1] - H}" width="${2 * H}" height="${2 * H}" fill="none" stroke="#3b4149" stroke-dasharray="5 4"/>`;
+    o += `<rect x="${O[0] - w}" y="${O[1] - h}" width="${2 * w}" height="${2 * h}" fill="url(#tis)" stroke="#7d2b2b" stroke-width="1.5"/>` + grid(O[0] - w, O[1] - h, 2 * w, 2 * h);
+    const s = Math.sign(v - 1) * 18; o += arrow(O[0] + w + 4, O[1], s, 0) + arrow(O[0] - w - 4, O[1], -s, 0);
+    if (m === 'bi') o += arrow(O[0], O[1] - h - 4, 0, -s) + arrow(O[0], O[1] + h + 4, 0, s);
+    cap = m === 'bi' ? `seen from above; thickness × ${(v ** -2).toFixed(2)}` : `sides free; width × ${(1 / Math.sqrt(v)).toFixed(2)}`; }
+  else if (m === 'ps') { const Wd = 250, H0 = 46, h = H0 * v, x0 = 55, yc = 150;
+    o += `<rect x="${x0}" y="${yc - H0 / 2}" width="${Wd}" height="${H0}" fill="none" stroke="#3b4149" stroke-dasharray="5 4"/>`;
+    o += `<rect x="${x0}" y="${yc - h / 2}" width="${Wd}" height="${h}" fill="url(#tis)" stroke="#7d2b2b" stroke-width="1.5"/>` + grid(x0, yc - h / 2, Wd, h, 8);
+    o += `<rect x="${x0 - 8}" y="${yc - h / 2 - 14}" width="${Wd + 16}" height="14" rx="3" fill="url(#steel)" stroke="#3b4149"/><rect x="${x0 - 8}" y="${yc + h / 2}" width="${Wd + 16}" height="14" rx="3" fill="url(#steel)" stroke="#3b4149"/>`;
+    o += arrow(180, yc - h / 2 - 18, 0, -16) + arrow(180, yc + h / 2 + 18, 0, 16);
+    cap = `long grips: width held, thickness × ${(1 / v).toFixed(2)}`; }
+  else if (m === 'ss') { const H = 90, Wd = 130, x0 = 70, yb = 210, dx = v * H;
+    o += `<rect x="${x0}" y="${yb - H}" width="${Wd}" height="${H}" fill="none" stroke="#3b4149" stroke-dasharray="5 4"/>`;
+    o += `<path d="M${x0} ${yb}H${x0 + Wd}L${x0 + Wd + dx} ${yb - H}H${x0 + dx}Z" fill="url(#tis)" stroke="#7d2b2b" stroke-width="1.5"/>`;
+    let d = ''; for (let i = 1; i < 6; i++) { const t = i / 6; d += `M${x0 + Wd * t} ${yb}L${x0 + Wd * t + dx} ${yb - H}M${x0 + dx * t} ${yb - H * t}H${x0 + Wd + dx * t}`; }
+    o += `<path d="${d}" stroke="#fff" opacity=".75"/>`;
+    o += `<rect x="${x0 - 20}" y="${yb}" width="${Wd + 40}" height="12" fill="url(#steel)" stroke="#3b4149"/><rect x="${x0 + dx - 20}" y="${yb - H - 12}" width="${Wd + 40}" height="12" fill="url(#steel)" stroke="#3b4149"/>`;
+    o += arrow(x0 + dx + Wd + 24, yb - H - 6, 22, 0);
+    if (r.s22 < -1e-3) o += arrow(x0 + dx + Wd / 2, yb - H - 40, 0, 14, C1);
+    cap = `top plate slides by γ × height`; }
+  else { const R = 40, Hh = 12, O = [150, 150], r0 = R * v, h = Hh / (v * r.lz);
+    o += `<circle cx="${O[0]}" cy="${O[1]}" r="${r0}" fill="none" stroke="#c46a66" stroke-width="${Math.max(h, 1.2)}"/>`;
+    o += `<circle cx="${O[0]}" cy="${O[1]}" r="${Math.max(r0 - h / 2 - 1, 1)}" fill="#fbe3e1"/>`;
+    o += `<circle cx="${O[0]}" cy="${O[1]}" r="${R - Hh / 2}" fill="none" stroke="#3b4149" stroke-dasharray="4 3"/><circle cx="${O[0]}" cy="${O[1]}" r="${R + Hh / 2}" fill="none" stroke="#3b4149" stroke-dasharray="4 3"/>`;
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, rr = Math.max(r0 - h / 2 - 22, 4); o += arrow(O[0] + Math.cos(a) * rr * .35, O[1] + Math.sin(a) * rr * .35, Math.cos(a) * rr * .45, Math.sin(a) * rr * .45); }
+    const L0 = 50, L = L0 * r.lz; o += `<rect x="300" y="${150 - L / 2}" width="40" height="${L}" fill="url(#tis)" stroke="#7d2b2b"/><rect x="300" y="${150 - L0 / 2}" width="40" height="${L0}" fill="none" stroke="#3b4149" stroke-dasharray="4 3"/>`;
+    o += `<text x="320" y="${150 + Math.max(L, L0) / 2 + 18}" text-anchor="middle" fill="#2f3340">length</text>`;
+    cap = `wall thickness × ${(1 / (v * r.lz)).toFixed(2)},  λz = ${r.lz.toFixed(2)}`; }
+  o += `<text x="6" y="20" fill="#2f3340">dashed: before</text><text x="6" y="292" class="b" fill="#7d2b2b">${cap}</text>`;
+  pic.innerHTML = o;
+}
+
+/* ===== Graph ===== */
+function series() { const M = MODE[S.m], xs = lin(M.x[0], M.x[1], 240), R = xs.map(x => [x, solve(S.m, x)]), r = solve(S.m, S.v);
+  if (S.m === 'tube') return { L: [{ c: C1, t: 'ends held (λz = 1)' }, { c: C2, t: 'ends closed, free' }],
+    s: [{ d: R.map(([x, q]) => [x, q.pinF]), c: C1, w: 3 }, { d: R.map(([x, q]) => [x, q.pinC]), c: C2, w: 3 }],
+    p: [{ d: [[S.v, S.closed ? r.pinC : r.pinF]], c: S.closed ? C2 : C1 }], y: [0, 1.1], yl: 'pressure p_in / (μH/R)' };
+  if (S.m === 'ss') return { L: [{ c: C2, t: 'shear σ₁₂' }, { c: C1, t: 'normal σ₁₁' }, { c: PUR, t: 'normal σ₂₂' }],
+    s: [{ d: R.map(([x, q]) => [x, q.s12]), c: C2, w: 3 }, { d: R.map(([x, q]) => [x, q.s11]), c: C1, w: 3 }, { d: R.map(([x, q]) => [x, q.s22]), c: PUR, w: 3 }],
+    p: [{ d: [[S.v, r.s12]], c: C2 }, { d: [[S.v, r.s11]], c: C1 }, { d: [[S.v, r.s22]], c: PUR }], y: [-1.5, 3], yl: 'stress / μ' };
+  const L = [{ c: C2, t: S.m === 'ps' ? 'σ₁₁ (pulled)' : 'σ₁₁' }], s = [{ d: R.map(([x, q]) => [x, q.s11]), c: C2, w: 3 }], p = [{ d: [[S.v, r.s11]], c: C2 }];
+  if (S.m === 'ps') { L.push({ c: C1, t: 'σ₂₂ (held width)' }); s.push({ d: R.map(([x, q]) => [x, q.s22]), c: C1, w: 3 }); p.push({ d: [[S.v, r.s22]], c: C1 }); }
+  L.push({ c: C3, dash: '6 4', t: 'pressure p' }); s.push({ d: R.map(([x, q]) => [x, q.p]), c: C3, w: 2.5, dash: '6 4' }); p.push({ d: [[S.v, r.p]], c: C3 });
+  const top = Math.max(...R.map(([x, q]) => q.s11));
+  return { L, s, p, y: [Math.min(-1, ...R.map(([x, q]) => q.s11)), Math.min(top * 1.1, 12)], yl: 'stress / μ' };
+}
+const draw = plot('g', () => { const q = series(), M = MODE[S.m];
+  return { x: { min: M.x[0], max: M.x[1] }, y: { min: q.y[0], max: q.y[1] }, xl: M.xl, yl: q.yl, series: q.s, pts: q.p, vl: [{ x: S.v, t: '' }], hl: [{ y: 0, t: '' }] }; });
+
+const f = v => (v < 0 ? '−' : '') + Math.abs(v).toFixed(3);
+function up() {
+  const M = MODE[S.m], r = solve(S.m, S.v);
+  sV.min = M.x[0]; sV.max = M.x[1]; S.v = Math.min(Math.max(S.v, M.x[0]), M.x[1]); sV.value = S.v; lV.textContent = M.lab; vV.textContent = S.v.toFixed(2);
+  sB.value = S.beta; vB.textContent = S.mr ? S.beta.toFixed(2) : '0 (NH)';
+  endsRow.style.display = S.m === 'tube' ? 'inline' : 'none';
+  legend('lg', series().L);
+  let rd = `<div>Lagrange multiplier p / μ<b>${f(r.p)}</b></div><div>I<sub>1</sub>, I<sub>2</sub><b>${r.I1.toFixed(3)}, ${r.I2.toFixed(3)}</b></div>`;
+  if (S.m === 'ss') rd += `<div>σ₁₂ / μ<b>${f(r.s12)}</b></div><div>N₁ = σ₁₁ − σ₂₂<b>${f(r.s11 - r.s22)}</b></div><div>γ σ₁₂<b>${f(S.v * r.s12)}</b></div>`;
+  else if (S.m === 'tube') rd += `<div>p_in / (μH/R)<b>${f(r.pin)}</b></div><div>hoop σθ / μ<b>${f(r.st)}</b></div><div>axial stretch λz<b>${r.lz.toFixed(3)}</b></div>`;
+  else rd += `<div>σ₁₁ / μ<b>${f(r.s11)}</b></div>` + (S.m === 'ps' ? `<div>σ₂₂ / μ<b>${f(r.s22)}</b></div>` : '');
+  document.getElementById('rd').innerHTML = rd;
+  nt.textContent = {
+    uni: 'The free sides fix the pressure: σ₂₂ = 0 gives p = 2W₁/λ − 2W₂λ. The pressure is not a material constant; it changes with the deformation.',
+    bi: 'Stretching both ways thins the sheet by λ⁻². The free faces (σ₃₃ = 0) fix p. Compare with uniaxial: the I₂ term weighs more here.',
+    ps: 'The wide grips hold the width, so a stress σ₂₂ builds up across the specimen although nothing pulls that way. I₁ = I₂ in this test.',
+    ss: `Shear alone is not enough: normal stresses of order γ² are needed (Poynting effect). N₁ = γσ₁₂ for every isotropic material. Neo-Hookean and Mooney–Rivlin: σ₁₂ = μγ exactly; neo-Hookean has σ₂₂ = 0.`,
+    tube: S.closed ? 'Closed ends: the pressure also pulls the tube longer. A neo-Hookean tube then reaches a maximum pressure (about 0.75 μH/R at λθ ≈ 1.58) and would bulge locally. A healthy artery, stiffened by its collagen, does not.'
+      : 'Ends held: p_in = (μH/R)(1 − λθ⁻⁴) for neo-Hookean. The pressure levels off: the wall gets softer, not stiffer, at large stretch, the opposite of an artery.' }[S.m];
+  drawPic(r); draw();
+}
+function stop() { if (S.anim) cancelAnimationFrame(S.anim); S.anim = null; play.classList.remove('on'); }
+play.onclick = () => { stop(); play.classList.add('on'); const M = MODE[S.m], t0 = performance.now(), dur = 4;
+  const step = n => { const u = Math.min((n - t0) / 1000 / dur, 1); S.v = M.v0 + (M.v1 - M.v0) * (u < .5 ? 2 * u : 2 - 2 * u); up(); if (u < 1) S.anim = requestAnimationFrame(step); else stop(); };
+  S.anim = requestAnimationFrame(step); };
+const tabs = { uni: t_uni, bi: t_bi, ps: t_ps, ss: t_ss, tube: t_tube };
+Object.entries(tabs).forEach(([k, b]) => b.onclick = () => { stop(); S.m = k; Object.values(tabs).forEach(x => x.classList.toggle('on', x === b)); S.v = (MODE[k].v0 + MODE[k].v1) / 2 + (k === 'tube' ? .2 : 0); up(); });
+mNH.onclick = () => { S.mr = false; mNH.classList.add('on'); mMR.classList.remove('on'); up(); };
+mMR.onclick = () => { S.mr = true; mMR.classList.add('on'); mNH.classList.remove('on'); up(); };
+eFix.onclick = () => { S.closed = false; eFix.classList.add('on'); eFree.classList.remove('on'); up(); };
+eFree.onclick = () => { S.closed = true; eFree.classList.add('on'); eFix.classList.remove('on'); up(); };
+sV.oninput = () => { stop(); S.v = +sV.value; up(); };
+sB.oninput = () => { S.beta = +sB.value; if (!S.mr) mMR.onclick(); else up(); };
+up();
+}
+</script></body></html>

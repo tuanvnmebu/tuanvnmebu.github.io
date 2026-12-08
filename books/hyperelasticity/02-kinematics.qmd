@@ -1,0 +1,242 @@
+# Kinematics of large deformation {#sec-kinematics}
+
+@sec-why showed that the strain must be measured through changes of length, not through displacements. This chapter builds the exact description. The key question is: **how do we describe a large deformation exactly, and separate what stretches the material from what only moves and turns it?** Everything comes from one object, the deformation gradient $\boldsymbol F$. The other tensors are ways of reading it.
+
+{{< sim file="map-kinematics" height="410" caption="Concept map: every kinematic quantity in this chapter is read off the deformation gradient F. Rotation is split off; the reference-side and current-side tensors share the same stretches and invariants." >}}
+
+::: {.callout-tip}
+## Same or different?
+$\boldsymbol C$ (reference side) and $\boldsymbol b$ (current side) carry the same information about stretching: the same principal stretches and the same invariants. They differ only in which body their directions refer to, the undeformed one or the deformed one.
+:::
+
+## Two configurations and the motion
+
+Label every material point by where it sits in a **reference configuration**, its position $\boldsymbol X$. For a vessel this is often the unloaded (zero-pressure) wall; for a clot, the clot at rest. Under load the point moves to $\boldsymbol x$ in the **current configuration**:
+
+$$
+\boldsymbol x = \boldsymbol\varphi(\boldsymbol X, t), \qquad \boldsymbol u = \boldsymbol x - \boldsymbol X
+$$ {#eq-motion}
+
+Solids are usually described this way, following each material point: the **Lagrangian** (material) description. Fluids are usually described at fixed points in space: the **Eulerian** description. In a cardiovascular FSI model the wall and the clot are Lagrangian and the blood is Eulerian (or moves on a deforming mesh); the coupling of the two views is the subject of [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/).
+
+One caution matters later. A vessel geometry taken from medical images is not stress-free: it is already inflated by the blood pressure. Using it as the reference configuration is a modelling choice with consequences (@sec-walls).
+
+## The deformation gradient
+
+Take a tiny material fibre $\mathrm d\boldsymbol X$ at a point. After deformation it becomes $\mathrm d\boldsymbol x$. For a smooth motion the two are related linearly:
+
+$$
+\mathrm d\boldsymbol x = \boldsymbol F\,\mathrm d\boldsymbol X, \qquad
+\boldsymbol F = \frac{\partial\boldsymbol x}{\partial\boldsymbol X} = \boldsymbol I + \nabla\boldsymbol u, \qquad
+F_{iJ} = \frac{\partial x_i}{\partial X_J}
+$$ {#eq-F}
+
+$\boldsymbol F$ is a **two-point tensor**: its first index refers to the current configuration, its second to the reference one. It contains everything about the local deformation: stretching, shearing and rotation. Four examples, all homogeneous (the same at every point), used throughout the notes:
+
+$$
+\begin{aligned}
+\text{uniaxial, incompressible:}\quad & \boldsymbol F = \operatorname{diag}\left(\lambda,\ \lambda^{-1/2},\ \lambda^{-1/2}\right)\\
+\text{equibiaxial, incompressible:}\quad & \boldsymbol F = \operatorname{diag}\left(\lambda,\ \lambda,\ \lambda^{-2}\right)\\
+\text{simple shear:}\quad & \boldsymbol F = \begin{bmatrix}1 & \gamma & 0\\ 0 & 1 & 0\\ 0 & 0 & 1\end{bmatrix}\\
+\text{rigid rotation:}\quad & \boldsymbol F = \boldsymbol R, \quad \boldsymbol R^T\boldsymbol R = \boldsymbol I,\ \det\boldsymbol R = 1
+\end{aligned}
+$$ {#eq-F-examples}
+
+Here $\lambda$ is the **stretch**, deformed length over undeformed length, along $x$. In simple shear, layers parallel to $x$ slide over each other; $\gamma$ is the amount of shear (the tangent of the shear angle). A tube that inflates and lengthens has, in cylindrical coordinates, $\boldsymbol F = \operatorname{diag}(\lambda_r, \lambda_\theta, \lambda_z)$, with the circumferential stretch $\lambda_\theta = r/R$.
+
+## Volume change: $J$
+
+A small cube spanned by three fibres has volume $\mathrm dV$ before and $\mathrm dv$ after deformation. The determinant of $\boldsymbol F$ is the ratio:
+
+$$
+\mathrm dv = J\,\mathrm dV, \qquad J = \det\boldsymbol F > 0
+$$ {#eq-J}
+
+$J = 1$ means no volume change: the motion is **isochoric**, and a material that only allows such motions is **incompressible**. Mass conservation follows directly: the density changes as $\rho = \rho_0/J$.
+
+$J$ must be positive. $J = 0$ would squeeze a volume to nothing; $J < 0$ would turn it inside out. When a finite element solver reports a "negative Jacobian", an element has been inverted: the load or time step was too large, or the mesh too coarse for the deformation.
+
+## Polar decomposition: stretch, then rotate
+
+Any deformation gradient can be split uniquely into a pure stretch and a rigid rotation:
+
+$$
+\boldsymbol F = \boldsymbol R\,\boldsymbol U = \boldsymbol v\,\boldsymbol R
+$$ {#eq-polar}
+
+$\boldsymbol R$ is a rotation. $\boldsymbol U$ (right stretch tensor) and $\boldsymbol v$ (left stretch tensor) are symmetric and positive definite. In words: locally, every deformation is a stretch along three perpendicular directions followed by a rigid turn ($\boldsymbol R\boldsymbol U$), or the same turn followed by a stretch along the turned directions ($\boldsymbol v\boldsymbol R$).
+
+How to compute it, in four steps:
+
+1. Form $\boldsymbol C = \boldsymbol F^T\boldsymbol F$. The rotation cancels: $\boldsymbol F^T\boldsymbol F = \boldsymbol U\boldsymbol R^T\boldsymbol R\boldsymbol U = \boldsymbol U^2$.
+2. Find the eigenvalues $\lambda_i^2$ and unit eigenvectors $\boldsymbol N_i$ of $\boldsymbol C$.
+3. Build $\boldsymbol U = \sum_i \lambda_i\,\boldsymbol N_i\otimes\boldsymbol N_i$, the square root of $\boldsymbol C$.
+4. Then $\boldsymbol R = \boldsymbol F\boldsymbol U^{-1}$ and $\boldsymbol v = \boldsymbol R\boldsymbol U\boldsymbol R^T$.
+
+The $\lambda_i$ are the **principal stretches**. The $\boldsymbol N_i$ are the **principal directions** in the reference body: the three perpendicular fibres that stay perpendicular after deformation. They end up along $\boldsymbol n_i = \boldsymbol R\boldsymbol N_i$. A small sphere of material becomes an ellipsoid with semi-axes $\lambda_i$ along $\boldsymbol n_i$; the simulation below shows this for a circle.
+
+**Simple shear hides a rotation.** For simple shear with $\gamma = 1$ the principal stretches are $1.618$ and $0.618$ (the golden ratio and its inverse) and $\boldsymbol R$ turns the material by $26.6^\circ$, although no rotation was imposed. This is why shear flows rotate the particles they carry, and why a strain measure that is not blind to rotation (@sec-why) gives wrong results in shear.
+
+## Strain tensors
+
+The squared length of the deformed fibre is
+
+$$
+\mathrm d\boldsymbol x\cdot\mathrm d\boldsymbol x = \mathrm d\boldsymbol X\cdot\boldsymbol F^T\boldsymbol F\,\mathrm d\boldsymbol X = \mathrm d\boldsymbol X\cdot\boldsymbol C\,\mathrm d\boldsymbol X
+$$
+
+so the **right Cauchy–Green tensor** $\boldsymbol C$ turns reference fibres into deformed squared lengths. In particular, a fibre of unit direction $\boldsymbol M$ in the reference body is stretched by
+
+$$
+\lambda_M^2 = \boldsymbol M\cdot\boldsymbol C\,\boldsymbol M
+$$ {#eq-fibre-stretch}
+
+This little formula is the key to fibre-reinforced tissue: the stretch of a collagen fibre of direction $\boldsymbol a_0$ is $\sqrt{\boldsymbol a_0\cdot\boldsymbol C\boldsymbol a_0}$ (@sec-hgo). The family of strain tensors is:
+
+$$
+\begin{aligned}
+\boldsymbol C &= \boldsymbol F^T\boldsymbol F = \boldsymbol U^2 &&\text{right Cauchy–Green (reference side)}\\
+\boldsymbol b &= \boldsymbol F\boldsymbol F^T = \boldsymbol v^2 &&\text{left Cauchy–Green (current side)}\\
+\boldsymbol E &= \tfrac12(\boldsymbol C - \boldsymbol I) &&\text{Green–Lagrange strain}
+\end{aligned}
+$$ {#eq-strain-tensors}
+
+All of them are blind to a rigid rotation of the deformed body: replacing $\boldsymbol F$ by $\boldsymbol Q\boldsymbol F$ for any rotation $\boldsymbol Q$ leaves $\boldsymbol C$ and $\boldsymbol E$ unchanged and turns $\boldsymbol b$ into $\boldsymbol Q\boldsymbol b\boldsymbol Q^T$, which has the same eigenvalues. $\boldsymbol E$ is zero when there is no deformation; $\boldsymbol C$ and $\boldsymbol b$ are then the identity.
+
+Other strain measures exist and agree with these to first order. They differ at large strain, which matters whenever a paper or a code reports "strain" without saying which:
+
+| Measure | Uniaxial value | At $\lambda = 1.1$ | At $\lambda = 2$ |
+|---|---|---|---|
+| engineering strain | $\lambda - 1$ | 0.100 | 1.000 |
+| Green–Lagrange $E_{11}$ | $\tfrac12(\lambda^2 - 1)$ | 0.105 | 1.500 |
+| logarithmic (Hencky) | $\ln\lambda$ | 0.095 | 0.693 |
+| Euler–Almansi $e_{11}$ | $\tfrac12(1 - \lambda^{-2})$ | 0.087 | 0.375 |
+
+: Four strain measures for the same uniaxial stretch {#tbl-strain-measures}
+
+At a 10 % stretch the four values differ by about 20 % from smallest to largest; at $\lambda = 2$ they differ by a factor of four.
+
+## Principal stretches and invariants
+
+A material without preferred directions cannot care about the directions $\boldsymbol N_i$; it can only depend on how much it is stretched. The stretches enter through three **invariants** of $\boldsymbol C$, numbers that do not depend on the coordinate system:
+
+$$
+\begin{aligned}
+I_1 &= \operatorname{tr}\boldsymbol C = \lambda_1^2 + \lambda_2^2 + \lambda_3^2\\
+I_2 &= \tfrac12\left[(\operatorname{tr}\boldsymbol C)^2 - \operatorname{tr}(\boldsymbol C^2)\right] = \lambda_1^2\lambda_2^2 + \lambda_2^2\lambda_3^2 + \lambda_3^2\lambda_1^2\\
+I_3 &= \det\boldsymbol C = \lambda_1^2\lambda_2^2\lambda_3^2 = J^2
+\end{aligned}
+$$ {#eq-invariants}
+
+$\boldsymbol b$ has the same eigenvalues as $\boldsymbol C$ (because $\boldsymbol b = \boldsymbol R\boldsymbol C\boldsymbol R^T$), so it has the same invariants. In plain words: $I_1$ measures how much line elements are stretched on average, $I_2$ how much area elements are stretched, and $I_3$ how much the volume changes. All three equal 3, 3, 1 in the undeformed state and under any rotation.
+
+::: {.callout-note collapse="true"}
+## Derivation: why $I_2$ measures area stretch
+An area element $\mathrm d\boldsymbol A = \boldsymbol N\,\mathrm dA$ deforms by Nanson's formula (@sec-stress), $\mathrm d\boldsymbol a = J\boldsymbol F^{-T}\mathrm d\boldsymbol A$. Its squared size is $\mathrm d\boldsymbol A\cdot J^2\boldsymbol C^{-1}\mathrm d\boldsymbol A$. In principal axes $J^2\boldsymbol C^{-1}$ has eigenvalues $J^2/\lambda_1^2 = \lambda_2^2\lambda_3^2$ and so on: the squared area stretches of the three principal faces. Its trace is $\lambda_2^2\lambda_3^2 + \lambda_3^2\lambda_1^2 + \lambda_1^2\lambda_2^2 = I_2$. So $I_2$ is to areas what $I_1$ is to lengths.
+:::
+
+The invariants for the standard deformations follow from @eq-F-examples:
+
+| Deformation | $I_1$ | $I_2$ | $J$ |
+|---|---|---|---|
+| none, or rigid rotation | $3$ | $3$ | $1$ |
+| uniaxial, incompressible | $\lambda^2 + 2/\lambda$ | $2\lambda + 1/\lambda^2$ | $1$ |
+| equibiaxial, incompressible | $2\lambda^2 + \lambda^{-4}$ | $\lambda^4 + 2\lambda^{-2}$ | $1$ |
+| pure shear, $\operatorname{diag}(\lambda, 1, 1/\lambda)$ | $\lambda^2 + 1 + \lambda^{-2}$ | $\lambda^2 + 1 + \lambda^{-2}$ | $1$ |
+| simple shear | $3 + \gamma^2$ | $3 + \gamma^2$ | $1$ |
+
+: Invariants of the standard homogeneous deformations {#tbl-invariants}
+
+## Volume and shape: the isochoric split
+
+Soft tissue resists a change of volume far more than a change of shape (@sec-incompressibility). It helps to separate the two. Define
+
+$$
+\bar{\boldsymbol F} = J^{-1/3}\boldsymbol F, \qquad \det\bar{\boldsymbol F} = 1, \qquad
+\bar{\boldsymbol C} = J^{-2/3}\boldsymbol C, \qquad \bar I_1 = J^{-2/3}I_1
+$$ {#eq-isochoric}
+
+Then $\boldsymbol F = (J^{1/3}\boldsymbol I)\,\bar{\boldsymbol F}$: a uniform swelling by $J^{1/3}$ in every direction, times a shape change $\bar{\boldsymbol F}$ that keeps the volume. $\bar I_1$ measures distortion only. It is at least 3, and equals 3 only when there is no change of shape.
+
+::: {.callout-note collapse="true"}
+## Derivation: $\bar I_1 \geq 3$
+The modified stretches $\bar\lambda_i = J^{-1/3}\lambda_i$ have product $\bar\lambda_1\bar\lambda_2\bar\lambda_3 = 1$. The arithmetic mean of three positive numbers is at least their geometric mean, so
+$$
+\frac{\bar I_1}{3} = \frac{\bar\lambda_1^2 + \bar\lambda_2^2 + \bar\lambda_3^2}{3} \geq \left(\bar\lambda_1^2\bar\lambda_2^2\bar\lambda_3^2\right)^{1/3} = 1,
+$$
+with equality only when all $\bar\lambda_i$ are equal, i.e. all equal 1: no distortion. A pure swelling $\boldsymbol F = s\boldsymbol I$ gives $I_1 = 3s^2$ but $\bar I_1 = 3$.
+:::
+
+This split is what makes the nearly incompressible energy $W = W_{\mathrm{iso}}(\bar I_1) + U(J)$ of @sec-incompressibility work: the first term only sees shape, the second only volume.
+
+## Explore: stretch, shear and rotate a square
+
+{{< sim file="deformation-gradient" height="810" caption="A square of tissue with a circle drawn on it. Sliders set two stretches, a shear and a rotation. The circle becomes an ellipse whose axes are the principal stretches; the readouts show the volume ratio, invariants, Green-Lagrange strain and the rotation contained in the deformation." >}}
+
+What to look for:
+
+1. **Rotation changes nothing that matters.** Drag the rotation slider. The drawing turns and the rotation in $\boldsymbol R$ follows, but $J$, the principal stretches, $I_1$, $I_2$, $I_3$ and $\boldsymbol E$ stay fixed.
+2. **Shear contains a rotation.** Press *Simple shear*. The ellipse tilts, the stretches split into $\lambda_{\mathrm I} > 1 > \lambda_{\mathrm{II}}$ with $\lambda_{\mathrm I}\lambda_{\mathrm{II}} = 1$, $I_1 = I_2 = 3 + \gamma^2$, and $\boldsymbol R$ shows a clockwise turn although none was applied.
+3. **The principal directions.** The dashed coloured lines are the reference directions $\boldsymbol N_i$; the arrows are $\lambda_i\boldsymbol n_i$. Fibres along $\boldsymbol N_i$ stay perpendicular after deformation.
+4. **Volume and thickness.** Press *Uniaxial stretch*: in incompressible mode $J$ stays 1 and the third stretch shrinks. Switch to plane strain and stretch along $x$: now $J = \lambda_1\lambda_2$ and $\bar I_1 < I_1$, because part of $I_1$ came from the volume change.
+
+## How to check it
+
+- **Identities that must hold to round-off.** $\boldsymbol R^T\boldsymbol R = \boldsymbol I$ and $\det\boldsymbol R = +1$; $\boldsymbol R\boldsymbol U$ reproduces $\boldsymbol F$; $\boldsymbol U$ is symmetric with positive eigenvalues; $I_3 = J^2$; $\boldsymbol C$ and $\boldsymbol b$ have the same eigenvalues.
+- **Known values.** Simple shear with $\gamma = 1$: $\lambda = 1.618$ and $0.618$, $I_1 = I_2 = 4$, rotation $26.6^\circ$. Incompressible uniaxial stretch $\lambda = 2$: $I_1 = 5$, $I_2 = 4.25$, $J = 1$.
+- **Rotation test.** Multiply $\boldsymbol F$ by a rotation on the left: $J$, $\lambda_i$, $I_1$, $I_2$, $I_3$ and $\boldsymbol C$ must not change.
+- **Test with shear, not only with stretch.** A transposed $\boldsymbol F$ (index order $F_{Ji}$ instead of $F_{iJ}$) gives the right answer for every diagonal deformation and the wrong one for shear. A uniaxial test alone will not catch it.
+- **Two-dimensional models.** In plane strain the out-of-plane stretch is $\lambda_3 = 1$, so $I_1 = \operatorname{tr}\boldsymbol C_{2\mathrm D} + 1$ and $J = \det\boldsymbol F_{2\mathrm D}$. Forgetting the "+1" makes $W \neq 0$ at zero deformation. **Symptom:** stress in the undeformed state. Also check whether a 2D code defines the isochoric part with $J^{-1/3}$ (three-dimensional, plane strain) or $J^{-1/2}$ (truly two-dimensional): the two give different answers once $J \neq 1$.
+- **$J$ in a simulation.** $J$ must be positive at every quadrature point. In a nearly incompressible wall or clot, $J$ should stay within a fraction of a percent of 1; values like 0.9 or 1.1 point to a too-small bulk modulus or a locking-related problem (@sec-incompressibility).
+- **$\bar I_1 \geq 3$** everywhere. A value below 3 means the isochoric scaling is wrong (for example $J^{-1/3}$ used where $J^{-2/3}$ belongs).
+
+## Summary
+
+|  | $\boldsymbol F$ | $\boldsymbol C = \boldsymbol F^T\boldsymbol F$ | $\boldsymbol b = \boldsymbol F\boldsymbol F^T$ | $\boldsymbol E = \tfrac12(\boldsymbol C - \boldsymbol I)$ | $J = \det\boldsymbol F$ |
+|---|---|---|---|---|---|
+| Refers to | both bodies (two-point) | reference body | current body | reference body | volume ratio |
+| Symmetric | no | yes | yes | yes | scalar |
+| Sees a rigid rotation? | yes | no | rotates with it, same eigenvalues | no | no |
+| With no deformation | $\boldsymbol I$ | $\boldsymbol I$ | $\boldsymbol I$ | $\boldsymbol 0$ | 1 |
+| Main use | everything starts here | energy $W(\boldsymbol C)$, fibre stretch | Cauchy stress formulas | weak form, total Lagrangian | volumetric energy, incompressibility |
+
+: The kinematic quantities compared {#tbl-kin-summary}
+
+::: {.callout-important}
+## Remember
+1. $\boldsymbol F = \partial\boldsymbol x/\partial\boldsymbol X$ maps fibres; $J = \det\boldsymbol F$ maps volumes and must stay positive.
+2. $\boldsymbol F = \boldsymbol R\boldsymbol U$: stretch, then rotate. $\boldsymbol C = \boldsymbol F^T\boldsymbol F$ removes the rotation; a fibre $\boldsymbol M$ stretches by $\sqrt{\boldsymbol M\cdot\boldsymbol C\boldsymbol M}$.
+3. $I_1$, $I_2$, $I_3 = J^2$ measure stretch of lines, areas and volume, whatever the axes. $\bar I_1 = J^{-2/3}I_1 \geq 3$ measures shape change only.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| reference / current configuration | the body before / after deformation |
+| Lagrangian / Eulerian description | following material points / watching fixed points in space |
+| deformation gradient $\boldsymbol F$ | maps reference fibres to current fibres, $\mathrm d\boldsymbol x = \boldsymbol F\mathrm d\boldsymbol X$ |
+| volume ratio $J$ | $\det\boldsymbol F = \mathrm dv/\mathrm dV$ |
+| isochoric, incompressible | no volume change, $J = 1$ |
+| polar decomposition | $\boldsymbol F = \boldsymbol R\boldsymbol U = \boldsymbol v\boldsymbol R$: rotation times stretch |
+| right / left Cauchy–Green tensor | $\boldsymbol C = \boldsymbol F^T\boldsymbol F$ / $\boldsymbol b = \boldsymbol F\boldsymbol F^T$ |
+| principal stretches $\lambda_i$ | square roots of the eigenvalues of $\boldsymbol C$ |
+| invariants $I_1, I_2, I_3$ | coordinate-free measures of line, area and volume stretch |
+| isochoric invariant $\bar I_1$ | $J^{-2/3}I_1$; shape change only, at least 3 |
+
+## Check yourself
+
+An artery is inflated and extended so that the circumferential stretch is $\lambda_\theta = 1.2$ and the axial stretch is $\lambda_z = 1.1$. The wall is incompressible. Find the radial stretch, $I_1$, $I_2$, $\bar I_1$, and the stretch of a collagen fibre lying in the $\theta$–$z$ plane at $30^\circ$ to the circumferential direction.
+
+::: {.callout-tip collapse="true"}
+## Show answer
+Incompressibility gives $\lambda_r = 1/(\lambda_\theta\lambda_z) = 1/1.32 = 0.758$, so $\lambda_r^2 = 0.574$.
+
+$I_1 = 1.44 + 1.21 + 0.574 = 3.224$.
+
+$I_2 = \lambda_\theta^2\lambda_z^2 + \lambda_z^2\lambda_r^2 + \lambda_r^2\lambda_\theta^2 = 1.742 + 0.694 + 0.826 = 3.263$.
+
+$J = 1$, so $\bar I_1 = I_1 = 3.224$.
+
+The fibre direction is $\boldsymbol M = (\cos 30^\circ)\,\boldsymbol e_\theta + (\sin 30^\circ)\,\boldsymbol e_z$ and $\boldsymbol C = \operatorname{diag}(\lambda_r^2, \lambda_\theta^2, \lambda_z^2)$, so $\lambda_M^2 = 1.44 \times 0.75 + 1.21 \times 0.25 = 1.3825$ and $\lambda_M = 1.176$. The fibre is stretched by 17.6 %, between the axial 10 % and the circumferential 20 %.
+:::

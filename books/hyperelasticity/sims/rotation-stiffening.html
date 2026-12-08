@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why small strain fails: rotation and stiffening</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  h3 { margin: 4px 0 8px; font-size: 16.5px; }
+  .pic svg text { stroke: none; font: 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .pic svg text.b { font-weight: 700; }
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 5em; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 10px; }
+  .reads b { font-size: 17px; }
+</style></head>
+<body>
+<h3>1. Rotate a strip of vessel wall. Does it strain?</h3>
+<div class="row"><button id="pRot">▶ Rotate 0° → 90°</button><button id="pZero">Back to θ = 0</button></div>
+<div class="ctl"><label for="sT">Rotation angle θ</label><input id="sT" type="range" min="0" max="90" step="1" value="30"><b id="vT"></b></div>
+<div class="ctl"><label for="sL">Stretch along the strip λ</label><input id="sL" type="range" min="1" max="1.5" step="0.01" value="1"><b id="vL"></b></div>
+<div class="two">
+  <div class="pic"><svg id="strip" viewBox="0 0 380 300" width="100%" role="img" aria-label="A strip of vessel wall pinned at one end, turned by an angle and optionally stretched"></svg></div>
+  <div><div class="leg" id="lg1"></div><div class="fig" style="min-height:270px"><svg id="g1" role="img" aria-label="Strain components against rotation angle"></svg></div></div>
+</div>
+<div class="reads">
+  <div>small strain ε<sub>xx</sub>, ε<sub>yy</sub>, ε<sub>xy</sub><b id="rEps"></b></div>
+  <div>Green–Lagrange E<sub>xx</sub>, E<sub>yy</sub>, E<sub>xy</sub><b id="rGL"></b></div>
+  <div>Hooke's law: σ<sub>xx</sub> from ε<b id="rSig"></b></div>
+</div>
+<p class="note" id="n1"></p>
+<hr>
+<h3>2. Pull the strip. Three laws with the same initial stiffness</h3>
+<div class="row"><button id="pBeat">▶ Heartbeat: about 10 %</button><button id="pClot">▶ Clot: stretch to 2</button></div>
+<div class="ctl"><label for="sS">Stretch λ</label><input id="sS" type="range" min="0.6" max="2.2" step="0.01" value="1.3"><b id="vS"></b></div>
+<div class="ctl"><label for="sB">Stiffening b (exponential)</label><input id="sB" type="range" min="0.2" max="3" step="0.1" value="1"><b id="vB"></b></div>
+<div class="two">
+  <div class="pic"><svg id="pull" viewBox="0 0 380 150" width="100%" role="img" aria-label="The strip held in grips and pulled; it gets longer and thinner"></svg>
+    <div class="reads">
+      <div>linear σ/μ<b id="rLin"></b></div>
+      <div>neo-Hookean σ/μ<b id="rNH"></b></div>
+      <div>exponential σ/μ<b id="rExp"></b></div>
+    </div></div>
+  <div><div class="leg" id="lg2"></div><div class="fig" style="min-height:270px"><svg id="g2" role="img" aria-label="True stress over shear modulus against stretch for three laws"></svg></div></div>
+</div>
+<p class="note" id="n2"></p>
+<p class="note">Part 1: illustrative wall modulus E = 1 MPa, ν = 0.45, plane stress. Part 2: incompressible strip, true (Cauchy) stress divided by the shear modulus μ; all three laws have the same slope 3μ at λ = 1.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Part 1: kinematics of a rotated, stretched strip =====
+   F = R(θ) diag(λ, λt), λt = λ^(-1/2) (strip keeps its area, as an incompressible strip in uniaxial tension).
+   Small strain  ε = sym(F − I):  εxx = λ cosθ − 1,  εyy = λt cosθ − 1,  εxy = ½(λ − λt) sinθ.
+   Green–Lagrange E = ½(FᵀF − I) = ½(U² − I): Exx = (λ² − 1)/2, Eyy = (λt² − 1)/2, Exy = 0, whatever θ. */
+const EMOD = 1000, NU = 0.45;                       // kPa, illustrative wall modulus
+const S = { th: 30, lam: 1, s: 1.3, b: 1, anim: null };
+const rad = d => d * Math.PI / 180;
+const kin = (th, lam) => { const t = rad(th), lt = 1 / Math.sqrt(lam), c = Math.cos(t), s = Math.sin(t);
+  return { F: [[lam * c, -lt * s], [lam * s, lt * c]], exx: lam * c - 1, eyy: lt * c - 1, exy: .5 * (lam - lt) * s,
+           Exx: (lam * lam - 1) / 2, Eyy: (lt * lt - 1) / 2, Exy: 0 }; };
+const hooke = k => EMOD / (1 - NU * NU) * (k.exx + NU * k.eyy);     // plane stress σxx, kPa
+
+const pc = v => (v * 100 >= 0 ? '' : '−') + Math.abs(v * 100).toFixed(1);
+function drawStrip() {
+  const k = kin(S.th, S.lam), P = [56, 244], L = 150, H = 34;
+  const map = (X, Y) => [P[0] + k.F[0][0] * X + k.F[0][1] * Y, P[1] - (k.F[1][0] * X + k.F[1][1] * Y)];
+  const poly = pts => pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('') + 'Z';
+  let o = `<defs><linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eab0ac"/><stop offset="1" stop-color="#c46a66"/></linearGradient>
+    <filter id="sh" x="-10%" y="-10%" width="130%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-opacity=".25"/></filter></defs>`;
+  // reference strip, dashed
+  o += `<path d="M${P[0]} ${P[1] + H / 2}h${L}v${-H}h${-L}Z" fill="none" stroke="#5c6170" stroke-width="1.4" stroke-dasharray="5 4"/>`;
+  o += `<text x="${P[0] + L / 2}" y="${P[1] + H / 2 + 22}" text-anchor="middle" fill="#2f3340">before</text>`;
+  // deformed strip with its material grid
+  const corners = [[0, -H / 2], [L, -H / 2], [L, H / 2], [0, H / 2]].map(q => map(q[0], q[1]));
+  o += `<g filter="url(#sh)"><path d="${poly(corners)}" fill="url(#wall)" stroke="#7d2b2b" stroke-width="1.4"/></g>`;
+  let gl = '';
+  for (let i = 1; i < 8; i++) { const a = map(i * L / 8, -H / 2), b = map(i * L / 8, H / 2); gl += `M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}`; }
+  { const a = map(0, 0), b = map(L, 0); gl += `M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}`; }
+  o += `<path d="${gl}" stroke="#fff" stroke-width="1" opacity=".75" fill="none"/>`;
+  // angle arc and pin
+  const t = rad(S.th), r = 46;
+  if (S.th > 1) o += `<path d="M${P[0] + r} ${P[1]}A${r} ${r} 0 0 0 ${(P[0] + r * Math.cos(t)).toFixed(1)} ${(P[1] - r * Math.sin(t)).toFixed(1)}" fill="none" stroke="${C2}" stroke-width="2"/>`
+    ;
+  o += `<text x="8" y="20" class="b" fill="${C2}">θ = ${S.th}°</text><text x="8" y="40" class="b" fill="#7d2b2b">length × ${S.lam.toFixed(2)}</text>`;
+  o += `<circle cx="${P[0]}" cy="${P[1]}" r="6" fill="#3b4149"/><circle cx="${P[0]}" cy="${P[1]}" r="2.2" fill="#fff"/>`;
+  strip.innerHTML = o;
+}
+legend('lg1', [{ c: C2, t: '<em style="font-style:normal">ε<sub>xx</sub> small strain</em>' }, { c: C2, dash: '6 4', t: '<em style="font-style:normal">ε<sub>yy</sub></em>' }, { c: C1, t: '<em style="font-style:normal">E<sub>xx</sub> Green–Lagrange</em>' }, { c: C1, dash: '6 4', t: '<em style="font-style:normal">E<sub>yy</sub></em>' }]);
+const ths = lin(0, 90, 180);
+const draw1 = plot('g1', () => { const k = kin(S.th, S.lam);
+  return { x: { min: 0, max: 90, ticks: [0, 15, 30, 45, 60, 75, 90] }, y: { min: -100, max: 70 }, xl: 'rotation angle θ (°)', yl: 'strain (%)',
+    series: [
+      { d: ths.map(t => [t, 100 * kin(t, S.lam).exx]), c: C2, w: 3 },
+      { d: ths.map(t => [t, 100 * kin(t, S.lam).eyy]), c: C2, w: 2.5, dash: '6 4' },
+      { d: [[0, 100 * k.Exx], [90, 100 * k.Exx]], c: C1, w: 3 },
+      { d: [[0, 100 * k.Eyy], [90, 100 * k.Eyy]], c: C1, w: 2.5, dash: '6 4' } ],
+    pts: [{ d: [[S.th, 100 * k.exx], [S.th, 100 * k.eyy]], c: C2 }, { d: [[S.th, 100 * k.Exx], [S.th, 100 * k.Eyy]], c: C1 }],
+    vl: [{ x: S.th, t: '', c: C3 }], hl: [{ y: 0, t: '' }] }; });
+
+/* ===== Part 2: uniaxial tension of an incompressible strip, Cauchy stress / μ =====
+   linear:       σ = 3μ(λ − 1)                       (E = 3μ when ν = 1/2)
+   neo-Hookean:  σ = μ(λ² − 1/λ)
+   exponential:  W = μ/(2b) [exp(b(I1 − 3)) − 1]  →  σ = μ exp(b(I1 − 3)) (λ² − 1/λ),  I1 = λ² + 2/λ */
+const sLin = l => 3 * (l - 1), sNH = l => l * l - 1 / l, sExp = (l, b) => Math.exp(b * (l * l + 2 / l - 3)) * (l * l - 1 / l);
+const fmt = v => Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2);
+function drawPull() {
+  const lam = S.s, x0 = 44, L0 = 120, cy = 70, H0 = 40, xe = x0 + L0 * lam, h = H0 / Math.sqrt(lam);
+  let o = `<rect x="${x0}" y="${cy - H0 / 2}" width="${L0}" height="${H0}" fill="none" stroke="#5c6170" stroke-dasharray="5 4" stroke-width="1.3"/>`;
+  o += `<rect x="${x0}" y="${cy - h / 2}" width="${xe - x0}" height="${h}" fill="url(#wall2)" stroke="#7d2b2b" stroke-width="1.3"/>`;
+  let gl = ''; for (let i = 1; i < 8; i++) { const x = x0 + i * (xe - x0) / 8; gl += `M${x.toFixed(1)} ${cy - h / 2}V${cy + h / 2}`; }
+  o += `<path d="${gl}" stroke="#fff" opacity=".7"/>`;
+  const grip = x => `<rect x="${x}" y="${cy - 30}" width="16" height="60" rx="3" fill="#a9b1bb" stroke="#3b4149"/>`;
+  o += grip(x0 - 16) + grip(xe);
+  const sg = sExp(lam, S.b), arrow = Math.max(-40, Math.min(46, 6 * sNH(lam)));
+  if (Math.abs(lam - 1) > .005) { const xa = xe + 16, dir = Math.sign(lam - 1), len = Math.abs(arrow) + 8;
+    o += `<line x1="${xa}" y1="${cy}" x2="${xa + dir * len}" y2="${cy}" stroke="${C2}" stroke-width="3"/><path d="M${xa + dir * len} ${cy - 6}l${dir * 9} 6l${-dir * 9} 6z" fill="${C2}"/>`; }
+  o += `<text x="${x0}" y="${cy - 36}" fill="#2f3340">dashed: before, length L₀</text><text x="${x0 - 16}" y="${cy + 54}" class="b" fill="#7d2b2b">λ = ${lam.toFixed(2)}, width × ${(1 / Math.sqrt(lam)).toFixed(2)}</text>`;
+  pull.innerHTML = `<defs><linearGradient id="wall2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eab0ac"/><stop offset="1" stop-color="#c46a66"/></linearGradient></defs>` + o;
+}
+legend('lg2', [{ c: C3, t: 'linear, σ = 3μ(λ − 1)' }, { c: C1, t: 'neo-Hookean' }, { c: C2, t: 'exponential (tissue)' }]);
+const ls = lin(0.6, 2.2, 320);
+const draw2 = plot('g2', () => ({ x: { min: 0.6, max: 2.2 }, y: { min: -3, max: 10 }, xl: 'stretch λ = L/L₀', yl: 'true stress σ / μ',
+  bands: [{ x0: 1, x1: 1.1, c: C2, o: .12 }, { x0: 1, x1: 2, c: C1, o: .04 }],
+  series: [{ d: ls.map(l => [l, sLin(l)]), c: C3, w: 2.5 }, { d: ls.map(l => [l, sNH(l)]), c: C1, w: 3 }, { d: ls.map(l => [l, sExp(l, S.b)]), c: C2, w: 3 }],
+  pts: [{ d: [[S.s, sLin(S.s)]], c: C3 }, { d: [[S.s, sNH(S.s)]], c: C1 }, { d: [[S.s, sExp(S.s, S.b)]], c: C2 }],
+  vl: [{ x: 1.1, t: 'heartbeat', c: C2, dy: 16 }, { x: 2, t: 'clot', c: C1, left: true, dy: 16 }], hl: [{ y: 0, t: '' }] }));
+
+/* ===== Update ===== */
+function up() {
+  const k = kin(S.th, S.lam);
+  vT.textContent = S.th + '°'; vL.textContent = S.lam.toFixed(2); sT.value = S.th; sL.value = S.lam;
+  rEps.textContent = `${pc(k.exx)}, ${pc(k.eyy)}, ${pc(k.exy)} %`;
+  rGL.textContent = `${pc(k.Exx)}, ${pc(k.Eyy)}, 0.0 %`;
+  rSig.textContent = (hooke(k) < 0 ? '−' : '') + Math.abs(hooke(k)).toFixed(0) + ' kPa';
+  n1.textContent = S.lam < 1.005
+    ? (S.th === 0 ? 'Turn the strip. It is neither stretched nor squeezed, so every honest strain must stay zero.'
+      : `Pure rotation: nothing is stretched, yet ε claims the strip shrank by ${Math.abs(100 * k.exx).toFixed(1)} % both ways, and Hooke's law turns that into a stress of ${Math.abs(hooke(k)).toFixed(0)} kPa. The Green–Lagrange strain E stays exactly zero.`)
+    : 'With a stretch, E keeps the same values at every angle (it is measured along the material). The small-strain components drift with the angle although the strip is stretched by the same amount.';
+  vS.textContent = S.s.toFixed(2); sS.value = S.s; vB.textContent = S.b.toFixed(1);
+  rLin.textContent = fmt(sLin(S.s)); rNH.textContent = fmt(sNH(S.s)); rExp.textContent = fmt(sExp(S.s, S.b));
+  n2.textContent = S.s <= 1.12 && S.s >= .9 ? 'Near λ = 1 the three curves coincide: at small strain every law is Hooke’s law.'
+    : S.s > 1 ? `At λ = ${S.s.toFixed(2)} the exponential (tissue-like) law carries ${(sExp(S.s, S.b) / sLin(S.s)).toFixed(1)} times the stress of the linear law. Its slope keeps growing: the J-curve of soft tissue.`
+    : 'In compression the neo-Hookean stress grows faster than the linear one: squeezing to zero length would need infinite stress.';
+  drawStrip(); drawPull(); draw1(); draw2();
+}
+
+/* ===== Animations ===== */
+function stop() { if (S.anim) cancelAnimationFrame(S.anim); S.anim = null; [pRot, pBeat, pClot].forEach(b => b.classList.remove('on')); }
+function run(btn, dur, f) { stop(); btn.classList.add('on'); const t0 = performance.now();
+  const step = n => { const t = (n - t0) / 1000; f(Math.min(t, dur)); up(); if (t < dur) S.anim = requestAnimationFrame(step); else stop(); };
+  S.anim = requestAnimationFrame(step); }
+pRot.onclick = () => run(pRot, 3, t => { S.th = Math.round(90 * t / 3); });
+pZero.onclick = () => { stop(); S.th = 0; up(); };
+pBeat.onclick = () => run(pBeat, 3.6, t => { S.s = 1 + .05 * (1 - Math.cos(2 * Math.PI * t / 1.2)); });
+pClot.onclick = () => run(pClot, 4, t => { S.s = t < 2 ? 1 + t / 2 : 2 - (t - 2) / 2; });
+sT.oninput = () => { stop(); S.th = +sT.value; up(); };
+sL.oninput = () => { stop(); S.lam = +sL.value; up(); };
+sS.oninput = () => { stop(); S.s = +sS.value; up(); };
+sB.oninput = () => { S.b = +sB.value; up(); };
+up();
+}
+</script></body></html>

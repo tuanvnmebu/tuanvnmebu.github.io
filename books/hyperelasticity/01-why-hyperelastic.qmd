@@ -1,0 +1,202 @@
+# Why small-strain elasticity is not enough {#sec-why}
+
+Linear elasticity works very well for steel, concrete and bone, whose strains in service stay well below one percent. A blood vessel wall and a blood clot are different. The key question of this chapter is: **what goes wrong with small-strain elasticity when a vessel wall stretches by about 10 % on every heartbeat and a clot by more than 100 %, and what replaces it?** Two things go wrong. The small-strain tensor mistakes a rotation for a strain, and soft tissue stiffens as it stretches. Hyperelasticity fixes both.
+
+{{< sim file="map-elastic-family" height="400" caption="Concept map: where hyperelasticity sits among constitutive laws. Linear elasticity is its small-strain limit; viscoelastic models add dashpots to it." >}}
+
+::: {.callout-tip}
+## Same or different?
+Linear elasticity and hyperelasticity share one idea: the solid stores the work done on it as elastic energy and gives it all back. They differ in two things only: how the deformation is measured (exactly, or to first order) and how the stored energy depends on it. Linear elasticity is the small-strain limit of every hyperelastic model.
+:::
+
+## How large are the strains?
+
+A strain of a few tenths of a percent is "small": the squares of the displacement gradients are a thousand times smaller than the gradients themselves and can be dropped. The tissues in a cardiovascular simulation are far outside that range.
+
+- **Vessel wall.** A large elastic artery, such as the aorta or the carotid artery of a young adult, widens by roughly 5 to 10 % of its diameter between diastole and systole. This pulsatile strain rides on top of a larger one: relative to its unloaded state the wall is already stretched by tens of percent, circumferentially by the mean pressure and axially by the tethering to surrounding tissue.
+- **Blood clot.** A clot is a network of fibrin fibres filled with red cells and plasma. In a vessel it is sheared and stretched by the flow. Fibrin gels can be stretched to well over twice their length before they break, and their single fibres are themselves very extensible (Brown et al. 2009; see @tbl-strains).
+- **Reference.** A rubber band stretches several hundred percent; this is the classic material for which the theory was first built.
+
+| Material | Typical strain in use | Small-strain theory? |
+|---|---|---|
+| steel, bone | well below 1 % | fine |
+| artery, per heartbeat | about 5–10 % | marginal: errors of a few percent, worse with rotation |
+| artery, from unloaded state | tens of percent | not adequate |
+| blood clot in flow | can exceed 100 % | wrong |
+| rubber band | several hundred percent | wrong |
+
+: Orders of magnitude of strain {#tbl-strains}
+
+Strain size alone is not the whole story. A vessel also moves: the heart drags the coronary arteries around, the aortic arch bends and twists, a clot sways and rolls in the flow. Large **rotations** can occur even when the strains are modest, and rotation is exactly what breaks the small-strain theory.
+
+## The small-strain tensor under a rotation
+
+Write the motion of a material point as $\boldsymbol x = \boldsymbol X + \boldsymbol u(\boldsymbol X)$: it starts at $\boldsymbol X$, ends at $\boldsymbol x$, and $\boldsymbol u$ is the displacement. The small-strain tensor is the symmetric part of the displacement gradient:
+
+$$
+\boldsymbol\varepsilon = \tfrac12\left(\nabla\boldsymbol u + \nabla\boldsymbol u^T\right)
+$$ {#eq-small-strain}
+
+Now turn a strip of vessel wall rigidly by an angle $\theta$ about a pin, without stretching it. In two dimensions the motion is $\boldsymbol x = \boldsymbol R\boldsymbol X$ with the rotation matrix
+
+$$
+\boldsymbol R = \begin{bmatrix}\cos\theta & -\sin\theta\\ \sin\theta & \cos\theta\end{bmatrix},
+\qquad
+\nabla\boldsymbol u = \boldsymbol R - \boldsymbol I .
+$$ {#eq-rotation}
+
+The off-diagonal terms of $\boldsymbol R - \boldsymbol I$ are $\mp\sin\theta$ and cancel in the symmetric part, but the diagonal terms do not:
+
+$$
+\boldsymbol\varepsilon = \begin{bmatrix}\cos\theta - 1 & 0\\ 0 & \cos\theta - 1\end{bmatrix} \approx -\frac{\theta^2}{2}\,\boldsymbol I .
+$$ {#eq-spurious}
+
+The strip has not changed shape, yet @eq-small-strain says it has shrunk equally in both directions. For $\theta = 10^\circ$ the false strain is $-1.5\,\%$, for $30^\circ$ it is $-13.4\,\%$, for $90^\circ$ it is $-100\,\%$. The error grows with the square of the angle, so it is invisible for tiny rotations and serious for large ones.
+
+Hooke's law then turns the false strain into a false stress. In plane stress with Young's modulus $E$ and Poisson's ratio $\nu$, an equal strain $\varepsilon$ in both directions gives $\sigma = E\varepsilon/(1-\nu)$. With an illustrative wall modulus $E = 1$ MPa and $\nu = 0.45$, a rigid turn of $30^\circ$ produces a compressive stress of about $240$ kPa. Compare this with the real hoop stress in an artery from Laplace's law, $\sigma_\theta = p\,r/h$: a mean pressure of 100 mmHg ($13.3$ kPa) and a radius-to-thickness ratio of about 8 give roughly $100$ kPa. **The stress from a mere rotation would be larger than the stress the blood pressure actually causes.**
+
+### The fix: measure strain with lengths, not displacements
+
+The cure is to measure deformation through changes of length, which a rotation cannot produce. The **deformation gradient** $\boldsymbol F = \partial\boldsymbol x/\partial\boldsymbol X = \boldsymbol I + \nabla\boldsymbol u$ maps a small material fibre $\mathrm d\boldsymbol X$ to its deformed position $\mathrm d\boldsymbol x = \boldsymbol F\,\mathrm d\boldsymbol X$. Its squared length is $\mathrm d\boldsymbol x\cdot\mathrm d\boldsymbol x = \mathrm d\boldsymbol X\cdot\boldsymbol F^T\boldsymbol F\,\mathrm d\boldsymbol X$. The change of squared length defines the **Green–Lagrange strain**:
+
+$$
+\boldsymbol E = \tfrac12\left(\boldsymbol F^T\boldsymbol F - \boldsymbol I\right)
+= \tfrac12\left(\nabla\boldsymbol u + \nabla\boldsymbol u^T + \nabla\boldsymbol u^T\nabla\boldsymbol u\right)
+$$ {#eq-green-lagrange}
+
+For a rigid rotation $\boldsymbol F = \boldsymbol R$ and $\boldsymbol R^T\boldsymbol R = \boldsymbol I$, so $\boldsymbol E = \boldsymbol 0$ **exactly**, for any angle. The second form of @eq-green-lagrange shows how: $\boldsymbol E$ is $\boldsymbol\varepsilon$ plus a quadratic term $\tfrac12\nabla\boldsymbol u^T\nabla\boldsymbol u$, and for a rotation that term is precisely what cancels the false $\cos\theta - 1$. When displacement gradients are small the quadratic term is negligible and $\boldsymbol E \approx \boldsymbol\varepsilon$. @sec-kinematics develops this kinematics fully.
+
+::: {.callout-note collapse="true"}
+## Derivation: the quadratic term cancels the rotation error
+For the rotation of @eq-rotation, $\nabla\boldsymbol u = \boldsymbol R - \boldsymbol I$, so
+$$
+\begin{aligned}
+\nabla\boldsymbol u + \nabla\boldsymbol u^T &= \boldsymbol R + \boldsymbol R^T - 2\boldsymbol I = 2(\cos\theta - 1)\,\boldsymbol I,\\
+\nabla\boldsymbol u^T\nabla\boldsymbol u &= (\boldsymbol R^T - \boldsymbol I)(\boldsymbol R - \boldsymbol I) = \boldsymbol R^T\boldsymbol R - \boldsymbol R - \boldsymbol R^T + \boldsymbol I = 2\boldsymbol I - 2\cos\theta\,\boldsymbol I .
+\end{aligned}
+$$
+Adding the two lines gives zero, so $\boldsymbol E = \boldsymbol 0$. The linear part alone, $\boldsymbol\varepsilon$, keeps the $2(\cos\theta - 1)$ and is wrong at second order in $\theta$.
+:::
+
+This is called **geometric nonlinearity**: the strain is a nonlinear function of the displacement. A finite element code that runs a "small-deformation" or "linear" analysis uses @eq-small-strain and will show stress in any part of the model that merely moves.
+
+## Soft tissue stiffens: the J-curve
+
+The second failure is about the material itself. Pull a strip of arterial wall and plot stress against stretch: the curve starts nearly flat and then rises ever more steeply, like the letter J. The reason is structural. At low stretch the soft, rubber-like elastin carries the load. The collagen fibres are wavy (crimped) and slack. As the wall stretches, more and more collagen fibres straighten and start to carry load, and collagen is roughly a thousand times stiffer than elastin. A clot behaves in a similar way for a different reason: the fibrin network first bends and reorients, then its fibres align with the load and are stretched along their length, which is much stiffer. Biopolymer networks of this kind stiffen strongly with strain (Storm et al. 2005).
+
+Fung observed that for many soft tissues the tangent stiffness grows roughly in proportion to the stress itself. A stiffness proportional to stress integrates to an **exponential** stress–strain law, which is why exponential terms appear in most tissue models (@sec-hgo).
+
+To see the difference, compare three laws for uniaxial tension of an incompressible strip. The stretch is $\lambda = L/L_0$ and $\sigma$ is the true stress. All three have the same initial slope $3\mu$, where $\mu$ is the shear modulus (for an incompressible solid Young's modulus is $E = 3\mu$):
+
+$$
+\begin{aligned}
+\text{linear:}\quad & \sigma = 3\mu\,(\lambda - 1)\\
+\text{neo-Hookean:}\quad & \sigma = \mu\left(\lambda^2 - \frac{1}{\lambda}\right)\\
+\text{exponential:}\quad & \sigma = \mu\, e^{\,b\,(I_1 - 3)}\left(\lambda^2 - \frac{1}{\lambda}\right),\qquad I_1 = \lambda^2 + \frac{2}{\lambda}
+\end{aligned}
+$$ {#eq-three-laws}
+
+The neo-Hookean law (@sec-neo-hookean) is the simplest hyperelastic model. It is only mildly nonlinear in tension. The exponential law multiplies it by a factor that grows quickly with stretch; $b$ controls how fast the J-curve turns up. At $\lambda = 1$ all three slopes are $3\mu$; check it by differentiating, e.g. $\frac{\mathrm d}{\mathrm d\lambda}(\lambda^2 - 1/\lambda) = 2\lambda + 1/\lambda^2 = 3$ at $\lambda = 1$.
+
+So a linear model fitted at one stretch is wrong at every other stretch. If you fit $E$ near the unloaded state, the model is far too soft at physiological pressure; if you fit it at mean pressure, it is too stiff near zero load and too soft at systole.
+
+## What "hyperelastic" means
+
+A material is **hyperelastic** if there is a scalar **stored-energy function** $W(\boldsymbol F)$, energy per unit undeformed volume, from which the stress follows by differentiation:
+
+$$
+\boldsymbol P = \frac{\partial W}{\partial \boldsymbol F}
+$$ {#eq-hyperelastic-def}
+
+Here $\boldsymbol P$ is the first Piola–Kirchhoff stress, force per unit undeformed area (@sec-stress). @sec-neo-hookean shows how to choose $W$ so that rotations cost no energy. Three properties follow from @eq-hyperelastic-def alone:
+
+1. **The stress depends only on the current deformation**, not on how fast or by which path the body got there.
+2. **The work done is path independent.** Going from state A to state B costs $W(B) - W(A)$ per unit volume, whatever happens in between.
+3. **No energy is lost.** Around any closed loading cycle the net work is zero: loading and unloading curves coincide and there is no hysteresis.
+
+::: {.callout-note collapse="true"}
+## Derivation: zero work in a closed cycle
+The power of the stresses per unit undeformed volume is $\boldsymbol P : \dot{\boldsymbol F}$ (the colon is the double contraction $\sum_{iJ} P_{iJ}\dot F_{iJ}$; this pairing is shown in @sec-stress). If @eq-hyperelastic-def holds, the chain rule gives
+$$
+\boldsymbol P : \dot{\boldsymbol F} = \frac{\partial W}{\partial\boldsymbol F} : \dot{\boldsymbol F} = \frac{\mathrm d}{\mathrm dt}\,W(\boldsymbol F(t)).
+$$
+Integrate from $t_A$ to $t_B$: the work is $W(\boldsymbol F_B) - W(\boldsymbol F_A)$, which depends only on the end states. For a closed cycle $\boldsymbol F_B = \boldsymbol F_A$, so the work is zero.
+:::
+
+This is stronger than "elastic" in the loose sense. A model whose stress is some function of $\boldsymbol F$ but not the derivative of an energy can create or destroy energy in a closed cycle, which no passive material does. Rate-form ("hypoelastic") laws used in some codes have the same defect. Deriving stress from $W$ removes the problem by construction, and it has a practical bonus: the finite element tangent built from a single $W$ is symmetric (@sec-walls).
+
+## What hyperelasticity leaves out
+
+A stored energy describes the **elastic backbone** of a tissue. Real vessel walls and clots do more, and it is important to know what the model ignores:
+
+- **Rate and time effects.** Both tissues show hysteresis, creep and stress relaxation. A common approach keeps a hyperelastic $W$ for the long-term response and adds viscous branches: see [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/).
+- **Damage and softening.** The first loading of a tissue sample is often stiffer than the later ones, fibres can break, and clots fracture and embolise. These need damage or fracture models; they are outside these notes.
+- **Growth, remodelling and muscle tone.** Arteries adapt their mass and structure over weeks to years, and smooth muscle can contract. Neither is a stored-energy effect.
+- **Fluid flowing through the clot.** A clot is mostly water. When it is stretched or compressed, water is squeezed out and its volume drops markedly (Brown et al. 2009). An incompressible hyperelastic model cannot show that; a poroelastic (solid plus fluid) model can.
+
+## Explore: rotation and stiffening
+
+{{< sim file="rotation-stiffening" height="1220" caption="Part 1: rotate a strip of vessel wall and compare the small-strain and Green-Lagrange strains. Part 2: pull the strip and compare a linear, a neo-Hookean and an exponential law with the same initial stiffness. Wall modulus in part 1 is illustrative." >}}
+
+What to look for:
+
+1. **Rotation alone.** Keep the stretch at 1 and press *Rotate*. The orange small-strain curves fall like $\cos\theta - 1$ while the blue Green–Lagrange line stays at zero. The Hooke stress readout reaches hundreds of kPa for a strip that is not deformed at all.
+2. **Rotation with stretch.** Set the stretch to 1.3. The Green–Lagrange components no longer change with the angle: the strip is stretched by the same amount whichever way it points. The small-strain components drift with the angle.
+3. **Same start, different futures.** In part 2, near $\lambda = 1$ the three curves are indistinguishable. Play the *Heartbeat*: over about 10 % the laws differ by a few percent. Play the *Clot*: by $\lambda = 2$ the exponential law carries many times the stress of the linear law.
+4. **Compression.** Drag the stretch below 1. The neo-Hookean stress falls faster than the linear one: squeezing a strip to zero length would cost infinite stress, as it should.
+
+## How to check it
+
+These checks apply to any hyperelastic material routine or any solver result, before looking at the physics:
+
+- **Rigid rotation test.** Feed the material routine $\boldsymbol F = \boldsymbol R$ for a few angles, including $90^\circ$ and $180^\circ$. The stress must be zero to round-off, and the stored energy must be zero. Then feed $\boldsymbol F = \boldsymbol R\,\boldsymbol F_0$ for a fixed stretch $\boldsymbol F_0$: the Cauchy stress must come out rotated, $\boldsymbol R\boldsymbol\sigma_0\boldsymbol R^T$, with the same principal values. In a full simulation, a body that only translates and rotates must show no stress. **Symptom of failure:** stress appearing in parts of the model that merely move, growing like the square of the rotation angle.
+- **Small-strain limit.** Apply a tiny uniaxial stretch, $\lambda = 1 + 10^{-5}$. The ratio $\sigma/(\lambda - 1)$ must equal the model's small-strain Young's modulus ($3\mu$ for an incompressible model). This catches factor-of-two errors in $\mu$, which are very common because different papers write $\mu/2$, $C_{10}$ or $\mu$ in front of the same term.
+- **No hysteresis.** Load and unload along the same path: the two stress curves must coincide and the net work of the cycle must be zero. If measured data show a loop, a hyperelastic model can only fit a curve between loading and unloading; the loop itself needs viscoelasticity.
+- **Kinematics switch.** Check that the solver runs with large-deformation (nonlinear) kinematics. Many finite element codes call it "geometric nonlinearity", "large deformation" or "finite strain"; with it off, @eq-small-strain is used.
+- **Orders of magnitude.** Arterial strain per heartbeat: a few percent to about 10 %. Mean hoop stress in a large artery: order of 100 kPa, from $p\,r/h$. Clot strains: up to and beyond 100 %. A result far outside these ranges usually means a unit error. The most common one is pressure in mmHg used as Pa or the other way round: $1$ mmHg $= 133.3$ Pa, so 100 mmHg is $13.3$ kPa.
+- **Typical mistake.** Fitting a single Young's modulus to a J-shaped curve and using it over the whole cardiac cycle. The wall will be too soft at systole or too stiff at diastole, and the pulse-wave speed in an FSI model will be wrong accordingly.
+
+## Summary
+
+|  | **Linear (small strain)** | **Neo-Hookean** | **Exponential (tissue)** |
+|---|---|---|---|
+| Strain measure | $\boldsymbol\varepsilon$, first order in $\nabla\boldsymbol u$ | exact ($\boldsymbol F$, $\boldsymbol C$) | exact ($\boldsymbol F$, $\boldsymbol C$) |
+| Rigid rotation | false strain $\cos\theta - 1$, false stress | zero strain, zero stress | zero strain, zero stress |
+| Uniaxial law | $\sigma = 3\mu(\lambda - 1)$ | $\sigma = \mu(\lambda^2 - 1/\lambda)$ | $\sigma = \mu e^{b(I_1-3)}(\lambda^2 - 1/\lambda)$ |
+| Slope at $\lambda = 1$ | $3\mu$ | $3\mu$ | $3\mu$ |
+| At large stretch | straight line | mildly stiffening | strongly stiffening (J-curve) |
+| Energy | stored, path independent (small strain only) | stored, path independent | stored, path independent |
+| Good for | strains below about 1 %, small rotations | rubber-like solids, clots at moderate strain | vessel walls, fibrous tissue |
+
+: Three elastic laws compared {#tbl-why-summary}
+
+::: {.callout-important}
+## Remember
+1. The small-strain tensor counts a rotation as strain, with an error $\cos\theta - 1 \approx -\theta^2/2$. The Green–Lagrange strain $\boldsymbol E = \tfrac12(\boldsymbol F^T\boldsymbol F - \boldsymbol I)$ is exactly zero for any rotation.
+2. Soft tissue stiffens with stretch (the J-curve). Linear and nonlinear laws agree only near zero strain.
+3. Hyperelastic means stress from a stored energy, $\boldsymbol P = \partial W/\partial\boldsymbol F$: path independent, no hysteresis. It is the elastic backbone; rate effects, damage, growth and fluid flow are added separately.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| displacement gradient $\nabla\boldsymbol u$ | how the displacement changes from point to point |
+| small-strain tensor $\boldsymbol\varepsilon$ | symmetric part of $\nabla\boldsymbol u$; valid only for small strains and small rotations |
+| deformation gradient $\boldsymbol F$ | $\partial\boldsymbol x/\partial\boldsymbol X = \boldsymbol I + \nabla\boldsymbol u$; maps material fibres to their deformed state |
+| Green–Lagrange strain $\boldsymbol E$ | $\tfrac12(\boldsymbol F^T\boldsymbol F - \boldsymbol I)$; zero for any rigid motion |
+| geometric nonlinearity | strain is a nonlinear function of displacement |
+| stretch $\lambda$ | deformed length over undeformed length |
+| J-curve | stress–stretch curve that is flat at first, then steep |
+| stored-energy function $W$ | elastic energy per unit undeformed volume, a function of the deformation |
+| hyperelastic | stress is the derivative of $W$; no energy is lost in a cycle |
+| hysteresis | loop between loading and unloading curves; energy lost per cycle |
+
+## Check yourself
+
+During the cardiac cycle a short segment of a coronary artery rotates rigidly by $20^\circ$ while its strain hardly changes. A model uses small-strain linear elasticity with $E = 1$ MPa and $\nu = 0.45$ in plane stress. What false strain and stress does the model report, and how does that compare with a hoop stress of about $100$ kPa? What does a hyperelastic model report?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+The false strain is $\cos 20^\circ - 1 = 0.9397 - 1 \approx -6.0\,\%$ in both directions. The false stress is $\sigma = E\varepsilon/(1-\nu) = 1000 \times (-0.060)/0.55 \approx -110$ kPa, a compressive stress as large as the real hoop stress, created by motion alone. A hyperelastic model uses $\boldsymbol F^T\boldsymbol F = \boldsymbol R^T\boldsymbol R = \boldsymbol I$, so its strain and its stress from the rotation are both exactly zero.
+:::

@@ -1,0 +1,93 @@
+# Overview {.unnumbered}
+
+A blood vessel wall and a blood clot are both **soft solids that deform a lot**. A large artery widens by roughly a tenth of its diameter with every heartbeat; a clot held in a flowing vessel can be stretched to well over twice its length before it breaks. In that range the familiar small-strain elasticity of an engineering course gives wrong answers, for two reasons: its strain measure counts a plain rotation as strain, and soft tissue gets much stiffer as it is stretched. **Hyperelasticity** is the standard way out. It keeps the idea of an elastic solid that stores energy and gives it back, but it measures deformation exactly and derives the stress from a stored-energy function $W$. The neo-Hookean model and its fibre-reinforced relatives built this way are what most cardiovascular fluid–structure interaction (FSI) codes use for the vessel wall and for clots.
+
+These notes are written for a reader who will build or direct such a simulation without writing the code by hand. The aim is to understand the mathematics: derive the key equations, know what each term does and which assumption it rests on, and have concrete tests to tell whether a solver's result is right. So there is no code; instead every chapter ends with a section **How to check it**. The notes build on [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/) (small-strain basics), leave rate effects to [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/), and feed into [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/) and [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/), where the wall models of this book are discretised and coupled to blood flow.
+
+## The big picture
+
+{{< sim file="map-big-picture" height="435" caption="Concept map: every hyperelastic model runs the same machinery from motion to stress. Models differ only in the stored energy W, which splits into an isotropic part, a fibre part and a volumetric part. Click a box to open its chapter." >}}
+
+Every model in these notes is built the same way. The motion gives the deformation gradient $\boldsymbol F$; from it comes a strain measure $\boldsymbol C$ that ignores rotations; a stored energy $W(\boldsymbol C)$ is chosen; the stress is its derivative, $\boldsymbol S = 2\,\partial W/\partial\boldsymbol C$; and the other stress measures follow by fixed conversion rules. Only the second step from the end, the choice of $W$, changes from one material to another. For a vessel wall, $W$ is a soft isotropic matrix plus stiff collagen fibres plus a penalty on volume change; for a clot it is usually an isotropic strain-stiffening term plus the same volume penalty.
+
+::: {.callout-tip}
+## Same or different?
+Neo-Hookean, Mooney–Rivlin, Yeoh, Ogden and the arterial HGO model share all of the kinematics, all of the stress measures and the whole route from energy to stress. They differ only in the formula for $W$. At small strain every one of them reduces to Hooke's law with a shear modulus $\mu$.
+:::
+
+## Map of the notes
+
+{{< sim file="overview-map" height="365" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+
+**Part A. Large deformation.** Why small-strain elasticity fails for vessel walls and clots; how to describe large deformation exactly (deformation gradient, stretches, strain tensors, invariants); and the three stress measures that appear at large strain, with the one a solver uses and the one you report.
+
+**Part B. Hyperelastic models.** The stored-energy function and how stress follows from it; the neo-Hookean solid and its relatives; the incompressibility constraint and the closed-form answers for the standard tests; and the fibre-reinforced Holzapfel–Gasser–Ogden (HGO) model of the arterial wall.
+
+**Part C. Into the simulation.** What a finite element solver needs from a hyperelastic model (stress and consistent tangent), how near incompressibility is handled, how a wall enters an FSI model (prestress, parameters), and a closed-form verification problem: the inflation of a thick-walled tube.
+
+## How to use these notes
+
+::: {.callout-note}
+## Website and PDF
+- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action.
+- **PDF** (download button in the sidebar): each simulation is replaced by a screenshot, for printing.
+:::
+
+Each chapter opens with its key question in bold and a **concept map** that shows how its ideas branch from a common root. Long derivations are folded into boxes titled *Derivation*; open them when you want every step. Each chapter has one interactive simulation, then a section **How to check it** with the tests, limits and typical mistakes that tell a correct result from a wrong one. The chapter closes with a summary table, three ideas to remember, a table of **key terms** and a short **check yourself** question with a hidden answer.
+
+## Notation
+
+Bold symbols are vectors and tensors. Capital letters and the index 0 refer to the undeformed (reference) body, lower-case letters to the deformed (current) body.
+
+| Symbol | Meaning | Units |
+|:---:|---|---|
+| $\boldsymbol X$, $\boldsymbol x$ | position of a material point before and after deformation | m |
+| $\boldsymbol F$ | deformation gradient, $\partial\boldsymbol x/\partial\boldsymbol X$ | none |
+| $J = \det\boldsymbol F$ | volume ratio, $\mathrm dv/\mathrm dV$ | none |
+| $\boldsymbol R$, $\boldsymbol U$, $\boldsymbol v$ | rotation, right and left stretch tensors ($\boldsymbol F = \boldsymbol R\boldsymbol U = \boldsymbol v\boldsymbol R$) | none |
+| $\boldsymbol C$, $\boldsymbol b$ | right and left Cauchy–Green tensors, $\boldsymbol F^T\boldsymbol F$ and $\boldsymbol F\boldsymbol F^T$ | none |
+| $\boldsymbol E$ | Green–Lagrange strain, $\tfrac12(\boldsymbol C - \boldsymbol I)$ | none |
+| $\boldsymbol\varepsilon$ | small-strain tensor | none |
+| $\lambda$, $\lambda_i$ | stretch (current length over initial length), principal stretches | none |
+| $I_1, I_2, I_3$ | invariants of $\boldsymbol C$ | none |
+| $\bar I_1$ | isochoric first invariant, $J^{-2/3}I_1$ | none |
+| $\boldsymbol a_0$, $I_4$ | fibre direction in the reference body, squared fibre stretch $\boldsymbol a_0\cdot\boldsymbol C\boldsymbol a_0$ | none |
+| $\boldsymbol\sigma$ | Cauchy (true) stress | Pa |
+| $\boldsymbol P$ | first Piola–Kirchhoff (nominal) stress | Pa |
+| $\boldsymbol S$ | second Piola–Kirchhoff stress | Pa |
+| $W$ | stored (strain) energy per unit reference volume | J/m$^3$ = Pa |
+| $\mu$ | shear modulus (initial) | Pa |
+| $\lambda_{\mathrm L}$ | Lamé's first parameter (subscript L to avoid confusion with a stretch) | Pa |
+| $\kappa$ | bulk modulus | Pa |
+| $E$, $\nu$ | Young's modulus, Poisson's ratio (small strain) | Pa, none |
+| $p$ | hydrostatic pressure in an incompressible solid (Lagrange multiplier) | Pa |
+| $k_1$, $k_2$, $\beta$ | HGO fibre stiffness, fibre stiffening exponent, fibre angle | Pa, none, ° |
+| $\mathbb C$ | material tangent (fourth-order tensor), $4\,\partial^2 W/\partial\boldsymbol C\,\partial\boldsymbol C$ | Pa |
+
+: Main symbols {#tbl-notation}
+
+## Sources and further reading
+
+These notes are written independently in the author's own words. They draw on the following standard texts and papers.
+
+**Textbooks**
+
+- G. A. Holzapfel, *Nonlinear Solid Mechanics: A Continuum Approach for Engineering*, Wiley, 2000. The main reference for kinematics, stress measures and hyperelastic models.
+- R. W. Ogden, *Non-linear Elastic Deformations*, Dover, 1997. Exact solutions, invariants, the Ogden model.
+- J. Bonet, A. J. Gil and R. D. Wood, *Nonlinear Solid Mechanics for Finite Element Analysis: Statics*, Cambridge University Press, 2016. Linearisation, tangents, finite element implementation.
+- J. D. Humphrey, *Cardiovascular Solid Mechanics: Cells, Tissues, and Organs*, Springer, 2002. Arterial wall structure and mechanics.
+- Y. C. Fung, *Biomechanics: Mechanical Properties of Living Tissues*, 2nd ed., Springer, 1993. Soft tissue, the exponential J-curve.
+- L. R. G. Treloar, *The Physics of Rubber Elasticity*, 3rd ed., Oxford University Press, 1975. The classical rubber experiments behind the neo-Hookean and Mooney–Rivlin models.
+
+**Papers**
+
+- G. A. Holzapfel, T. C. Gasser and R. W. Ogden, A new constitutive framework for arterial wall mechanics and a comparative study of material models, *Journal of Elasticity* 61:1–48, 2000.
+- T. C. Gasser, R. W. Ogden and G. A. Holzapfel, Hyperelastic modelling of arterial layers with distributed collagen fibre orientations, *Journal of the Royal Society Interface* 3:15–35, 2006.
+- G. Marckmann and E. Verron, Comparison of hyperelastic models for rubber-like materials, *Rubber Chemistry and Technology* 79:835–858, 2006.
+- A. E. X. Brown, R. I. Litvinov, D. E. Discher, P. K. Purohit and J. W. Weisel, Multiscale mechanics of fibrin polymer: gel stretching with protein unfolding and loss of water, *Science* 325:741–744, 2009.
+- C. Storm, J. J. Pastore, F. C. MacKintosh, T. C. Lubensky and P. A. Janmey, Nonlinear elasticity in biological gels, *Nature* 435:191–194, 2005.
+- P. A. Janmey, M. E. McCormick, S. Rammensee, J. L. Leight, P. C. Georges and F. C. MacKintosh, Negative normal stress in semiflexible biopolymer gels, *Nature Materials* 6:48–51, 2007.
+- D. R. Nolan, A. L. Gower, M. Destrade, R. W. Ogden and J. P. McGarry, A robust anisotropic hyperelastic formulation for the modelling of soft tissue, *Journal of the Mechanical Behavior of Biomedical Materials* 39:48–60, 2014.
+- M. W. Gee, C. Förster and W. A. Wall, A computational strategy for prestressing patient-specific biomechanical problems under finite deformation, *International Journal for Numerical Methods in Biomedical Engineering* 26, 2010.
+
+© 2026 Anh Tuan Le. All rights reserved.

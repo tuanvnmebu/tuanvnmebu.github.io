@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An artery over a cardiac cycle: neo-Hookean versus HGO wall</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .pic svg text { stroke: none; font: 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .pic svg text.b { font-weight: 700; }
+  .reads b { font-size: 17px; }
+  .lab { font-size: 15px; color: var(--mut); font-weight: 500; }
+</style></head>
+<body>
+<div class="row"><button id="play">▶ Play cardiac cycle</button><span class="lab">Blood pressure:</span><button id="bp1" class="on">120/80</button><button id="bp2">160/100</button><button id="bp3">180/110</button></div>
+<div class="row"><span class="lab">Wall drawn and coloured with:</span><button id="wH" class="on">HGO (fibres)</button><button id="wN">neo-Hookean</button></div>
+<div class="two">
+  <div class="pic"><svg id="ring" viewBox="0 0 340 330" width="100%" role="img" aria-label="Cross-section of the artery, inflating and deflating with the pulse; the wall is coloured by hoop stress"></svg></div>
+  <div><div class="leg" id="lg1"></div><div class="fig" style="min-height:300px"><svg id="g1" role="img" aria-label="Pressure against inner diameter for the two wall models"></svg></div></div>
+</div>
+<div class="reads">
+  <div>pressure now<b id="rP"></b></div>
+  <div style="color:#d9481f">HGO diameter<b id="rH"></b></div>
+  <div style="color:#1d4ed8">neo-Hookean diameter<b id="rN"></b></div>
+  <div>distension HGO / NH<b id="rD"></b></div>
+  <div>hoop stress inner / outer<b id="rS"></b></div>
+</div>
+<div class="leg" id="lg2"></div>
+<div class="fig" style="min-height:220px"><svg id="g2" role="img" aria-label="Inner diameter against time over one heartbeat"></svg></div>
+<p class="note" id="nt"></p>
+<p class="note">Thick-walled incompressible tube, plane strain (λz = 1), no residual stress. Unloaded inner/outer radius 2.6/3.4 mm. HGO: μ = 20 kPa, k₁ = 50 kPa, k₂ = 1, β = 40°, one layer. The neo-Hookean wall is matched to the HGO wall at the mean pressure of the 120/80 cycle. Illustrative parameters chosen to give a carotid-like diameter, not fitted to data.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Thick-walled incompressible tube, λz = 1 =====
+   Deformation r² = a² + R² − A²; hoop stretch λ = r/R.  Equilibrium: p_in = ∫_{λb}^{λa} Ŵ'(λ)/(λ² − 1) dλ,
+   σr(λ) = −∫_{λb}^{λ} Ŵ'(s)/(s² − 1) ds, σθ = σr + λ Ŵ'(λ).  Neo-Hookean: Ŵ' = μ(λ − λ⁻³), closed form
+   p_in = μ[ln(λa/λb) + 1/(2λb²) − 1/(2λa²)].  HGO (two families at ±β in the θ–z plane): Ŵ' = μ(λ − λ⁻³) + 4ψ₄ λ cos²β. */
+const MMHG = 0.133322, A = 2.6, B = 3.4, T = 1;                      // kPa per mmHg; mm; s
+const H = { mu: 20, k1: 50, k2: 1, be: 40 * Math.PI / 180 };
+const c2 = Math.cos(H.be) ** 2, s2 = Math.sin(H.be) ** 2;
+const WpH = l => { const I4 = l * l * c2 + s2, e = I4 - 1, psi = e > 0 ? H.k1 * e * Math.exp(Math.min(H.k2 * e * e, 700)) : 0; return H.mu * (l - l ** -3) + 4 * psi * l * c2; };
+let muN = 80; const WpN = l => muN * (l - l ** -3);
+const lab = a => [a / A, Math.sqrt(1 + (a * a - A * A) / (B * B))];
+function simpson(f, x0, x1, n = 40) { if (x1 - x0 < 1e-12) return 0; const h = (x1 - x0) / n; let s = f(x0) + f(x1); for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) * f(x0 + i * h); return s * h / 3; }
+const integrand = Wp => l => Math.abs(l - 1) < 1e-9 ? 0 : Wp(l) / (l * l - 1);
+const pH = a => { const [la, lb] = lab(a); return simpson(integrand(WpH), lb, la); };
+const gN = a => { const [la, lb] = lab(a); return Math.log(la / lb) + 1 / (2 * lb * lb) - 1 / (2 * la * la); };
+const pN = a => muN * gN(a);
+function aOf(pfun, p, amax = 2.4 * A) { if (p <= 0) return A; if (pfun(amax) < p) return NaN; let lo = A, hi = amax; for (let i = 0; i < 48; i++) { const m = (lo + hi) / 2; if (pfun(m) < p) lo = m; else hi = m; } return (lo + hi) / 2; }
+
+/* ===== Pressure waveform over one beat (stylised: upstroke, systolic peak, notch, diastolic decay) ===== */
+function shape(t) { t = ((t % T) + T) % T;
+  if (t < .12) return Math.sin(Math.PI * t / .24) ** 2;
+  if (t < .33) return 1 - .35 * Math.sin(Math.PI * (t - .12) / .42) ** 2;
+  if (t < .36) return .65 - .06 * Math.sin(Math.PI * (t - .33) / .03);
+  if (t < .42) return .65 + .05 * Math.sin(Math.PI * (t - .36) / .06);
+  const k = Math.exp(-.58 / .3); return .65 * (Math.exp(-(t - .42) / .3) - k) / (1 - k); }
+const BP = { bp1: [120, 80], bp2: [160, 100], bp3: [180, 110] };
+const S = { bp: 'bp1', t: 0, run: false, last: 0, wall: 'H', cyc: null, raf: null };
+const pres = t => { const [ps, pd] = BP[S.bp]; return pd + (ps - pd) * shape(t); };
+/* match the neo-Hookean wall to the HGO wall at the mean pressure of the normal 120/80 cycle */
+{ const ts = lin(0, 1, 400), pm = ts.reduce((s, t) => s + 80 + 40 * shape(t), 0) / ts.length, a = aOf(pH, pm * MMHG); muN = pm * MMHG / gN(a); S.pmap = pm; }
+
+/* precomputed curves */
+const As = lin(A, 2.4 * A, 300);
+const curveH = As.map(a => [2 * a, pH(a) / MMHG]), curveN = As.map(a => [2 * a, pN(a) / MMHG]).filter(q => isFinite(q[1]));
+function cycle() { const ts = lin(0, T, 160);
+  return ts.map(t => { const p = pres(t) * MMHG; return [t, 2 * aOf(pH, p), 2 * aOf(pN, p)]; }); }
+
+/* stress through the wall for the chosen model at pressure p (kPa) */
+function wallStress(p, Wp, pf) { const a = aOf(pf, p); if (!isFinite(a)) return null; const [la, lb] = lab(a), b = Math.sqrt(B * B + a * a - A * A), N = 12, out = [];
+  for (let i = 0; i <= N; i++) { const r = a + (b - a) * i / N, R = Math.sqrt(r * r - a * a + A * A), l = r / R;
+    const sr = -simpson(integrand(Wp), lb, l, 24), st = sr + l * Wp(l); out.push({ r, l, sr, st }); }
+  return { a, b, out }; }
+
+/* ===== Drawing of the cross-section ===== */
+const PX = 24, O = [168, 165];
+const col = (v, vmax) => { const u = Math.max(0, Math.min(1, v / vmax)); const c0 = [248, 214, 208], c1 = [120, 14, 24]; return `rgb(${c0.map((x, i) => Math.round(x + (c1[i] - x) * u)).join(',')})`; };
+function drawRing(p) {
+  const nh = S.wall === 'N', ws = nh ? wallStress(p, WpN, pN) : wallStress(p, WpH, pH);
+  let o = `<circle cx="${O[0]}" cy="${O[1]}" r="${A * PX}" fill="none" stroke="#3b4149" stroke-dasharray="4 3"/><circle cx="${O[0]}" cy="${O[1]}" r="${B * PX}" fill="none" stroke="#3b4149" stroke-dasharray="4 3"/>`;
+  if (!ws) { o += `<circle cx="${O[0]}" cy="${O[1]}" r="160" fill="#f6dcdc" opacity=".6"/><text x="${O[0]}" y="${O[1] - 6}" text-anchor="middle" class="b" fill="#7d2b2b">no equilibrium:</text><text x="${O[0]}" y="${O[1] + 14}" text-anchor="middle" class="b" fill="#7d2b2b">the tube inflates without bound</text>`; ring.innerHTML = o; return null; }
+  const vmax = 200, seg = ws.out;
+  for (let i = seg.length - 1; i > 0; i--) { const r1 = seg[i].r * PX, r0 = seg[i - 1].r * PX, st = .5 * (seg[i].st + seg[i - 1].st);
+    o += `<circle cx="${O[0]}" cy="${O[1]}" r="${(r0 + r1) / 2}" fill="none" stroke="${col(st, vmax)}" stroke-width="${(r1 - r0 + .6).toFixed(2)}"/>`; }
+  o += `<circle cx="${O[0]}" cy="${O[1]}" r="${ws.a * PX}" fill="#b71c1c" opacity=".85"/><circle cx="${O[0]}" cy="${O[1]}" r="${ws.b * PX}" fill="none" stroke="#5a0c12" stroke-width="1.2"/>`;
+  o += `<text x="${O[0]}" y="${O[1] + 6}" text-anchor="middle" class="b" fill="#fff">${(p / MMHG).toFixed(0)} mmHg</text>`;
+  o += `<text x="4" y="18" fill="#2f3340">dashed: unloaded wall</text><text x="4" y="324" fill="#2f3340">colour: hoop stress, 0 to 200 kPa or more</text>`;
+  ring.innerHTML = o; return ws;
+}
+
+/* ===== Graphs ===== */
+legend('lg1', [{ c: C2, t: 'HGO wall' }, { c: C1, t: 'neo-Hookean wall' }, { fill: true, c: C3, t: 'diastolic to systolic' }]);
+legend('lg2', [{ c: C2, t: 'HGO diameter' }, { c: C1, t: 'neo-Hookean diameter' }, { c: C3, dash: '6 4', t: 'pressure (right scale, mmHg)' }]);
+const g1 = plot('g1', () => { const [ps, pd] = BP[S.bp], p = pres(S.t), dh = 2 * aOf(pH, p * MMHG), dn = 2 * aOf(pN, p * MMHG);
+  return { ml: 62, x: { min: 5, max: 11 }, y: { min: 0, max: 220 }, xl: 'inner diameter (mm)', yl: 'pressure (mmHg)',
+    extra: (X, Y, W, Hh, m) => `<rect x="${m.l}" y="${Y(ps)}" width="${W - m.l - m.r}" height="${Y(pd) - Y(ps)}" fill="${C3}" opacity=".13"/>`,
+    series: [{ d: curveH, c: C2, w: 3 }, { d: curveN, c: C1, w: 3 }],
+    pts: [{ d: [[dh, p]], c: C2 }, { d: isFinite(dn) ? [[dn, p]] : [], c: C1 }],
+    hl: [{ y: S.pmap, t: 'matched here' }] }; });
+const g2 = plot('g2', () => { const cy = S.cyc || [], cut = cy.filter(q => q[0] <= S.t + 1e-9), [ps, pd] = BP[S.bp], sc = v => 5 + (v - 60) * (6 / 160);
+  return { mr: 44, x: { min: 0, max: 1 }, y: { min: 5, max: 11 }, xl: 'time in one heartbeat (s)', yl: 'diameter (mm)',
+    series: [{ d: lin(0, 1, 200).map(t => [t, sc(pres(t))]), c: C3, w: 2, dash: '6 4' },
+      { d: cy.map(q => [q[0], q[1]]), c: C2, w: 1.5, op: .35 }, { d: cy.map(q => [q[0], q[2]]), c: C1, w: 1.5, op: .35 },
+      { d: cut.map(q => [q[0], q[1]]), c: C2, w: 3.5 }, { d: cut.filter(q => isFinite(q[2])).map(q => [q[0], q[2]]), c: C1, w: 3.5 }],
+    extra: (X, Y, W) => [60, 100, 140, 180, 220].map(v => `<text x="${W - 2}" y="${Y(sc(v)) + 4}" text-anchor="end" class="tk">${v}</text>`).join('') }; });
+
+/* ===== Update ===== */
+const f2 = v => isFinite(v) ? v.toFixed(2) + ' mm' : '∞';
+function up() {
+  const p = pres(S.t) * MMHG, ws = drawRing(p), cy = S.cyc;
+  rP.textContent = (p / MMHG).toFixed(0) + ' mmHg';
+  rH.textContent = f2(2 * aOf(pH, p)); rN.textContent = f2(2 * aOf(pN, p));
+  const [ps, pd] = BP[S.bp], dist = pf => { const d1 = aOf(pf, pd * MMHG), d2 = aOf(pf, ps * MMHG); return isFinite(d2) ? (100 * (d2 - d1) / d1).toFixed(1) + ' %' : '∞'; };
+  rD.textContent = `${dist(pH)} / ${dist(pN)}`;
+  rS.textContent = ws ? `${ws.out[0].st.toFixed(0)} / ${ws.out[ws.out.length - 1].st.toFixed(0)} kPa` : '–';
+  nt.textContent = S.bp === 'bp1' ? 'Both walls have the same diameter at the mean pressure. Over the beat the neo-Hookean wall swings about twice as much: it softens at high pressure, while the HGO wall stiffens.'
+    : S.bp === 'bp2' ? 'The pulse pressure is 50 % larger, but the HGO swing grows only from about 8 to 10 %: the wall has stiffened. The neo-Hookean swing more than triples as it nears its limit pressure.'
+    : `Above ${(muN * Math.log(B / A) / MMHG).toFixed(0)} mmHg (μ ln(B/A) for this wall) the neo-Hookean tube has no equilibrium at all: the simulated vessel would inflate without bound. The HGO wall barely changes.`;
+  g1(); g2();
+}
+function loop(n) { if (!S.run) return; const dt = Math.min(.05, (n - S.last) / 1000); S.last = n; S.t = (S.t + dt * .5) % T; up(); S.raf = requestAnimationFrame(loop); }
+play.onclick = () => { S.run = !S.run; play.classList.toggle('on', S.run); play.textContent = S.run ? '■ Pause' : '▶ Play cardiac cycle'; if (S.run) { S.last = performance.now(); S.raf = requestAnimationFrame(loop); } };
+Object.keys(BP).forEach(k => document.getElementById(k).onclick = () => { S.bp = k; Object.keys(BP).forEach(j => document.getElementById(j).classList.toggle('on', j === k)); S.cyc = cycle(); up(); });
+wH.onclick = () => { S.wall = 'H'; wH.classList.add('on'); wN.classList.remove('on'); up(); };
+wN.onclick = () => { S.wall = 'N'; wN.classList.add('on'); wH.classList.remove('on'); up(); };
+S.cyc = cycle(); S.t = .12; up();
+}
+</script></body></html>

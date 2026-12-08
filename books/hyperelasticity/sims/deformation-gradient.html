@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The deformation gradient: stretch, shear, rotation</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .pic svg text { stroke: none; font: 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .pic svg text.b { font-weight: 700; }
+  .ctl { grid-template-columns: 12em minmax(0, 1fr) 5em; }
+  .reads { gap: 6px 20px; }
+  .reads b { font-size: 17px; }
+</style></head>
+<body>
+<div class="row">
+  <button id="pUni">▶ Uniaxial stretch</button><button id="pBi">▶ Equibiaxial</button><button id="pSh">▶ Simple shear</button><button id="pRot">▶ Rigid rotation</button><button id="pRes">Reset</button>
+</div>
+<div class="row"><span style="font-size:15px;color:var(--mut);font-weight:500">Thickness direction:</span><button id="mPS" class="on">plane strain, λ₃ = 1</button><button id="mInc">incompressible, λ₃ = 1/(λ₁λ₂)</button></div>
+<div class="ctl"><label for="s1">Stretch along x, λ₁</label><input id="s1" type="range" min="0.6" max="2" step="0.01" value="1"><b id="v1"></b></div>
+<div class="ctl"><label for="s2">Stretch along y, λ₂</label><input id="s2" type="range" min="0.6" max="2" step="0.01" value="1"><b id="v2"></b></div>
+<div class="ctl"><label for="sg">Shear γ</label><input id="sg" type="range" min="-1.5" max="1.5" step="0.01" value="0.6"><b id="vg"></b></div>
+<div class="ctl"><label for="st">Rotation θ</label><input id="st" type="range" min="-90" max="90" step="1" value="0"><b id="vt"></b></div>
+<div class="two">
+  <div class="pic"><svg id="pic" viewBox="0 0 420 340" width="100%" role="img" aria-label="A square with a circle drawn on it is deformed into a parallelogram; the circle becomes an ellipse whose axes are the principal stretches"></svg></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:290px"><svg id="g" role="img" aria-label="Principal stretches, volume ratio and invariants against shear"></svg></div></div>
+</div>
+<div class="reads">
+  <div>volume ratio J<b id="rJ"></b></div>
+  <div>principal stretches λ<sub>I</sub>, λ<sub>II</sub>, λ<sub>3</sub><b id="rL"></b></div>
+  <div>I<sub>1</sub>, I<sub>2</sub>, I<sub>3</sub><b id="rI"></b></div>
+  <div>Ī<sub>1</sub> = J<sup>−2/3</sup>I<sub>1</sub><b id="rIb"></b></div>
+  <div>E<sub>11</sub>, E<sub>22</sub>, E<sub>12</sub><b id="rE"></b></div>
+  <div>rotation in R<b id="rR"></b></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Kinematics =====
+   F (2×2 in-plane) = R(θ) · [[λ1, γ], [0, λ2]];  out of plane λ3 = 1 (plane strain) or 1/det F (incompressible).
+   C = FᵀF; principal stretches = sqrt(eigenvalues of C); N_i = eigenvectors (reference); U = Σ λ_i N_i⊗N_i; R = F U⁻¹; n_i = R N_i.
+   Invariants of the 3D C: I1 = tr C, I2 = ½[(tr C)² − tr C²], I3 = det C = J². */
+const S = { l1: 1, l2: 1, g: .6, th: 0, inc: false, anim: null };
+const PUR = '#6b3fa0';
+function kin(l1, l2, g, th, inc) {
+  const c = Math.cos(th * Math.PI / 180), s = Math.sin(th * Math.PI / 180);
+  const F = [[c * l1, c * g - s * l2], [s * l1, s * g + c * l2]];
+  const a = F[0][0] ** 2 + F[1][0] ** 2, b = F[0][0] * F[0][1] + F[1][0] * F[1][1], d = F[0][1] ** 2 + F[1][1] ** 2;
+  const m = (a + d) / 2, r = Math.sqrt(((a - d) / 2) ** 2 + b * b), L1 = Math.sqrt(m + r), L2 = Math.sqrt(Math.max(m - r, 1e-12));
+  const ph = .5 * Math.atan2(2 * b, a - d), N1 = [Math.cos(ph), Math.sin(ph)], N2 = [-Math.sin(ph), Math.cos(ph)];
+  const Ui = [[N1[0] * N1[0] / L1 + N2[0] * N2[0] / L2, N1[0] * N1[1] / L1 + N2[0] * N2[1] / L2], [0, N1[1] * N1[1] / L1 + N2[1] * N2[1] / L2]]; Ui[1][0] = Ui[0][1];
+  const R = [[F[0][0] * Ui[0][0] + F[0][1] * Ui[1][0], F[0][0] * Ui[0][1] + F[0][1] * Ui[1][1]], [F[1][0] * Ui[0][0] + F[1][1] * Ui[1][0], F[1][0] * Ui[0][1] + F[1][1] * Ui[1][1]]];
+  const det2 = F[0][0] * F[1][1] - F[0][1] * F[1][0], l3 = inc ? 1 / det2 : 1, J = det2 * l3;
+  const I1 = a + d + l3 * l3, trC2 = a * a + 2 * b * b + d * d + l3 ** 4, I2 = .5 * (I1 * I1 - trC2), I3 = J * J;
+  return { F, C: [[a, b], [b, d]], L1, L2, l3, N1, N2, R, rot: Math.atan2(R[1][0], R[0][0]) * 180 / Math.PI, J, I1, I2, I3, Ib: I1 * J ** (-2 / 3),
+           E: [(a - 1) / 2, (d - 1) / 2, b / 2] };
+}
+
+/* ===== Drawing: reference square and circle (dashed), deformed parallelogram and ellipse ===== */
+function draw() {
+  const k = kin(S.l1, S.l2, S.g, S.th, S.inc), O = [212, 175], H = 62, rc = 48;
+  const P = (X, Y) => [O[0] + k.F[0][0] * X + k.F[0][1] * Y, O[1] - (k.F[1][0] * X + k.F[1][1] * Y)];
+  const path = pts => pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
+  let o = `<defs><linearGradient id="tis" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0c2bf"/><stop offset="1" stop-color="#d98a86"/></linearGradient>
+    <marker id="a1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="${C1}"/></marker>
+    <marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="${C2}"/></marker></defs>`;
+  o += `<line x1="10" y1="${O[1]}" x2="410" y2="${O[1]}" stroke="#d5d7de"/><line x1="${O[0]}" y1="8" x2="${O[0]}" y2="335" stroke="#d5d7de"/>`;
+  o += `<text x="404" y="${O[1] - 6}" text-anchor="end" fill="#2f3340">x</text><text x="${O[0] + 6}" y="20" fill="#2f3340">y</text>`;
+  // deformed body
+  const sq = [[-H, -H], [H, -H], [H, H], [-H, H]];
+  o += `<path d="${path(sq.map(q => P(q[0], q[1])))}Z" fill="url(#tis)" stroke="#7d2b2b" stroke-width="1.5"/>`;
+  let gl = '';
+  for (let i = 1; i < 6; i++) { const u = -H + 2 * H * i / 6; gl += path([P(u, -H), P(u, H)]) + path([P(-H, u), P(H, u)]); }
+  o += `<path d="${gl}" stroke="#fff" stroke-width="1" opacity=".8" fill="none"/>`;
+  const circ = n => Array.from({ length: n + 1 }, (_, i) => [rc * Math.cos(2 * Math.PI * i / n), rc * Math.sin(2 * Math.PI * i / n)]);
+  o += `<path d="${path(circ(72).map(q => P(q[0], q[1])))}" fill="none" stroke="#5a1a1a" stroke-width="1.6"/>`;
+  // reference square, circle and principal directions N_i (dashed)
+  o += `<path d="${path(sq.map(q => [O[0] + q[0], O[1] - q[1]]))}Z" fill="none" stroke="#3b4149" stroke-width="1.3" stroke-dasharray="5 4"/>`;
+  o += `<circle cx="${O[0]}" cy="${O[1]}" r="${rc}" fill="none" stroke="#3b4149" stroke-width="1.1" stroke-dasharray="3 3"/>`;
+  [[k.N1, C1], [k.N2, C2]].forEach(([N, c]) => { o += `<line x1="${O[0] - rc * N[0]}" y1="${O[1] + rc * N[1]}" x2="${O[0] + rc * N[0]}" y2="${O[1] - rc * N[1]}" stroke="${c}" stroke-width="1.6" stroke-dasharray="4 3" opacity=".8"/>`; });
+  // deformed principal axes: n_i = R N_i, length λ_i rc
+  const RN = N => [k.R[0][0] * N[0] + k.R[0][1] * N[1], k.R[1][0] * N[0] + k.R[1][1] * N[1]];
+  [[RN(k.N1), k.L1, 'a1', C1, 'λI'], [RN(k.N2), k.L2, 'a2', C2, 'λII']].forEach(([n, L, m, c, t]) => {
+    const x = O[0] + n[0] * L * rc, y = O[1] - n[1] * L * rc;
+    o += `<line x1="${O[0]}" y1="${O[1]}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${c}" stroke-width="3" marker-end="url(#${m})"/>`;
+    o += `<text x="${(x + n[0] * 14).toFixed(1)}" y="${(y - n[1] * 14 + 5).toFixed(1)}" text-anchor="middle" class="b" fill="${c}">${t === 'λI' ? 'λ<tspan baseline-shift="sub" font-size="11">I</tspan>' : 'λ<tspan baseline-shift="sub" font-size="11">II</tspan>'}</text>`; });
+  o += `<text x="8" y="22" class="b" fill="#2f3340">dashed: before.  solid: after</text>`;
+  o += `<text x="8" y="330" fill="#2f3340">circle → ellipse; axes = principal stretches</text>`;
+  pic.innerHTML = o;
+  return k;
+}
+
+/* ===== Graph: stretches, J and invariants as the shear varies, other sliders fixed ===== */
+legend('lg', [{ c: C1, t: '<em style="font-style:normal">λ<sub>I</sub></em>' }, { c: C2, t: '<em style="font-style:normal">λ<sub>II</sub></em>' }, { c: C3, dash: '6 4', t: 'J' }, { c: PUR, t: '<em style="font-style:normal">I<sub>1</sub> − 3</em>' }, { c: PUR, dash: '2 4', t: '<em style="font-style:normal">Ī<sub>1</sub> − 3</em>' }]);
+const gs = lin(-1.5, 1.5, 150);
+const drawG = plot('g', () => { const K = gs.map(g => [g, kin(S.l1, S.l2, g, S.th, S.inc)]), k = kin(S.l1, S.l2, S.g, S.th, S.inc);
+  return { x: { min: -1.5, max: 1.5 }, y: { min: 0, max: 4 }, xl: 'shear γ (other sliders fixed)', yl: 'value',
+    series: [{ d: K.map(([g, q]) => [g, q.L1]), c: C1, w: 3 }, { d: K.map(([g, q]) => [g, q.L2]), c: C2, w: 3 },
+      { d: K.map(([g, q]) => [g, q.J]), c: C3, w: 2.5, dash: '6 4' }, { d: K.map(([g, q]) => [g, q.I1 - 3]), c: PUR, w: 2.5 }, { d: K.map(([g, q]) => [g, q.Ib - 3]), c: PUR, w: 2.5, dash: '2 4' }],
+    pts: [{ d: [[S.g, k.L1]], c: C1 }, { d: [[S.g, k.L2]], c: C2 }, { d: [[S.g, k.J]], c: C3 }, { d: [[S.g, k.I1 - 3]], c: PUR }],
+    vl: [{ x: S.g, t: '' }], hl: [{ y: 1, t: '' }] }; });
+
+const f2 = v => v.toFixed(2), f3 = v => v.toFixed(3), sgn = v => (v < 0 ? '−' : '') + Math.abs(v).toFixed(3);
+function up() {
+  [['s1', 'v1', S.l1, f2], ['s2', 'v2', S.l2, f2], ['sg', 'vg', S.g, f2], ['st', 'vt', S.th, v => v.toFixed(0) + '°']].forEach(([s, v, x, f]) => { document.getElementById(s).value = x; document.getElementById(v).textContent = f(x); });
+  const k = draw();
+  rJ.textContent = f3(k.J); rL.textContent = `${f3(k.L1)}, ${f3(k.L2)}, ${f3(k.l3)}`;
+  rI.textContent = `${f3(k.I1)}, ${f3(k.I2)}, ${f3(k.I3)}`; rIb.textContent = f3(k.Ib);
+  rE.textContent = `${sgn(k.E[0])}, ${sgn(k.E[1])}, ${sgn(k.E[2])}`; rR.textContent = (k.rot < 0 ? '−' : '') + Math.abs(k.rot).toFixed(1) + '°';
+  const pure = Math.abs(S.l1 - 1) < .005 && Math.abs(S.l2 - 1) < .005 && Math.abs(S.g) < .005;
+  nt.textContent = pure ? (Math.abs(S.th) > .5 ? 'A pure rotation: both stretches are 1, J = 1, I₁ = I₂ = 3, E = 0. The body has moved, not deformed.' : 'No deformation. Press a button or drag a slider.')
+    : Math.abs(S.l1 - 1) < .005 && Math.abs(S.l2 - 1) < .005 && Math.abs(S.th) < .5 ? `Simple shear: J = 1 and I₁ = I₂ = 3 + γ² = ${f3(3 + S.g * S.g)}. The material turns by ${Math.abs(k.rot).toFixed(1)}° although no rotation was applied: shear contains a rotation.`
+    : 'Turn the rotation slider: the drawing turns, the rotation in R changes, but J, the principal stretches, the invariants and E do not. They measure deformation only.';
+  drawG();
+}
+
+/* ===== Presets with animation ===== */
+function stop() { if (S.anim) cancelAnimationFrame(S.anim); S.anim = null; [pUni, pBi, pSh, pRot].forEach(b => b.classList.remove('on')); }
+function setInc(v) { S.inc = v; mInc.classList.toggle('on', v); mPS.classList.toggle('on', !v); }
+function run(btn, dur, f) { stop(); btn.classList.add('on'); const t0 = performance.now();
+  const step = n => { const t = Math.min((n - t0) / 1000, dur); f(t / dur); up(); if (t < dur) S.anim = requestAnimationFrame(step); else stop(); };
+  S.anim = requestAnimationFrame(step); }
+pUni.onclick = () => { setInc(true); run(pUni, 2.5, u => { S.l1 = 1 + .8 * u; S.l2 = 1 / Math.sqrt(S.l1); S.g = 0; S.th = 0; }); };
+pBi.onclick = () => { setInc(true); run(pBi, 2.5, u => { S.l1 = S.l2 = 1 + .4 * u; S.g = 0; S.th = 0; }); };
+pSh.onclick = () => run(pSh, 2.5, u => { S.l1 = S.l2 = 1; S.g = u; S.th = 0; });
+pRot.onclick = () => run(pRot, 2.5, u => { S.l1 = S.l2 = 1; S.g = 0; S.th = Math.round(90 * u); });
+pRes.onclick = () => { stop(); S.l1 = S.l2 = 1; S.g = 0; S.th = 0; up(); };
+mPS.onclick = () => { setInc(false); up(); }; mInc.onclick = () => { setInc(true); up(); };
+s1.oninput = () => { stop(); S.l1 = +s1.value; up(); }; s2.oninput = () => { stop(); S.l2 = +s2.value; up(); };
+sg.oninput = () => { stop(); S.g = +sg.value; up(); }; st.oninput = () => { stop(); S.th = +st.value; up(); };
+S.g = 1; up();
+}
+</script></body></html>

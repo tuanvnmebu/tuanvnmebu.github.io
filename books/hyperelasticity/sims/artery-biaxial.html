@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biaxial test of an arterial strip with the HGO model</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .pic svg text { stroke: none; font: 15px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .pic svg text.b { font-weight: 700; }
+  .ctl { grid-template-columns: 13.5em minmax(0, 1fr) 5.5em; }
+  .reads b { font-size: 17px; }
+  .lab { font-size: 15px; color: var(--mut); font-weight: 500; }
+</style></head>
+<body>
+<div class="row"><span class="lab">Layer:</span><button id="pM" class="on">media</button><button id="pA">adventitia</button><span class="lab">&nbsp; Test:</span><button id="mE" class="on">equibiaxial</button><button id="mS">circ., axial held</button><button id="mU">circ., axial free</button></div>
+<div class="row"><button id="play">▶ Stretch and release</button><button id="fOff">Fibres off</button></div>
+<div class="ctl"><label for="sL">Stretch λ</label><input id="sL" type="range" min="1" max="1.6" step="0.005" value="1.35"><b id="vL"></b></div>
+<div class="ctl"><label for="sBe">Fibre angle β (from circ.)</label><input id="sBe" type="range" min="0" max="90" step="1" value="29"><b id="vBe"></b></div>
+<div class="ctl"><label for="sK1">Fibre stiffness k₁</label><input id="sK1" type="range" min="0" max="10" step="0.01" value="2.36"><b id="vK1"></b></div>
+<div class="ctl"><label for="sK2">Stiffening k₂</label><input id="sK2" type="range" min="0.01" max="5" step="0.01" value="0.84"><b id="vK2"></b></div>
+<div class="ctl"><label for="sMu">Matrix μ</label><input id="sMu" type="range" min="0.1" max="10" step="0.1" value="3"><b id="vMu"></b></div>
+<div class="ctl"><label for="sKa">Dispersion κ<sub>f</sub></label><input id="sKa" type="range" min="0" max="0.3333" step="0.0033" value="0"><b id="vKa"></b></div>
+<div class="two">
+  <div class="pic"><svg id="pic" viewBox="0 0 360 336" width="100%" role="img" aria-label="A square strip of arterial wall with two families of collagen fibres, stretched in the circumferential and axial directions"></svg></div>
+  <div><div class="leg" id="lg"></div><div class="fig" style="min-height:310px"><svg id="g" role="img" aria-label="Circumferential and axial Cauchy stress against stretch"></svg></div></div>
+</div>
+<div class="reads">
+  <div>fibre stretch √I<sub>4</sub><b id="rF"></b></div>
+  <div style="color:#d9481f">σ<sub>θθ</sub> circumferential<b id="rT"></b></div>
+  <div style="color:#1d4ed8">σ<sub>zz</sub> axial<b id="rZ"></b></div>
+  <div>σ<sub>θθ</sub> / σ<sub>zz</sub><b id="rR"></b></div>
+  <div>fibres<b id="rA"></b></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Incompressible thin strip, σ<sub>rr</sub> = 0. W = (μ/2)(I₁ − 3) + Σ k₁/(2k₂)[exp(k₂E²) − 1] over two fibre families at ±β, with E = κ<sub>f</sub> I₁ + (1 − 3κ<sub>f</sub>) I₄ − 1; a family carries load only while I₄ &gt; 1. Default parameters are approximately those reported by Holzapfel, Gasser and Ogden (2000) for the media and adventitia of a rabbit carotid artery; stresses in kPa.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const PRE = { media: { mu: 3, k1: 2.36, k2: 0.84, be: 29 }, adv: { mu: .3, k1: .56, k2: .71, be: 62 } };
+const S = { mu: 3, k1: 2.36, k2: .84, be: 29, ka: 0, test: 'equi', off: false, l: 1.35, anim: null };
+const lmax = () => S.test === 'equi' ? 1.6 : 1.8;
+
+/* ===== HGO / GOH biaxial response (incompressible, σ33 = 0) ===== */
+function resp(l, fibres = !S.off) {
+  if (S.test === 'uni') {               // axial direction free: find λz with σzz = 0 (bisection; σzz grows with λz)
+    let a = .2, c = 2; for (let i = 0; i < 50; i++) { const m = (a + c) / 2; if (resp2(l, m, fibres).sZ > 0) c = m; else a = m; }
+    return resp2(l, (a + c) / 2, fibres); }
+  return resp2(l, S.test === 'strip' ? 1 : l, fibres);
+}
+function resp2(l1, l2, fibres) {
+  const l3 = 1 / (l1 * l2), b = S.be * Math.PI / 180, c2 = Math.cos(b) ** 2, s2 = Math.sin(b) ** 2;
+  const I1 = l1 * l1 + l2 * l2 + l3 * l3, I4 = l1 * l1 * c2 + l2 * l2 * s2, E = S.ka * I1 + (1 - 3 * S.ka) * I4 - 1;
+  const on = fibres && I4 > 1, dp = on ? S.k1 * E * Math.exp(S.k2 * E * E) : 0;      // ∂W_f/∂E per family
+  const k = S.ka, a = 1 - 3 * k;
+  const sT = S.mu * (l1 * l1 - l3 * l3) + 4 * dp * (k * (l1 * l1 - l3 * l3) + a * l1 * l1 * c2);
+  const sZ = S.mu * (l2 * l2 - l3 * l3) + 4 * dp * (k * (l2 * l2 - l3 * l3) + a * l2 * l2 * s2);
+  return { sT, sZ, I4, on, dp, l1, l2 };
+}
+
+/* ===== Drawing: strip with two fibre families; slack fibres are wavy (crimped), taut ones straight and dark ===== */
+function fibrePath(beta, sign, r) {
+  const H = 78, O = [175, 168], ux = Math.cos(beta), uy = sign * Math.sin(beta), nx = -uy, ny = ux;
+  const lf = Math.sqrt(r.I4), amp = 3.2 * Math.max(0, Math.min(1, 1 - (lf - 1) / .12)), wl = 11;
+  let d = '';
+  for (let off = -1.5 * H; off <= 1.5 * H; off += 17) {
+    const cx = nx * off, cy = ny * off; let t0 = -1e9, t1 = 1e9;
+    [[ux, cx], [uy, cy]].forEach(([u, c]) => { if (Math.abs(u) < 1e-9) { if (Math.abs(c) > H) { t0 = 1; t1 = 0; } } else { const a = (-H - c) / u, b2 = (H - c) / u; t0 = Math.max(t0, Math.min(a, b2)); t1 = Math.min(t1, Math.max(a, b2)); } });
+    if (t1 - t0 < 4) continue;
+    const n = Math.max(6, Math.round((t1 - t0) / 2.5)); let seg = '';
+    for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n, X = cx + ux * t, Y = cy + uy * t, w = amp * Math.sin(2 * Math.PI * t / wl);
+      const x = O[0] + r.l1 * (X + nx * w), y = O[1] - r.l2 * (Y + ny * w);
+      seg += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1); }
+    d += seg; }
+  return d;
+}
+function drawPic() {
+  const r = resp(S.l), H = 78, O = [175, 168], w = H * r.l1, h = H * r.l2;
+  let o = `<defs><linearGradient id="wl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6d4d0"/><stop offset="1" stop-color="#e2a29d"/></linearGradient>
+    <clipPath id="cl"><rect x="${O[0] - w}" y="${O[1] - h}" width="${2 * w}" height="${2 * h}"/></clipPath></defs>`;
+  o += `<rect x="${O[0] - H}" y="${O[1] - H}" width="${2 * H}" height="${2 * H}" fill="none" stroke="#3b4149" stroke-dasharray="5 4"/>`;
+  o += `<rect x="${O[0] - w}" y="${O[1] - h}" width="${2 * w}" height="${2 * h}" fill="url(#wl)" stroke="#7d2b2b" stroke-width="1.5"/>`;
+  const load = S.off ? 0 : Math.min(1, r.dp / 6), col = r.on && !S.off ? `rgb(${Math.round(150 - 60 * load)},${Math.round(70 - 50 * load)},${Math.round(60 - 40 * load)})` : '#9b6b60';
+  const sw = (1.1 + 1.6 * load).toFixed(2), op = S.off ? .25 : .9, b = S.be * Math.PI / 180;
+  o += `<g clip-path="url(#cl)" fill="none" stroke="${col}" stroke-width="${sw}" opacity="${op}" stroke-linecap="round"><path d="${fibrePath(b, 1, r)}"/><path d="${fibrePath(b, -1, r)}"/></g>`;
+  const arr = (x, y, dx, dy) => { const L = Math.hypot(dx, dy); if (L < 3) return ''; const ux = dx / L, uy = dy / L;
+    return `<line x1="${x}" y1="${y}" x2="${x + dx}" y2="${y + dy}" stroke="${C2}" stroke-width="3"/><path d="M${x + dx + ux * 9} ${y + dy + uy * 9}L${x + dx - uy * 6} ${y + dy + ux * 6}L${x + dx + uy * 6} ${y + dy - ux * 6}Z" fill="${C2}"/>`; };
+  const s = 16 * Math.min(1.6, (S.l - 1) * 6);
+  o += arr(O[0] + w + 4, O[1], s, 0) + arr(O[0] - w - 4, O[1], -s, 0);
+  if (S.test === 'equi') o += arr(O[0], O[1] - h - 4, 0, -s) + arr(O[0], O[1] + h + 4, 0, s);
+  o += `<text x="6" y="18" fill="#2f3340">dashed: before.  fibres at ±${S.be}°</text>`;
+  o += `<text x="6" y="326" fill="#2f3340">horizontal: circumferential θ;  vertical: axial z</text>`;
+  pic.innerHTML = o;
+}
+legend('lg', [{ c: C2, t: 'circumferential σ<sub>θθ</sub>' }, { c: C1, t: 'axial σ<sub>zz</sub>' }, { c: C3, dash: '6 4', t: 'matrix only' }].map(i => ({ ...i, t: `<em style="font-style:normal">${i.t}</em>` })));
+const draw = plot('g', () => { const L = lin(1, lmax(), 200), R = L.map(l => [l, resp(l)]), M = L.map(l => [l, resp(l, false)]);
+  const top = Math.max(2, Math.min(400, Math.max(...R.map(([l, q]) => Math.max(q.sT, q.sZ))) * 1.05));
+  return { ml: 66, x: { min: 1, max: lmax() }, y: { min: 0, max: top }, xl: { equi: 'stretch λ = λθ = λz', strip: 'circumferential stretch λθ (λz = 1)', uni: 'circumferential stretch λθ (σzz = 0)' }[S.test], yl: 'Cauchy stress (kPa)',
+    series: [{ d: M.map(([l, q]) => [l, q.sT]), c: C3, w: 2, dash: '6 4' }, { d: M.map(([l, q]) => [l, q.sZ]), c: C3, w: 2, dash: '2 4' },
+      { d: R.map(([l, q]) => [l, q.sT]), c: C2, w: 3 }, { d: R.map(([l, q]) => [l, q.sZ]), c: C1, w: 3 }],
+    pts: [{ d: [[S.l, resp(S.l).sT]], c: C2 }, { d: [[S.l, resp(S.l).sZ]], c: C1 }], vl: [{ x: S.l, t: '' }] }; });
+
+const f1 = v => v >= 100 ? v.toFixed(0) : v.toFixed(1);
+function up() {
+  sL.max = lmax(); S.l = Math.min(S.l, lmax()); sL.value = S.l; vL.textContent = S.l.toFixed(3);
+  sBe.value = S.be; vBe.textContent = S.be + '°'; sK1.value = S.k1; vK1.textContent = S.k1.toFixed(2) + ' kPa'; sK2.value = S.k2; vK2.textContent = S.k2.toFixed(2);
+  sMu.value = S.mu; vMu.textContent = S.mu.toFixed(1) + ' kPa'; sKa.value = S.ka; vKa.textContent = S.ka.toFixed(3);
+  const r = resp(S.l);
+  rF.textContent = Math.sqrt(r.I4).toFixed(3); rT.textContent = f1(r.sT) + ' kPa'; rZ.textContent = f1(r.sZ) + ' kPa';
+  rR.textContent = r.sZ > 1e-6 ? (r.sT / r.sZ).toFixed(2) : '–'; rA.textContent = S.off ? 'switched off' : r.on ? 'taut, carrying load' : 'slack';
+  fOff.classList.toggle('on', S.off); fOff.textContent = S.off ? 'Fibres on' : 'Fibres off';
+  nt.textContent = S.off ? 'Without fibres only the soft matrix is left: a gentle neo-Hookean curve and no J-shape.'
+    : !r.on ? 'The fibres are not stretched (I₄ ≤ 1): they carry nothing, and the matrix alone responds.'
+    : S.test === 'strip' ? 'Axial stretch held at 1: fibres at a large angle are hardly stretched, so the circumferential response depends strongly on β.'
+    : S.test === 'uni' ? `Axial side free: the strip narrows to λz = ${r.l2.toFixed(3)}. Fibres at a small angle are stretched and stiffen the response.`
+    : `Equibiaxial: every fibre is stretched by λ whatever β, but cos²β = ${(Math.cos(S.be * Math.PI / 180) ** 2).toFixed(2)} of its pull goes circumferentially and sin²β = ${(Math.sin(S.be * Math.PI / 180) ** 2).toFixed(2)} axially. Try β = 45°.`;
+  drawPic(); draw();
+}
+function stop() { if (S.anim) cancelAnimationFrame(S.anim); S.anim = null; play.classList.remove('on'); }
+play.onclick = () => { stop(); play.classList.add('on'); const t0 = performance.now(), dur = 4.5, top = lmax();
+  const step = n => { const u = Math.min((n - t0) / 1000 / dur, 1); S.l = 1 + (top - 1) * (u < .5 ? 2 * u : 2 - 2 * u); up(); if (u < 1) S.anim = requestAnimationFrame(step); else stop(); };
+  S.anim = requestAnimationFrame(step); };
+const preset = (k, b) => { Object.assign(S, PRE[k]); pM.classList.toggle('on', k === 'media'); pA.classList.toggle('on', k === 'adv'); up(); };
+pM.onclick = () => preset('media'); pA.onclick = () => preset('adv');
+const setT = t => { S.test = t; [[mE, 'equi'], [mS, 'strip'], [mU, 'uni']].forEach(([b, k]) => b.classList.toggle('on', k === t)); up(); };
+mE.onclick = () => setT('equi'); mS.onclick = () => setT('strip'); mU.onclick = () => setT('uni');
+fOff.onclick = () => { S.off = !S.off; up(); };
+const bind = (el, key) => el.oninput = () => { if (key === 'l') stop(); S[key] = +el.value; up(); };
+bind(sL, 'l'); bind(sBe, 'be'); bind(sK1, 'k1'); bind(sK2, 'k2'); bind(sMu, 'mu'); bind(sKa, 'ka');
+up();
+}
+</script></body></html>
