@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creep and relaxation of a clot in a rheometer</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  .pic svg text { stroke: none; font: 500 15.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .pic svg text.b { font-weight: 700; }
+  .sep { width: 1px; height: 28px; background: #c9ccd3; margin: 0 4px; }
+  .ctl { grid-template-columns: 12em minmax(0, 1fr) 6.5em; }
+</style></head>
+<body>
+<div class="row"><button id="mC" class="on">Creep and recovery</button><button id="mR">Stress relaxation</button><span class="sep"></span>
+  <button id="sS">SLS: one arm</button><button id="sP" class="on">Prony: five arms</button></div>
+<div class="row" id="cRow"><button id="bI">Instrument inertia: off</button></div>
+<div class="ctl" id="hRow"><label for="th">Hold time</label><input type="range" id="th" min="1" max="2.5" step="0.05" value="1.78"><b id="thv"></b></div>
+<div class="ctl" id="rRow"><label for="tr">Ramp time of the step</label><input type="range" id="tr" min="-2" max="1" step="0.05" value="-1"><b id="trv"></b></div>
+<div class="pic"><svg id="pic" viewBox="0 0 700 120" width="100%" role="img" aria-label="Cone-and-plate rheometer with the clot sample; the input history is drawn next to it"></svg></div>
+<div class="reads" id="rd"></div>
+<div class="two">
+ <div><div class="leg" id="la"></div><div class="fig" style="min-height:240px"><svg id="fa" role="img" aria-label="Response during the test"></svg></div></div>
+ <div><div class="leg" id="lb"></div><div class="fig" style="min-height:240px"><svg id="fb" role="img" aria-label="Second view of the response"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Illustrative clot: G<sub>e</sub> = 100 Pa, glassy modulus 140 Pa, so the plateau is close to that of a 2 mg/mL fibrin gel; the five-arm version has one arm per decade and tan δ ≈ 0.05. Load τ₀ = 1 Pa and γ₀ = 1 %, inside the linear range. Cone 40 mm, 1°, head inertia 10⁻⁵ kg m² (illustrative).</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Parameters: edit here ===== */
+const MODELS = { sls: { Ge: 100, g: [40], tau: [5] },                                         // Pa, Pa, s
+                 prony: { Ge: 100, g: [8, 8, 8, 8, 8], tau: [0.005, 0.05, 0.5, 5, 50] } };
+const TAU0 = 1, GAM0 = 0.01;                    // creep stress (Pa) and relaxation strain
+const R = 0.02, BETA = Math.PI / 180, INERTIA = 1e-5;  // cone radius (m), cone angle, head inertia (kg m^2)
+const M_EFF = 3 * INERTIA * BETA / (2 * Math.PI * R ** 3);   // m in  m d2(gamma)/dt2 = tau_applied - tau_sample   (Pa s^2)
+const S = { mode: 'c', mdl: 'prony', inert: false, hold: 60, tr: 0.1, cur: 1 };
+
+/* ===== Generalized Maxwell (Wiechert) model: tau = Ge*gamma + sum q_j,  dq_j/dt = g_j dgamma/dt - q_j/tau_j ===== */
+const Gg = p => p.Ge + p.g.reduce((a, b) => a + b, 0);
+const Grel = (p, t) => p.Ge + p.g.reduce((a, g, j) => a + g * Math.exp(-t / p.tau[j]), 0);
+function creep(p, hold, inert) {               // stress step TAU0 on [0, hold), then 0 for the same time: recovery
+  const out = [], T = 2 * hold; let g = 0, v = 0, q = p.g.map(() => 0), t = 0;
+  const rec = (t, g) => out.push([t, g]);
+  if (!inert) {                                // quasi-static: the rheometer controls stress exactly
+    const steps = []; for (let k = 0; k <= 240; k++) steps.push(1e-4 * (hold / 1e-4) ** (k / 240));
+    const times = [0, ...steps, ...steps.map(s => hold + s)];
+    let tp = 0; rec(0, 0);
+    for (const tn of times.slice(1)) { const dt = Math.max(tn - tp, 1e-9), tau = tn <= hold ? TAU0 : 0;
+      const d = p.tau.map(T => Math.exp(-dt / T)), w = p.tau.map((T, j) => (1 - d[j]) / (dt / T));
+      const dg = (tau - p.Ge * g - q.reduce((a, x, j) => a + x * d[j], 0)) / (p.Ge + p.g.reduce((a, x, j) => a + x * w[j], 0));
+      q = q.map((x, j) => x * d[j] + p.g[j] * w[j] * dg); g += dg; tp = tn; rec(tn, g); }
+    return out;
+  }
+  const dt = 2e-4; let nextRec = 1e-4;          // with the head's inertia: m g'' = tau_applied - tau_sample
+  const d = p.tau.map(T => Math.exp(-dt / T)), w = p.tau.map((T, j) => (1 - d[j]) / (dt / T));
+  rec(0, 0);
+  for (let n = 1; t < T; n++) { t = n * dt; const tauA = t <= hold ? TAU0 : 0, ts = p.Ge * g + q.reduce((a, b) => a + b, 0);
+    v += dt * (tauA - ts) / M_EFF; const dg = dt * v; q = q.map((x, j) => x * d[j] + p.g[j] * w[j] * dg); g += dg;
+    const tl = t <= hold ? t : t - hold;          // record at log-spaced times after each load change, as a rheometer does
+    if (t > hold && t - dt <= hold) nextRec = hold + 1e-4;
+    if (t >= nextRec) { rec(t, g); nextRec = (t <= hold ? 0 : hold) + Math.max(tl * 1.03, tl + dt); } }
+  return out;
+}
+function relax(p, tr) {                         // strain ramp to GAM0 over tr, then hold; returns [t, tau/GAM0]
+  const out = [], times = []; for (let k = 1; k <= 120; k++) times.push(tr * k / 120);
+  for (let k = 1; k <= 260; k++) times.push(tr + 1e-3 * (1e3 / 1e-3) ** (k / 260));
+  let tp = 0, g = 0, q = p.g.map(() => 0);
+  for (const tn of times) { const dt = tn - tp, gn = GAM0 * Math.min(1, tn / tr), dg = gn - g;
+    const d = p.tau.map(T => Math.exp(-dt / T)), w = p.tau.map((T, j) => (1 - d[j]) / (dt / T));
+    q = q.map((x, j) => x * d[j] + p.g[j] * w[j] * dg); g = gn; tp = tn;
+    out.push([tn, (p.Ge * g + q.reduce((a, b) => a + b, 0)) / GAM0]); }
+  return out;
+}
+/* Closed forms for the SLS (one arm), used as checks: chapter on models, creep compliance and relaxation modulus */
+const slsCreep = (p, t) => { const Jg = 1 / Gg(p), Je = 1 / p.Ge, tc = p.tau[0] * Gg(p) / p.Ge; return Jg + (Je - Jg) * (1 - Math.exp(-t / tc)); };
+
+/* ===== Picture: cone and plate, sample, and the input history ===== */
+function drawPic(gNow, fr) {
+  const x0 = 60, yb = 92, Rpx = 150, h = 26, sh = Math.max(-1, Math.min(1, gNow * 40));
+  let o = `<defs><linearGradient id="st" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f3f6"/><stop offset=".5" stop-color="#a9b1bb"/><stop offset="1" stop-color="#5c6470"/></linearGradient>
+    <linearGradient id="cl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2bd81"/><stop offset="1" stop-color="#c79a5c"/></linearGradient></defs>`;
+  o += `<rect x="${x0 - 10}" y="${yb}" width="${2 * Rpx + 20}" height="12" fill="url(#st)" stroke="#3b4149"/>`;
+  o += `<path d="M${x0} ${yb}L${x0 + Rpx} ${yb - 6}L${x0 + 2 * Rpx} ${yb}V${yb - h}H${x0}Z" fill="url(#cl)" stroke="#8a6a3a"/>`;
+  o += `<path d="M${x0 - 4} ${yb - h}H${x0 + 2 * Rpx + 4}L${x0 + 2 * Rpx + 4} ${yb - h - 4}L${x0 + Rpx} ${yb - h - 14}L${x0 - 4} ${yb - h - 4}Z" fill="url(#st)" stroke="#3b4149"/>`;
+  o += `<rect x="${x0 + Rpx - 6}" y="0" width="12" height="${yb - h - 14}" fill="url(#st)" stroke="#3b4149"/>`;
+  [0.2, 0.5, 0.8].forEach(u => { const x = x0 + 2 * Rpx * u; o += `<line x1="${x}" y1="${yb - 1}" x2="${x + sh * 14}" y2="${yb - h + 1}" stroke="#6b3d1a" stroke-width="2"/>`; });
+  o += `<path d="M${x0 + Rpx + 22} 14a22 8 0 1 1 -10 -2" fill="none" stroke="#d9481f" stroke-width="2"/><text x="${x0 + Rpx + 34}" y="18" fill="#d9481f" class="b">${S.mode === 'c' ? 'torque held' : 'angle held'}</text>`;
+  o += `<text x="${x0 - 10}" y="${yb + 26}" fill="#4b5060">clot between cone and plate (mineral oil at the rim)</text>`;
+  // input history sketch
+  const X = 420, W = 260, Y = 22, H = 70; o += `<rect x="${X}" y="${Y - 8}" width="${W}" height="${H + 20}" rx="6" fill="#f7f8fb" stroke="#dde0e6"/>`;
+  let p = '';
+  if (S.mode === 'c') p = `M${X + 10} ${Y + H}H${X + 40}V${Y + 10}H${X + 135}V${Y + H}H${X + W - 10}`;
+  else { const rr = Math.max(2, 60 * Math.min(1, S.tr / 10)); p = `M${X + 10} ${Y + H}H${X + 40}L${X + 40 + rr} ${Y + 10}H${X + W - 10}`; }
+  o += `<path d="${p}" fill="none" stroke="${C1}" stroke-width="2.5"/>`;
+  o += `<text x="${X + 12}" y="${Y + 4}" class="b" fill="#111">${S.mode === 'c' ? 'input: stress τ₀ on, then off' : 'input: strain γ₀ (ramp, then hold)'}</text>`;
+  if (fr !== undefined) o += `<line x1="${X + 10 + fr * (W - 20)}" x2="${X + 10 + fr * (W - 20)}" y1="${Y + 8}" y2="${Y + H + 6}" stroke="${C2}" stroke-dasharray="3 3"/>`;
+  pic.innerHTML = o;
+}
+
+/* ===== Graphs ===== */
+let DATA = null;
+const pct = v => v * 100;
+const plotA = plot('fa', () => {
+  const p = MODELS[S.mdl];
+  if (S.mode === 'c') { const C = DATA.filter(r => r[0] > 0 && r[0] <= S.hold), ts = lsp(1e-3, S.hold, 200);
+    const ser = [{ d: C.filter(r => r[0] >= 1e-3).map(r => [r[0], pct(r[1])]), c: C1, w: 2.6 }];
+    if (S.mdl === 'sls') ser.push({ d: ts.map(t => [t, pct(TAU0 * slsCreep(p, t))]), c: INK, w: 1.6, dash: '6 5' });
+    else ser.push({ d: ts.map(t => [t, pct(TAU0 / Grel(p, t))]), c: C3, w: 2, dash: '6 5' });
+    const top = Math.max(pct(TAU0 / p.Ge) * 1.35, ...C.map(r => pct(r[1]) * 1.05));
+    return { x: { min: 1e-3, max: S.hold, log: true }, y: { min: 0, max: top }, xl: 'time under load (s)', yl: 'strain (%)', series: ser,
+      hl: [{ y: pct(TAU0 / Gg(p)), t: '1/G_g' }, { y: pct(TAU0 / p.Ge), t: '1/G_e' }] }; }
+  return { x: { min: 1e-3, max: 1e3, log: true }, y: { min: 0, max: 1.25 }, xl: 'time (s)', yl: 'strain γ / γ₀',
+    series: [{ d: lsp(1e-3, 1e3, 300).map(t => [t, Math.min(1, t / S.tr)]), c: C1, w: 2.6 }, { d: [[1e-3, 1], [1e3, 1]], c: C3, w: 1.6, dash: '6 5' }], vl: [{ x: S.tr, t: 'ramp ends' }] };
+});
+const plotB = plot('fb', () => {
+  const p = MODELS[S.mdl];
+  if (S.mode === 'c') { const g1 = DATA.filter(r => r[0] <= S.hold).pop()[1], Rr = DATA.filter(r => r[0] > S.hold).map(r => [r[0] - S.hold, pct(r[1])]).filter(r => r[0] >= 1e-3);
+    const lo = Math.min(0, ...Rr.map(r => r[1] * 1.05)), hi = Math.max(pct(TAU0 / p.Ge) * 1.35, ...Rr.map(r => r[1] * 1.05));
+    return { x: { min: 1e-3, max: S.hold, log: true }, y: { min: lo, max: hi }, xl: 'time since unloading (s)', yl: 'strain (%)',
+      series: [{ d: Rr, c: C2, w: 2.6 }], hl: [{ y: pct(g1), t: 'at unloading' }] }; }
+  const ts = lsp(1e-3, 1e3, 300);
+  return { x: { min: 1e-3, max: 1e3, log: true }, y: { min: 0, max: Gg(p) * 1.15 }, xl: 'time (s)', yl: 'G(t) = τ(t)/γ₀ (Pa)',
+    series: [{ d: ts.map(t => [t, Grel(p, t)]), c: INK, w: 1.6, dash: '6 5' }, { d: DATA, c: C2, w: 2.6 }], vl: [{ x: 10 * S.tr, t: '10 × ramp' }],
+    hl: [{ y: Gg(p), t: 'G_g' }, { y: p.Ge, t: 'G_e' }] };
+});
+
+function up() {
+  const p = MODELS[S.mdl];
+  DATA = S.mode === 'c' ? creep(p, S.hold, S.inert) : relax(p, S.tr);
+  cRow.style.display = S.mode === 'c' ? '' : 'none'; hRow.style.display = S.mode === 'c' ? '' : 'none'; rRow.style.display = S.mode === 'r' ? '' : 'none';
+  thv.textContent = fT(S.hold) + ' s'; trv.textContent = fT(S.tr) + ' s'; bI.textContent = 'Instrument inertia: ' + (S.inert ? 'on' : 'off'); bI.classList.toggle('on', S.inert);
+  let rd = '';
+  if (S.mode === 'c') { const g0 = DATA.find(r => r[0] >= 1e-3), g1 = DATA.filter(r => r[0] <= S.hold).pop(), gEnd = DATA[DATA.length - 1];
+    const tc = S.mdl === 'sls' ? p.tau[0] * Gg(p) / p.Ge : NaN, f = Math.sqrt(Gg(p) / M_EFF) / (2 * Math.PI);
+    rd = `<div>strain at 1 ms<b>${pct(g0[1]).toFixed(3)} %</b></div><div>strain at end of hold<b>${pct(g1[1]).toFixed(3)} %</b></div>
+      <div>recovered after ${fT(S.hold)} s<b>${(100 * (1 - gEnd[1] / g1[1])).toFixed(1)} %</b></div>` +
+      (S.mdl === 'sls' ? `<div>retardation time τ<sub>c</sub><b>${tc.toFixed(1)} s</b></div>` : '') + (S.inert ? `<div>ringing frequency √(G<sub>g</sub>/m)/2π<b>${f.toFixed(1)} Hz</b></div>` : '');
+    legend('la', [{ c: C1, t: 'creep, simulated' }, S.mdl === 'sls' ? { c: INK, w: 1.6, dash: '6 5', t: 'SLS closed form' } : { c: C3, dash: '6 5', t: 'τ₀ / G(t): not the creep curve' }]);
+    legend('lb', [{ c: C2, t: 'recovery after the stress is removed' }]);
+    nt.textContent = S.inert ? 'With the head\'s inertia, the strain overshoots and rings after each step of torque. The ringing is fast and dies out only as fast as the clot dissipates at that frequency: the one-arm SLS has almost no loss at 20 Hz, so it rings for a long time. Data recorded during ringing are not material behaviour.'
+      : 'The strain jumps to τ₀/G_g, then creeps toward τ₀/G_e. After unloading it jumps back by the same elastic amount and recovers slowly; a solid recovers fully, but only if you wait long enough. Creep is slower than relaxation: the creep curve lies below τ₀/G(t).';
+  } else { const at = t => DATA.reduce((b, r) => Math.abs(Math.log(r[0] / t)) < Math.abs(Math.log(b[0] / t)) ? r : b), e1 = at(S.tr), e10 = at(10 * S.tr);
+    rd = `<div>measured / ideal at end of ramp<b>${(e1[1] / Grel(p, S.tr)).toFixed(2)}</b></div><div>measured / ideal at 10 × ramp<b>${(e10[1] / Grel(p, 10 * S.tr)).toFixed(3)}</b></div><div>G(1000 s)<b>${DATA[DATA.length - 1][1].toFixed(1)} Pa</b></div>`;
+    legend('la', [{ c: C1, t: 'applied strain' }]); legend('lb', [{ c: C2, t: 'measured τ/γ₀' }, { c: INK, w: 1.6, dash: '6 5', t: 'ideal step G(t)' }]);
+    nt.textContent = 'A real step takes a finite time. During the ramp the stress is still rising, and just after it the curve differs from the ideal G(t) because the strain was applied gradually, not at t = 0. By about ten ramp times the two agree within a few per mille: only data after that are material properties.'; }
+  rd_.innerHTML = rd; drawPic(S.mode === 'c' ? 0.012 : 0.01); plotA(); plotB();
+}
+const rd_ = document.getElementById('rd');
+const tog = (on, offs) => { on.classList.add('on'); offs.forEach(b => b.classList.remove('on')); };
+mC.onclick = () => { S.mode = 'c'; tog(mC, [mR]); up(); }; mR.onclick = () => { S.mode = 'r'; tog(mR, [mC]); up(); };
+sS.onclick = () => { S.mdl = 'sls'; tog(sS, [sP]); up(); }; sP.onclick = () => { S.mdl = 'prony'; tog(sP, [sS]); up(); };
+bI.onclick = () => { S.inert = !S.inert; up(); };
+th.oninput = () => { S.hold = Math.round(10 ** +th.value); thv.textContent = fT(S.hold) + ' s'; if (!S.inert) up(); }; th.onchange = () => up(); tr.oninput = () => { S.tr = 10 ** +tr.value; up(); };
+S.hold = Math.round(10 ** +th.value); up();
+}
+</script></body></html>

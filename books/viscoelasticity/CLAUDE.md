@@ -48,6 +48,7 @@ python tools/screenshots.py   # refresh PNG fallbacks (needs: pip install playwr
 - The owner's research focus is **blood clots** (and blood flow). Chapters 1–2 use blood-clot examples in text and simulations (`sims/stress-strain.html`, `sims/elastic-viscous-lab.html`); later chapters still follow Roylance's polymer examples. Clot moduli in the simulations are illustrative, not from a specific paper.
 - The old molecular chapter (`02-molecular.qmd`) was removed and condensed into the section `#sec-origin` at the end of chapter 2; its figure is `figures/three-regimes.svg` (PNG made by `tools/screenshots.py`).
 - Simulation frames get a `?v=<build time>` tag (in `_extensions/sim/sim.lua`) so browsers always load the latest version.
+- Chapter 11 `11-clot-experiments.qmd` (end of Part C) synthesises published clot experiments (shear, tension, compression, contraction) with sims `map-clot-tests` (uses `sims/lib/cmap.js`), `clot-rheometer`, `clot-creep-relaxation`, `clot-tension-compression`, `clot-contraction`; its numbers are cited, illustrative values are labelled.
 ## Local setup on the owner's machine (WSL, no sudo)
 
 - Quarto: installed in `~/opt/quarto`, linked as `~/.local/bin/quarto`.

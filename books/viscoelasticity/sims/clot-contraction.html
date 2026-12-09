@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clot contraction assay</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  .pics svg text { stroke: none; font: 500 15.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .pics svg text.b { font-weight: 700; }
+  .ctl { grid-template-columns: 15em minmax(0, 1fr) 6.5em; }
+</style></head>
+<body>
+<div class="row"><button id="pPRP">Plasma with platelets, no red cells</button><button id="pWB" class="on">Whole blood, 40 % red cells</button><button id="pBl">Myosin partly blocked</button></div>
+<div class="row"><button id="go">▶ Play 30 minutes</button></div>
+<div class="ctl"><label for="phi">Red-cell volume fraction</label><input type="range" id="phi" min="0" max="60" step="1" value="40"><b id="phiv"></b></div>
+<div class="ctl"><label for="ss">Platelet stall stress S</label><input type="range" id="ss" min="0.1" max="1" step="0.01" value="1"><b id="ssv"></b></div>
+<div class="ctl"><label for="tt">Time</label><input type="range" id="tt" min="0" max="1800" step="5" value="1200"><b id="ttv"></b></div>
+<div class="pics two"><svg id="free" viewBox="0 0 340 190" width="100%" role="img" aria-label="Free clot in a cuvette shrinking and expelling serum"></svg>
+  <svg id="held" viewBox="0 0 340 190" width="100%" role="img" aria-label="Clot glued between two rheometer plates pulling them together"></svg></div>
+<div class="reads">
+  <div>relative clot size, free<b id="rSz"></b></div><div>extent of contraction<b id="rEx"></b></div><div>equilibrium extent<b id="rEq"></b></div>
+  <div>stress, clot held<b id="rSg"></b></div><div>force per platelet<b id="rF"></b></div>
+</div>
+<div class="two">
+ <div><div class="leg" id="la"></div><div class="fig" style="min-height:230px"><svg id="fa" role="img" aria-label="Relative clot size against time"></svg></div></div>
+ <div><div class="leg" id="lb"></div><div class="fig" style="min-height:230px"><svg id="fb" role="img" aria-label="Normal stress against time"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Model and fitted parameters from Tutwiler et al. (2017): stall stress 450 Pa, active viscosity/stall stress 50 s, network formation time 500 s, parallel and series bulk moduli fitted at 0 % and 40 % red cells (linear interpolation between them is our simplification). Force per platelet assumes 200 000 platelets per µL, as in the paper.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Parameters (Tutwiler et al., Biophys J 2017, Table S1) ===== */
+const S0 = 450, ETA_S = 50, T0 = 500;          // Pa, s, s
+const KP = [90, 392], KS = [360, 1948];        // Pa, at 0 % and 40 % red cells
+const NPLT = 2e14;                             // platelets per m^3 (200 000 per µL)
+/* Three-element active model, homogeneous and isotropic, f(t) = (1 - exp(-t/T0))^2:
+   free clot (stress 0):     f J^(1/3) + (ETA/3S) dJ/dt + (Kp/S) ln J = 0
+   held clot (volume fixed): f Ja^(-2/3) + (ETA/3S) Ja'/Ja + (Kp/S) ln(Ja)/Ja + (Ks/S) Ja ln Ja = 0,  sigma = -Ks f Ja ln Ja
+   Relative clot size seen by the camera = J^(2/3). */
+const S = { phi: 0.4, s: 1, t: 1200, anim: null };
+const lerp = (a, x) => a[0] + (a[1] - a[0]) * x / 0.4;
+function solve(phi, sFrac) {
+  const Kp = lerp(KP, phi), Ks = lerp(KS, phi), Ss = S0 * sFrac, eta = ETA_S * Ss;   // active viscosity scales with the stall stress
+  const dt = 0.5, out = []; let J = 1, Ja = 1;
+  for (let k = 0; k <= 1800 / dt; k++) { const t = k * dt, f = (1 - Math.exp(-t / T0)) ** 2;
+    if (k % 10 === 0) out.push({ t, size: J ** (2 / 3), J, sig: -Ks * f * Ja * Math.log(Ja) });
+    const g = (J, Ja) => [-(f * J ** (1 / 3) + Kp / Ss * Math.log(J)) * 3 * Ss / eta,
+      -(f * Ja ** (-2 / 3) + Kp / Ss * Math.log(Ja) / Ja + Ks / Ss * Ja * Math.log(Ja)) * 3 * Ja * Ss / eta];
+    const a = g(J, Ja), b = g(J + dt * a[0], Ja + dt * a[1]); J += dt * (a[0] + b[0]) / 2; Ja += dt * (a[1] + b[1]) / 2; }
+  let lo = 1e-6, hi = 1; for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; if (Kp / (S0 * sFrac) * Math.log(m) + m ** (1 / 3) > 0) hi = m; else lo = m; }
+  return { out, Jeq: lo };
+}
+let CUR = null, REF0 = solve(0, 1), REF40 = solve(0.4, 1);
+const at = (R, t) => R.out[Math.min(R.out.length - 1, Math.round(t / 5))];
+
+/* ===== Pictures ===== */
+let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const CELLS = Array.from({ length: 34 }, () => [rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 180]);
+const PLT = Array.from({ length: 9 }, () => [rnd() * 1.6 - .8, rnd() * 1.6 - .8]);
+const DEFS = `<defs><linearGradient id="ser" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf0cf"/><stop offset="1" stop-color="#efd99a"/></linearGradient>
+  <radialGradient id="rbc"><stop offset="0" stop-color="#e57373"/><stop offset=".55" stop-color="#c62828"/><stop offset="1" stop-color="#8e1414"/></radialGradient>
+  <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f3f6"/><stop offset=".5" stop-color="#a9b1bb"/><stop offset="1" stop-color="#5c6470"/></linearGradient></defs>`;
+function clotBody(cx, cy, hw, hh, phi, shrink) {     // shrink: 0 fresh … 1 fully compacted (drives the polyhedral shape of red cells)
+  const plasma = phi < 0.02;
+  let o = `<rect x="${cx - hw}" y="${cy - hh}" width="${2 * hw}" height="${2 * hh}" rx="${Math.min(hw, hh) * .35}" fill="${plasma ? '#f1d9a0' : '#8e1a22'}" stroke="${plasma ? '#a67c35' : '#3d050a'}"/>`;
+  const n = Math.round(CELLS.length * Math.min(1, phi / 0.4));
+  CELLS.slice(0, n).forEach(([u, v, a]) => { const x = cx + u * hw * .82, y = cy + v * hh * .78, r = 5.2 * Math.max(.6, Math.min(1, hw / 70));
+    if (shrink > .45) { const k = 5, p = [], R = r * 1.25; for (let i = 0; i < k; i++) { const q = (a + i * 72) * Math.PI / 180; p.push(`${(x + R * Math.cos(q)).toFixed(1)},${(y + R * .85 * Math.sin(q)).toFixed(1)}`); }
+      o += `<polygon points="${p.join(' ')}" fill="url(#rbc)" stroke="#3a0508" stroke-width="1" stroke-linejoin="round"/>`; }
+    else o += `<ellipse transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a.toFixed(0)})" rx="${r}" ry="${r * .7}" fill="url(#rbc)"/>`; });
+  PLT.forEach(([u, v]) => { const x = cx + u * hw, y = cy + v * hh;
+    o += `<path d="M${x - 9} ${y - 5}L${x} ${y}L${x + 8} ${y - 7}M${x} ${y}L${x + 3} ${y + 9}M${x} ${y}L${x - 8} ${y + 6}" stroke="${plasma ? '#7a5321' : '#f6dcc8'}" stroke-width=".9" opacity=".85"/><circle cx="${x}" cy="${y}" r="2.6" fill="#7b4fa3" stroke="#fff" stroke-width=".6"/>`; });
+  return o;
+}
+function drawFree(r) {
+  const lam = r.J ** (1 / 3), cx = 170, cy = 92, HW = 128, HH = 62, hw = HW * lam, hh = HH * lam;
+  let o = DEFS + `<rect x="${cx - HW - 12}" y="${cy - HH - 12}" width="${2 * HW + 24}" height="${2 * HH + 24}" rx="6" fill="url(#ser)" stroke="#6b7280" stroke-width="2"/>`;
+  o += clotBody(cx, cy, hw, hh, S.phi, (1 - r.J) / (1 - CUR.Jeq + 1e-9) * (S.phi > .2 ? 1 : 0));
+  o += `<text x="${cx - HW - 6}" y="${cy + HH + 28}" class="b" fill="#111">Free clot in a cuvette (camera view)</text>`;
+  o += `<text x="${cx + HW + 4}" y="${cy - HH - 16}" text-anchor="end" fill="#6b5a2a">serum squeezed out</text>`;
+  free.innerHTML = o;
+}
+function drawHeld(r) {
+  const cx = 170, cy = 92, W = 120, H = 46, sig = r.sig, pull = Math.min(1, sig / 300);
+  let o = DEFS + `<rect x="${cx - 150}" y="${cy - H / 2 - 16}" width="300" height="14" rx="2" fill="url(#steel)" stroke="#3b4149"/><rect x="${cx - 150}" y="${cy + H / 2 + 2}" width="300" height="14" rx="2" fill="url(#steel)" stroke="#3b4149"/>`;
+  o += `<rect x="${cx - 4}" y="0" width="8" height="${cy - H / 2 - 16}" fill="#9aa3ad"/>`;
+  const waist = 1 - .18 * pull;
+  o += `<path d="M${cx - W} ${cy - H / 2}H${cx + W}C${cx + W * waist} ${cy - H / 6} ${cx + W * waist} ${cy + H / 6} ${cx + W} ${cy + H / 2}H${cx - W}C${cx - W * waist} ${cy + H / 6} ${cx - W * waist} ${cy - H / 6} ${cx - W} ${cy - H / 2}Z" fill="${S.phi < .02 ? '#f1d9a0' : '#8e1a22'}" stroke="#3d050a"/>`;
+  PLT.forEach(([u, v]) => { o += `<circle cx="${cx + u * W * .9}" cy="${cy + v * H * .4}" r="2.4" fill="#7b4fa3" stroke="#fff" stroke-width=".6"/>`; });
+  if (sig > 2) { const L = 6 + 18 * pull; [[cx - 60, -1], [cx + 60, -1]].forEach(([x]) => {
+    o += `<path d="M${x} ${cy - H / 2 - 22 - L}V${cy - H / 2 - 22}" stroke="#d9481f" stroke-width="3"/><path d="M${x - 6} ${cy - H / 2 - 24}l6 8l6 -8z" fill="#d9481f"/>`;
+    o += `<path d="M${x} ${cy + H / 2 + 22 + L}V${cy + H / 2 + 22}" stroke="#d9481f" stroke-width="3"/><path d="M${x - 6} ${cy + H / 2 + 24}l6 -8l6 8z" fill="#d9481f"/>`; }); }
+  o += `<text x="${cx + 70}" y="${cy - H / 2 - 30}" fill="#d9481f" class="b">${sig.toFixed(0)} Pa</text>`;
+  o += `<text x="170" y="187" text-anchor="middle" class="b" fill="#111">Clot glued between plates, gap fixed</text>`;
+  held.innerHTML = o;
+}
+
+/* ===== Graphs ===== */
+const mins = d => d.map(r => [r.t / 60, r]);
+const dA = plot('fa', () => ({ x: { min: 0, max: 30 }, y: { min: 0, max: 100 }, xl: 'time (min)', yl: 'relative clot size (%)',
+  series: [{ d: REF0.out.map(r => [r.t / 60, 100 * r.size]), c: C3, w: 1.6, dash: '5 4' }, { d: REF40.out.map(r => [r.t / 60, 100 * r.size]), c: C3, w: 1.6, dash: '2 4' },
+           { d: CUR.out.map(r => [r.t / 60, 100 * r.size]), c: C1, w: 3 }],
+  pts: [{ d: [[S.t / 60, 100 * at(CUR, S.t).size]], c: INK, r: 5 }], vl: [{ x: 20, t: '20 min', left: true }] }));
+const dB = plot('fb', () => ({ ml: 66, x: { min: 0, max: 30 }, y: { min: -50 * Math.ceil(1.08 * Math.max(...[REF0, REF40, CUR].map(R => R.out[R.out.length - 1].sig)) / 50), max: 0 }, xl: 'time (min)', yl: 'normal stress on plates (Pa)',
+  series: [{ d: REF0.out.map(r => [r.t / 60, -r.sig]), c: C3, w: 1.6, dash: '5 4' }, { d: REF40.out.map(r => [r.t / 60, -r.sig]), c: C3, w: 1.6, dash: '2 4' },
+           { d: CUR.out.map(r => [r.t / 60, -r.sig]), c: C2, w: 3 }],
+  pts: [{ d: [[S.t / 60, -at(CUR, S.t).sig]], c: INK, r: 5 }] }));
+legend('la', [{ c: C1, t: 'this clot, free' }, { c: C3, dash: '5 4', t: '0 % red cells' }, { c: C3, dash: '2 4', t: '40 %' }]);
+legend('lb', [{ c: C2, t: 'this clot, held' }, { c: C3, dash: '5 4', t: '0 %' }, { c: C3, dash: '2 4', t: '40 %' }]);
+
+function up() {
+  const r = at(CUR, S.t), r20 = at(CUR, 1200);
+  phiv.textContent = Math.round(S.phi * 100) + ' %'; ssv.textContent = Math.round(S0 * S.s) + ' Pa'; ttv.textContent = (S.t / 60).toFixed(1) + ' min';
+  rSz.textContent = (100 * r.size).toFixed(0) + ' %'; rEx.textContent = (100 * (1 - r20.size)).toFixed(0) + ' % at 20 min';
+  rEq.textContent = (100 * (1 - CUR.Jeq ** (2 / 3))).toFixed(0) + ' %'; rSg.textContent = '−' + r.sig.toFixed(0) + ' Pa';
+  rF.textContent = (r.sig / NPLT ** (2 / 3) * 1e9).toFixed(0) + ' nN';
+  nt.textContent = S.phi < 0.05 ? 'Without red cells the platelets meet little resistance: the free clot shrinks to about a quarter of its size, but when it is held the stress stays small.'
+    : 'Red cells resist compaction: the free clot shrinks less, but when the clot is held the stiffer red-cell–fibrin network lets the platelets build a larger stress. Late in contraction the red cells are squeezed into polyhedra.';
+  drawFree(r); drawHeld(r); dA(); dB();
+}
+function recompute() { CUR = solve(S.phi, S.s); up(); }
+const pre = (b, phi, s) => { [pPRP, pWB, pBl].forEach(x => x.classList.toggle('on', x === b)); S.phi = phi; S.s = s; phi_.value = phi * 100; ss.value = s; recompute(); };
+const phi_ = document.getElementById('phi');
+pPRP.onclick = () => pre(pPRP, 0, 1); pWB.onclick = () => pre(pWB, 0.4, 1); pBl.onclick = () => pre(pBl, 0.4, 0.35);
+phi_.oninput = () => { S.phi = +phi_.value / 100; [pPRP, pWB, pBl].forEach(x => x.classList.remove('on')); recompute(); };
+ss.oninput = () => { S.s = +ss.value; [pPRP, pWB, pBl].forEach(x => x.classList.remove('on')); recompute(); };
+tt.oninput = () => { S.t = +tt.value; up(); };
+function stop() { if (S.anim) cancelAnimationFrame(S.anim); S.anim = null; go.textContent = '▶ Play 30 minutes'; go.classList.remove('on'); }
+go.onclick = () => { if (S.anim) return stop(); go.textContent = '■ Stop'; go.classList.add('on'); S.t = 0; let last = performance.now();
+  const step = now => { S.t = Math.min(1800, S.t + (now - last) / 1000 * 180); last = now; tt.value = S.t; up(); if (S.t >= 1800) return stop(); S.anim = requestAnimationFrame(step); };
+  S.anim = requestAnimationFrame(step); };
+recompute();
+}
+</script></body></html>

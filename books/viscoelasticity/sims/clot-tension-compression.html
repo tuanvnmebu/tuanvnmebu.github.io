@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tension and compression tests on a blood clot</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  .rig svg text { stroke: none; font: 500 15.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .rig svg text.b { font-weight: 700; }
+  .sep { width: 1px; height: 28px; background: #c9ccd3; margin: 0 4px; }
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 7em; }
+</style></head>
+<body>
+<div class="row"><button id="mT">Tension</button><button id="mC" class="on">Unconfined compression</button><span class="sep"></span>
+  <button id="sWB" class="on">Whole blood</button><button id="sPR">Plasma clot (PRP)</button></div>
+<div class="row"><button id="go">▶ Run the test</button><button id="pc" class="on">Precondition: 10 cycles to 10 %</button><button id="zm">Zoom: first 20 %</button><button id="clr">Clear old curves</button></div>
+<div class="ctl"><label for="rt">Strain rate (%/s)</label><input type="range" id="rt" min="-0.3" max="1.7" step="0.05" value="0.699"><b id="rtv"></b></div>
+<div class="ctl"><label for="nu">Apparent Poisson's ratio ν</label><input type="range" id="nu" min="0" max="1.5" step="0.05" value="0.1"><b id="nuv"></b></div>
+<div class="ctl" id="dRow"><label for="dn">Donor: softest to stiffest</label><input type="range" id="dn" min="0" max="1" step="0.01" value="0.5"><b id="dnv"></b></div>
+<div class="rig"><svg id="rig" viewBox="0 0 700 205" width="100%" role="img" aria-label="Test rig: the clot in a warm bath, held by clamps or between two platens"></svg></div>
+<div class="reads">
+  <div>nominal strain<b id="rE"></b></div><div>nominal stress<b id="rS"></b></div><div>test time<b id="rTm"></b></div>
+  <div>low-strain stiffness<b id="rLo"></b></div><div id="hiLab">high-strain stiffness<b id="rHi"></b></div><div>volume / plasma out<b id="rJ"></b></div>
+</div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:250px"><svg id="g" role="img" aria-label="Nominal stress against nominal strain"></svg></div>
+<p class="note" id="nt"></p>
+<p class="note">Stiffness at 5 %/s from Cahalane et al. (2023): whole blood = range over six donors; contracted plasma clot = mean. Relaxation times, failure strain of the plasma clot, the volume change (set by ν) and the sample areas used for the force are illustrative.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Parameters: edit here =====
+   Targets: stiffness (kPa) found by a linear fit to the nominal stress–strain curve at 5 %/s
+   (tension 0–10 %; compression 0–10 % and 70–80 %), Cahalane et al., Ann Biomed Eng 2023.
+   Whole blood: range over six donors; PRP (0 % red cells): mean values. */
+const MAT = {
+  wb:  { n: 'whole-blood clot', tLo: [3.59, 14.67], cLo: [0.14, 1.29], cHi: [122, 312], ef: 0.65, nuT: 0.5, nuC: 0.1, rbc: true },
+  prp: { n: 'contracted plasma clot', tLo: [63, 63], cLo: [4, 4], cHi: [741, 741], ef: 0.65, nuT: 1.0, nuC: 0.0, rbc: false }
+};
+/* Volume: lateral stretch = (axial stretch)^(-nu), so J = V/V0 = (axial stretch)^(1 - 2 nu).
+   nu = 0.5 keeps the volume; nu < 0.5 in compression or nu > 0.5 in tension pushes plasma out.
+   Defaults (illustrative): drained fibrin keeps its width in compression (van Oosten 2016, nu near 0);
+   stretched fibrin loses water, nu > 1 (Brown 2009; Purohit 2011). */
+const AREA = { t: 10, c: Math.PI * 1.5 ** 2 };   // initial cross-section, mm^2 (illustrative; compression: 3 mm diameter)
+const REF = 0.05;                          // reference strain rate of the calibration (5 %/s)
+/* Quasi-linear viscoelasticity: sigma(t) = integral of Gr(t - s) d(sigma_e)/ds ds,
+   reduced relaxation function Gr(t) = GINF + sum G[j] exp(-t/TAU[j]) (illustrative). */
+const GINF = 0.55, G = [0.25, 0.20], TAU = [0.5, 10];
+const EM = 0.45, EW = 0.06;                // compression: middle and width of the stiffening transition
+const PRE_N = 10, PRE_E = 0.10;            // preconditioning: 10 cycles to 10 % strain
+
+/* ===== State ===== */
+const S = { mode: 'c', mat: 'wb', rate: REF, donor: 0.5, pre: true, zoom: false, nu: 0.1, H: null, i: 0, anim: null, old: [], drops: [] };
+const geo = (r, s) => r[0] ** (1 - s) * r[1] ** s;        // geometric interpolation inside a donor range
+const target = () => { const m = MAT[S.mat], s = S.mat === 'wb' ? S.donor : 0; return { tLo: geo(m.tLo, s), cLo: geo(m.cLo, s), cHi: geo(m.cHi, s) }; };
+
+/* ===== Equilibrium-free "instantaneous" elastic stress sigma_e(e), kPa ===== */
+function elastic(mode, p) {
+  if (mode === 't') return { f: e => p.E * e, inv: s => s / p.E };
+  const N = 900, de = 0.9 / N, tab = [0]; let s = 0;
+  const slope = e => Math.exp(Math.log(p.lo) + Math.log(p.hi / p.lo) / (1 + Math.exp(-(e - EM) / EW)));
+  for (let i = 1; i <= N; i++) { s += 0.5 * (slope((i - 1) * de) + slope(i * de)) * de; tab.push(s); }
+  const f = e => { const x = Math.max(0, Math.min(N - 1e-9, e / de)), i = Math.floor(x); return tab[i] + (tab[i + 1] - tab[i]) * (x - i); };
+  const inv = v => { if (v <= 0) return 0; let a = 0, b = N; while (b - a > 1) { const m = (a + b) >> 1; if (tab[m] < v) a = m; else b = m; } return (a + (v - tab[a]) / (tab[b] - tab[a])) * de; };
+  return { f, inv };
+}
+
+/* ===== One test: prescribed grip (platen) strain history, QLV response with lift-off / slack ===== */
+function simulate(mode, p, rate, pre, ef) {
+  const el = elastic(mode, p), out = [], de = 0.002, dt = de / rate;
+  let t = 0, eg = 0, es = 0, se = 0, h = G.map(() => 0), broken = false;
+  const path = [];
+  if (pre) for (let c = 0; c < PRE_N; c++) { for (let e = de; e <= PRE_E + 1e-9; e += de) path.push([e, 'pre']); for (let e = PRE_E - de; e >= -1e-9; e -= de) path.push([Math.max(0, e), 'pre']); }
+  const emax = mode === 't' ? 1.0 : 0.8;
+  for (let e = de; e <= emax + 1e-9; e += de) path.push([e, 'load']);
+  for (let e = emax - de; e >= -1e-9; e -= de) path.push([Math.max(0, e), 'unload']);
+  for (let k = 0; k < Math.round(4 / dt * de * 50); k++) path.push([0, 'hold']);
+  out.push({ t: 0, eg: 0, es: 0, s: 0, ph: pre ? 'pre' : 'load', br: false });
+  for (const [egn, ph] of path) {
+    t += dt; eg = egn;
+    if (broken) { out.push({ t, eg, es: 0, s: 0, ph, br: true }); continue; }
+    const d = TAU.map(T => Math.exp(-dt / T)), w = TAU.map((T, j) => (1 - d[j]) / (dt / T));
+    let seN = el.f(eg), hN = h.map((v, j) => v * d[j] + G[j] * w[j] * (seN - se)), s = GINF * seN + hN.reduce((a, b) => a + b, 0);
+    let esN = eg;
+    if (s < 0) {                      // platen lifts off (compression) or strip goes slack (tension): free recovery
+      const A = GINF + G.reduce((a, g, j) => a + g * w[j], 0), B = G.reduce((a, g, j) => a + g * w[j] * se, 0) - h.reduce((a, v, j) => a + v * d[j], 0);
+      seN = Math.max(0, B / A); hN = h.map((v, j) => v * d[j] + G[j] * w[j] * (seN - se)); s = 0; esN = el.inv(seN);
+    }
+    h = hN; se = seN; es = esN;
+    if (mode === 't' && ph === 'load' && es >= ef) { broken = true; out.push({ t, eg, es, s, ph, br: false }); out.push({ t, eg, es: 0, s: 0, ph, br: true }); continue; }
+    out.push({ t, eg, es, s, ph, br: false });
+  }
+  return out;
+}
+const fit = (H, a, b) => { const q = H.filter(r => r.ph === 'load' && !r.br && r.es >= a - 1e-9 && r.es <= b + 1e-9 && r.es === r.eg); if (q.length < 3) return NaN;
+  const n = q.length, mx = q.reduce((v, r) => v + r.es, 0) / n, my = q.reduce((v, r) => v + r.s, 0) / n;
+  return q.reduce((v, r) => v + (r.es - mx) * (r.s - my), 0) / q.reduce((v, r) => v + (r.es - mx) ** 2, 0); };
+const hiWin = (mode, H) => { if (mode === 'c') return [0.7, 0.8]; const L = H.filter(r => r.ph === 'load' && !r.br); const e = L.length ? L[L.length - 1].es : 0; return [Math.max(0, e - 0.1), e]; };
+
+/* ===== Calibration: choose the elastic parameters so that the paper's protocol (10 cycles to 10 %, then 5 %/s),
+   analysed as in the paper, gives the target stiffness ===== */
+function calibrate(mode) {
+  const T = target(), ef = MAT[S.mat].ef;
+  if (mode === 't') { let p = { E: T.tLo }; for (let k = 0; k < 4; k++) { const H = simulate('t', p, REF, true, ef); p.E *= T.tLo / fit(H, 0, 0.1); } return p; }
+  let p = { lo: T.cLo, hi: T.cHi };
+  for (let k = 0; k < 6; k++) { const H = simulate('c', p, REF, true, ef); p.lo *= T.cLo / fit(H, 0, 0.1); p.hi *= T.cHi / fit(H, 0.7, 0.8); }
+  return p;
+}
+
+/* ===== Look of the rig ===== */
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const FIB = Array.from({ length: 70 }, () => { const u = rnd(), v = rnd() * 2 - 1, a = rnd() * Math.PI, L = .05 + rnd() * .07; return [u, v, Math.cos(a) * L, Math.sin(a) * L * 2.2]; });
+const CELLS = Array.from({ length: 60 }, () => [rnd(), rnd() * 2 - 1, rnd() * 180]);
+const DEFS = `<defs>
+  <linearGradient id="bath" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3f1fb"/><stop offset="1" stop-color="#c8e2f4"/></linearGradient>
+  <linearGradient id="clot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a51d27"/><stop offset=".55" stop-color="#6d0d15"/><stop offset="1" stop-color="#4a070d"/></linearGradient>
+  <linearGradient id="plas" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d9a6"/><stop offset="1" stop-color="#d9b072"/></linearGradient>
+  <linearGradient id="cyl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4a070d"/><stop offset=".35" stop-color="#a51d27"/><stop offset=".6" stop-color="#7d1119"/><stop offset="1" stop-color="#3f060b"/></linearGradient>
+  <linearGradient id="cylp" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c79a5c"/><stop offset=".35" stop-color="#f3d9a6"/><stop offset=".6" stop-color="#e2bd81"/><stop offset="1" stop-color="#b98b4f"/></linearGradient>
+  <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f3f6"/><stop offset=".5" stop-color="#a9b1bb"/><stop offset="1" stop-color="#5c6470"/></linearGradient>
+  <linearGradient id="steelH" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6b737e"/><stop offset=".45" stop-color="#eef1f4"/><stop offset="1" stop-color="#7c8591"/></linearGradient>
+  <radialGradient id="rbc"><stop offset="0" stop-color="#e57373"/><stop offset=".55" stop-color="#c62828"/><stop offset="1" stop-color="#8e1414"/></radialGradient>
+  <pattern id="sand" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#6b5a45"/><circle cx="1" cy="1" r=".8" fill="#9c8a70"/><circle cx="3" cy="3" r=".7" fill="#4b3d2e"/></pattern></defs>`;
+const INKc = '#1a1a1a', MUT = '#4b5060';
+function bath() { return `<rect x="20" y="44" width="660" height="150" rx="6" fill="url(#bath)" stroke="#8fb3cc"/><path d="M22 52q20 -4 40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0t40 0" fill="none" stroke="#8fb3cc" stroke-width="1.2"/>
+  <text x="32" y="186" fill="${MUT}">37 °C medium</text>`; }
+function loadCell(x, y, s) { const F = s * AREA[S.mode]; return `<rect x="${x - 4}" y="0" width="8" height="${y - 22}" fill="url(#steelH)" stroke="#3b4149" stroke-width=".6"/><rect x="${x - 22}" y="${y - 30}" width="44" height="16" rx="3" fill="#2f3a4a"/><text x="${x + 28}" y="${y - 26}" fill="${MUT}">load cell</text><text x="${x + 28}" y="${y - 10}" fill="${INKc}" class="b">F = ${F < 10 ? F.toFixed(2) : F.toFixed(0)} mN</text>`; }
+function drops(cx, cy, rx, ry, out, k) {     // plasma squeezed out of the sample, drawn as droplets around it
+  let o = ''; const n = Math.round(Math.min(1, out) * 26);
+  for (let i = 0; i < n; i++) { const a = (i * 2.399 + k) % (2 * Math.PI), r = 1.08 + .25 * ((i * 0.618) % 1);
+    o += `<ellipse cx="${(cx + rx * r * Math.cos(a)).toFixed(1)}" cy="${(cy + ry * r * Math.sin(a)).toFixed(1)}" rx="2.6" ry="3.4" fill="#f2d58f" stroke="#c9a253" stroke-width=".6" opacity=".9"/>`; }
+  return o;
+}
+function drawRig(r) {
+  const m = MAT[S.mat], body = m.rbc ? 'url(#clot)' : 'url(#plas)', fibC = m.rbc ? '#f6dcc8' : '#8a5a1e';
+  let o = DEFS + bath();
+  if (S.mode === 't') {
+    const L0 = 230, x0 = 120, cy = 118, hw = 24, nu = S.nu, lam = 1 + r.es, lat = lam ** (-nu), xg = x0 + L0 * (1 + r.eg), xe = x0 + L0 * lam;
+    const J = lam ** (1 - 2 * nu);
+    const X = u => x0 + u * (xe - x0), Y = v => cy + v * hw * lat;
+    // grip ends (inside the clamps, not stretched) and the gauge part of the dogbone
+    const piece = (xa, xb, u0, u1) => { let p = `M${xa} ${cy - hw * 1.5}H${xa + 34}C${xa + 50} ${cy - hw * 1.5} ${xa + 50} ${Y(-1)} ${xa + 64} ${Y(-1)}`;
+      p += `H${xb - 64}C${xb - 50} ${Y(-1)} ${xb - 50} ${cy - hw * 1.5} ${xb - 34} ${cy - hw * 1.5}H${xb}V${cy + hw * 1.5}H${xb - 34}C${xb - 50} ${cy + hw * 1.5} ${xb - 50} ${Y(1)} ${xb - 64} ${Y(1)}H${xa + 64}C${xa + 50} ${Y(1)} ${xa + 50} ${cy + hw * 1.5} ${xa + 34} ${cy + hw * 1.5}H${xa}Z`; return p; };
+    if (!r.br) {
+      const d = piece(x0 - 40, xe + 40);
+      o += `<clipPath id="cp"><path d="${d}"/></clipPath><path d="${d}" fill="${body}" stroke="#3d050a" stroke-width=".8"/>`;
+      o += `<g clip-path="url(#cp)"><path d="${FIB.map(([u, v, a, b]) => { const p = [X(u) - a * (xe - x0) / 2, Y(v) - b * hw * lat / 2], q = [X(u) + a * (xe - x0) / 2, Y(v) + b * hw * lat / 2]; return `M${p[0].toFixed(1)} ${p[1].toFixed(1)}L${q[0].toFixed(1)} ${q[1].toFixed(1)}`; }).join('')}" stroke="${fibC}" stroke-width="1" opacity=".75" fill="none"/>`;
+      if (m.rbc) CELLS.forEach(([u, v, a]) => { o += `<ellipse transform="translate(${X(u).toFixed(1)} ${Y(v * .85).toFixed(1)}) rotate(${a.toFixed(0)})" rx="3.4" ry="2.3" fill="url(#rbc)"/>`; });
+      o += `</g>`;
+      if (J < 0.999) o += drops((x0 + xe) / 2, cy, (xe - x0) / 2 + 8, hw * lat + 6, (1 - J) * 2.2, 0.3);
+    } else {           // broken: two halves pulled back to their clamps
+      const xm = x0 + L0 * 0.52;
+      o += `<path d="M${x0 - 40} ${cy - hw * 1.5}H${x0 - 6}C${x0 + 10} ${cy - hw * 1.5} ${x0 + 10} ${cy - hw} ${x0 + 24} ${cy - hw}H${xm - 6}l6 8l-7 9l6 10l-6 9l7 12H${x0 + 24}C${x0 + 10} ${cy + hw} ${x0 + 10} ${cy + hw * 1.5} ${x0 - 6} ${cy + hw * 1.5}H${x0 - 40}Z" fill="${body}" stroke="#3d050a"/>`;
+      const xr = xg + 40, xs = xr - (x0 + L0 - xm) - 40;
+      o += `<path d="M${xr} ${cy - hw * 1.5}H${xr - 34}C${xr - 50} ${cy - hw * 1.5} ${xr - 50} ${cy - hw} ${xr - 64} ${cy - hw}H${xs + 6}l-6 8l7 9l-6 10l6 9l-7 12H${xr - 64}C${xr - 50} ${cy + hw} ${xr - 50} ${cy + hw * 1.5} ${xr - 34} ${cy + hw * 1.5}H${xr}Z" fill="${body}" stroke="#3d050a"/>`;
+      o += `<text x="${(xm + xs) / 2 + 20}" y="${cy - 44}" text-anchor="middle" class="b" fill="#b42318">ruptured</text>`;
+    }
+    const clamp = (xc, mv) => `<rect x="${xc - 22}" y="${cy - 52}" width="44" height="${52 - hw * 1.5}" rx="3" fill="url(#steel)" stroke="#3b4149"/><rect x="${xc - 22}" y="${cy + hw * 1.5}" width="44" height="${52 - hw * 1.5}" rx="3" fill="url(#steel)" stroke="#3b4149"/>
+      <rect x="${xc - 22}" y="${cy - hw * 1.5 - 3}" width="44" height="3" fill="url(#sand)"/><rect x="${xc - 22}" y="${cy + hw * 1.5}" width="44" height="3" fill="url(#sand)"/>
+      <circle cx="${xc - 10}" cy="${cy - 44}" r="3" fill="#3b4149"/><circle cx="${xc + 10}" cy="${cy - 44}" r="3" fill="#3b4149"/>`;
+    o += clamp(x0 - 22, false) + clamp(xg + 22, true);
+    o += `<rect x="${x0 - 30}" y="0" width="16" height="${cy - 52}" fill="url(#steelH)" stroke="#3b4149" stroke-width=".6"/>`;
+    o += loadCell(xg + 22, cy - 46, r.s);
+    o += `<path d="M${xg + 50} ${cy}h26" stroke="#d9481f" stroke-width="3"/><path d="M${xg + 76} ${cy - 6}l9 6l-9 6z" fill="#d9481f"/>`;
+    o += `<path d="M${x0} 196v-6M${x0} 193H${x0 + L0}M${x0 + L0} 196v-6" stroke="${MUT}" fill="none"/><text x="${x0 + L0 / 2}" y="${189}" text-anchor="middle" fill="${MUT}">gauge length L₀</text>`;
+  } else {
+    const cx = 350, yb = 172, H0 = 104, W0 = 162, nu = S.nu, lam = 1 - r.es, lat = lam ** (-nu), Hs = H0 * lam, Ws = W0 * lat, Hp = H0 * (1 - r.eg), J = lam ** (1 - 2 * nu);
+    o += `<rect x="${cx - 150}" y="${yb}" width="300" height="12" rx="2" fill="url(#steel)" stroke="#3b4149"/>`;
+    o += drops(cx, yb - Hs / 2, Ws / 2 + 6, Hs / 2 + 4, (1 - J) * 1.25, 1.1);
+    const xl = cx - Ws / 2, yt = yb - Hs, ey = Math.min(9, Hs * .12);
+    o += `<clipPath id="cc"><path d="M${xl} ${yt}V${yb}A${Ws / 2} ${ey} 0 0 0 ${xl + Ws} ${yb}V${yt}Z"/></clipPath>`;
+    o += `<path d="M${xl} ${yt}V${yb}A${Ws / 2} ${ey} 0 0 0 ${xl + Ws} ${yb}V${yt}Z" fill="${m.rbc ? 'url(#cyl)' : 'url(#cylp)'}" stroke="#3d050a" stroke-width=".8"/>`;
+    o += `<g clip-path="url(#cc)"><path d="${FIB.map(([u, v, a, b]) => { const px = xl + u * Ws, py = yt + (v + 1) / 2 * Hs, wv = 3 * r.es; const qx = px + a * Ws * .8, qy = py + b * Hs * .35;
+      return `M${px.toFixed(1)} ${py.toFixed(1)}Q${((px + qx) / 2).toFixed(1)} ${((py + qy) / 2 + wv).toFixed(1)} ${qx.toFixed(1)} ${qy.toFixed(1)}`; }).join('')}" stroke="${fibC}" stroke-width="1" opacity=".7" fill="none"/>`;
+    if (m.rbc) CELLS.forEach(([u, v, a]) => { o += `<ellipse transform="translate(${(xl + u * Ws).toFixed(1)} ${(yt + (v + 1) / 2 * Hs).toFixed(1)}) rotate(${a.toFixed(0)})" rx="3.4" ry="${(2.3 * Math.max(.55, lam ** .4)).toFixed(2)}" fill="url(#rbc)"/>`; });
+    o += `</g><ellipse cx="${cx}" cy="${yt}" rx="${Ws / 2}" ry="${ey}" fill="${m.rbc ? '#b3313a' : '#f6e2b8'}" stroke="#3d050a" stroke-width=".8"/>`;
+    const yp = yb - Hp;
+    o += `<rect x="${cx - 130}" y="${yp - 12}" width="260" height="12" rx="2" fill="url(#steel)" stroke="#3b4149"/>`;
+    o += loadCell(cx, yp - 12, r.s);
+    if (yt - yp > 2) o += `<text x="${cx + 140}" y="${yp + 4}" fill="#b42318" class="b">platen lifted off</text>`;
+    o += `<path d="M${cx - 175} ${yb}v${-H0}M${cx - 180} ${yb}h10M${cx - 180} ${yb - H0}h10" stroke="${MUT}" fill="none"/><text x="${cx - 185}" y="${yb - H0 / 2 + 5}" text-anchor="end" fill="${MUT}">h₀ = 2 mm</text>`;
+  }
+  rig.innerHTML = o;
+}
+
+/* ===== Graph ===== */
+const COL = { pre: C3, load: C1, unload: C2 };
+const drawG = plot('g', () => {
+  const H = S.H || [], i = S.i, T = S.mode === 't', xmax = S.zoom ? 20 : T ? 100 : 80;
+  const seg = ph => H.slice(0, i + 1).filter(r => r.ph === ph && !r.br).map(r => [r.es * 100, r.s]);
+  const all = H.filter(r => !r.br && r.es * 100 <= xmax + 1e-9);
+  let ymax = Math.max(1e-3, ...all.map(r => r.s), ...S.old.flatMap(o => o.d.filter(p => p[0] <= xmax).map(p => p[1])));
+  const ser = S.old.map((o, k) => ({ d: o.d, c: mix(C1, '#ffffff', .55), w: 2, dash: '5 4' }));
+  ser.push({ d: seg('pre'), c: C3, w: 1.6 }, { d: seg('load'), c: C1, w: 3 }, { d: seg('unload'), c: C2, w: 3, dash: '7 5' });
+  const kb = H.findIndex(r => r.br); if (kb > 0 && i >= kb) ser.push({ d: [[H[kb - 1].es * 100, H[kb - 1].s], [H[kb - 1].es * 100, 0]], c: '#b42318', w: 2, dash: '3 4' });
+  const notes = S.old.map(o => { const p = o.d.filter(q => q[0] <= xmax).pop(); return p ? { x: p[0], y: p[1], dx: 6, dy: 4, t: o.lab } : null; }).filter(Boolean);
+  const r = H[i] || { es: 0, s: 0 };
+  return { x: { min: 0, max: xmax }, y: { min: 0, max: ymax * 1.12 }, xl: (T ? 'tensile' : 'compressive') + ' nominal strain (%)', yl: 'nominal stress (kPa)',
+    series: ser, pts: [{ d: r.br ? [] : [[r.es * 100, r.s]], c: INK, r: 5.5 }], notes };
+});
+
+/* ===== Readouts ===== */
+const kPa = v => !isFinite(v) ? '–' : v >= 100 ? v.toFixed(0) + ' kPa' : v >= 10 ? v.toFixed(1) + ' kPa' : v.toFixed(2) + ' kPa';
+function reads() {
+  const H = S.H, r = H[S.i], m = MAT[S.mat], T = S.mode === 't';
+  const nu = S.nu, lam = T ? 1 + r.es : 1 - r.es, J = r.br ? 1 : lam ** (1 - 2 * nu);
+  rE.textContent = (r.eg * 100).toFixed(1) + ' %'; rS.textContent = kPa(r.s); rTm.textContent = r.t.toFixed(1) + ' s';
+  const done = S.i >= H.length - 1 || H.slice(0, S.i + 1).some(q => q.ph === 'unload' || q.br || (!T && q.ph === 'load' && q.es >= 0.8 - 1e-9));
+  const w = hiWin(S.mode, H.slice(0, S.i + 1));
+  rLo.textContent = H.slice(0, S.i + 1).some(q => q.ph === 'load' && q.es >= 0.1) ? kPa(fit(H, 0, 0.1)) : '…';
+  hiLab.firstChild.textContent = T ? 'stiffness, last 10 % before failure' : 'high-strain stiffness (70–80 %)';
+  rHi.textContent = done ? kPa(fit(H, w[0], w[1])) : '…';
+  rJ.textContent = (J * 100).toFixed(0) + ' % / ' + (Math.max(0, 1 - J) * 100).toFixed(0) + ' %';
+  const t = target(), rr = (S.rate * 100);
+  nt.textContent = T
+    ? `Tension: the curve is close to a straight line up to rupture. At 5 %/s the fit over 0–10 % gives the target ${kPa(t.tLo)} by construction. Change the rate: faster pulling gives a stiffer curve, slower a softer one, because the clot relaxes while it is being pulled.`
+    : `Compression: almost no resistance at first, then strong stiffening as the network is squeezed dense and plasma is pushed out. The two fitted slopes differ about ${t.cHi / t.cLo > 100 ? Math.round(t.cHi / t.cLo / 10) * 10 : Math.round(t.cHi / t.cLo)}-fold. On unloading the curve falls below the loading curve (energy lost), and the platen lifts off before the strain is back to zero: the clot recovers more slowly than the platen moves.`;
+}
+
+/* ===== Run, animate ===== */
+function compute() { const p = calibrate(S.mode); S.H = simulate(S.mode, p, S.rate, S.pre, MAT[S.mat].ef); }
+function showPeak() { const H = S.H, k = H.findIndex(r => r.ph === 'unload' || r.br); S.i = k < 0 ? H.length - 1 : Math.max(0, k - 1); }
+function stop() { if (S.anim) cancelAnimationFrame(S.anim); S.anim = null; go.textContent = '▶ Run the test'; go.classList.remove('on'); }
+function keepOld() { if (!S.H) return; const d = S.H.filter(r => r.ph === 'load' && !r.br).map(r => [r.es * 100, r.s]); if (d.length > 1) { S.old.push({ d, lab: (S.rate * 100).toFixed(S.rate < .01 ? 1 : 0) + ' %/s' }); if (S.old.length > 3) S.old.shift(); } }
+function draw() { drawRig(S.H[S.i]); reads(); drawG(); }
+go.onclick = () => {
+  if (S.anim) return stop();
+  compute(); S.i = 0; go.textContent = '■ Stop'; go.classList.add('on');
+  let last = performance.now();
+  const step = now => {          // playback: preconditioning fast, main test slower, independent of the real test time
+    const dt = Math.min(.05, (now - last) / 1000); last = now; const H = S.H; let budget = dt;
+    while (budget > 0 && S.i < H.length - 1) { const r = H[S.i], v = r.ph === 'pre' ? 1.2 : r.ph === 'hold' ? 0.2 : 0.28; budget -= 0.002 / v; S.i++; }
+    draw();
+    if (S.i >= H.length - 1) return stop();
+    S.anim = requestAnimationFrame(step);
+  };
+  S.anim = requestAnimationFrame(step);
+};
+function fresh() { stop(); compute(); showPeak(); legendSet(); dn.oninput(); draw(); }
+function legendSet() { legend('lg', [{ c: C3, w: 1.6, t: 'preconditioning' }, { c: C1, t: 'loading' }, { c: C2, dash: '7 5', t: 'unloading' }, { c: mix(C1, '#ffffff', .55), dash: '5 4', t: 'earlier runs (loading)' }]); }
+const setBtn = (on, offs) => { on.classList.add('on'); offs.forEach(b => b.classList.remove('on')); };
+const nuDefault = () => { S.nu = S.mode === 't' ? MAT[S.mat].nuT : MAT[S.mat].nuC; nu.value = S.nu; nuv.textContent = S.nu.toFixed(2); };
+mT.onclick = () => { S.mode = 't'; S.old = []; setBtn(mT, [mC]); nuDefault(); dnLab(); fresh(); };
+mC.onclick = () => { S.mode = 'c'; S.old = []; setBtn(mC, [mT]); nuDefault(); dnLab(); fresh(); };
+sWB.onclick = () => { S.mat = 'wb'; S.old = []; setBtn(sWB, [sPR]); dRow.style.display = ''; nuDefault(); fresh(); };
+sPR.onclick = () => { S.mat = 'prp'; S.old = []; setBtn(sPR, [sWB]); dRow.style.display = 'none'; nuDefault(); fresh(); };
+nu.oninput = () => { S.nu = +nu.value; nuv.textContent = S.nu.toFixed(2); if (!S.anim) draw(); };
+pc.onclick = () => { S.pre = !S.pre; pc.classList.toggle('on', S.pre); fresh(); };
+zm.onclick = () => { S.zoom = !S.zoom; zm.classList.toggle('on', S.zoom); drawG(); };
+clr.onclick = () => { S.old = []; drawG(); };
+const rateTxt = () => { rtv.textContent = (S.rate * 100).toFixed(S.rate < 0.01 ? 1 : S.rate < 0.1 ? 1 : 0) + ' %/s'; };
+rt.oninput = () => { if (!S.rateOld) S.rateOld = S.rate; S.rate = 10 ** +rt.value / 100; rateTxt(); };
+rt.onchange = () => { const r = S.rate; if (S.rateOld && Math.abs(S.rateOld - r) > 1e-9) { S.rate = S.rateOld; keepOld(); S.rate = r; } S.rateOld = 0; fresh(); };
+dn.oninput = () => { S.donor = +dn.value; const t = target(); dnv.textContent = kPa(S.mode === 't' ? t.tLo : t.cHi); };
+const dnLab = () => { dRow.firstElementChild.textContent = S.mode === 't' ? 'Donor (fit 0–10 %)' : 'Donor (fit 70–80 %)'; };
+dn.onchange = () => { S.old = []; fresh(); };
+S.rate = 10 ** +rt.value / 100; rateTxt(); dn.oninput(); nuDefault(); dnLab();
+fresh();
+}
+</script></body></html>

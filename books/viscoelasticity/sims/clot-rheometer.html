@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shear rheometer with a clot</title><link rel="stylesheet" href="lib/sim.css">
+<style>
+  .rig svg text { stroke: none; font: 500 15.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .rig svg text.b { font-weight: 700; }
+  .sep { width: 1px; height: 28px; background: #c9ccd3; margin: 0 4px; }
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 7em; }
+  .warn { color: #b42318; font-weight: 600; }
+</style></head>
+<body>
+<div class="row"><button id="mT">Time sweep</button><button id="mA" class="on">Amplitude sweep</button><button id="mF">Frequency sweep</button><span class="sep"></span><button id="go">▶ Run</button></div>
+<div class="row"><button id="sF" class="on">Fibrin gel, 2 mg/mL</button><button id="sP">Plasma clot (PPP)</button><button id="sR">Platelet-rich clot (PRP)</button></div>
+<div class="row"><button id="gC" class="on">Cone-plate 40 mm, 1°</button><button id="gP">Parallel plates 20 mm, gap 0.4 mm</button></div>
+<div class="ctl" id="cA"><label for="ga">Strain amplitude γ₀</label><input type="range" id="ga" min="-1" max="2.5" step="0.02" value="1.6"><b id="gav"></b></div>
+<div class="ctl" id="cF"><label for="om">Frequency ω</label><input type="range" id="om" min="-2" max="2" step="0.02" value="0.5"><b id="omv"></b></div>
+<div class="ctl" id="cT"><label for="t0">Curing time constant t₀</label><input type="range" id="t0" min="2" max="3.6" step="0.02" value="3.36"><b id="t0v"></b></div>
+<div class="ctl" id="cM"><label for="tm">Measure at</label><input type="range" id="tm" min="5" max="180" step="1" value="60"><b id="tmv"></b></div>
+<div class="two">
+  <div class="rig"><svg id="rig" viewBox="0 0 340 200" width="100%" role="img" aria-label="Rheometer: the clot between an oscillating upper geometry and a temperature-controlled lower plate"></svg></div>
+  <div><div class="leg" id="lw"></div><div class="fig" style="min-height:190px"><svg id="fw" role="img" aria-label="Strain and stress against time"></svg></div></div>
+</div>
+<div class="reads" id="rd"></div>
+<div class="two">
+  <div><div class="leg" id="ll"></div><div class="fig" style="min-height:220px"><svg id="fl" role="img" aria-label="Lissajous curve: stress against strain over one cycle"></svg></div></div>
+  <div><div class="leg" id="ls"></div><div class="fig" style="min-height:220px"><svg id="fs" role="img" aria-label="Result of the sweep"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<p class="note">Plateau moduli and tan δ: fibrin from Piechocka et al. (2017); PPP and PRP read off the figures of Shah and Janmey (1997). Onset of stiffening near 15 % for PPP (Shah and Janmey 1997) and a few per cent for fibrin (Piechocka et al. 2010). Stiffening law, rupture strains, curing kinetics, normal-stress ratio and head inertia are illustrative.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+/* ===== Parameters: edit here =====
+   G0: storage modulus at small strain and 0.5 Hz (Pa); tand: loss tangent there.
+   Differential modulus of the elastic network: K(g) = Ge (1 + (g/gc)^2)^(p/2); rupture at strain gr (illustrative). */
+const SAMPLES = {
+  fib: { n: 'fibrin gel', G0: 115, tand: 0.017, gc: 0.10, p: 1.35, gr: 1.8, t0: 2300, col: '#e9cf9a' },
+  ppp: { n: 'plasma clot (PPP)', G0: 100, tand: 0.05, gc: 0.15, p: 0.94, gr: 1.2, t0: 500, col: '#f0d79a' },
+  prp: { n: 'platelet-rich clot', G0: 700, tand: 0.06, gc: 0.40, p: 0.30, gr: 0.8, t0: 500, col: '#f3e2bd' } };
+const W_REF = Math.PI;                  // 0.5 Hz, the frequency of the time and amplitude sweeps
+const TAUS = Array.from({ length: 13 }, (_, i) => 10 ** (-3 + i / 2));   // Prony arms, two per decade, equal strength
+const GEO = { cone: { R: 0.02, beta: Math.PI / 180 }, plate: { R: 0.01, h: 4e-4 } };
+const INERTIA = 1e-5;                   // kg m^2, illustrative
+const NRATIO = 0.7, GN = 0.15;          // normal stress N = -NRATIO * tau_e * g^2/(g^2 + GN^2)  (illustrative; Janmey 2007, Kang 2009)
+const TG = 60;                          // gel time in the time sweep (s), illustrative
+
+/* ===== State ===== */
+const S = { mode: 'a', smp: 'fib', geo: 'cone', g0: 10 ** -0.5 / 100, w: 10 ** 0.5, t0: 10 ** 3.36, tm: 60, tnow: 180 * 60, ph: 0, run: false };
+let M = null;                          // material tables for the current sample
+function build() {
+  const s = SAMPLES[S.smp], S1 = w => TAUS.reduce((a, t) => a + (w * t) ** 2 / (1 + (w * t) ** 2), 0), S2 = w => TAUS.reduce((a, t) => a + w * t / (1 + (w * t) ** 2), 0);
+  const A = s.tand / S2(W_REF), Ge = s.G0 * (1 - A * S1(W_REF)), gArm = A * s.G0;
+  const N = 3000, gmax = 3.2, dg = gmax / N, tab = [0]; let v = 0;
+  const K = g => Ge * (1 + (g / s.gc) ** 2) ** (s.p / 2);
+  for (let i = 1; i <= N; i++) { v += 0.5 * (K((i - 1) * dg) + K(i * dg)) * dg; tab.push(v); }
+  const te = g => { const a = Math.abs(g), x = Math.min(N - 1e-9, a / dg), i = Math.floor(x); return Math.sign(g) * (tab[i] + (tab[i + 1] - tab[i]) * (x - i)); };
+  const Gv1 = w => gArm * S1(w), Gv2 = w => gArm * S2(w);
+  M = { s, Ge, gArm, te, K, Gv1, Gv2 };
+  M.sweepA = lsp(1e-3, 3, 70).map(g => ({ g, c: harm(g, 'cone'), p: harm(g, 'plate') }));
+}
+/* First harmonic of the elastic stress over one cycle; for parallel plates, the stress the instrument reports, 2M/(pi R^3) */
+function harm(g0, geo) {
+  const n = 48; let a = 0;
+  for (let k = 0; k < n; k++) { const f = Math.PI * (k + .5) / n, sf = Math.sin(f);
+    let t; if (geo === 'cone') t = M.te(g0 * sf); else { t = 0; const m = 24; for (let i = 0; i < m; i++) { const x = (i + .5) / m; t += 4 * M.te(g0 * x * sf) * x * x / m; } }
+    a += t * sf * Math.PI / n; }
+  return 2 * a / (Math.PI * g0);
+}
+const torqueFactor = () => S.geo === 'cone' ? 2 * Math.PI * GEO.cone.R ** 3 / 3 : Math.PI * GEO.plate.R ** 3 / 2;    // M = factor * (reported stress)
+const geoStiff = () => S.geo === 'cone' ? 2 * Math.PI * GEO.cone.R ** 3 / (3 * GEO.cone.beta) : Math.PI * GEO.plate.R ** 4 / (2 * GEO.plate.h);  // M = factor * G * angle
+const cure = t => t <= TG ? 0 : (1 - Math.exp(-(t - TG) / S.t0)) ** 2;          // network formation chi(t), form of Tutwiler et al. 2017
+const Gpp_liq = t => t <= TG ? 0.6 * t / TG : 0.6 * Math.exp(-(t - TG) / (0.5 * TG));
+
+/* Moduli at the current settings */
+function now() {
+  const s = M.s;
+  if (S.mode === 't') { const c = cure(S.tnow); return { G1: s.G0 * c, G2: s.tand * s.G0 * c + Gpp_liq(S.tnow), g0: 0.005, w: W_REF, broken: false }; }
+  if (S.mode === 'f') return { G1: M.Ge + M.Gv1(S.w), G2: M.Gv2(S.w), g0: 0.01, w: S.w, broken: false };
+  const g0 = S.g0, broken = g0 >= s.gr;
+  return { G1: (broken ? 0.08 : 1) * (M.Gv1(W_REF) + harm(g0, S.geo)), G2: (broken ? 0.3 : 1) * M.Gv2(W_REF), g0, w: W_REF, broken };
+}
+/* Stress over one cycle (strain g0 sin(phi)); returns reported stress, includes stiffening and the linear viscous part */
+function cycle(r, n = 160) {
+  const out = [];
+  for (let k = 0; k <= n; k++) { const f = 2 * Math.PI * k / n, g = r.g0 * Math.sin(f);
+    let te;
+    if (S.mode !== 'a' || r.broken) te = r.G1 * g;
+    else if (S.geo === 'cone') te = M.te(g) + M.Gv1(W_REF) * g;
+    else { te = M.Gv1(W_REF) * g; const m = 24; for (let i = 0; i < m; i++) { const x = (i + .5) / m; te += 4 * M.te(g * x) * x * x / m; } }
+    const tv = r.G2 * r.g0 * Math.cos(f);
+    const N = S.mode === 'a' && !r.broken ? -NRATIO * Math.abs(M.te(g)) * g * g / (g * g + GN * GN) : 0;
+    out.push({ f, g, t: te + tv, N }); }
+  return out;
+}
+
+/* ===== Rig picture ===== */
+function drawRig(r, phase) {
+  const s = M.s, cx = 160, yb = 150, H = 26, Rpx = 120, sh = Math.sin(phase) * (r.broken ? 0 : 0.3 + 0.7 * Math.min(1, r.g0));
+  let o = `<defs><linearGradient id="st" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1f3f6"/><stop offset=".5" stop-color="#a9b1bb"/><stop offset="1" stop-color="#5c6470"/></linearGradient>
+    <linearGradient id="pel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c3cbd6"/><stop offset="1" stop-color="#6b7684"/></linearGradient></defs>`;
+  o += `<rect x="${cx - 150}" y="${yb}" width="300" height="18" rx="3" fill="url(#pel)" stroke="#3b4149"/><text x="${cx}" y="${yb + 14}" text-anchor="middle" fill="#fff" class="b">Peltier plate, 37 °C</text>`;
+  const top = S.geo === 'cone' ? (x => yb - 4 - Math.abs(x - cx) / Rpx * 12) : (x => yb - H);
+  const cure_ = S.mode === 't' ? Math.min(1, cure(S.tnow) * 3) : 1, fill = S.mode === 't' && cure(S.tnow) === 0 ? '#f6e7c6' : s.col;
+  let d = `M${cx - Rpx} ${yb}`; for (let i = 0; i <= 40; i++) { const x = cx - Rpx + 2 * Rpx * i / 40; d += `L${x} ${top(x) + (S.geo === 'cone' ? 0 : 0)}`; } d += `L${cx + Rpx} ${yb}Z`;
+  o += `<path d="${d}" fill="${fill}" stroke="#9a7a45"/>`;
+  o += `<path d="M${cx - Rpx - 3} ${yb}q-4 -8 1 -${S.geo === 'cone' ? 14 : H}M${cx + Rpx + 3} ${yb}q4 -8 -1 -${S.geo === 'cone' ? 14 : H}" fill="none" stroke="#7a6a2a" stroke-width="3" opacity=".6"/>`;
+  [-0.85, -0.5, -0.15, 0.15, 0.5, 0.85].forEach(u => { const x = cx + u * Rpx, yt = top(x), k = S.geo === 'cone' ? 1 : Math.abs(u);
+    o += `<line x1="${x}" y1="${yb - 1}" x2="${x + sh * 18 * k}" y2="${yt + 1}" stroke="#7b4b1c" stroke-width="2" opacity="${cure_}"/>`; });
+  o += `<text x="${cx + 172}" y="58" text-anchor="end" fill="#4b5060">${r.g0 < 0.3 ? 'motion exaggerated' : ''}</text>`;
+  if (S.geo === 'cone') o += `<path d="M${cx - Rpx - 6} ${yb - 16}L${cx} ${yb - 4}L${cx + Rpx + 6} ${yb - 16}L${cx + Rpx + 6} ${yb - 26}L${cx - Rpx - 6} ${yb - 26}Z" fill="url(#st)" stroke="#3b4149"/>`;
+  else o += `<rect x="${cx - Rpx - 6}" y="${yb - H - 12}" width="${2 * Rpx + 12}" height="12" rx="2" fill="url(#st)" stroke="#3b4149"/>`;
+  const yTop = S.geo === 'cone' ? yb - 26 : yb - H - 12;
+  o += `<rect x="${cx - 7}" y="34" width="14" height="${yTop - 34}" fill="url(#st)" stroke="#3b4149"/><rect x="${cx - 75}" y="4" width="150" height="30" rx="5" fill="#2f3a4a"/><text x="${cx}" y="24" text-anchor="middle" fill="#fff" class="b">motor + sensor</text>`;
+  const ang = Math.sin(phase); o += `<path d="M${cx + 30} ${yTop - 22}a30 8 0 0 1 ${-60 * Math.max(.15, Math.abs(ang))} 0" fill="none" stroke="#d9481f" stroke-width="2.5"/>`;
+  if (S.mode === 'a' && !r.broken) { const Nmax = Math.max(...cycle(r, 40).map(q => -q.N)); if (Nmax > 0.5) { const L = Math.min(26, 6 + 4 * Math.log10(1 + Nmax));
+    [cx - 80, cx + 80].forEach(x => { o += `<path d="M${x} ${yTop - L - 12}V${yTop - 4}" stroke="${C1}" stroke-width="3"/><path d="M${x - 5} ${yTop - 9}l5 7l5 -7z" fill="${C1}"/>`; });
+    o += `<text x="${cx + 88}" y="${yTop - 22}" fill="${C1}" class="b">pulls plates</text><text x="${cx + 88}" y="${yTop - 6}" fill="${C1}" class="b">together</text>`; } }
+  if (r.broken) o += `<text x="${cx}" y="${yb - 40}" text-anchor="middle" class="b" fill="#b42318">sample torn</text>`;
+  o += `<text x="${cx - 150}" y="${yb + 40}" fill="#4b5060">${S.geo === 'cone' ? 'same strain everywhere: γ = θ/β' : 'strain grows with radius: γ(r) = θr/h'}</text>`;
+  rig.innerHTML = o;
+}
+
+/* ===== Plots ===== */
+let CYC = [], R0 = null;
+const drawW = plot('fw', () => { const r = R0, A = Math.max(...CYC.map(q => Math.abs(q.t))) || 1, Nn = S.mode === 'a';
+  const xs = lin(0, 4 * Math.PI, 240), at = f => { const k = Math.round(((f % (2 * Math.PI)) / (2 * Math.PI)) * (CYC.length - 1)); return CYC[k]; };
+  const ser = [{ d: xs.map(f => [f, Math.sin(f)]), c: C1, w: 2.4 }, { d: xs.map(f => [f, at(f).t / A]), c: C2, w: 2.4, dash: '7 5' }];
+  if (Nn && !r.broken) ser.push({ d: xs.map(f => [f, at(f).N / A]), c: '#6b46c1', w: 2, dash: '2 3' });
+  return { x: { min: 0, max: 4 * Math.PI, ticks: [0, Math.PI, 2 * Math.PI, 3 * Math.PI, 4 * Math.PI], fmt: v => ['0', 'π', '2π', '3π', '4π'][Math.round(v / Math.PI)] }, y: { min: -1.25, max: 1.25, ticks: [-1, 0, 1] }, xl: 'ωt',
+    series: ser, vl: [{ x: S.ph % (4 * Math.PI), t: '' }] }; });
+const drawL = plot('fl', () => { const r = R0, gm = r.g0 * 100, tm = Math.max(...CYC.map(q => Math.abs(q.t))) * 1.15 || 1;
+  return { x: { min: -gm * 1.15, max: gm * 1.15 }, y: { min: -tm, max: tm }, xl: 'strain γ (%)', yl: 'stress τ (Pa)',
+    series: [{ d: CYC.map(q => [q.g * 100, q.t]), c: C2, w: 2.6, close: true, fill: C2, fo: .12 }] }; });
+const drawS = plot('fs', () => {
+  const s = M.s, r = R0;
+  if (S.mode === 'a') { const cone = M.sweepA.filter(q => q.g < s.gr), lab = S.geo === 'cone' ? 'c' : 'p';
+    const ser = [{ d: cone.map(q => [q.g * 100, M.Gv1(W_REF) + q[lab]]), c: C1, w: 3 }, { d: cone.map(q => [q.g * 100, M.Gv2(W_REF)]), c: C2, w: 3, dash: '7 5' }];
+    if (S.geo === 'plate') ser.push({ d: cone.map(q => [q.g * 100, M.Gv1(W_REF) + q.c]), c: C1, w: 1.6, dash: '3 4', op: .7 });
+    const last = cone[cone.length - 1]; ser.push({ d: [[last.g * 100, M.Gv1(W_REF) + last[lab]], [s.gr * 100, s.G0 * 0.08]], c: '#b42318', w: 2, dash: '3 4' });
+    const lin5 = M.sweepA.find(q => M.Gv1(W_REF) + q[lab] > 1.05 * s.G0);
+    return { x: { min: 0.1, max: 300, log: true }, y: { min: Math.min(s.G0 / 50, M.Gv2(W_REF) / 2), max: s.G0 * 300, log: true }, xl: 'strain amplitude γ₀ (%)', yl: 'modulus (Pa)', series: ser,
+      pts: [{ d: [[r.g0 * 100, r.G1]], c: INK, r: 5.5 }], vl: lin5 ? [{ x: lin5.g * 100, t: 'linear range ends', left: true }] : [] }; }
+  if (S.mode === 'f') { const ws = lsp(1e-2, 1e2, 160), wc = Math.sqrt(geoStiff() * s.G0 / INERTIA);
+    return { x: { min: 1e-2, max: 1e2, log: true }, y: { min: s.G0 * 1e-3, max: s.G0 * 10, log: true }, xl: 'frequency ω (rad/s)', yl: 'modulus (Pa)',
+      series: [{ d: ws.map(w => [w, M.Ge + M.Gv1(w)]), c: C1, w: 3 }, { d: ws.map(w => [w, M.Gv2(w)]), c: C2, w: 3, dash: '7 5' }],
+      bands: wc < 1e2 ? [{ x0: wc, x1: 1e2, c: '#b42318', o: .1, t: 'inertia' }] : [], pts: [{ d: [[S.w, r.G1], [S.w, r.G2]], c: INK, r: 5 }] }; }
+  const ts = lsp(12, 180 * 60, 400).filter(t => t <= S.tnow);
+  return { x: { min: 0.2, max: 180, log: true, ticks: [0.2, 1, 10, 60, 180], fmt: v => String(v) }, y: { min: 0.01, max: s.G0 * 3, log: true }, xl: 'time after adding thrombin (min)', yl: 'modulus (Pa)',
+    series: [{ d: ts.map(t => [t / 60, s.G0 * cure(t)]), c: C1, w: 3 }, { d: ts.map(t => [t / 60, s.tand * s.G0 * cure(t) + Gpp_liq(t)]), c: C2, w: 3, dash: '7 5' }],
+    hl: [{ y: s.G0 }], vl: [{ x: S.tm, t: 'measured here', left: true, dy: 34 }] };
+});
+
+/* ===== Readouts and text ===== */
+const fmtPa = v => v >= 99.5 ? v.toFixed(0) + ' Pa' : v >= 1 ? v.toFixed(1) + ' Pa' : v.toPrecision(2) + ' Pa';
+function texts() {
+  const s = M.s, r = R0, amp = Math.max(...CYC.map(q => Math.abs(q.t))), Mt = amp * torqueFactor() * 1e6;
+  let h = `<div>G′<b>${fmtPa(r.G1)}</b></div><div>G″<b>${fmtPa(r.G2)}</b></div><div>tan δ<b>${r.G1 > 0 ? (r.G2 / r.G1).toFixed(3) : '–'}</b></div><div>torque amplitude<b>${Mt >= 100 ? Mt.toFixed(0) : Mt >= 1 ? Mt.toFixed(1) : Mt.toPrecision(2)} µN·m</b></div>`;
+  if (S.mode === 'a' && !r.broken) { const N = Math.max(...CYC.map(q => -q.N)); h += `<div>normal stress (min)<b>−${fmtPa(N)}</b></div>`; }
+  if (S.mode === 't') h += `<div>at ${S.tm} min: G′ / plateau<b>${(100 * cure(S.tm * 60)).toFixed(0)} %</b></div>`;
+  if (S.mode === 'f') { const wc = Math.sqrt(geoStiff() * s.G0 / INERTIA); h += `<div>inertia ≈ sample torque at<b>${wc.toFixed(0)} rad/s</b></div>`; }
+  rd.innerHTML = h;
+  legend('lw', [{ c: C1, t: 'strain' }, { c: C2, dash: '7 5', t: 'stress' }].concat(S.mode === 'a' && !r.broken ? [{ c: '#6b46c1', dash: '2 3', t: 'normal stress' }] : []));
+  legend('ll', [{ c: C2, fill: true, t: 'stress against strain, one cycle' }]);
+  legend('ls', S.mode === 'a' ? [{ c: C1, t: 'G′' }, { c: C2, dash: '7 5', t: 'G″' }].concat(S.geo === 'plate' ? [{ c: C1, w: 1.6, dash: '3 4', t: 'G′ with uniform strain' }] : []) : [{ c: C1, t: 'G′' }, { c: C2, dash: '7 5', t: 'G″' }]);
+  const lin = M.sweepA.find(q => M.Gv1(W_REF) + q[S.geo === 'cone' ? 'c' : 'p'] > 1.05 * s.G0);
+  nt.innerHTML = S.mode === 'a' ? (r.broken ? '<span class="warn">Beyond the rupture strain the network tears; the moduli collapse.</span>'
+      : r.g0 < (lin ? lin.g : 1) ? `Inside the linear range (γ₀ below about ${(100 * lin.g).toFixed(0)} %): the stress is a sine wave, the loop is an ellipse, and G′ does not depend on γ₀.`
+      : `Outside the linear range: the stress is no longer a sine wave, the loop curls up at its ends (strain stiffening), and the normal stress pulls the plates together twice per cycle. G′ reported here is only the first harmonic.${S.geo === 'plate' ? ' With parallel plates the rim strain overstates the strain of most of the sample, so the stiffening looks delayed and smaller (solid against dashed).' : ''}`)
+    : S.mode === 'f' ? 'G′ is almost flat and much larger than G″: the clot is a soft solid at all these frequencies. The shaded band marks where the torque needed to accelerate the instrument head exceeds the torque from the sample (illustrative inertia).'
+    : (cure(S.tm * 60) < 0.95 ? `<span class="warn">Measured at ${S.tm} min the clot has reached only ${(100 * cure(S.tm * 60)).toFixed(0)} % of its plateau.</span> Wait for the plateau, or report the curing time.` : `At ${S.tm} min the curve has reached its plateau: a fair time to measure.`) + ' Before the gel point G″ exceeds G′ (a liquid); after it G′ takes over.';
+}
+function refresh() { R0 = now(); CYC = cycle(R0); texts(); drawS(); drawL(); }
+function showCtl() { cA.style.display = S.mode === 'a' ? '' : 'none'; cF.style.display = S.mode === 'f' ? '' : 'none'; cT.style.display = cM.style.display = S.mode === 't' ? '' : 'none';
+  gav.textContent = (S.g0 * 100).toPrecision(S.g0 < 0.01 ? 2 : 3).replace(/\.?0+$/, '') + ' %'; omv.textContent = fT(S.w) + ' rad/s'; t0v.textContent = fT(S.t0 / 60) + ' min'; tmv.textContent = S.tm + ' min'; }
+
+/* ===== Animation: oscillation drawn at about 0.6 Hz whatever the real frequency; Run animates the sweep ===== */
+let last = performance.now();
+function frame(nowT) { const dt = Math.min(.05, (nowT - last) / 1000); last = nowT; S.ph += dt * 2 * Math.PI * 0.6;
+  if (S.run) { if (S.mode === 't') { S.tnow = Math.min(180 * 60, S.tnow + dt * 1500); if (S.tnow >= 180 * 60) stopRun(); }
+    else if (S.mode === 'a') { S.g0 = Math.min(3, S.g0 * Math.exp(dt * 1.5)); ga.value = Math.log10(S.g0 * 100); if (S.g0 >= Math.min(3, M.s.gr * 1.15)) stopRun(); }
+    else { S.w = Math.min(100, S.w * Math.exp(dt * 1.6)); om.value = Math.log10(S.w); if (S.w >= 100) stopRun(); }
+    showCtl(); refresh(); }
+  drawRig(R0, S.ph); drawW(); requestAnimationFrame(frame); }
+function stopRun() { S.run = false; go.textContent = '▶ Run'; go.classList.remove('on'); }
+go.onclick = () => { if (S.run) return stopRun(); S.run = true; go.textContent = '■ Stop'; go.classList.add('on');
+  if (S.mode === 't') S.tnow = 0; else if (S.mode === 'a') S.g0 = 0.001; else S.w = 0.01; };
+const tog = (on, offs) => { on.classList.add('on'); offs.forEach(b => b.classList.remove('on')); };
+mT.onclick = () => { S.mode = 't'; tog(mT, [mA, mF]); stopRun(); S.tnow = 180 * 60; showCtl(); refresh(); };
+mA.onclick = () => { S.mode = 'a'; tog(mA, [mT, mF]); stopRun(); showCtl(); refresh(); };
+mF.onclick = () => { S.mode = 'f'; tog(mF, [mT, mA]); stopRun(); showCtl(); refresh(); };
+const setS = (k, b) => { S.smp = k; tog(b, [sF, sP, sR].filter(x => x !== b)); S.t0 = SAMPLES[k].t0; t0.value = Math.log10(S.t0); build(); showCtl(); refresh(); };
+sF.onclick = () => setS('fib', sF); sP.onclick = () => setS('ppp', sP); sR.onclick = () => setS('prp', sR);
+gC.onclick = () => { S.geo = 'cone'; tog(gC, [gP]); refresh(); }; gP.onclick = () => { S.geo = 'plate'; tog(gP, [gC]); refresh(); };
+ga.oninput = () => { S.g0 = 10 ** +ga.value / 100; showCtl(); refresh(); }; om.oninput = () => { S.w = 10 ** +om.value; showCtl(); refresh(); };
+t0.oninput = () => { S.t0 = 10 ** +t0.value; showCtl(); refresh(); }; tm.oninput = () => { S.tm = +tm.value; showCtl(); refresh(); };
+build(); S.g0 = 10 ** +ga.value / 100; S.w = 10 ** +om.value; S.t0 = 10 ** +t0.value; showCtl(); refresh(); requestAnimationFrame(frame);
+}
+</script></body></html>
