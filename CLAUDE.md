@@ -19,7 +19,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - `research.qmd`: research projects and methods.
 - `notes.qmd`: the Courses page (URL kept as `notes.html` so old links work), which lists every book from `books.yml` as cards.
 - `_books.ejs`: the card template used by `index.qmd` and `notes.qmd`.
-- `site.css`: styles of the website pages (colours in `:root`; `images/campus-fall.jpg` is the fixed background photo of the Home, Research and Courses pages; the Home page is a full-screen cover followed by panels that slide in, see `index.qmd`). `styles.css`: fonts, shared with the books' look.
+- `site.css`: styles of the website pages (colours in `:root`; the Home, Research and Courses pages have a fixed background photo: `images/campus-fall.jpg` at the top, fading to `images/campus-winter.jpg` once the reader scrolls down (switch in `site-background.html`); the Home page is a full-screen cover followed by panels that slide in, see `index.qmd`). `styles.css`: fonts, shared with the books' look.
 - `books.yml`: one entry per book shown on the Courses page (title, description, path, image, optional `pdf` and `status`, categories). The home page shows the first two.
 - `books/<name>/`: one Quarto **book** project per topic, published at `/<name>/`. Each has its own `_quarto.yml`, chapters, `sims/` and `CLAUDE.md` with the chapter and simulation conventions.
 - `books/_template/`: empty book to copy when starting a new topic. Folders starting with `_` are not built.

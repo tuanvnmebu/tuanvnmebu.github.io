@@ -51,7 +51,7 @@ Muốn xem trước toàn bộ website trên máy: `bash tools/build_all.sh --ht
 | Trang chủ: giới thiệu, sở thích nghiên cứu, học vấn, ảnh | `index.qmd` (gốc); ảnh đặt ở `images/profile.jpg` |
 | Trang Research | `research.qmd` |
 | Thẻ của từng cuốn ở trang Courses (mô tả, nút PDF, nhãn "In progress") | `books.yml` |
-| Màu sắc, giao diện 3 trang; ảnh nền phần bìa | `site.css`; ảnh ở `images/campus-fall.jpg` |
+| Màu sắc, giao diện 3 trang; ảnh nền | `site.css`; ảnh nền: `images/campus-fall.jpg` (đầu trang) và `images/campus-winter.jpg` (khi cuộn xuống). Thay ảnh: giữ nguyên tên file, nên rộng ít nhất 2560 px |
 | Nội dung một cuốn | `books/<tên>/…qmd` |
 | Thanh điều hướng trong một cuốn (Anh Tuan Le › Courses › tên cuốn) | `navbar` trong `books/<tên>/_quarto.yml` |
 
