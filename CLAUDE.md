@@ -17,9 +17,9 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - `_quarto.yml`: the website (a Quarto website with 3 pages, navbar Research · Courses · email · GitHub).
 - `index.qmd`: home page and About in one (banner photo, initials, interests, education, the two latest courses). The old `about.html` redirects here (alias).
 - `research.qmd`: research projects and methods.
-- `notes.qmd`: the Courses page (URL kept as `notes.html` so old links work), which lists every book from `books.yml` as cards.
-- `_books.ejs`: the card template used by `index.qmd` and `notes.qmd`.
-- `site.css`: styles of the website pages (colours in `:root`; the Home, Research and Courses pages have a fixed background photo: `images/campus-fall.jpg` at the top, fading to `images/campus-winter.jpg` once the reader scrolls down (switch in `site-background.html`); the Home page is a full-screen cover followed by panels that slide in, see `index.qmd`). `styles.css`: fonts, shared with the books' look.
+- `notes.qmd`: the Courses page (URL kept as `notes.html` so old links work), which lists every book from `books.yml` as cards in four groups (field `group`). `404.qmd`: the not-found page.
+- `_books.ejs`: the card template used by `index.qmd` (books with `featured: "yes"`) and `notes.qmd`. Card images are crops in `images/courses/`; refresh them and the chapter counts with `python3 tools/make_course_cards.py`.
+- Look of the site pages: `DESIGN.md` (visual system) and `PRODUCT.md` (audience, purpose); `styles.css` (self-hosted fonts in `assets/fonts`: Source Serif 4 and Source Sans 3; type scale), `site.css` (tokens and components), `site-head.html` (preloads), `site-background.html` (autumn photo `images/campus-fall.jpg`, winter photo `images/campus-winter.jpg` after the cover, and the winter window on Home). Check design changes with the Impeccable skill (`/impeccable critique`, `npx impeccable detect`).
 - `books.yml`: one entry per book shown on the Courses page (title, description, path, image, optional `pdf` and `status`, categories). The home page shows the first two.
 - `books/<name>/`: one Quarto **book** project per topic, published at `/<name>/`. Each has its own `_quarto.yml`, chapters, `sims/` and `CLAUDE.md` with the chapter and simulation conventions.
 - `books/_template/`: empty book to copy when starting a new topic. Folders starting with `_` are not built.

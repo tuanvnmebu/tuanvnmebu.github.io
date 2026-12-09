@@ -5,71 +5,100 @@ colors:
   ink: "#14161a"
   slate-muted: "#4a4f5a"
   hairline: "#e2e5eb"
+  button-edge: "#c9cfda"
   binghamton-night-navy: "#1b3a6b"
   navy-deep: "#142d55"
   navy-mist: "#eaf0f8"
   paper: "#f7f8fa"
   white: "#ffffff"
+  night: "#0c1a33"
   night-veil: "#091226"
   lamplight-gold: "#ffd48a"
-  amber-badge-bg: "#fff4e0"
-  amber-badge-text: "#8a5300"
 typography:
   display:
-    fontFamily: "STIX Two Text, Times New Roman, Times, serif"
-    fontSize: "clamp(3rem, 8vw, 5.2rem)"
+    fontFamily: "Source Serif 4, Georgia, Times New Roman, serif"
+    fontSize: "clamp(3.25rem, 8vw, 5.5rem)"
     fontWeight: 600
-    lineHeight: 1.05
-    letterSpacing: "-0.02em"
+    lineHeight: 1.02
+    letterSpacing: "-0.025em"
   headline:
-    fontFamily: "STIX Two Text, Times New Roman, Times, serif"
-    fontSize: "clamp(2.4rem, 5vw, 3.4rem)"
+    fontFamily: "Source Serif 4, Georgia, Times New Roman, serif"
+    fontSize: "clamp(2.5rem, 6vw, 3.5rem)"
     fontWeight: 600
-    lineHeight: 1.15
+    lineHeight: 1.1
+    letterSpacing: "-0.015em"
   title:
-    fontFamily: "STIX Two Text, Times New Roman, Times, serif"
-    fontSize: "2rem"
+    fontFamily: "Source Serif 4, Georgia, Times New Roman, serif"
+    fontSize: "clamp(1.625rem, 4vw, 2rem)"
     fontWeight: 600
     lineHeight: 1.2
+  card-title:
+    fontFamily: "Source Serif 4, Georgia, Times New Roman, serif"
+    fontSize: "1.5rem"
+    fontWeight: 600
+    lineHeight: 1.25
+  brand:
+    fontFamily: "Source Serif 4, Georgia, Times New Roman, serif"
+    fontSize: "1.25rem"
+    fontWeight: 600
+  lead:
+    fontFamily: "Source Serif 4, Georgia, Times New Roman, serif"
+    fontSize: "1.375rem"
+    fontWeight: 400
+    lineHeight: 1.55
   body:
-    fontFamily: "STIX Two Text, Times New Roman, Times, serif"
-    fontSize: "19px"
+    fontFamily: "Source Serif 4, Georgia, Times New Roman, serif"
+    fontSize: "1.1875rem"
     fontWeight: 400
     lineHeight: 1.6
-  label:
-    fontFamily: "STIX Two Text, Times New Roman, Times, serif"
-    fontSize: "0.95rem"
+  card-text:
+    fontFamily: "Source Serif 4, Georgia, Times New Roman, serif"
+    fontSize: "1.0625rem"
     fontWeight: 400
-    lineHeight: 1.4
+    lineHeight: 1.55
+  label:
+    fontFamily: "Source Sans 3, Segoe UI, system-ui, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 600
+    letterSpacing: "0.01em"
+  caption:
+    fontFamily: "Source Sans 3, Segoe UI, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
 rounded:
-  tag: "6px"
-  chip: "8px"
+  focus: "4px"
+  caption: "6px"
   button: "10px"
   card: "16px"
-  panel: "18px"
+  sheet: "18px"
   pill: "999px"
 spacing:
   xs: "0.5rem"
-  sm: "1rem"
-  md: "1.6rem"
-  lg: "2.4rem"
+  sm: "0.75rem"
+  md: "1.5rem"
+  lg: "3rem"
+  xl: "4rem"
+  gutter: "1.5rem"
   container: "1080px"
 components:
   pill-primary:
     backgroundColor: "{colors.white}"
     textColor: "{colors.binghamton-night-navy}"
     rounded: "{rounded.pill}"
-    padding: "0.45rem 1.05rem"
+    padding: "0 1.25rem"
+    height: "44px"
   pill-ghost:
-    backgroundColor: "rgba(255,255,255,0.12)"
+    backgroundColor: "rgba(9, 18, 38, 0.5)"
     textColor: "{colors.white}"
     rounded: "{rounded.pill}"
-    padding: "0.45rem 1.05rem"
+    padding: "0 1.25rem"
+    height: "44px"
   button-primary:
     backgroundColor: "{colors.binghamton-night-navy}"
     textColor: "{colors.white}"
     rounded: "{rounded.button}"
-    padding: "0.5rem 1rem"
+    padding: "0 1.1rem"
+    height: "44px"
   button-primary-hover:
     backgroundColor: "{colors.navy-deep}"
     textColor: "{colors.white}"
@@ -77,22 +106,27 @@ components:
     backgroundColor: "{colors.white}"
     textColor: "{colors.ink}"
     rounded: "{rounded.button}"
-    padding: "0.5rem 1rem"
-  chip:
-    backgroundColor: "{colors.navy-mist}"
-    textColor: "{colors.binghamton-night-navy}"
-    rounded: "{rounded.chip}"
-    padding: "0.35rem 0.8rem"
-  card:
+    padding: "0 1.1rem"
+    height: "44px"
+  sheet:
+    backgroundColor: "{colors.white}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.sheet}"
+    padding: "2.5rem 3rem"
+  course-card:
     backgroundColor: "{colors.white}"
     textColor: "{colors.ink}"
     rounded: "{rounded.card}"
-    padding: "1.25rem 1.4rem"
-  badge:
-    backgroundColor: "{colors.amber-badge-bg}"
-    textColor: "{colors.amber-badge-text}"
-    rounded: "{rounded.pill}"
-    padding: "0.2rem 0.6rem"
+    padding: "1.4rem 1.6rem 1.6rem"
+  photo-caption:
+    backgroundColor: "rgba(9, 18, 38, 0.72)"
+    textColor: "{colors.white}"
+    rounded: "{rounded.caption}"
+    padding: "0.35rem 0.75rem"
+  navbar:
+    backgroundColor: "rgba(12, 26, 51, 0.94)"
+    textColor: "{colors.white}"
+    height: "64px"
 ---
 
 # Design System: Anh Tuan Le
@@ -101,118 +135,115 @@ components:
 
 **Creative North Star: "The Campus Window"**
 
-The three site pages are a window onto the Binghamton campus: an aerial photograph fills the whole viewport and stays fixed while the content moves over it. Autumn greets the visitor at the top; once they scroll, winter (the Bartle Library tower in snow) fades in behind the content. A deep navy veil sits between photo and text so white type reads cleanly, and everything a visitor must read in detail sits on white sheets of paper laid on that window.
+The three site pages (Home, Research, Courses, plus the 404 page) are a window onto the Binghamton campus. An aerial photograph fills the viewport and stays fixed while the content moves over it: autumn behind the cover, then winter once the reader scrolls. On Home the winter photo gets one authored moment, the winter window: an empty band where the night veil lifts and the Bartle Library tower shows, captioned, before the veil returns for the course cards. Research uses the winter photo throughout; Courses moves from autumn to winter as it scrolls.
 
-The voice is academic and quiet: one serif family for everything, one navy accent, generous space, no decorative icons. Depth comes from paper on glass (white cards with soft shadows over the veiled photo), never from gradients or color blocks. Motion is limited to a slow photo cross-fade, panels that slide in once, and small lifts on hover; all of it switches off for readers who prefer reduced motion.
+Everything read in detail sits on white paper: one sheet for interests and education, one sheet for the research projects, and one card per course book. Names, page titles, one-line intros and section headings sit directly on the photo in white, over a night veil that is darkest on the left where the text column is. The voice is academic and plain: a screen serif for reading, a quiet sans for interface labels, one navy accent, generous space, no decorative chips, badges or avatars.
 
-The ten course books under `books/` are reading surfaces with their own white-page design; this system covers only the Home, Research and Courses pages.
+The course books under `books/` are reading surfaces with their own white-page design and STIX Two type for their mathematics; this system covers only the site pages.
 
 **Key Characteristics:**
-- Full-viewport fixed campus photo (autumn, then winter on scroll) under a navy veil.
-- White type directly on the photo for names, titles and one-line intros; white cards for anything read in detail.
-- A single serif family (STIX Two Text) at every level.
-- One accent: Binghamton Night Navy; Lamplight Gold only for links on the photo.
+- Fixed campus photos (autumn, then winter) under a left-weighted night veil; one winter window on Home where the veil lifts.
+- White type on the photo only for names, titles, one-line intros and headings; white sheets and cards for anything read in detail.
+- Source Serif 4 for reading and headings, Source Sans 3 for interface labels, both self-hosted.
+- One accent on white (Binghamton Night Navy); Lamplight Gold only for links and focus rings on the photo.
 
 ## Colors
 
-A restrained palette: near-black ink and white paper, one navy accent, and a warm gold reserved for links set on the dark photo.
+A restrained palette: near-black ink on white paper, one navy accent, a night navy for the bars and the veil, and a warm gold kept for the photo.
 
 ### Primary
-- **Binghamton Night Navy** (#1b3a6b): primary buttons, card titles on research cards, chips and tag text, links on white. **Navy Deep** (#142d55) is its hover state.
+- **Binghamton Night Navy** (#1b3a6b): primary buttons, links and focus rings on white, the strong cover pill's text. **Navy Deep** (#142d55) is its hover.
 
 ### Secondary
-- **Lamplight Gold** (#ffd48a): links that sit on the photo (hero tagline, intro paragraphs, "All courses"); it reads warm against the night veil.
+- **Lamplight Gold** (#ffd48a): links on the photo (tagline, intros, "All courses →", 404 links), the active-page underline in the navbar, focus rings on dark surfaces, and text selection.
 
 ### Neutral
-- **Ink** (#14161a): body text and card titles on white.
-- **Slate Muted** (#4a4f5a): descriptions, secondary lines in lists.
-- **Hairline** (#e2e5eb): dividers inside cards and lists.
-- **Navy Mist** (#eaf0f8): chip and tag background.
-- **Paper** (#f7f8fa): the frame behind each course map image.
-- **White** (#ffffff): cards, panels and all text set on the photo.
-- **Night Veil** (#091226): the overlay over the photos, at 45–62% (autumn) and 62–74% (winter) opacity.
-- **Amber badge** (#fff4e0 background, #8a5300 text, #f1d39c border): the "In progress" status badge only.
+- **Ink** (#14161a): headings and body text on white.
+- **Slate Muted** (#4a4f5a): descriptions, metadata, secondary lines.
+- **Hairline** (#e2e5eb): dividers inside sheets and lists; **Button Edge** (#c9cfda) outlines the secondary button.
+- **Navy Mist** (#eaf0f8): hover fill of the strong cover pill.
+- **Paper** (#f7f8fa): the frame behind each course-map crop.
+- **Night** (#0c1a33): navbar and footer bands (94% opaque), the page colour before the photos load.
+- **Night Veil** (#091226): the overlay above both photos, 82% at the left edge to 46% at the right (68% flat on phones), lifting to 30% of that inside the winter window.
 
 ### Named Rules
-**The One Accent Rule.** Navy is the only accent on white; gold appears only on the photo. No other hues are introduced.
+**The One Accent Rule.** On white, navy is the only accent; gold appears only on the photo and on dark bars.
 
-**The Veil Rule.** Text never sits on a photo without the navy veil; snow is bright, so the winter veil is always darker than the autumn one.
+**The Veil Rule.** Body text never sits on a photo without the veil; every text-on-photo pair measures at least 4.5:1 against the brightest 5% of pixels behind it (3:1 for headings).
 
 ## Typography
 
-**Display Font:** STIX Two Text (with Times New Roman, Times, serif)
-**Body Font:** STIX Two Text
-**Label Font:** STIX Two Text
+**Display and body font:** Source Serif 4 (with Georgia, Times New Roman, serif), self-hosted variable font with optical sizes.
+**Label font:** Source Sans 3 (with Segoe UI, system-ui, sans-serif), self-hosted variable font.
 
-**Character:** A scholarly Times-style serif shared with the books and their mathematics (MathJax uses STIX Two as well), so the site and the courses read as one body of work.
+**Character:** a contemporary screen serif that reads as scholarly without the dated low x-height of Times, paired with its sans companion for navigation, buttons, metadata and captions, so reading text and interface text never compete.
 
 ### Hierarchy
-- **Display** (600, clamp(3rem, 8vw, 5.2rem), 1.05, −0.02em): the name on the Home cover only.
-- **Headline** (600, clamp(2.4rem, 5vw, 3.4rem)): page titles on Research and Courses, in white on the photo.
-- **Title** (600, 2rem): section headings (Research interests, Education, Latest courses); card titles at 1.4–1.55rem.
-- **Body** (400, 19px, 1.6): all running text; hero tagline at 1.3rem; intro text capped near 760–820px.
-- **Label** (400, 0.8–0.95rem): kicker line, chips, tags, buttons, list secondary lines.
+- **Display** (600, clamp(3.25rem, 8vw, 5.5rem), 1.02, −0.025em): the name on the Home cover only.
+- **Headline** (600, clamp(2.5rem, 6vw, 3.5rem), 1.1): page titles on Research, Courses and 404.
+- **Title** (600, clamp(1.625rem, 4vw, 2rem)): section headings (Research interests, Education, Selected courses, the four course groups).
+- **Card title** (600, 1.5rem, 1.25): course-card and research-project titles.
+- **Lead** (400, 1.375rem, 1.55): the cover tagline and page subtitles, capped near 36–40em.
+- **Body** (400, 1.1875rem, 1.6): running text; **Card text** (400, 1.0625rem) for card descriptions.
+- **Label** (Source Sans 3, 600, 0.9375rem, +0.01em): navbar, buttons, pills, metadata, "Current projects →".
+- **Caption** (Source Sans 3, 400, 0.875rem): the winter-window caption.
+
+Sizes are in rem against the reader's browser setting (Quarto's fixed 17px root is reset to 100%).
 
 ### Named Rules
-**The One Family Rule.** Hierarchy comes from size and weight, never from a second typeface.
+**The Two Voices Rule.** Serif for anything read; sans for anything clicked or scanned as metadata. No third family.
+
+**The No Eyebrow Rule.** Nothing sits above a heading as a label; the heading carries its own weight.
 
 ## Layout
 
-A single centred column of at most 1080px. Home is a full-height cover (100svh minus the 64px navbar) followed by two blocks: a white panel with two columns (Research interests | Education) and the Latest courses heading with two course cards. Research is a two-up grid of project cards (minimum column 420px) plus a full-width methods card; Courses is a two-up grid of course cards (minimum column 440px). Spacing steps: 0.5rem inside chip rows, 1rem between related items, 1.6rem between cards, 2.4rem between blocks. Below 760px everything collapses to one column, the avatar moves above the name and shrinks to 120px.
+One centred column of 1080px with a 1.5rem gutter (1rem on phones); the navbar and footer contents align to the same column. Home: a full-height cover (100svh minus the 64px navbar), the facts sheet (two columns: Research interests | Education), the winter window (70vh, 56vh on phones), then Selected courses (two cards). Research: title and one-line intro on the photo, then one sheet with the four projects in a 2 × 2 grid divided by hairlines and a Methods and tools list. Courses: title and subtitle on the photo, then four groups (Solid mechanics; Fluids, heat and coupling; Numerical methods and computing; Molecular and soft matter), each a two-up grid of cards with a 440px minimum column.
 
-Scroll snapping (proximity) aligns the cover and each block to the top on Home; the background cross-fade triggers after about 45% of a viewport.
+Rhythm: 0.5–0.75rem inside groups, 1.5rem between related items, 3rem between columns, 4rem between blocks. Below 760px everything is one column.
 
 ## Elevation & Depth
 
-Depth is paper over glass: the photo is the ground, the navy veil the glass, and white cards float above it with one soft ambient shadow. Cards have no border lines; the shadow alone defines their edge.
+Paper over glass: the photo is the ground, the veil the glass, and white sheets and cards float above it with one soft ambient shadow and no border. The navbar and footer are solid night bands, not glass; there is no blur anywhere.
 
 ### Shadow Vocabulary
-- **Card rest** (`box-shadow: 0 14px 34px rgba(0, 0, 0, .22)`): research and course cards on the photo.
-- **Card lift** (`box-shadow: 0 20px 44px rgba(0, 0, 0, .3)` with a 3px upward shift): course cards on hover.
-- **Panel** (`box-shadow: 0 18px 44px rgba(0, 0, 0, .25)`): the Home facts panel.
+- **Card** (`box-shadow: 0 14px 34px rgba(0, 0, 0, .22)`): sheets and course cards. Cards do not lift on hover; only the title link and buttons respond.
 
 ### Named Rules
-**The Edge-or-Shadow Rule.** A surface gets either a hairline border or a shadow, never both.
+**The Edge-or-Shadow Rule.** A surface gets a hairline border or a shadow, never both.
 
 ## Shapes
 
-Softly rounded everywhere: 6px tags, 8px chips, 10px buttons, 16px cards, 18px panels, fully round pills and avatar. No sharp corners, no side stripes.
+Softly rounded: 4px focus rings, 6px caption plate, 10px buttons, 16px cards, 18px sheets, fully round cover pills and scroll cue. No side stripes, no gradients on surfaces.
 
 ## Components
 
 ### Buttons
-- **Shape:** gently rounded (10px) on cards; fully round pills (999px) on the cover.
-- **Primary:** navy fill, white text, 0.5rem 1rem padding ("Read online →").
-- **Secondary:** white fill, ink text, light border ("PDF").
-- **Cover pills:** white pill with navy text for the main action; ghost pills (12% white fill, white border) for the rest.
-- **Hover:** primary darkens to Navy Deep; ghost pills brighten their fill.
-
-### Chips
-- **Style:** Navy Mist background, navy text, 8px radius; used for research interests. Tags on course cards are the smaller 6px version.
+- **Cover pills** (44px tall): white pill with navy text for the main action (Research); dark translucent pills with a white edge for Courses and email.
+- **Card buttons** (44px tall, 10px radius): navy "Read online →" and a white "PDF" with a light edge; each carries the book title for screen readers.
+- **Focus:** 2px gold ring on dark surfaces, 2px navy ring on white, 3px offset.
 
 ### Cards / Containers
-- **Corner Style:** 16px (cards), 18px (panel).
-- **Background:** white; course cards have a Paper frame around the course map image.
-- **Shadow Strategy:** Card rest / Card lift (see Elevation).
-- **Border:** none.
-- **Internal Padding:** 1.25–1.6rem.
+- **Sheet:** white, 18px radius, card shadow, 2.5rem × 3rem padding (1.75rem × 1.4rem on phones).
+- **Course card:** a 170px crop of the book's overview map on a Paper frame (decorative, not a link), then title link, a metadata line ("12 chapters · In progress" in Source Sans 3, status in italic), the description, and the two buttons.
 
 ### Navigation
-- **Style:** see-through navy bar (55% Night Veil with a 10px backdrop blur) with white links; site name left, Research · Courses · email · GitHub right; collapses to a menu on phones.
+- Solid night bar, white serif brand left, Source Sans links right (Research · Courses · Email · GitHub, each with text); the current page is underlined in gold. Always pinned. On phones it collapses to an opaque night menu.
 
-### Campus Cover (signature)
-The Home cover: kicker line, the name in Display, a two-sentence tagline, three pills and the round "AL" initials avatar, all set in white on the veiled autumn photo, with a circular scroll cue at the bottom.
+### Winter Window (signature)
+An empty 70vh band on Home between the facts sheet and Selected courses. While it fills the middle of the screen and nothing below has arrived, the veil lifts to show the Bartle Library tower; a small caption plate names it. The veil returns quickly before the next heading reaches the screen.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep text on the photo short (names, titles, one-line intros) and white with a soft text shadow; put anything longer on a white card.
-- **Do** keep the darker winter veil (62–74%) whenever the winter photo is behind text.
-- **Do** use the navy accent for one primary action per card.
-- **Do** honour `prefers-reduced-motion`: no cross-fade transition, no bobbing cue, no slide-in.
+- **Do** keep text on the photo short and white, with links in Lamplight Gold; put anything longer on a white sheet or card.
+- **Do** measure every new text-on-photo pair against both photos before shipping (4.5:1 body, 3:1 headings).
+- **Do** keep one primary navy action per card.
+- **Do** honour `prefers-reduced-motion`: no cross-fade or veil transition, no cue nudge, no rise-in.
+- **Do** regenerate course-card crops and chapter counts with `python3 tools/make_course_cards.py` after adding a book.
 
 ### Don't:
-- **Don't** nest a card inside another card or panel.
-- **Don't** combine a hairline border with a wide shadow on the same surface.
-- **Don't** use a coloured stripe down one side of a card.
-- **Don't** apply this photo-and-veil treatment to the course books; they keep their white reading pages.
+- **Don't** nest a card inside a card or sheet, or put chips, badges or status pills on cards.
+- **Don't** place a label or kicker above a heading.
+- **Don't** use blur, glass or gradients on surfaces; the only gradient is the photo veil.
+- **Don't** use scroll snapping on the site pages.
+- **Don't** apply the photo-and-veil treatment to the course books.
