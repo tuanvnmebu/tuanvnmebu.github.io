@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Electromigration stress in a line: Korhonen build-up and the Blech condition</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#cv { width: 100%; height: auto; display: block; border-radius: 8px; background: #fff; } .lab { font-size: 15px; color: var(--mut); font-weight: 500; margin-right: 4px; } .wide { min-height: 250px; }</style></head>
+<body data-shot-wait="3900">
+<div class="ctl"><label for="j">Current density j (MA/cm²)</label><input type="range" id="j" min="-1" max="0.7" step="0.02" value="0"><b id="jv"></b></div>
+<div class="ctl"><label for="L">Line length L (μm)</label><input type="range" id="L" min="0.7" max="2.7" step="0.02" value="2"><b id="Lv"></b></div>
+<div class="ctl"><label for="T">Test temperature T<sub>sub</sub> (°C)</label><input type="range" id="T" min="100" max="350" step="5" value="300"><b id="Tv"></b></div>
+<div class="row"><button id="jh" class="on">Joule heating on</button><button id="play">Pause</button><button id="rst">Restart</button></div>
+<div class="reads" id="rd"></div>
+<canvas id="cv" width="1000" height="190" aria-label="The metal line coloured by stress, with electrons flowing from cathode to anode and a void at the cathode when the threshold is reached"></canvas>
+<div class="two">
+  <div><div class="leg" id="lgA"></div><div class="fig" style="min-height:250px"><svg id="fA" role="img" aria-label="Stress along the line"></svg></div></div>
+  <div><div class="leg" id="lgB"></div><div class="fig" style="min-height:250px"><svg id="fB" role="img" aria-label="Stress at the cathode end against time"></svg></div></div>
+</div>
+<div class="leg" id="lgC"></div>
+<div class="fig wide"><svg id="fC" role="img" aria-label="Blech map: current density against line length, with the immortal region below the critical product"></svg></div>
+<p class="note">Korhonen model: ∂σ/∂t = ∂/∂x[D<sub>σ</sub>(∂σ/∂x + F/Ω)], D<sub>σ</sub> = D<sub>a</sub>BΩ/(k<sub>B</sub>T), wind force F = |Z*|eρ<sub>e</sub>j, no atomic flux through either end until a void nucleates at 300 MPa, then a stress-free void surface at the cathode; zero initial stress; implicit finite volumes (300 cells) in log time. Illustrative parameters: |Z*| = 5, B = 30 GPa, void threshold 300 MPa, D<sub>a</sub> = 10⁻⁸ exp(−0.9 eV/k<sub>B</sub>T) m²/s, ρ<sub>e</sub> = 1.7×10⁻⁸ Ω·m at 20 °C rising 0.39 %/K, Joule heating through 1 μm of oxide under a 0.5 μm thick line.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), CR = '#b42318';
+const KB = 1.380649e-23, KEV = 8.617333e-5, E = 1.602177e-19, Z = 5, OM = 1.18e-29, B = 30e9, STH = 300e6, EA = 0.9, D0 = 1e-8, R0 = 1.7e-8, BR = 0.0039, GTH = 0.5e-6 * 1e-6 / 1.4;
+let joule = true, run = true, vis = true;
+const p2 = v => String(Number(v.toPrecision(2)));
+const fmtT = s => { const a = Math.abs(s); if (a < 120) return p2(s) + ' s'; if (a < 7200) return p2(s / 60) + ' min'; if (a < 2 * 86400) return p2(s / 3600) + ' h'; if (a < 3.15e7) return p2(s / 86400) + ' days'; return p2(s / 3.15e7) + ' years'; };
+/* physical state for given j (A/m²), L (m), substrate temperature (°C) */
+function phys(j, L, Ts) { const a = joule ? GTH * R0 * j * j : 0, dT = a * (1 + BR * (Ts - 20)) / (1 - a * BR), T = Ts + dT + 273.15, rho = R0 * (1 + BR * (T - 273.15 - 20));
+  const F = Z * E * rho * j, Da = D0 * Math.exp(-EA / (KEV * T)), Ds = Da * B * OM / (KB * T);
+  return { dT, T, rho, F, Ds, tL: L * L / Ds, sc: F * L / OM, jLc: 2 * OM * STH / (Z * E * rho), sth: OM * STH / (F * L) }; }
+const par = () => ({ j: 10 ** +$('j').value * 1e10, L: 10 ** +$('L').value * 1e-6, Ts: +$('T').value });
+/* dimensionless Korhonen: s = σΩ/(F L), ξ = x/L, τ = D_σ t/L²; ds/dτ = d/dξ(ds/dξ + 1), no flux at ξ = 0 and 1 */
+const M = 300, h = 1 / M; let s, tau, hist, tnuc, voidOn = false, lv = 0; /* lv: void length in units of F L²/(B Ω) */
+function tdma(a, b, c, d) { const n = d.length, cp = new Float64Array(n), dp = new Float64Array(n), x = new Float64Array(n);
+  cp[0] = c[0] / b[0]; dp[0] = d[0] / b[0]; for (let i = 1; i < n; i++) { const m = b[i] - a[i] * cp[i - 1]; cp[i] = c[i] / m; dp[i] = (d[i] - a[i] * dp[i - 1]) / m; }
+  x[n - 1] = dp[n - 1]; for (let i = n - 2; i >= 0; i--) x[i] = dp[i] - cp[i] * x[i + 1]; return x; }
+function step(dt) { const r = dt / (h * h), a = new Float64Array(M), b = new Float64Array(M), c = new Float64Array(M), d = new Float64Array(M);
+  for (let i = 0; i < M; i++) { a[i] = i ? -r : 0; c[i] = i < M - 1 ? -r : 0; b[i] = 1 + (i ? r : 0) + (i < M - 1 ? r : 0); d[i] = s[i]; }
+  /* blocking cathode: wind source; after nucleation the cathode is a stress-free void surface (s = 0 half a cell away) */
+  if (voidOn) b[0] += 2 * r; else d[0] += dt / h;
+  d[M - 1] -= dt / h; s = tdma(a, b, c, d); tau += dt; if (voidOn) lv += (1 + 2 * s[0] / h) * dt; }
+const sCath = () => voidOn ? 0 : s[0] + h / 2, sAnode = () => s[M - 1] - h / 2;
+const T0 = 1e-6, T1 = 3, NFR = 420, FAC = Math.pow(T1 / T0, 1 / NFR);
+function reset() { s = new Float64Array(M); tau = 0; hist = []; tnuc = null; voidOn = false; lv = 0; run = true; $('play').textContent = 'Pause'; step(T0); hist.push([tau, sCath()]); full(); }
+function advance() { if (tau >= T1) { run = false; $('play').textContent = 'Play'; return; } const t1 = tau * FAC; for (let k = 0; k < 3; k++) step((t1 - tau) / (3 - k));
+  const sc = sCath(), P = phys(par().j, par().L, par().Ts); hist.push([tau, sc]);
+  if (!tnuc && sc >= P.sth) { const [t0, s0] = hist[hist.length - 2]; tnuc = t0 + (tau - t0) * (P.sth - s0) / (sc - s0); voidOn = true; } }
+/* drawing */
+const cv = $('cv'), ctx = cv.getContext('2d');
+const scol = v => { const x = Math.max(-1, Math.min(1, v)); return x >= 0 ? mix('#f5f5f4', CR, x) : mix('#f5f5f4', '#1d4ed8', -x); };
+let eph = 0;
+function draw() { const W = cv.width, H = cv.height, x0 = 70, x1 = W - 70, y0 = 70, y1 = 120, P = phys(par().j, par().L, par().Ts);
+  ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#eceae4'; ctx.fillRect(20, 40, W - 40, 110);
+  const n = 150; for (let i = 0; i < n; i++) { const k = Math.floor(i * M / n); ctx.fillStyle = scol(s[k] * P.sc / STH); ctx.fillRect(x0 + (x1 - x0) * i / n, y0, (x1 - x0) / n + 1, y1 - y0); }
+  ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 2; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  /* electrons */
+  if (run) eph = (eph + Math.min(6, 1.2 + 2 * Math.log10(1 + par().j / 1e9))) % 40;
+  ctx.fillStyle = '#1d4ed8'; for (let x = x0 + eph; x < x1; x += 40) { ctx.beginPath(); ctx.arc(x, (y0 + y1) / 2, 4, 0, 2 * Math.PI); ctx.fill(); }
+  /* void at the cathode, extrusion risk at the anode */
+  if (voidOn) { const g = Math.min(1, lv / .5); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(x0 + 10 + 22 * g, y0 + 8, 10 + 22 * g, 6 + 10 * g, 0, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); }
+  if (-sAnode() * P.sc > STH) { ctx.fillStyle = '#7c8aa5'; ctx.beginPath(); ctx.moveTo(x1 - 70, y0); ctx.quadraticCurveTo(x1 - 35, y0 - 26, x1, y0); ctx.fill(); }
+  ctx.fillStyle = '#111'; ctx.font = '600 21px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillText('cathode (electrons enter)', 22, 28);
+  ctx.textAlign = 'right'; ctx.fillText('anode', W - 22, 28);
+  ctx.textAlign = 'center'; ctx.font = '500 21px system-ui, sans-serif'; ctx.fillText('electron flow →', W / 2, 28);
+  ctx.textAlign = 'left'; ctx.fillText('red: tension, blue: compression', 22, 178);
+  ctx.textAlign = 'right'; ctx.font = '600 21px system-ui, sans-serif'; ctx.fillText((voidOn ? 'void growing at the cathode;  ' : '') + 't = ' + fmtT(tau * P.tL), W - 22, 178); }
+legend('lgA', [{ c: C1, t: 'stress now' }, { c: C3, dash: '6 5', t: 'steady state (blocked, or with void)' }, { c: CR, dash: '3 4', w: 1.5, t: 'void threshold' }]);
+legend('lgB', [{ c: C1, t: 'cathode stress' }, { c: C2, dash: '6 5', t: '(2F/Ω)√(D_σ t/π)' }, { c: CR, dash: '3 4', w: 1.5, t: 'threshold' }]);
+legend('lgC', [{ c: '#2f6b4f', fill: 1, t: 'immortal: jL < (jL)_c (Blech)' }, { c: C1, dot: 1, t: 'this line' }]);
+const drawA = plot('fA', () => { const P = phys(par().j, par().L, par().Ts), sc = P.sc / 1e6, xs = Array.from(s).map((v, i) => [(i + .5) * h, v * sc]);
+  const m = Math.max(400, 1.15 * Math.max(...xs.map(e => Math.abs(e[1]))), 1.15 * STH / 1e6, Math.min(sc / 2 * 1.05, 3 * STH / 1e6));
+  return { ml: 66, x: { min: 0, max: 1 }, y: { min: -m, max: m }, xl: 'position x/L (cathode at left)', yl: 'hydrostatic stress (MPa)',
+    series: [{ d: voidOn ? [[0, 0], [1, -sc]] : [[0, sc / 2], [1, -sc / 2]], c: C3, w: 2, dash: '6 5' }, { d: xs, c: C1, w: 3 }], hl: [{ y: STH / 1e6, c: CR }, { y: 0 }] }; });
+const drawB = plot('fB', () => { const P = phys(par().j, par().L, par().Ts), sc = P.sc / 1e6, ts = lsp(T0, T1, 120), tl = P.tL;
+  return { ml: 66, x: { min: T0 * tl, max: T1 * tl, log: true }, y: { min: 0, max: Math.max(1.2 * STH / 1e6, Math.min(sc / 2 * 1.1, 4 * STH / 1e6)) }, xl: 'time t (s, log)', yl: 'cathode stress (MPa)',
+    series: [{ d: ts.map(t => [t * tl, 2 * Math.sqrt(t / Math.PI) * sc]), c: C2, w: 2, dash: '6 5' }, { d: hist.map(e => [e[0] * tl, e[1] * sc]), c: C1, w: 3 }],
+    hl: [{ y: STH / 1e6, c: CR }, { y: sc / 2, t: "steady if blocked" }], vl: tnuc ? [{ x: tnuc * tl, t: 'void', c: CR, left: true }] : [] }; });
+const drawC = plot('fC', () => { const p = par(), Ls = lsp(1, 1000, 80);
+  /* critical current density for each length: j L = (jL)_c(j), solved by fixed point because ρ_e depends on j through Joule heating */
+  const jc = L => { let j = 1e10; for (let k = 0; k < 30; k++) j = Math.min(1.2e11, phys(j, L * 1e-6, p.Ts).jLc / (L * 1e-6)); return j / 1e10; };
+  const curve = Ls.map(L => [L, Math.max(.05, Math.min(20, jc(L)))]);
+  return { x: { min: 1, max: 1000, log: true }, y: { min: .1, max: 10, log: true }, xl: 'line length L (μm)', yl: 'j (MA/cm²)',
+    series: [{ d: [[1, .05], ...curve, [1000, .05]], c: '#2f6b4f', w: 2.5, fill: '#2f6b4f', fo: .14, close: true }],
+    pts: [{ d: [[p.L * 1e6, p.j / 1e10]], c: C1, r: 7 }] }; });
+function reads() { const p = par(), P = phys(p.j, p.L, p.Ts), imm = P.sth >= .5;
+  $('jv').textContent = p2(p.j / 1e10); $('Lv').textContent = p2(p.L * 1e6); $('Tv').textContent = p.Ts;
+  const tan = Math.PI * P.sth * P.sth / 4 * P.tL;
+  $('rd').innerHTML = `<div>Line temperature (Joule rise)<b>${(P.T - 273.15).toFixed(0)} °C (+${P.dT.toFixed(1)} K)</b></div><div>jL | (jL)<sub>c</sub> (A/cm)<b>${p2(p.j * p.L / 100)} | ${p2(P.jLc / 100)}</b></div>`
+    + `<div>Steady cathode stress FL/2Ω<b>${p2(P.sc / 2e6)} MPa</b></div><div>Time to steady L²/(π²D<sub>σ</sub>)<b>${fmtT(P.tL / (Math.PI * Math.PI))}</b></div>`
+    + `<div>Void at the cathode: run | √t formula<b>${imm ? 'never (Blech)' : (tnuc ? fmtT(tnuc * P.tL) : '…') + ' | ' + fmtT(tan)}</b></div>`
+    + `<div>Void length: now | final FL²/(2BΩ)<b>${imm ? '–' : p2(lv * P.sc * p.L / B * 1e6) + ' | ' + p2(P.sc * p.L / (2 * B) * 1e6) + ' μm'}</b></div>`; }
+function full() { draw(); drawA(); drawB(); drawC(); reads(); }
+let fr = 0;
+function loop() { if (vis) { if (run) advance(); draw(); if (run && ++fr % 3 === 0) { drawA(); drawB(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('play').onclick = () => { if (tau >= T1) { reset(); return; } run = !run; $('play').textContent = run ? 'Pause' : 'Play'; };
+$('rst').onclick = reset;
+$('jh').onclick = () => { joule = !joule; $('jh').classList.toggle('on', joule); $('jh').textContent = joule ? 'Joule heating on' : 'Joule heating off'; reset(); };
+['j', 'L', 'T'].forEach(k => $(k).addEventListener('input', reset));
+reset(); requestAnimationFrame(loop);
+}
+</script></body></html>

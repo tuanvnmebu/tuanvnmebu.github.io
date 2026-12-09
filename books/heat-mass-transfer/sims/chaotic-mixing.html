@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stretching and folding: chaotic mixing against diffusion</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#cv { width: 100%; max-width: 330px; height: auto; display: block; margin: 0 auto; border-radius: 6px; background: #fff; image-rendering: auto; }</style></head>
+<body data-shot-click="#sw,#rst" data-shot-wait="1700">
+<div class="row"><button id="mD">Diffusion only</button><button id="mS">Steady shear</button><button id="mC" class="on">Alternating shears (chaotic)</button></div>
+<div class="ctl"><label for="pe">Péclet number Pe = UL/D</label><input type="range" id="pe" min="2" max="4" step="0.25" value="3.5"><b id="pev"></b></div>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart</button><button id="sw">Measure t₉₀ for five Pe</button></div>
+<div class="reads" id="rd"></div>
+<div class="two">
+  <div><canvas id="cv" width="512" height="512" aria-label="Concentration field in the periodic cell, red and blue fluids"></canvas><p class="note" style="text-align:center" id="flow"></p></div>
+  <div><div class="leg" id="lgA"></div><div class="fig" style="min-height:300px"><svg id="fA" role="img" aria-label="Unmixedness against time for the three flows"></svg></div></div>
+</div>
+<div class="leg" id="lgB"></div>
+<div class="fig" style="min-height:240px"><svg id="fB" role="img" aria-label="Time to 90 percent mixing against the Peclet number"></svg></div>
+<p class="note">A periodic cell stands for the cross-section of a channel as the fluid moves downstream; one cycle corresponds to one repeat of the mixer geometry. Each half-cycle is a sinusoidal shear of amplitude 0.8 cell sizes (alternating shears: first along x, then along y; steady shear: always along x). The concentration field is advanced exactly: each shear is a shift of every row (or column) in Fourier space, and diffusion multiplies each mode by exp(−Dk²t). Grid 128 × 128 (results agree with 256 × 256). Unmixedness σ/σ₀ is the standard deviation of concentration relative to the unmixed state; 90 % mixed means σ/σ₀ = 0.1.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), N = 128, DL = 0.8, SUB = 30, SUBW = 12, C3c = '#2f6b4f', COL = { D: C3, S: C1, C: C2 }, NAME = { D: 'diffusion only', S: 'steady shear', C: 'alternating shears' };
+/* radix-2 complex FFT of length N, in place */
+const LOG = Math.log2(N), REV = new Uint16Array(N), CS = new Float64Array(N / 2), SN = new Float64Array(N / 2);
+for (let i = 0; i < N; i++) { let r = 0; for (let b = 0; b < LOG; b++) r |= ((i >> b) & 1) << (LOG - 1 - b); REV[i] = r; }
+for (let i = 0; i < N / 2; i++) { CS[i] = Math.cos(2 * Math.PI * i / N); SN[i] = Math.sin(2 * Math.PI * i / N); }
+function fft(re, im, inv) { for (let i = 0; i < N; i++) { const j = REV[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let len = 2; len <= N; len <<= 1) { const h = len >> 1, st = N / len;
+    for (let i = 0; i < N; i += len) for (let j = 0; j < h; j++) { const wr = CS[j * st], wi = inv ? SN[j * st] : -SN[j * st], a = i + j, b = a + h;
+      const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr; re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; } }
+  if (inv) for (let i = 0; i < N; i++) { re[i] /= N; im[i] /= N; } }
+const K = Float64Array.from({ length: N }, (_, m) => 2 * Math.PI * (m < N / 2 ? m : m - N)), XC = Float64Array.from({ length: N }, (_, i) => (i + .5) / N);
+const RE = new Float64Array(N), IM = new Float64Array(N);
+/* one line (row along x if row=true, column along y otherwise): shift by d and damp by exp(-D k^2 dt) */
+function line(c, idx, row, d, damp) { for (let m = 0; m < N; m++) { RE[m] = c[row ? idx * N + m : m * N + idx]; IM[m] = 0; }
+  fft(RE, IM, false);
+  for (let m = 0; m < N; m++) { const ph = -K[m] * d, cr = Math.cos(ph), ci = Math.sin(ph), g = damp[m], r = RE[m], i = IM[m]; RE[m] = g * (r * cr - i * ci); IM[m] = g * (r * ci + i * cr); }
+  fft(RE, IM, true); for (let m = 0; m < N; m++) c[row ? idx * N + m : m * N + idx] = RE[m]; }
+function substep(st) { const SB = st.sub || SUB, dt = .5 / SB, Ds = 2 * DL / st.pe, damp = K.map(k => Math.exp(-Ds * k * k * dt)), alongY = st.mode === 'C' && st.half === 1;
+  for (let i = 0; i < N; i++) line(st.c, i, !alongY, DL / SB * Math.sin(2 * Math.PI * XC[i]), damp);
+  for (let i = 0; i < N; i++) line(st.c, i, alongY, 0, damp);
+  st.t += dt; if (++st.s >= SB) { st.s = 0; st.half = 1 - st.half; } }
+function init(c) { for (let iy = 0; iy < N; iy++) for (let ix = 0; ix < N; ix++) c[iy * N + ix] = .5 * Math.tanh(Math.sin(2 * Math.PI * XC[ix]) / (2 * Math.PI * 1.5 / N)); }
+const sd = c => { let m = 0, s = 0; for (let i = 0; i < c.length; i++) m += c[i]; m /= c.length; for (let i = 0; i < c.length; i++) s += (c[i] - m) ** 2; return Math.sqrt(s / c.length); };
+/* diffusion only: exact decay of the initial spectrum */
+let C0r, C0i;
+function spec0() { const c = new Float64Array(N * N); init(c); C0r = new Float64Array(N * N); C0i = new Float64Array(N * N);
+  for (let iy = 0; iy < N; iy++) { for (let m = 0; m < N; m++) { RE[m] = c[iy * N + m]; IM[m] = 0; } fft(RE, IM, false); for (let m = 0; m < N; m++) { C0r[iy * N + m] = RE[m]; C0i[iy * N + m] = IM[m]; } }
+  for (let ix = 0; ix < N; ix++) { for (let m = 0; m < N; m++) { RE[m] = C0r[m * N + ix]; IM[m] = C0i[m * N + ix]; } fft(RE, IM, false); for (let m = 0; m < N; m++) { C0r[m * N + ix] = RE[m]; C0i[m * N + ix] = IM[m]; } } }
+function diffuseTo(c, t, pe) { const Ds = 2 * DL / pe, Fr = new Float64Array(N * N), Fi = new Float64Array(N * N);
+  for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) { const g = Math.exp(-Ds * (K[a] * K[a] + K[b] * K[b]) * t); Fr[a * N + b] = C0r[a * N + b] * g; Fi[a * N + b] = C0i[a * N + b] * g; }
+  for (let ix = 0; ix < N; ix++) { for (let m = 0; m < N; m++) { RE[m] = Fr[m * N + ix]; IM[m] = Fi[m * N + ix]; } fft(RE, IM, true); for (let m = 0; m < N; m++) { Fr[m * N + ix] = RE[m]; Fi[m * N + ix] = IM[m]; } }
+  for (let iy = 0; iy < N; iy++) { for (let m = 0; m < N; m++) { RE[m] = Fr[iy * N + m]; IM[m] = Fi[iy * N + m]; } fft(RE, IM, true); for (let m = 0; m < N; m++) c[iy * N + m] = RE[m]; } }
+/* square-wave series for the unmixedness under pure diffusion */
+const diffRatio = (t, pe) => { const Ds = 2 * DL / pe; let s = 0; for (let n = 1; n < 200; n += 2) { const e = Math.exp(-8 * Math.PI * Math.PI * n * n * Ds * t); if (e < 1e-14) break; s += 8 / (n * n * Math.PI * Math.PI) * e; } return Math.sqrt(s); };
+const t90D = pe => { let a = 0, b = 10 * pe; for (let i = 0; i < 80; i++) { const m = (a + b) / 2; if (diffRatio(m, pe) > .1) a = m; else b = m; } return (a + b) / 2; };
+
+let mode = 'C', run = true, vis = true, S, curves = {}, pts = { S: [], C: [] }, sweep = null;
+const Pe = () => 10 ** +$('pe').value;
+function newState(md, pe) { const st = { mode: md, pe, c: new Float64Array(N * N), t: 0, s: 0, half: 0, hist: [], t90: null }; init(st.c); st.s0 = sd(st.c); st.hist.push([0.02, 1]); return st; }
+function reset() { S = newState(mode, Pe()); if (mode === 'D') spec0(); run = true; $('play').textContent = 'Pause'; full(); }
+function record(st) { const r = sd(st.c) / st.s0, h = st.hist, prev = h[h.length - 1]; h.push([st.t, r]);
+  if (st.t90 === null && r <= .1) st.t90 = prev[0] + (st.t - prev[0]) * Math.log(prev[1] / .1) / Math.log(prev[1] / r); return r; }
+function advance() { if (S.mode === 'D') { const t1 = t90D(S.pe) * 1.6, dt = Math.max(1 / 24, t1 / 300); S.t += dt; diffuseTo(S.c, S.t, S.pe); const r = record(S); if (S.t >= t1) finish(); }
+  else { substep(S); const r = record(S); if (r < .01 || S.t > 40) finish(); } }
+function finish() { run = false; $('play').textContent = 'Play'; curves[S.mode] = S.hist.slice(); legends(); if (S.t90 !== null && S.mode !== 'D') { const P = pts[S.mode].filter(p => Math.abs(Math.log10(p[0] / S.pe)) > .01); P.push([S.pe, S.t90]); pts[S.mode] = P.sort((a, b) => a[0] - b[0]); } }
+/* sweep: five Pe values for both flows, computed in small chunks between frames */
+function startSweep() { sweep = { jobs: [], cur: null }; [2, 2.5, 3, 3.5, 4].forEach(l => ['C', 'S'].forEach(m => sweep.jobs.push([m, 10 ** l]))); $('sw').textContent = 'Measuring…'; }
+function sweepWork() { const t0 = performance.now(); while (sweep && performance.now() - t0 < 10) {
+    if (!sweep.cur) { const j = sweep.jobs.shift(); if (!j) { sweep = null; $('sw').textContent = 'Measure t₉₀ for five Pe'; drawB(); return; } sweep.cur = newState(j[0], j[1]); sweep.cur.sub = SUBW; }
+    const st = sweep.cur; substep(st); const r = record(st);
+    if (st.t90 !== null || st.t > 40) { if (st.t90 !== null) { const P = pts[st.mode].filter(p => Math.abs(Math.log10(p[0] / st.pe)) > .01); P.push([st.pe, st.t90]); pts[st.mode] = P.sort((a, b) => a[0] - b[0]); } sweep.cur = null; drawB(); } } }
+/* drawing */
+const off = document.createElement('canvas'); off.width = N; off.height = N; const octx = off.getContext('2d'), img = octx.createImageData(N, N), cv = $('cv'), ctx = cv.getContext('2d');
+const RED = [194, 65, 12], BLUE = [29, 78, 216], WH = [246, 244, 240];
+function drawField() { for (let iy = 0; iy < N; iy++) for (let ix = 0; ix < N; ix++) { const v = Math.max(-1, Math.min(1, 2 * S.c[iy * N + ix])), p = ((N - 1 - iy) * N + ix) * 4, A = v > 0 ? RED : BLUE, a = Math.abs(v);
+    img.data[p] = WH[0] + (A[0] - WH[0]) * a; img.data[p + 1] = WH[1] + (A[1] - WH[1]) * a; img.data[p + 2] = WH[2] + (A[2] - WH[2]) * a; img.data[p + 3] = 255; }
+  octx.putImageData(img, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(off, 0, 0, cv.width, cv.height);
+  ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(8, 8, 240, 44); ctx.fillStyle = '#111'; ctx.font = '600 30px system-ui, sans-serif'; ctx.fillText('cycle ' + S.t.toFixed(S.mode === 'D' ? 0 : 2), 18, 41);
+  if (S.mode !== 'D') { /* arrow showing the current shear direction */ const alongY = S.mode === 'C' && S.half === 1; ctx.strokeStyle = '#111'; ctx.lineWidth = 4; ctx.beginPath();
+    if (!alongY) { ctx.moveTo(300, 30); ctx.lineTo(480, 30); ctx.moveTo(480, 30); ctx.lineTo(462, 18); ctx.moveTo(480, 30); ctx.lineTo(462, 42); } else { ctx.moveTo(480, 200); ctx.lineTo(480, 40); ctx.moveTo(480, 40); ctx.lineTo(468, 58); ctx.moveTo(480, 40); ctx.lineTo(492, 58); } ctx.stroke(); }
+  ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, cv.width - 3, cv.height - 3); }
+const drawA = plot('fA', () => { const pe = Pe(), xs = lsp(.02, 1000, 160), ser = [];
+  ['D', 'S', 'C'].forEach(m => { if (curves[m] && m !== S.mode) ser.push({ d: curves[m].filter(e => e[0] > 0), c: COL[m], w: 2.5, op: .5 }); });
+  ser.push({ d: xs.map(t => [t, diffRatio(t, pe)]), c: INK, w: 1.8, dash: '5 5' });
+  ser.push({ d: S.hist.filter(e => e[0] > 0), c: COL[S.mode], w: 3.5 });
+  return { x: { min: .02, max: 1000, log: true }, y: { min: .01, max: 1.3, log: true }, xl: 'cycles (distance along the mixer)', yl: 'unmixedness σ/σ₀', series: ser, hl: [{ y: .1, t: '90 % mixed' }] }; });
+const drawB = plot('fB', () => { const xs = lsp(100, 1e4, 40);
+  return { x: { min: 100, max: 1e4, log: true }, y: { min: .5, max: 1000, log: true }, xl: 'Péclet number', yl: 'cycles to 90 % mixed',
+    series: [{ d: xs.map(p => [p, t90D(p)]), c: C3, w: 2.5 }, { d: pts.S, c: C1, w: 2 }, { d: pts.C, c: C2, w: 2 }],
+    pts: [{ d: pts.S, c: C1, r: 5 }, { d: pts.C, c: C2, r: 5 }],
+    notes: [{ x: 1500, y: 160, t: '∝ Pe', cl: 'tl' }].concat(pts.S.length > 2 ? [{ x: 9000, y: 20, t: 'steady: about Pe^0.5', a: 'end', cl: 'tl' }] : []).concat(pts.C.length > 2 ? [{ x: 9000, y: 1.45, t: 'alternating: about ln Pe', a: 'end', cl: 'tl' }] : []) }; });
+legend('lgB', [{ c: C3, t: 'diffusion only (exact)' }, { dot: 1, c: C1, t: 'steady shear' }, { dot: 1, c: C2, t: 'alternating shears' }]);
+function reads() { const pe = Pe(), r = S.hist[S.hist.length - 1][1];
+  $('pev').textContent = Math.round(pe);
+  $('rd').innerHTML = `<div>Flow<b>${NAME[S.mode]}</b></div><div>Cycle<b>${S.t.toFixed(1)}</b></div><div>Unmixedness σ/σ₀<b>${r.toFixed(3)}</b></div><div>Mixing index 1 − σ/σ₀<b>${(1 - r).toFixed(3)}</b></div><div>Cycles to 90 %<b>${S.t90 !== null ? S.t90.toFixed(2) : '…'}</b></div><div>Diffusion only, exact<b>${t90D(pe).toFixed(1)}</b></div>`;
+  $('flow').textContent = S.mode === 'D' ? 'no flow: the two fluids meet at two vertical interfaces' : S.mode === 'S' ? 'the same shear along x every half-cycle' : 'shear along x, then along y, repeated'; }
+function legends() { legend('lgA', [{ c: COL[S.mode], t: NAME[S.mode] + ' (now)' }, { c: INK, dash: '5 5', w: 1.8, t: 'diffusion only, exact' }].concat(Object.keys(curves).filter(m => m !== S.mode).map(m => ({ c: COL[m], t: NAME[m] + ' (earlier)' })))); }
+function full() { legends(); drawField(); drawA(); drawB(); reads(); }
+let fr = 0;
+function loop() { if (vis) { if (run) { advance(); drawField(); if (++fr % 3 === 0 || !run) { drawA(); reads(); } } if (sweep) sweepWork(); } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('play').onclick = () => { if (!run && (S.t90 !== null || S.t > 0)) { if ((S.mode === 'D' && S.t >= t90D(S.pe) * 1.6) || S.hist[S.hist.length - 1][1] < .01 || S.t > 40) { reset(); return; } } run = !run; $('play').textContent = run ? 'Pause' : 'Play'; };
+$('rst').onclick = reset;
+['D', 'S', 'C'].forEach(m => { $('m' + m).onclick = () => { mode = m; ['D', 'S', 'C'].forEach(k => $('m' + k).classList.toggle('on', k === m)); reset(); }; });
+$('pe').addEventListener('input', () => { curves = {}; reset(); });
+$('sw').onclick = () => { if (!sweep) startSweep(); };
+reset(); requestAnimationFrame(loop);
+}
+</script></body></html>

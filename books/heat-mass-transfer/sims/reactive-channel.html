@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A reactive wall in a channel: reaction-limited or transport-limited?</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#cv { width: 100%; height: auto; display: block; border-radius: 8px; background: #fff; } .hide { display: none; }</style></head>
+<body data-shot-wait="1200">
+<div class="row"><button id="mC" class="on">Wall consumes the species</button><button id="mP">Wall produces it (injury)</button></div>
+<div class="ctl"><label for="pe">Péclet number Pe = ūH/D</label><input type="range" id="pe" min="1.5" max="4.5" step="0.05" value="3"><b id="pev"></b></div>
+<div class="ctl" id="daRow"><label for="da">Damköhler number Da = k<sub>s</sub>H/D</label><input type="range" id="da" min="-2" max="3" step="0.05" value="1"><b id="dav"></b></div>
+<div class="reads" id="rd"></div>
+<canvas id="cv" width="1400" height="330" aria-label="Concentration field in the channel with the reactive patch on the lower wall"></canvas>
+<div class="two">
+  <div><div class="leg" id="lgA"></div><div class="fig" style="min-height:260px"><svg id="fA" role="img" aria-label="Wall concentration along the patch"></svg></div></div>
+  <div><div class="leg" id="lgB"></div><div class="fig" style="min-height:260px"><svg id="fB" role="img" aria-label="Regime map"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), C3c = '#2f6b4f';
+const NY = 100, BETA = 4, XA = 2, XB = 6, XE = 10, LP = XB - XA; /* lengths in units of the channel height H */
+const Y = Float64Array.from({ length: NY + 1 }, (_, j) => (Math.exp(BETA * j / NY) - 1) / (Math.exp(BETA) - 1)), U = Y.map(y => 6 * y * (1 - y));
+let mode = 'C', vis = true, R = null;
+const Pe = () => 10 ** +$('pe').value, Da = () => 10 ** +$('da').value;
+const Shbar = pe => 0.8075 * (6 * pe / LP) ** (1 / 3);          /* Lévêque mean Sherwood number over the patch, h_m H / D */
+const Shloc = (pe, x) => 0.5384 * (6 * pe / Math.max(x - XA, 1e-9)) ** (1 / 3);
+function tdma(a, b, c, d) { const n = d.length, cp = new Float64Array(n), dp = new Float64Array(n), x = new Float64Array(n);
+  cp[0] = c[0] / b[0]; dp[0] = d[0] / b[0]; for (let i = 1; i < n; i++) { const m = b[i] - a[i] * cp[i - 1]; cp[i] = c[i] / m; dp[i] = (d[i] - a[i] * dp[i - 1]) / m; }
+  x[n - 1] = dp[n - 1]; for (let i = n - 2; i >= 0; i--) x[i] = dp[i] - cp[i] * x[i + 1]; return x; }
+/* march the parabolic equation u(y) dc/dx = (1/Pe) d2c/dy2 (lengths scaled by H; axial diffusion neglected) */
+function march(pe, da, md, store) { const n1 = 220, n2 = 80, xs = [];
+  for (let k = 0; k <= n1; k++) xs.push(XA + LP * Math.pow(1e-5, 1 - k / n1));
+  for (let k = 1; k <= n2; k++) xs.push(XB + (XE - XB) * Math.pow(1e-3, 1 - k / n2));
+  let c = new Float64Array(NY + 1).fill(md === 'C' ? 1 : 0), xo = XA, sum = 0; const cols = [], cw = [];
+  const a = new Float64Array(NY + 1), b = new Float64Array(NY + 1), cc = new Float64Array(NY + 1), d = new Float64Array(NY + 1);
+  for (const x of xs) { const dx = (x - xo) / pe, inP = x <= XB + 1e-12;
+    for (let k = 1; k < NY; k++) { const hm = Y[k] - Y[k - 1], hp = Y[k + 1] - Y[k], hc = (hm + hp) / 2;
+      a[k] = -1 / (hm * hc); cc[k] = -1 / (hp * hc); b[k] = U[k] / dx + 1 / (hm * hc) + 1 / (hp * hc); d[k] = U[k] / dx * c[k]; }
+    let h = Y[1], ua = 6 * (h / 4) * (1 - h / 4); a[0] = 0; b[0] = ua * (h / 2) / dx + 1 / h; cc[0] = -1 / h; d[0] = ua * (h / 2) / dx * c[0];
+    if (inP) { if (md === 'C') b[0] += da; else d[0] += 1; }
+    h = Y[NY] - Y[NY - 1]; ua = 6 * (1 - h / 4) * (h / 4); a[NY] = -1 / h; b[NY] = ua * (h / 2) / dx + 1 / h; cc[NY] = 0; d[NY] = ua * (h / 2) / dx * c[NY];
+    c = tdma(a, b, cc, d);
+    if (inP) { sum += c[0] * (x - xo); cw.push([x, c[0]]); }
+    if (store) cols.push([x, c]); xo = x; }
+  return { cols, cw, mean: sum / LP }; }
+function solve() { const pe = Pe(), da = Da(); R = march(pe, da, mode, true);
+  R.sweep = mode === 'C' ? lin(-2, 3, 20).map(l => { const d = 10 ** l, m = march(pe, d, 'C', false).mean; return [d / Shbar(pe), m]; })
+                         : lin(1.5, 4.5, 13).map(l => { const p = 10 ** l; return [p, march(p, 0, 'P', false).mean]; }); }
+/* drawing: concentration field on an offscreen image, scaled up */
+const NXI = 280, NYI = 60, off = document.createElement('canvas'); off.width = NXI; off.height = NYI; const octx = off.getContext('2d'), img = octx.createImageData(NXI, NYI);
+const cv = $('cv'), ctx = cv.getContext('2d'), X0 = 40, X1 = 1360, Yt = 40, Yb = 280, sx = x => X0 + (X1 - X0) * x / XE, sy = y => Yb - (Yb - Yt) * y;
+function field() { let top = 1; if (mode === 'P') { top = 1e-9; R.cols.forEach(e => { top = Math.max(top, e[1][0]); }); }
+  let ci = 0;
+  for (let i = 0; i < NXI; i++) { const x = (i + .5) / NXI * XE; let col = null;
+    if (x >= XA) { while (ci < R.cols.length - 1 && R.cols[ci + 1][0] <= x) ci++; col = R.cols[ci][1]; }
+    let j0 = 0;
+    for (let r = 0; r < NYI; r++) { const y = 1 - (r + .5) / NYI; let v = mode === 'C' ? 1 : 0;
+      if (col) { while (j0 > 0 && Y[j0] > y) j0--; while (j0 < NY - 1 && Y[j0 + 1] < y) j0++; const t = (y - Y[j0]) / (Y[j0 + 1] - Y[j0]); v = col[j0] * (1 - t) + col[j0 + 1] * t; }
+      const s = Math.max(0, Math.min(1, v / top)), hx = mode === 'C' ? mix('#f7f7f2', '#6b2fa0', Math.pow(1 - s, .6)) : mix('#f7f7f2', '#c2410c', Math.pow(s, .6)), p = (r * NXI + i) * 4;
+      img.data[p] = parseInt(hx.slice(1, 3), 16); img.data[p + 1] = parseInt(hx.slice(3, 5), 16); img.data[p + 2] = parseInt(hx.slice(5, 7), 16); img.data[p + 3] = 255; } }
+  octx.putImageData(img, 0, 0); }
+const TR = Array.from({ length: 140 }, () => ({ x: Math.random() * XE, y: .03 + .94 * Math.random() }));
+function draw() { const W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H); ctx.imageSmoothingEnabled = true; ctx.drawImage(off, X0, Yt, X1 - X0, Yb - Yt);
+  ctx.fillStyle = 'rgba(17,17,17,.55)'; TR.forEach(p => { ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y), 3.5, 0, 2 * Math.PI); ctx.fill(); });
+  ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(X0, Yt); ctx.lineTo(X1, Yt); ctx.moveTo(X0, Yb); ctx.lineTo(X1, Yb); ctx.stroke();
+  ctx.strokeStyle = mode === 'C' ? '#6b2fa0' : '#c2410c'; ctx.lineWidth = 10; ctx.beginPath(); ctx.moveTo(sx(XA), Yb + 6); ctx.lineTo(sx(XB), Yb + 6); ctx.stroke();
+  /* inlet velocity profile */
+  ctx.strokeStyle = '#1d4ed8'; ctx.fillStyle = '#1d4ed8'; ctx.lineWidth = 3; for (let k = 1; k < 8; k++) { const y = k / 8, L = 70 * 6 * y * (1 - y) / 1.5, yy = sy(y); ctx.beginPath(); ctx.moveTo(X0 + 6, yy); ctx.lineTo(X0 + 6 + L, yy); ctx.stroke(); ctx.beginPath(); ctx.moveTo(X0 + 6 + L, yy); ctx.lineTo(X0 + L - 4, yy - 6); ctx.lineTo(X0 + L - 4, yy + 6); ctx.fill(); }
+  ctx.fillStyle = '#111'; ctx.font = '600 28px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(mode === 'C' ? 'reactive patch: −D ∂c/∂y = kₛ c' : 'injured patch releases a flux J', (sx(XA) + sx(XB)) / 2, Yb + 42);
+  ctx.textAlign = 'right'; ctx.fillText('x/H = 10', X1, Yt - 6); ctx.textAlign = 'left'; ctx.fillText('flow →  (height drawn ×1.8)', X0, Yt - 6); }
+function step() { TR.forEach(p => { p.x += 6 * p.y * (1 - p.y) * 0.02; if (p.x > XE) { p.x = 0; p.y = .03 + .94 * Math.random(); } }); }
+const drawA = plot('fA', () => { const pe = Pe(), da = Da(), xs = lin(XA + 1e-3, XB, 120);
+  if (mode === 'C') return { x: { min: XA, max: XB }, y: { min: 0, max: 1.05 }, xl: 'position along the patch x/H', yl: 'wall concentration c_w / c₀',
+      series: [{ d: xs.map(x => [x, 1 / (1 + da / Shloc(pe, x))]), c: C3, w: 2.5, dash: '6 5' }, { d: R.cw, c: C1, w: 3 }] };
+  const top = Math.max(...R.cw.map(e => e[1])) * 1.15;
+  return { x: { min: XA, max: XB }, y: { min: 0, max: top }, xl: 'position along the patch x/H', yl: 'c_w D / (J H)', ml: 62,
+    series: [{ d: xs.map(x => [x, Math.cbrt((x - XA) / (6 * pe)) / 0.651]), c: C3, w: 2.5, dash: '6 5' }, { d: R.cw, c: '#c2410c', w: 3 }] }; });
+const drawB = plot('fB', () => { const pe = Pe();
+  if (mode === 'C') { const xs = lsp(1e-3, 1e3, 120), de = Da() / Shbar(pe);
+    return { x: { min: 1e-3, max: 1e3, log: true }, y: { min: 1e-3, max: 2, log: true }, xl: 'effective Damköhler kₛ / h̄ₘ', yl: 'mean flux J̄ / (kₛc₀)',
+      series: [{ d: xs.map(x => [x, 1 / x]), c: C3, w: 2, dash: '4 5' }, { d: [[1e-3, 1], [1e3, 1]], c: C3, w: 2, dash: '4 5' }, { d: xs.map(x => [x, 1 / (1 + x)]), c: C1, w: 3 }],
+      pts: [{ d: R.sweep, c: INK, r: 3.5 }, { d: [[de, R.mean]], c: C2, r: 8 }],
+      notes: [{ x: 1.3e-3, y: 1.35, t: 'reaction-limited: J = kₛc₀', cl: 'tl' }, { x: 30, y: 8e-3, t: 'transport-limited:', a: 'end', cl: 'tl' }, { x: 30, y: 8e-3, dy: 18, t: 'J = h̄ₘc₀', a: 'end', cl: 'tl' }] }; }
+  const xs = lsp(10 ** 1.5, 10 ** 4.5, 60);
+  return { x: { min: 10 ** 1.5, max: 10 ** 4.5, log: true }, y: { min: .01, max: 1, log: true }, xl: 'Péclet number ūH/D', yl: 'mean c_w D / (J H)',
+    series: [{ d: xs.map(p => [p, 1.152 * Math.cbrt(LP / (6 * p))]), c: C3, w: 2.5, dash: '6 5' }],
+    pts: [{ d: R.sweep, c: INK, r: 3.5 }, { d: [[pe, R.mean]], c: C2, r: 8 }] }; });
+function reads() { const pe = Pe(), da = Da(), sh = Shbar(pe), de = da / sh, dl = Math.cbrt(9 * LP / (6 * pe));
+  $('pev').textContent = Math.round(pe); $('dav').textContent = da < 1 ? da.toPrecision(2) : String(Number(da.toPrecision(2)));
+  if (mode === 'C') { const reg = de < .1 ? 'reaction-limited' : de > 10 ? 'transport-limited' : 'mixed';
+    $('rd').innerHTML = `<div>Lévêque Sh̄ = h̄ₘH/D<b>${sh.toFixed(2)}</b></div><div>Effective Da = kₛ/h̄ₘ<b>${de.toPrecision(2)}</b></div><div>J̄/(kₛc₀): numerical | series<b>${R.mean.toFixed(3)} | ${(1 / (1 + de)).toFixed(3)}</b></div><div>layer at patch end δ/H<b>${dl.toFixed(2)}</b></div><div>Regime<b>${reg}</b></div>`; }
+  else $('rd').innerHTML = `<div>mean c_w D/(JH): numerical | Lévêque<b>${R.mean.toFixed(4)} | ${(1.152 * Math.cbrt(LP / (6 * pe))).toFixed(4)}</b></div><div>layer at patch end δ/H<b>${dl.toFixed(2)}</b></div><div>Wall shear rate γ̇ = 6ū/H</div>`; }
+function legends() { if (mode === 'C') { legend('lgA', [{ c: C1, t: 'numerical' }, { c: C3, dash: '6 5', t: 'series with local Lévêque hₘ' }]); legend('lgB', [{ c: C1, t: 'series: 1/(1 + kₛ/h̄ₘ)' }, { dot: 1, c: INK, t: 'numerical, sweep of Da' }, { dot: 1, c: C2, t: 'current' }]);
+    $('nt').textContent = 'Purple shows the depletion 1 − c/c₀. Fully developed flow between plates (gap H); the species enters at c₀; a patch of length 4H on the lower wall consumes it with first-order kinetics. Steady state, axial diffusion neglected (valid for Pe ≫ 1), marched along x on a wall-refined grid of 100 cells. Lévêque: h̄ₘ = 0.807 (γ̇D²/L)^(1/3).'; }
+  else { legend('lgA', [{ c: '#c2410c', t: 'numerical' }, { c: C3, dash: '6 5', t: 'Lévêque, constant flux' }]); legend('lgB', [{ dot: 1, c: INK, t: 'numerical, sweep of Pe' }, { c: C3, dash: '6 5', t: '1.15 J (L/γ̇D²)^(1/3)' }, { dot: 1, c: C2, t: 'current' }]);
+    $('nt').textContent = 'The patch releases a constant flux J of an activator into fluid that arrives free of it. The flow washes it downstream: the wall concentration falls as the flow gets faster, as Pe^(−1/3). Steady state, axial diffusion neglected.'; } }
+function full() { solve(); field(); legends(); draw(); drawA(); drawB(); reads(); $('daRow').classList.toggle('hide', mode !== 'C'); }
+function loop() { if (vis) { step(); draw(); } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('mC').onclick = () => { mode = 'C'; $('mC').classList.add('on'); $('mP').classList.remove('on'); full(); };
+$('mP').onclick = () => { mode = 'P'; $('mP').classList.add('on'); $('mC').classList.remove('on'); full(); };
+['pe', 'da'].forEach(k => $(k).addEventListener('input', full));
+full(); requestAnimationFrame(loop);
+}
+</script></body></html>

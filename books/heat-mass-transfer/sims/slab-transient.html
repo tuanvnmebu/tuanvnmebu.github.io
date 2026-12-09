@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transient conduction in a slab cooled on both faces</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#cv { width: 100%; height: auto; display: block; border-radius: 8px; background: #fff; }</style></head>
+<body data-shot-wait="2600">
+<div class="ctl"><label for="bi">Biot number Bi = hL/k</label><input type="range" id="bi" min="-2" max="2" step="0.05" value="0"><b id="biv"></b></div>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart</button><span class="note" style="margin:0 0 0 6px">Presets:</span><button id="p1">Bi = 0.05</button><button id="p2">Bi = 1</button><button id="p3">Bi = 30</button></div>
+<div class="reads">
+  <div>Fourier number Fo = αt/L²<b id="r0">–</b></div>
+  <div>Centre θ: numerical | series<b id="r1">–</b></div>
+  <div>Centre θ, lumped e<sup>−Bi Fo</sup><b id="r2">–</b></div>
+  <div>Surface θ (series)<b id="r3">–</b></div>
+  <div>Heat lost Q/Q₀: numerical | series<b id="r4">–</b></div>
+  <div>Max |numerical − series|<b id="r5">–</b></div>
+</div>
+<canvas id="cv" width="1400" height="230" aria-label="Cross-section of the slab coloured by temperature, with heat flowing out of both faces into the fluid"></canvas>
+<div class="two">
+  <div><div class="leg" id="lgA"></div><div class="fig" style="min-height:270px"><svg id="fA" role="img" aria-label="Temperature profiles across the slab"></svg></div></div>
+  <div><div class="leg" id="lgB"></div><div class="fig" style="min-height:270px"><svg id="fB" role="img" aria-label="Centre temperature against Fourier number"></svg></div></div>
+</div>
+<p class="note">θ = (T − T<sub>∞</sub>)/(T<sub>i</sub> − T<sub>∞</sub>): the slab of half-thickness L starts at T<sub>i</sub> and is suddenly exposed on both faces to a fluid at T<sub>∞</sub> with heat transfer coefficient h. Numerical: 40 finite volumes on the half-slab, implicit steps (backward Euler at the start, then Crank–Nicolson). Series: θ = Σ C<sub>n</sub> e<sup>−ζ<sub>n</sub>² Fo</sup> cos(ζ<sub>n</sub>x/L) with ζ<sub>n</sub> tan ζ<sub>n</sub> = Bi. Dotted: semi-infinite solid with surface convection (valid while Fo is small).</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), C3c = '#2f6b4f', GOLD = '#a16207';
+const Bi = () => 10 ** +$('bi').value;
+/* eigenvalues zeta_n tan zeta_n = Bi, zeta_n in ((n-1)pi, (n-1)pi + pi/2) */
+let Z = [], CN = [];
+function roots() { const b = Bi(); Z = []; CN = [];
+  for (let n = 0; n < 300; n++) { let lo = n * Math.PI + 1e-12, hi = n * Math.PI + Math.PI / 2 - 1e-12; const f = z => z * Math.sin(z) - b * Math.cos(z);
+    for (let k = 0; k < 80; k++) { const m = (lo + hi) / 2; if (f(lo) * f(m) <= 0) hi = m; else lo = m; } const z = (lo + hi) / 2; Z.push(z); CN.push(4 * Math.sin(z) / (2 * z + Math.sin(2 * z))); } }
+const series = (x, F) => { let s = 0; for (let n = 0; n < Z.length; n++) { const e = Math.exp(-Z[n] * Z[n] * F); if (e < 1e-16 && n > 2) break; s += CN[n] * e * Math.cos(Z[n] * x); } return s; };
+const lostSeries = F => { let s = 0; for (let n = 0; n < Z.length; n++) { const e = Math.exp(-Z[n] * Z[n] * F); if (e < 1e-16 && n > 2) break; s += CN[n] * e * Math.sin(Z[n]) / Z[n]; } return 1 - s; };
+/* semi-infinite solid with surface convection; s = distance from the surface in units of L */
+const erfcx = z => { const t = 1 / (1 + 0.5 * z); return t * Math.exp(-1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277))))))))); };
+const erfc = z => z >= 0 ? erfcx(z) * Math.exp(-z * z) : 2 - erfcx(-z) * Math.exp(-z * z);
+const semi = (s, F) => { const b = Bi(), e = s / (2 * Math.sqrt(F)); return 1 - (erfc(e) - Math.exp(-e * e) * erfcx(e + b * Math.sqrt(F))); };
+/* finite volumes on the half slab 0 <= x <= 1: symmetry at x = 0, convection at x = 1 */
+const N = 40, hx = 1 / N; let TH, Fo, run = true, vis = true, hist;
+function tdma(a, b, c, d) { const n = d.length, cp = new Float64Array(n), dp = new Float64Array(n), x = new Float64Array(n);
+  cp[0] = c[0] / b[0]; dp[0] = d[0] / b[0]; for (let i = 1; i < n; i++) { const m = b[i] - a[i] * cp[i - 1]; cp[i] = c[i] / m; dp[i] = (d[i] - a[i] * dp[i - 1]) / m; }
+  x[n - 1] = dp[n - 1]; for (let i = n - 2; i >= 0; i--) x[i] = dp[i] - cp[i] * x[i + 1]; return x; }
+/* theta-method: backward Euler while the start-up step is sharp (Fo < 0.05), Crank-Nicolson afterwards */
+function step(dt) { const b = Bi(), w = Fo < 0.05 ? 1 : 0.5, r = dt / (hx * hx), g = r * hx * b / (1 + b * hx / 2), a = new Float64Array(N), bb = new Float64Array(N), c = new Float64Array(N), d = new Float64Array(N);
+  for (let i = 0; i < N; i++) { const lap = (i ? TH[i - 1] - TH[i] : 0) + (i < N - 1 ? TH[i + 1] - TH[i] : 0) - (i === N - 1 ? g / r * TH[i] : 0);
+    d[i] = TH[i] + (1 - w) * r * lap; a[i] = i ? -w * r : 0; c[i] = i < N - 1 ? -w * r : 0; bb[i] = 1 + w * ((i ? r : 0) + (i < N - 1 ? r : 0) + (i === N - 1 ? g : 0)); }
+  TH = tdma(a, bb, c, d); Fo += dt; }
+const foEnd = () => Math.max(1.5, 5 / (Z[0] * Z[0]));
+function reset() { roots(); TH = new Float64Array(N).fill(1); Fo = 0; hist = []; run = true; $('play').textContent = 'Pause'; full(); }
+function advance() { const fe = foEnd(); if (Fo >= fe) { run = false; $('play').textContent = 'Play'; return; }
+  const tg = Math.min(fe, Math.max(Fo * 1.02, Fo + 2e-4)); for (let k = 0; k < 6; k++) step((tg - Fo) / (6 - k));
+  hist.push([Fo, centre()]); }
+const centre = () => (9 * TH[0] - TH[1]) / 8; /* quadratic extrapolation to x = 0 from the two first cell centres */
+const meanNum = () => TH.reduce((s, v) => s + v, 0) / N;
+/* drawing */
+const cv = $('cv'), ctx = cv.getContext('2d');
+const col = v => v > .5 ? mix('#f0c27a', '#b42318', (v - .5) / .5) : mix('#dbeafe', '#f0c27a', v / .5);
+function drawCv() { const W = cv.width, H = cv.height, x0 = 420, x1 = 980, y0 = 30, y1 = 200; ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#e8f1fb'; ctx.fillRect(0, y0, x0, y1 - y0); ctx.fillRect(x1, y0, W - x1, y1 - y0);
+  const n = 2 * N; for (let i = 0; i < n; i++) { const j = i < N ? N - 1 - i : i - N; ctx.fillStyle = col(TH[j]); ctx.fillRect(x0 + (x1 - x0) * i / n, y0, (x1 - x0) / n + 1, y1 - y0); }
+  ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 3; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  /* surface heat flux arrows, length proportional to Bi * theta_surface (scaled) */
+  const b = Bi(), qs = b * TH[N - 1] / (1 + b * hx / 2), len = Math.min(300, 80 * Math.log10(1 + 30 * qs));
+  ctx.strokeStyle = '#c2410c'; ctx.fillStyle = '#c2410c'; ctx.lineWidth = 7;
+  [[x0, -1], [x1, 1]].forEach(([xs, d]) => { for (const y of [70, 115, 160]) { if (len < 6) continue; ctx.beginPath(); ctx.moveTo(xs + d * 8, y); ctx.lineTo(xs + d * (8 + len), y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(xs + d * (20 + len), y); ctx.lineTo(xs + d * (4 + len), y - 11); ctx.lineTo(xs + d * (4 + len), y + 11); ctx.fill(); } });
+  ctx.fillStyle = '#111'; ctx.font = '600 30px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('fluid at T∞, h', 200, 225); ctx.fillText('fluid at T∞, h', 1190, 225); ctx.fillText('slab, thickness 2L', 700, 225);
+  ctx.font = '700 32px system-ui, sans-serif'; ctx.fillText('θ centre = ' + centre().toFixed(3), 700, 125); }
+legend('lgA', [{ c: C1, t: 'series (exact)' }, { dot: 1, c: INK, t: 'numerical' }, { c: C2, dash: '7 5', t: 'lumped' }, { c: GOLD, dash: '2 4', w: 3, t: 'semi-infinite' }]);
+legend('lgB', [{ c: C1, t: 'centre, series' }, { c: C3c, dash: '6 4', t: 'one term' }, { c: C2, dash: '7 5', t: 'lumped e^(−Bi Fo)' }, { dot: 1, c: INK, t: 'numerical' }]);
+const drawA = plot('fA', () => { const xs = lin(-1, 1, 200), F = Math.max(Fo, 1e-6), lump = Math.exp(-Bi() * F), pts = [];
+  for (let i = 0; i < N; i += 2) { const x = (i + .5) * hx; pts.push([x, TH[i]], [-x, TH[i]]); }
+  const S = [{ d: xs.map(x => [x, series(Math.abs(x), F)]), c: C1, w: 3 }, { d: [[-1, lump], [1, lump]], c: C2, w: 2.5, dash: '7 5' }];
+  if (F < 0.3) S.push({ d: xs.map(x => [x, semi(1 - Math.abs(x), F)]), c: GOLD, w: 3, dash: '2 4' });
+  return { x: { min: -1, max: 1 }, y: { min: 0, max: 1.05 }, xl: 'position x/L (faces at ±1)', yl: 'θ', series: S, pts: [{ d: pts, c: INK, r: 3.2 }] }; });
+const drawB = plot('fB', () => { const fe = foEnd(), fs = lsp(1e-3, fe, 220), b = Bi();
+  return { x: { min: 1e-3, max: fe, log: true }, y: { min: 0, max: 1.05 }, xl: 'Fourier number Fo (log)', yl: 'centre θ',
+    series: [{ d: fs.map(f => [f, series(0, f)]), c: C1, w: 3 }, { d: fs.map(f => [f, Math.min(1.05, CN[0] * Math.exp(-Z[0] * Z[0] * f))]), c: C3c, w: 2.5, dash: '6 4' }, { d: fs.map(f => [f, Math.exp(-b * f)]), c: C2, w: 2.5, dash: '7 5' }],
+    pts: [{ d: hist.filter((_, i) => i % 6 === 0).map(e => [Math.max(e[0], 1e-3), e[1]]), c: INK, r: 3 }], vl: [{ x: Math.max(Fo, 1e-3), t: 'now', c: C3 }] }; });
+function reads() { const b = Bi(), F = Math.max(Fo, 1e-6); let err = 0; for (let i = 0; i < N; i++) err = Math.max(err, Math.abs(TH[i] - series((i + .5) * hx, F)));
+  $('biv').textContent = b < 1 ? b.toPrecision(2) : b.toFixed(b < 10 ? 1 : 0);
+  $('r0').textContent = Fo.toPrecision(3); $('r1').textContent = centre().toFixed(4) + ' | ' + series(0, F).toFixed(4); $('r2').textContent = Math.exp(-b * F).toFixed(4);
+  $('r3').textContent = series(1, F).toFixed(4); $('r4').textContent = (1 - meanNum()).toFixed(4) + ' | ' + lostSeries(F).toFixed(4); $('r5').textContent = Fo > 0 ? err.toExponential(1) : '–'; }
+function full() { drawCv(); drawA(); drawB(); reads(); }
+let fr = 0;
+function loop() { if (run && vis) { advance(); drawCv(); if (++fr % 2 === 0) { drawA(); drawB(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('play').onclick = () => { if (!run && Fo >= foEnd()) { reset(); return; } run = !run; $('play').textContent = run ? 'Pause' : 'Play'; };
+$('rst').onclick = reset;
+[['p1', Math.log10(0.05)], ['p2', 0], ['p3', Math.log10(30)]].forEach(([id, v]) => { $(id).onclick = () => { $('bi').value = v; reset(); }; });
+$('bi').addEventListener('input', reset);
+reset(); requestAnimationFrame(loop);
+}
+</script></body></html>

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two blocks exchanging heat: energy conserved, entropy produced</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#cv { width: 100%; height: auto; display: block; border-radius: 8px; background: #fff; } button.warn.on { background: #b42318; border-color: #b42318; }</style></head>
+<body data-shot-wait="5200">
+<div class="ctl"><label for="c1">Heat capacity C₁ (J/K)</label><input type="range" id="c1" min="50" max="1000" step="10" value="200"><b id="c1v"></b></div>
+<div class="ctl"><label for="c2">Heat capacity C₂ (J/K)</label><input type="range" id="c2" min="50" max="1000" step="10" value="800"><b id="c2v"></b></div>
+<div class="ctl"><label for="t1">Start temperature T₁ (°C)</label><input type="range" id="t1" min="0" max="200" step="1" value="120"><b id="t1v"></b></div>
+<div class="ctl"><label for="t2">Start temperature T₂ (°C)</label><input type="range" id="t2" min="0" max="200" step="1" value="20"><b id="t2v"></b></div>
+<div class="ctl"><label for="g">Link conductance G (W/K)</label><input type="range" id="g" min="0.2" max="5" step="0.1" value="1"><b id="gv"></b></div>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart</button><button id="bwd" class="warn">Run backwards: heat from cold to hot</button></div>
+<div class="reads">
+  <div>Time t (s) | t/τ<b id="r0">–</b></div>
+  <div>Heat flow 1 → 2 (W)<b id="r1">–</b></div>
+  <div>Entropy production (mW/K)<b id="r2">–</b></div>
+  <div>ΔU₁ + ΔU₂ (kJ)<b id="r3">–</b></div>
+  <div>ΔS₁ + ΔS₂ | ∫ production dt (J/K)<b id="r4">–</b></div>
+  <div>Final ΔS, closed form (J/K)<b id="r5">–</b></div>
+</div>
+<canvas id="cv" width="1400" height="290" aria-label="Two blocks joined by a conducting link, coloured by temperature, with heat packets moving along the link"></canvas>
+<div class="two">
+  <div><div class="leg" id="lgU"></div><div class="fig" style="min-height:250px"><svg id="fU" role="img" aria-label="Energy changes of the two blocks and their sum against time"></svg></div></div>
+  <div><div class="leg" id="lgS"></div><div class="fig" style="min-height:250px"><svg id="fS" role="img" aria-label="Entropy changes of the two blocks and their sum against time"></svg></div></div>
+</div>
+<p class="note">Lumped model: each block has one temperature (Biot number small, Chapter 3). C dT/dt = ∓G(T₁ − T₂), solved exactly step by step; entropy changes from ΔS = C ln(T/T₀) with T in kelvin. Dashed lines: closed-form final values. Heat capacities are illustrative (200 J/K is about half a kilogram of copper).</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), K0 = 273.15, C3c = '#2f6b4f';
+let S, run = true, vis = true, back = false;
+const par = () => ({ C1: +$('c1').value, C2: +$('c2').value, T10: +$('t1').value + K0, T20: +$('t2').value + K0, G: +$('g').value });
+function reset() { const p = par(); S = { t: 0, T1: p.T10, T2: p.T20, Sgen: 0, hist: [[0, 0, 0, 0, 0, 0, 0]], pk: [], stop: '' }; }
+function closed(p) { const Tf = (p.C1 * p.T10 + p.C2 * p.T20) / (p.C1 + p.C2), tau = p.C1 * p.C2 / (p.G * (p.C1 + p.C2));
+  return { Tf, tau, dU1: p.C1 * (Tf - p.T10), dU2: p.C2 * (Tf - p.T20), dS1: p.C1 * Math.log(Tf / p.T10), dS2: p.C2 * Math.log(Tf / p.T20) }; }
+/* advance by dt using the exact solution of the linear pair: the difference decays (or grows, backwards) as exp(∓dt/τ) about the energy-weighted mean */
+function advance(dt) { const p = par(), tau = p.C1 * p.C2 / (p.G * (p.C1 + p.C2)), n = 8, h = dt / n;
+  for (let i = 0; i < n; i++) { const Tf = (p.C1 * S.T1 + p.C2 * S.T2) / (p.C1 + p.C2), d0 = S.T1 - S.T2, d1 = d0 * Math.exp((back ? 1 : -1) * h / tau);
+    const rate = (T1, T2) => (back ? -1 : 1) * p.G * (T1 - T2) * (1 / T2 - 1 / T1); /* entropy production rate, W/K */
+    const T1n = Tf + p.C2 / (p.C1 + p.C2) * d1, T2n = Tf - p.C1 / (p.C1 + p.C2) * d1;
+    S.Sgen += h * (rate(S.T1, S.T2) + 4 * rate((S.T1 + T1n) / 2, (S.T2 + T2n) / 2) + rate(T1n, T2n)) / 6; /* Simpson */
+    S.T1 = T1n; S.T2 = T2n; S.t += h; }
+  const dU1 = p.C1 * (S.T1 - p.T10), dU2 = p.C2 * (S.T2 - p.T20), dS1 = p.C1 * Math.log(S.T1 / p.T10), dS2 = p.C2 * Math.log(S.T2 / p.T20);
+  S.hist.push([S.t / tau, dU1, dU2, dU1 + dU2, dS1, dS2, dS1 + dS2]);
+  if (back && (S.t / tau > 1.2 || Math.min(S.T1, S.T2) < 120)) { run = false; S.stop = 'back'; $('play').textContent = 'Play'; }
+  if (!back && S.t / tau > 6) { run = false; S.stop = 'end'; $('play').textContent = 'Play'; } }
+
+/* colour from temperature: blue (colder start) → pale → red (hotter start) */
+const tcol = T => { const p = par(), lo = Math.min(p.T10, p.T20), hi = Math.max(p.T10, p.T20) + 1e-9, x = Math.max(0, Math.min(1, (T - lo) / (hi - lo))); return x < .5 ? mix('#2b6cb0', '#f4f1ea', x / .5) : mix('#f4f1ea', '#c2410c', (x - .5) / .5); };
+const cv = $('cv'), ctx = cv.getContext('2d');
+function draw() { const p = par(), W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H);
+  const bx = [[70, 430], [970, 1330]], by = [40, 250];
+  /* the link */
+  ctx.fillStyle = '#d7dbe2'; ctx.fillRect(430, 128, 540, 34); ctx.strokeStyle = '#8b8f99'; ctx.lineWidth = 2; ctx.strokeRect(430, 128, 540, 34);
+  /* heat packets */
+  const q = (back ? -1 : 1) * p.G * (S.T1 - S.T2);
+  if (run && Math.random() < Math.min(1, Math.abs(q) / 25) * 0.9) S.pk.push({ x: q > 0 ? 440 : 960, d: Math.sign(q) });
+  S.pk = S.pk.filter(k => k.x > 430 && k.x < 970);
+  S.pk.forEach(k => { if (run) k.x += k.d * 7; ctx.beginPath(); ctx.arc(k.x, 145, 9, 0, 2 * Math.PI); ctx.fillStyle = back ? '#b42318' : '#e8590c'; ctx.fill(); });
+  /* blocks */
+  [[S.T1, p.C1, 'Block 1'], [S.T2, p.C2, 'Block 2']].forEach((b, i) => { const [x0, x1] = bx[i];
+    ctx.fillStyle = tcol(b[0]); ctx.fillRect(x0, by[0], x1 - x0, by[1] - by[0]); ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 3; ctx.strokeRect(x0, by[0], x1 - x0, by[1] - by[0]);
+    ctx.fillStyle = '#111'; ctx.textAlign = 'center'; ctx.font = '600 32px system-ui, sans-serif'; ctx.fillText(b[2] + ', C = ' + b[1] + ' J/K', (x0 + x1) / 2, 100);
+    ctx.font = '700 46px system-ui, sans-serif'; ctx.fillText((b[0] - K0).toFixed(1) + ' °C', (x0 + x1) / 2, 170);
+    ctx.font = '500 30px system-ui, sans-serif'; ctx.fillText((b[0]).toFixed(1) + ' K', (x0 + x1) / 2, 222); });
+  ctx.textAlign = 'center'; ctx.font = '600 30px system-ui, sans-serif'; ctx.fillStyle = back ? '#b42318' : '#111';
+  ctx.fillText(back ? 'heat flows cold → hot' : (Math.abs(q) > 0.05 ? 'heat flows hot → cold' : 'equilibrium: no flow'), 700, 110);
+  ctx.font = '500 28px system-ui, sans-serif'; ctx.fillStyle = '#2f3340'; ctx.fillText('G = ' + p.G.toFixed(1) + ' W/K', 700, 205);
+  if (S.stop === 'back') { ctx.fillStyle = '#b42318'; ctx.font = '700 30px system-ui, sans-serif'; ctx.fillText('Energy conserved, but total entropy fell: forbidden', 700, 278); }
+}
+legend('lgU', [{ c: C2, t: 'ΔU₁' }, { c: C1, t: 'ΔU₂' }, { c: INK, t: 'ΔU₁ + ΔU₂' }]);
+legend('lgS', [{ c: C2, t: 'ΔS₁' }, { c: C1, t: 'ΔS₂' }, { c: C3c, t: 'ΔS₁ + ΔS₂' }]);
+const lim = (a) => { const m = Math.max(1e-9, ...a.map(Math.abs)); return m * 1.15; };
+const drawU = plot('fU', () => { const c = closed(par()), H = S.hist, m = lim([c.dU1, c.dU2, ...H.map(e => e[1]), ...H.map(e => e[2])]) / 1000;
+  return { x: { min: 0, max: 6 }, y: { min: -m, max: m }, xl: 'time t/τ', yl: 'energy change (kJ)',
+    series: [{ d: H.map(e => [e[0], e[1] / 1000]), c: C2, w: 2.5 }, { d: H.map(e => [e[0], e[2] / 1000]), c: C1, w: 2.5 }, { d: H.map(e => [e[0], e[3] / 1000]), c: INK, w: 3 }],
+    hl: [{ y: c.dU1 / 1000, c: C2 }, { y: c.dU2 / 1000, c: C1 }] }; });
+const drawS = plot('fS', () => { const c = closed(par()), H = S.hist, m = lim([c.dS1, c.dS2, ...H.map(e => e[4]), ...H.map(e => e[5])]);
+  return { x: { min: 0, max: 6 }, y: { min: -m, max: m }, xl: 'time t/τ', yl: 'entropy change (J/K)',
+    series: [{ d: H.map(e => [e[0], e[4]]), c: C2, w: 2.5 }, { d: H.map(e => [e[0], e[5]]), c: C1, w: 2.5 }, { d: H.map(e => [e[0], e[6]]), c: C3c, w: 3.5 }],
+    hl: [{ y: c.dS1 + c.dS2, c: C3c, t: 'final ΔS₁ + ΔS₂' }] }; });
+function reads() { const p = par(), c = closed(p), q = (back ? -1 : 1) * p.G * (S.T1 - S.T2), sg = q * (1 / S.T2 - 1 / S.T1), e = S.hist[S.hist.length - 1];
+  $('c1v').textContent = p.C1; $('c2v').textContent = p.C2; $('t1v').textContent = (p.T10 - K0).toFixed(0) + ' °C'; $('t2v').textContent = (p.T20 - K0).toFixed(0) + ' °C'; $('gv').textContent = p.G.toFixed(1);
+  $('r0').textContent = S.t.toFixed(0) + ' | ' + (S.t / c.tau).toFixed(2); $('r1').textContent = q.toFixed(2); $('r2').textContent = (1000 * sg).toFixed(3);
+  { const v = e[3] / 1000; if (Math.abs(v) < 1e-300) $('r3').textContent = '0'; else { const ex = Math.floor(Math.log10(Math.abs(v))); $('r3').textContent = (v / 10 ** ex).toFixed(1) + ' × ' + pw(ex); } } $('r4').textContent = e[6].toFixed(3) + ' | ' + S.Sgen.toFixed(3); $('r5').textContent = (c.dS1 + c.dS2).toFixed(3); }
+function full() { draw(); drawU(); drawS(); reads(); }
+let last = 0;
+function loop(ts) { if (run && vis) { const c = closed(par()); advance(c.tau / 100); } if (vis) { draw(); if (run && (++last % 3 === 0)) { drawU(); drawS(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('play').onclick = () => { if (S.stop) { reset(); } run = !run || !!S.stop; S.stop = ''; $('play').textContent = run ? 'Pause' : 'Play'; };
+$('rst').onclick = () => { back = false; $('bwd').classList.remove('on'); reset(); run = true; $('play').textContent = 'Pause'; full(); };
+$('bwd').onclick = () => { back = !back; $('bwd').classList.toggle('on', back); reset(); run = true; $('play').textContent = 'Pause'; full(); };
+['c1', 'c2', 't1', 't2', 'g'].forEach(k => $(k).addEventListener('input', () => { reset(); run = true; $('play').textContent = 'Pause'; full(); }));
+reset(); full(); requestAnimationFrame(loop);
+}
+</script></body></html>

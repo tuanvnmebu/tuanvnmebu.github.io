@@ -1,0 +1,206 @@
+# Transport in blood and clots {#sec-clot-transport}
+
+A clot does not grow from the vessel wall by itself. Platelets must be carried to the injury and stick there; activating chemicals such as ADP and thrombin are released or produced at the wall and are immediately washed downstream; fibrinogen must reach the growing clot to be turned into fibrin. Once a clot exists, the flow goes around it, and a little goes through it. A clot-dissolving drug given to a patient has to get inside the clot before it can act. Every one of these steps is the advection–diffusion–reaction problem of @sec-adr, written for blood. The key question of this chapter is: **how do clotting proteins, platelets and drugs reach an injury or a clot, how much does the flow carry away or push through, and which numbers decide?**
+
+{{< sim file="map-blood-transport" height="515" caption="Concept map: what blood carries (small molecules, proteins, platelets), how it moves (advection, molecular diffusion, shear-induced dispersion by red cells, permeation through the clot) and where it ends (reaction at the wall, capture into the clot, lysis). All obey the equation of Chapter 7; what is new is a diffusivity that depends on shear and a velocity inside the clot. On the website, click a box to open its chapter." >}}
+
+::: {.callout-tip}
+## Same or different?
+Molecules, platelets and drugs in blood obey the **same** advection–diffusion–reaction equation as any solute (@sec-adr); they **differ** in their diffusivity (Brownian for molecules, shear-induced for platelets), in where they react (at the wall, in the plasma, inside the clot), and in whether the clot lets the flow through.
+:::
+
+## What blood carries
+
+Blood is a suspension: about 40–45 % of its volume is red cells, a small fraction platelets and white cells, the rest plasma. Molecules dissolved in the plasma feel the plasma viscosity, roughly 1.2 mPa·s at body temperature, not the whole-blood viscosity of 3–4 mPa·s used in continuum flow models (see [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html) for blood rheology). The Stokes–Einstein relation of @sec-diffusion, $D = k_BT/(6\pi\mu R_h)$ with $R_h$ the hydrodynamic radius, then sets their diffusivities.
+
+| Species | Role in clotting | Rough size | $D$ in plasma, roughly (m²/s) | $\mathrm{Sc} = \nu/D$ |
+|---|---|---|---|---|
+| ADP | released by activated platelets; activates more platelets | under 1 nm | $2\times10^{-10}$ to $5\times10^{-10}$ | a few thousand |
+| thrombin | enzyme made at the injury; turns fibrinogen into fibrin, activates platelets | a few nm | $5\times10^{-11}$ to $10^{-10}$ | about $10^4$ |
+| fibrinogen | raw material of fibrin | elongated, about 45 nm long | about $2\times10^{-11}$ | about $6\times10^4$ |
+| tPA (a clot-dissolving drug) | activates plasminogen to plasmin, which digests fibrin | a few nm | $5\times10^{-11}$ to $10^{-10}$ | about $10^4$ |
+| platelet, Brownian only | sticks to the injury and to other platelets | 2–3 μm | about $10^{-13}$ | about $10^7$ |
+| platelet, with red cells in shear | the same | 2–3 μm | $10^{-11}$ to $10^{-10}$ | $10^4$ to $10^5$ |
+
+: Species that matter for clotting, with rough diffusivities in plasma at 37 °C (values scatter with the method and the source) {#tbl-blood-species}
+
+Oxygen is the exception to this picture: almost all of it travels bound to haemoglobin inside the red cells, so its transport is not a simple solute problem, and it is not treated here.
+
+Two numbers dominate. The Schmidt numbers are large, $10^4$ and more, so the concentration boundary layers are much thinner than the velocity boundary layers (@sec-fluxes). And the Péclet numbers are enormous: a protein with $D = 5\times10^{-11}$ m²/s in a 4 mm artery at 0.2 m/s has $\mathrm{Pe} = UL/D \approx 1.6\times10^7$. Away from walls and clots, everything is simply carried by the flow; diffusion matters only in layers a few micrometres thick next to surfaces, which is precisely where clotting happens.
+
+## Platelets: dispersion by red cells and margination
+
+A platelet is a few micrometres across, so its Brownian diffusivity, from Stokes–Einstein with $R_h \approx 1.2$ μm, is only about $1.6\times10^{-13}$ m²/s. If that were the whole story, platelets would almost never reach a wall: in one second they would wander less than a micrometre. In flowing blood they move far more, because they are jostled by red cells. In a shear flow the red cells (discs about 8 μm across) tumble, deform and collide; every collision displaces the cells and platelets near it sideways by a fraction of a cell size. The result is a random walk with a step of order the red cell radius $a$ and a step rate of order the shear rate $\dot\gamma$, and therefore an effective diffusivity
+
+$$
+D_{\mathrm{eff}} = K\,\dot\gamma\,a^2 ,
+$$ {#eq-blood-shear-diffusion}
+
+with $K$ a small dimensionless factor that depends on the haematocrit and is obtained from experiments. Dimensional analysis alone gives the form: a shear rate and a length are the only quantities available, and the only diffusivity they make is $\dot\gamma a^2$. At $\dot\gamma = 1000$ 1/s and $a = 4$ μm, $\dot\gamma a^2 = 1.6\times10^{-8}$ m²/s; measured platelet diffusivities in that range of shear are roughly $10^{-11}$ to $10^{-10}$ m²/s, two to three orders of magnitude above the Brownian value. Two consequences follow. The platelet diffusivity is not a constant but a field that follows the local shear rate, high near walls in arteries, low in recirculation zones. And it is the red cells, not the platelets, that set it, so anaemic blood delivers fewer platelets to a wall.
+
+Red cells also migrate away from the walls (a deformable particle in shear is lifted away from a wall), leaving a **cell-free layer** a few micrometres thick. Platelets, being smaller and stiffer, are pushed out of the red cell core into that layer: the near-wall platelet concentration can be several times the average. This **margination** cannot be captured by a single advection–diffusion equation with a constant diffusivity; it needs either a drift term in the platelet flux or a model that resolves the cells. Cell-resolved models (dissipative particle dynamics, immersed boundary red cells) are the subject of [Soft Matter, Mesoscale models of blood and clots](https://tuanvnmebu.github.io/soft-matter/08-mesoscale-clots.html), with the red cell membrane in [Soft Matter, Membranes and red blood cells](https://tuanvnmebu.github.io/soft-matter/05-membranes-rbc.html).
+
+## Getting to the wall: transport to an injury
+
+Consider an injured patch of wall, of length $L$ in the flow direction, in a vessel with wall shear rate $\dot\gamma$. Close to the wall the velocity is linear, $u = \dot\gamma y$, and a species that is consumed at the wall forms a concentration boundary layer of thickness of order $(DL/\dot\gamma)^{1/3}$ (the Lévêque problem of @sec-adr). The mean mass transfer coefficient over the patch is
+
+$$
+\bar h_m = 0.807\left(\frac{\dot\gamma\,D^2}{L}\right)^{1/3} ,
+$$ {#eq-blood-leveque}
+
+and the largest possible flux to the patch, when the wall captures everything that arrives (transport-limited), is $\bar h_m c_b$ with $c_b$ the bulk concentration. The ratio of the capture rate constant $k_s$ to $\bar h_m$ is a Damköhler number: when $k_s/\bar h_m \gg 1$, transport limits the rate; when it is small, the wall reaction does (@sec-adr).
+
+A worked estimate for platelets: $D_{\mathrm{eff}} = 5\times10^{-11}$ m²/s, $\dot\gamma = 1000$ 1/s and a patch 100 μm long give $\bar h_m \approx 2.4\times10^{-5}$ m/s. With a normal platelet count of roughly $2.5\times10^{14}$ per m³ (250 000 per microlitre), the transport-limited flux is about $6\times10^{9}$ platelets per m² per second, or about 60 per second onto a 100 μm × 100 μm patch. Margination raises this, the actual adhesion probability lowers it, but the order of magnitude says that a patch can be covered with platelets in seconds to minutes, as observed in flow chambers. Note the weak dependence on shear: $\bar h_m \propto \dot\gamma^{1/3}$ at fixed $D$, but with $D_{\mathrm{eff}} \propto \dot\gamma$ the delivery grows like $\dot\gamma$ itself, one reason arterial (high-shear) clots are platelet-rich.
+
+### Washout of what the wall produces
+
+The reverse problem matters as much. Activated platelets release ADP and thromboxane, and the injured wall exposes tissue factor, which starts the production of thrombin. A species produced at the wall with flux $q_w$ (mol/(m²·s)) reaches a wall concentration set by the balance between production and removal by the flow:
+
+$$
+c_w \approx \frac{q_w}{\bar h_m} \;\propto\; q_w\,L^{1/3}\,\dot\gamma^{-1/3}\,D^{-2/3} ,
+$$ {#eq-blood-washout}
+
+where the proportionality follows from @eq-blood-leveque (the constant for a uniform-flux wall differs slightly from 0.807, the scaling does not). Higher shear dilutes the agonists; a larger injury concentrates them. Because the coagulation reactions are strongly nonlinear (thrombin accelerates its own production), the wall concentration has a **threshold**: below it, inhibitors in the plasma win and nothing happens; above it, thrombin production runs away and a clot forms. @eq-blood-washout explains why such a threshold depends on flow and on the size of the injury, a point reviewed by Fogelson and Neeves (2015).
+
+## Thrombin generation as advection–diffusion–reaction
+
+Coagulation is a network of enzyme reactions: tissue factor at the wall starts a cascade in which each activated factor activates the next, with positive feedback (thrombin activates factors upstream of itself) and inhibition (antithrombin and other inhibitors in the plasma). A continuum model writes one equation per species $i$:
+
+$$
+\frac{\partial c_i}{\partial t} + \boldsymbol u\cdot\nabla c_i = \nabla\cdot(D_i\nabla c_i) + R_i(c_1, c_2, \dots) ,
+$$ {#eq-blood-cascade}
+
+with reactions $R_i$ in the plasma, flux conditions at the injured wall and on platelet surfaces, and the velocity from a flow solver ([Fluid Dynamics, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)). Full models have dozens of species and rate constants that span many orders of magnitude, which makes the system **stiff**: the time step of an explicit scheme would be set by the fastest reaction, not by the physics of interest. Implicit or operator-split time integration is the rule ([Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html)). The two dimensionless groups of @sec-adr still organise the behaviour: the Péclet number says how thin the reaction zone at the wall is, and the Damköhler number how fast the reactions are compared with the washout.
+
+## The clot as a porous medium
+
+A clot is a network of fibrin fibres, with platelets and red cells trapped in it, soaked in plasma. Plasma can flow through it, driven by the pressure difference across it. At the low pore Reynolds numbers involved, the flow obeys **Darcy's law** (@sec-fluxes):
+
+$$
+\boldsymbol u = -\frac{\kappa}{\mu}\nabla p ,
+$$ {#eq-blood-darcy}
+
+where $\boldsymbol u$ is the superficial velocity (flow rate per total area), $\mu$ the plasma viscosity and $\kappa$ the **permeability**, a property of the pore geometry alone, with units of m². For clots it is roughly $10^{-14}$ to $10^{-12}$ m², falling steeply as the fibrin and platelet content rise; the clot as a poroelastic sponge is treated in [Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html), and fibre networks and gels in [Soft Matter, Networks and gels](https://tuanvnmebu.github.io/soft-matter/04-networks-gels.html).
+
+Where does the permeability come from? Flow in a pore of size $d$ is a tiny Poiseuille flow with velocity proportional to $d^2/\mu$ times the pressure gradient, so $\kappa \propto d^2$ times a factor that falls as the solid fraction rises. For a bed of packed spheres of diameter $d$ and porosity $\varepsilon$, the **Kozeny–Carman** relation makes this explicit:
+
+$$
+\kappa = \frac{\varepsilon^3\,d^2}{180\,(1-\varepsilon)^2} .
+$$ {#eq-blood-kozeny}
+
+Platelet-sized particles ($d = 2$ μm) packed to $\varepsilon = 0.4$ give about $4\times10^{-15}$ m², which is why platelet-rich clot cores are the least permeable parts of a clot. Fibrous media follow relations of the same spirit with the fibre radius as the length: thin fibres at a few per cent solid fraction give the $10^{-13}$ to $10^{-12}$ m² of loose fibrin gels. The idea to keep is $\kappa \propto (\text{pore size})^2$, and the pore size shrinks fast when a clot is compacted by platelet contraction.
+
+### Through or around: the Brinkman equation
+
+Darcy's law has no viscous stress term, so it cannot satisfy a no-slip condition or match the free flow outside the clot. The **Brinkman equation** adds it back:
+
+$$
+-\nabla p + \mu\nabla^2\boldsymbol u - \frac{\mu}{\kappa}\boldsymbol u = \boldsymbol 0 ,
+$$ {#eq-blood-brinkman}
+
+a Stokes equation with an extra drag. Far from boundaries inside a large porous region the drag dominates and Darcy's law returns. Near a wall or an interface the viscous term matters within a layer of thickness $\sqrt\kappa$, which for clots is only 0.1 to 1 μm. A single equation with $1/\kappa = 0$ in the free fluid and $1/\kappa > 0$ inside the clot therefore describes flow around and through it at once; with $\kappa \to 0$ the drag term forces the velocity to zero, which is how immersed methods impose a solid by "volume penalisation" ([Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)). The equation's exact solution in a channel fully filled with a porous medium is the check used in the simulation below.
+
+::: {.callout-note collapse="true"}
+## Derivation: Brinkman flow in a porous channel
+Take a channel $0 < y < H$ filled with a porous medium, driven by a constant pressure gradient $G = -\mathrm{d}p/\mathrm{d}x$. For a flow $u(y)$ along $x$, @eq-blood-brinkman reduces to
+$$
+\mu\,u'' - \frac{\mu}{\kappa}\,u + G = 0, \qquad u(0) = u(H) = 0 .
+$$
+A particular solution is the constant $u = G\kappa/\mu$, which is Darcy's law. The homogeneous solutions are $e^{\pm y/\sqrt\kappa}$; the combination that is symmetric about the centre line and satisfies the wall conditions gives
+$$
+u(y) = \frac{G\kappa}{\mu}\left[1 - \frac{\cosh\big((y - H/2)/\sqrt\kappa\big)}{\cosh\big(H/(2\sqrt\kappa)\big)}\right], \qquad
+\bar u = \frac{G\kappa}{\mu}\left[1 - \frac{2\sqrt\kappa}{H}\tanh\frac{H}{2\sqrt\kappa}\right].
+$$
+Two limits check it. If $\sqrt\kappa \ll H$, the hyperbolic ratio is negligible except within a distance $\sqrt\kappa$ of each wall: the profile is a plug at the Darcy velocity $G\kappa/\mu$ with thin layers. If $\sqrt\kappa \gg H$, expanding the cosh to second order gives $u = G\,y(H - y)/(2\mu)$, plane Poiseuille flow, and $\bar u \to GH^2/(12\mu)$.
+:::
+
+For a **mural** clot, one attached to the wall of an open vessel, the pressure difference along the clot is the small pressure drop of the vessel over the clot's length, and almost all of the flow goes around it. For an **occlusive** clot that blocks the vessel, the full pressure difference between the upstream and downstream vessel acts across it, a large fraction of the arterial pressure in an artery, and whatever flow exists must pass through the pores.
+
+## Permeation and fibrinolysis
+
+Clot-dissolving drugs such as tPA bind to fibrin and convert plasminogen, also bound to fibrin, into plasmin, which cuts the fibres. Lysis can only proceed where the drug has arrived, so it advances as a **front** whose speed is set by transport. Inside the clot a drug moves by diffusion and by the permeation flow, and their ratio is a Péclet number based on the Darcy velocity $u_D = \kappa\,\Delta p/(\mu L)$:
+
+$$
+\mathrm{Pe}_{\mathrm{clot}} = \frac{u_D\,L}{D} = \frac{\kappa\,\Delta p}{\mu\,D} .
+$$ {#eq-blood-pe-clot}
+
+The clot length cancels: the Péclet number depends only on the permeability, the pressure difference and the viscosity and diffusivity. Take an occlusive clot 1 mm long with $\kappa = 10^{-13}$ m², a pressure difference of 1 kPa (illustrative; a fraction of arterial pressure), plasma viscosity 1.2 mPa·s and $D = 5\times10^{-11}$ m²/s for the drug. Then $u_D \approx 8\times10^{-5}$ m/s: plasma crosses the clot in about 12 s, while diffusion across it would take $L^2/D \approx 2\times10^4$ s, more than five hours. $\mathrm{Pe}_{\mathrm{clot}} \approx 1700$: permeation dominates completely. Two clinical observations follow directly. A clot with flow pushed through it dissolves far faster than one bathed by a stagnant drug. And a **contracted** clot, compacted by its platelets, is harder to dissolve, partly because its permeability, and with it $\mathrm{Pe}_{\mathrm{clot}}$, has dropped by an order of magnitude or more. For a mural clot with flow going around it, the pressure difference is small, $\mathrm{Pe}_{\mathrm{clot}}$ is modest, and the drug enters mainly by diffusion.
+
+Diffusion inside a clot is itself slower than in free plasma: fibres obstruct the path, and large molecules are slowed more than small ones (hindered diffusion, @sec-diffusion). The external side also matters. A drug entering the clot must be resupplied in the fluid next to it; if the flow around the clot is slow, the fluid layer at the clot surface becomes depleted and adds a resistance in series, measured by a mass transfer Biot number $\mathrm{Bi}_m = \bar h_m R/D_{\mathrm{clot}}$ (the same idea as the Biot number of @sec-conduction). The simulation shows both effects.
+
+## Explore: a drug soaking into a clot
+
+{{< sim file="clot-flow" height="868" caption="Lattice Boltzmann Brinkman flow in a channel with a half-disk clot on the lower wall. Change the clot permeability: the tracers go through the clot or around it. After the flow settles, plasma carrying a drug surrounds the initially drug-free clot; the right chart shows the mean concentration inside the clot against the pure-diffusion solution. The check mode fills the channel with a porous medium and compares with the exact Brinkman profile. Low Reynolds number, hindered diffusivity in the clot (one quarter of the plasma value) and all parameters are illustrative." >}}
+
+The model: a D2Q9 lattice Boltzmann solver (200 × 40 nodes, see [Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html) for the method) with the Brinkman drag $-(\nu/\kappa)\rho\boldsymbol u$ inside the clot, driven by a fixed pressure gradient at a Reynolds number of about 10; once the flow has settled, the drug is advanced with a finite volume scheme on the same grid. Treating the flow as steady while the drug spreads is itself an application of time-scale separation: the Schmidt number is large, so the flow settles long before the drug does.
+
+What to look for:
+
+1. **The check first.** In *Check* mode the channel is filled with a porous medium. The computed profile matches the exact Brinkman solution to within 0.25 % of its maximum when $\sqrt\kappa$ spans several grid cells, and to about 2 % when the Brinkman layer is thinner than one cell ($\kappa/H^2 = 10^{-5}$). The mean velocity agrees with the Brinkman formula to 0.3 % and approaches the Darcy value $G\kappa/\mu$ at small permeability, while at large permeability it levels off at the Poiseuille value $GH^2/(12\mu)$.
+2. **Through or around.** Back on the clot, at $\kappa/H^2 = 10^{-3}$ only about 4 % of the flow crossing the clot's section passes through the clot, and the velocity profile at the clot centre is a slow plug inside and a fast jet above. Raise the permeability to $10^{-2}$ and about 20 % goes through; at $10^{-5}$ essentially nothing does, and the tracers stop at the clot surface.
+3. **Diffusion limit.** At low permeability the drug enters by diffusion alone. The dashed curve is pure diffusion into a half-disk whose surface is held at $c = 1$; it is the same as a full disk by symmetry, $\bar c = 1 - \sum_n (4/\alpha_n^2)\,e^{-\alpha_n^2 D_{\mathrm{clot}} t/R^2}$ with $\alpha_n$ the zeros of $J_0$, which reaches one half at $t = 0.063\,R^2/D_{\mathrm{clot}}$. The computed clot fills more slowly (half-filled at about 0.12, 0.10 and 0.09 $R^2/D_{\mathrm{clot}}$ for $\mathrm{Pe} = 10$, 100 and 316 at $\kappa/H^2 = 10^{-5}$), approaching the bound as the flow resupplies the fluid around the clot better: the external resistance of the depleted layer, visible as the pale wake downstream of the clot.
+4. **Permeation wins.** At $\mathrm{Pe} = 316$, raising $\kappa/H^2$ from $10^{-5}$ to $10^{-3}$ and $10^{-2}$ shortens the half-filling time from 0.09 to 0.03 and 0.005 $R^2/D_{\mathrm{clot}}$, as the clot Péclet number grows from below one to about 200. Once $\mathrm{Pe}_{\mathrm{clot}}$ exceeds about ten, the drug is flushed in from the upstream side rather than soaking in from all around: transport into a clot is controlled by how much flow passes through it.
+
+## How to check it
+
+- **Porous channel test.** Fill a straight channel with a uniform porous medium and compare with the exact Brinkman profile and mean velocity; at small $\kappa$ the mean velocity must approach $G\kappa/\mu$, at large $\kappa$ the Poiseuille value. This tests the drag term, its time integration and the wall treatment in one run.
+- **Resolve or accept $\sqrt\kappa$.** The Brinkman layer at the clot surface is 0.1–1 μm thick. A mesh that does not resolve it still gives the right Darcy flow inside and the right flow outside, but the shear stress and the slip at the clot surface become mesh-dependent. Report what was resolved.
+- **Flow rate conservation.** In a steady incompressible run, the flow rate through every cross-section must be the same; check it at a section through the clot. A loss of a few per cent points to a mass leak at the clot interface or at the walls.
+- **Units of permeability.** Intrinsic permeability is in m² (one darcy is about $10^{-12}$ m²). Some papers report the hydraulic permeability $\kappa/\mu$ in m²/(Pa·s), or a hydraulic conductivity in m/s. A clot permeability of $10^{-9}$ "m²" is almost certainly one of these, converted wrongly.
+- **Which viscosity?** Use the plasma viscosity in Stokes–Einstein and inside the clot pores. The whole-blood viscosity belongs to the continuum flow outside.
+- **Platelet diffusivity.** A model that uses the Brownian platelet diffusivity under-predicts delivery to a wall by two to three orders of magnitude. One that uses a single shear-enhanced value everywhere over-predicts it in recirculation zones. Use $D_{\mathrm{eff}}(\dot\gamma)$ from the local shear rate, and add a margination drift if near-wall concentrations matter.
+- **Péclet and Schmidt numbers before meshing.** With $\mathrm{Pe}$ of $10^6$ or more and $\mathrm{Sc}$ near $10^4$, the concentration boundary layer at an injury is a few micrometres thick: for thrombin, $(DL/\dot\gamma)^{1/3} \approx 2$ μm for a 100 μm patch at 1000 1/s. Cells must be smaller than this near reactive walls, or the wall flux is wrong ([Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)).
+- **Quasi-steady or not.** The concentration boundary layer above responds in $\delta^2/D \approx 0.05$ s, much faster than a heartbeat, so it follows the pulsatile wall shear rate almost instantly; the clot interior, with $L^2/D$ of hours, sees only the time-averaged forcing.
+- **Stiffness.** Coagulation networks have reaction times from milliseconds to minutes. An explicit scheme that needs time steps far below what the flow requires is a symptom of stiffness, not of a bug: switch to implicit or operator-split integration.
+- **Bounds.** Without permeation, a clot cannot take up a drug faster than pure diffusion with its surface held at the bulk concentration; with an impermeable clot, the wall flux to an injury cannot exceed the transport-limited Lévêque value. A simulation that beats either bound has a numerical diffusion or flux error.
+
+## Summary
+
+|  | **Agonists (ADP, thrombin)** | **Proteins (fibrinogen, tPA)** | **Platelets** | **Plasma through a clot** |
+|---|---|---|---|---|
+| Diffusivity, roughly | $10^{-10}$ m²/s | $10^{-11}$ to $10^{-10}$ m²/s | $10^{-13}$ Brownian; $10^{-11}$ to $10^{-10}$ with red cells | – (Darcy flow, $\kappa \approx 10^{-14}$ to $10^{-12}$ m²) |
+| Carried by | flow; diffusion in wall layers | flow; diffusion in wall layers | flow; shear-induced dispersion, margination | pressure difference across the clot |
+| Where it reacts | produced at the wall and on platelets; washed out | consumed into fibrin; tPA binds fibrin | adheres to the injury and to platelets | – |
+| Key number | wall concentration $q_w/\bar h_m$ vs threshold | Da $= k_s/\bar h_m$ | delivery $\bar h_m c_b$, with $D_{\mathrm{eff}} \propto \dot\gamma a^2$ | $\mathrm{Pe}_{\mathrm{clot}} = \kappa\Delta p/(\mu D)$ |
+| Typical regime | thin layers, threshold behaviour | transport-limited at the wall | transport-limited, shear-dependent | occlusive: permeation-dominated; mural: diffusion-dominated |
+
+: Transport in blood and clots, side by side {#tbl-blood-summary}
+
+::: {.callout-important}
+## Remember
+1. Everything in blood is carried by the flow at huge Péclet and Schmidt numbers; diffusion acts only in micrometre layers at walls and clots, where the Lévêque scaling $\bar h_m \propto (\dot\gamma D^2/L)^{1/3}$ sets delivery to an injury and washout of what it produces.
+2. Platelets diffuse not by Brownian motion but by collisions with red cells, $D_{\mathrm{eff}} \propto \dot\gamma a^2$, two to three orders larger, and they are pushed toward the walls (margination).
+3. A clot is a porous medium: Darcy's law with $\kappa \propto (\text{pore size})^2$, Brinkman layers of thickness $\sqrt\kappa$; whether a drug enters by permeation or diffusion is decided by $\mathrm{Pe}_{\mathrm{clot}} = \kappa\Delta p/(\mu D)$.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| plasma viscosity | about 1.2 mPa·s; the viscosity molecules feel, lower than whole blood |
+| shear-induced dispersion | random lateral motion of cells caused by red cell collisions in shear; $D_{\mathrm{eff}} \propto \dot\gamma a^2$ |
+| margination | accumulation of platelets in the cell-free layer near the wall |
+| Lévêque coefficient | mean mass transfer coefficient $0.807(\dot\gamma D^2/L)^{1/3}$ for a wall patch in shear flow |
+| washout | removal of wall-produced agonists by the flow; sets the wall concentration $q_w/\bar h_m$ |
+| coagulation cascade | network of enzyme reactions that produces thrombin, with feedback and inhibition |
+| permeability $\kappa$ | pore-geometry property in Darcy's law, m²; roughly $10^{-14}$ to $10^{-12}$ m² for clots |
+| Kozeny–Carman relation | $\kappa = \varepsilon^3d^2/[180(1-\varepsilon)^2]$ for packed spheres |
+| Brinkman equation | Stokes flow plus Darcy drag; layers of thickness $\sqrt\kappa$ at interfaces |
+| mural, occlusive clot | attached to the wall with flow around it; blocking the vessel with flow through it |
+| clot Péclet number | permeation over diffusion inside a clot, $\kappa\Delta p/(\mu D)$ |
+| fibrinolysis | digestion of fibrin by plasmin, activated by tPA |
+| hindered diffusion | slower diffusion inside a fibre network than in free fluid |
+| mass transfer Biot number | external supply over internal diffusion, $\bar h_m R/D_{\mathrm{clot}}$ |
+
+## Check yourself
+
+An occlusive clot 2 mm long sits in an artery with a pressure difference of 2 kPa across it (illustrative). Its permeability is $5\times10^{-14}$ m², the plasma viscosity 1.2 mPa·s, and a drug diffuses in it with $D = 5\times10^{-11}$ m²/s. (a) Estimate the Darcy velocity and the time for plasma to cross the clot. (b) Compare with the time to diffuse across it, and give the clot Péclet number. (c) Platelet contraction compacts the clot and lowers its permeability tenfold. What changes?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) $u_D = \kappa\Delta p/(\mu L) = 5\times10^{-14}\times2000/(1.2\times10^{-3}\times2\times10^{-3}) \approx 4.2\times10^{-5}$ m/s. Crossing 2 mm takes about 48 s.
+
+(b) Diffusion needs $L^2/D = (2\times10^{-3})^2/5\times10^{-11} = 8\times10^4$ s, about 22 hours. $\mathrm{Pe}_{\mathrm{clot}} = \kappa\Delta p/(\mu D) = 5\times10^{-14}\times2000/(1.2\times10^{-3}\times5\times10^{-11}) \approx 1700$: permeation dominates.
+
+(c) With $\kappa = 5\times10^{-15}$ m², the Darcy velocity and $\mathrm{Pe}_{\mathrm{clot}}$ both fall tenfold, to about $4\times10^{-6}$ m/s and 170: the drug now needs about 8 minutes to be carried through. Permeation still dominates, but delivery is ten times slower, and if the pores also hinder diffusion, the clot dissolves more slowly still. This is one transport reason why contracted clots resist lysis.
+:::

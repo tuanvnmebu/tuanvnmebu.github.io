@@ -1,0 +1,189 @@
+# Joule heating and thermal management in electronics {#sec-joule}
+
+Every watt a chip dissipates starts as electrical work done on electrons in transistors and wires, and every one of those watts must find a path through silicon, metal, dielectric and bonding layers to a heat sink. In a 3D stack, a die far from the sink must push its heat through the other dies. Inside the interconnects, the current crowds at corners and pad edges, the local heating rises with the square of the current density, the copper's resistance rises with temperature, and the electromigration lifetime falls exponentially with it. The key question of this chapter is: **where does the heat in a chip come from, how does it get out, and why do a few kelvin matter so much for reliability?**
+
+{{< sim file="map-joule" height="432" caption="Concept map: the electrical problem gives the current distribution; Joule heating turns it into a heat source; the heat problem gives the temperature, which feeds back to the resistivity (two-way coupling, runaway) and drives thermal stress and the electromigration rate. Potential and temperature obey the same steady diffusion equation with different coefficients (Chapter 10 couples them all). On the website, click a box to open its chapter or the linked book." >}}
+
+::: {.callout-tip}
+## Same or different?
+The electric potential and the temperature in a conductor obey the **same** steady diffusion equation (Laplace with a source); they are **different** problems coupled one way by Joule heating, $\dot q = \rho_ej^2$, and back the other way by the temperature dependence of the resistivity.
+:::
+
+## Joule heating from Ohm's law
+
+An electric field $\boldsymbol E$ does work on the charge carriers at the rate $\boldsymbol j\cdot\boldsymbol E$ per unit volume. In a resistor the carriers do not accelerate on average: they hand this energy to the lattice by scattering, and it appears as heat. With Ohm's law $\boldsymbol j = \sigma_e\boldsymbol E$,
+
+$$
+\dot q = \boldsymbol j\cdot\boldsymbol E = \rho_e\,j^2 = \sigma_e\,\lvert\nabla\phi_e\rvert^2 .
+$$ {#eq-joule-source}
+
+This is exactly the electrical term of the entropy production in @sec-laws (@eq-sgen-local) multiplied by $T$: Joule heating is the dissipation of the charge flux. Integrated over a wire of resistance $R$ carrying current $I$, it gives the familiar $I^2R$, and in steady state the heat path must carry exactly that power away.
+
+The power density is large even when the power is tiny. A copper line ($\rho_e \approx 2.2\times10^{-8}$ Ω·m at 100 °C) at a stress-test current density of 2 MA/cm² ($2\times10^{10}$ A/m²) generates $\dot q \approx 9\times10^{12}$ W/m³. A line 1 μm × 1 μm × 100 μm then carries 20 mA, has $R \approx 2.2$ Ω and dissipates only 0.9 mW, but in a volume of $10^{-16}$ m³ surrounded by dielectric that conducts heat three hundred times worse than copper.
+
+The current distribution itself comes from the electrical problem of @sec-fluxes: inside the conductor the charge density vanishes instantly, so
+
+$$
+\nabla\cdot(\sigma_e\nabla\phi_e) = 0, \qquad \boldsymbol j = -\sigma_e\nabla\phi_e ,
+$$ {#eq-joule-laplace}
+
+with the current fed in through one contact, a reference potential at another, and zero normal current on the faces against the dielectric. It is a steady conduction problem in disguise, and every technique of @sec-conduction applies.
+
+## Current crowding
+
+The current takes the path of least resistance, which means it hugs the inside of every bend. At a re-entrant corner (an inner corner where the conductor turns by 90°, so the metal occupies 270° around the corner point) the potential solution behaves locally like $r^{2/3}$ and the current density like
+
+$$
+j \propto r^{-1/3}
+$$ {#eq-joule-corner}
+
+at distance $r$ from the corner: it is infinite at a perfectly sharp corner. Real corners are rounded, so the peak is finite, but it is set by the corner radius, not by the line width. Crowding appears wherever the current changes direction or cross-section: at the inner corners of a line turning into a via, where a thin line enters a wide pad, at the edges of the contact between two misaligned hybrid-bond pads, and at a via whose bottom is partly blocked by a void. Because the heat source is $\rho_ej^2$ and the electromigration force is proportional to $j$, crowding counts twice: it makes local hot spots and local flux divergence at the same place.
+
+::: {.callout-note collapse="true"}
+## Derivation: the field at an inner corner
+Near a corner the potential satisfies Laplace's equation in polar coordinates $(r, \vartheta)$ centred on the corner point. Let the conductor occupy the wedge $0 < \vartheta < \omega$ and let both faces be insulated, $\partial\phi_e/\partial\vartheta = 0$ at $\vartheta = 0$ and $\vartheta = \omega$. Separation of variables gives solutions $\phi_e = r^\lambda\cos(\lambda\vartheta)$, and the face condition at $\vartheta = \omega$ requires $\sin(\lambda\omega) = 0$, so $\lambda = n\pi/\omega$. The lowest non-trivial term dominates as $r \to 0$: $\lambda = \pi/\omega$. The current density is the gradient, $j \propto r^{\lambda - 1}$. For a straight face, $\omega = \pi$ and $\lambda = 1$: uniform current. For an outer (convex) corner, $\omega = \pi/2$, $\lambda = 2$, $j \propto r$: the current avoids it. For an inner (re-entrant) corner, $\omega = 3\pi/2$, $\lambda = 2/3$, $j \propto r^{-1/3}$: singular. The Joule heat density $\propto r^{-2/3}$ is integrable, so the total power stays finite, but the local value at the corner node of a mesh grows without bound as the mesh is refined.
+:::
+
+## Temperature-dependent resistivity and thermal runaway
+
+The resistivity of copper rises with temperature, nearly linearly near room temperature:
+
+$$
+\rho_e(T) = \rho_0\,[1 + \beta_R\,(T - T_0)], \qquad \beta_R \approx 0.0039\ \text{K}^{-1}\ \text{for copper at } T_0 = 20\ ^\circ\text{C} .
+$$ {#eq-joule-tcr}
+
+(Relative to the resistivity at a higher reference temperature the coefficient is smaller: $\beta_R/(1 + \beta_R\Delta T_{\mathrm{ref}})$, about 0.0030 K$^{-1}$ at 100 °C.) At a fixed current, a hotter line dissipates more, which heats it further. Model the line as one lump with resistance $R_0$ at the sink temperature, dissipating $P = I^2R_0(1 + \beta_R\Delta T)$ through a thermal resistance $R_{\mathrm{th}}$ to the sink, so that $\Delta T = R_{\mathrm{th}}P$. Solving for $\Delta T$:
+
+$$
+\Delta T = \frac{R_{\mathrm{th}}P_0}{1 - \beta_RR_{\mathrm{th}}P_0}, \qquad P_0 = I^2R_0 .
+$$ {#eq-joule-runaway}
+
+The dimensionless group $x = \beta_RR_{\mathrm{th}}P_0$ is the feedback gain. For $x \ll 1$ the feedback adds a fraction $x$ to the temperature rise; as $x \to 1$ the rise diverges: **thermal runaway**, in practice the line melts or fuses. A stress test at high current and temperature can come close to this regime in a poorly heat-sunk structure.
+
+::: {.callout-note collapse="true"}
+## Derivation: runaway, and why a voltage source is safer
+**Current drive.** With $I$ fixed, $\Delta T = R_{\mathrm{th}}I^2R_0(1 + \beta_R\Delta T)$. Collect the $\Delta T$ terms: $\Delta T(1 - \beta_RR_{\mathrm{th}}I^2R_0) = R_{\mathrm{th}}I^2R_0$, which is @eq-joule-runaway. A solution with $\Delta T > 0$ exists only for $x < 1$.
+
+**Voltage drive.** With the voltage $V$ fixed instead, $P = V^2/[R_0(1 + \beta_R\Delta T)]$ falls as the line heats. Then $\Delta T(1 + \beta_R\Delta T) = R_{\mathrm{th}}V^2/R_0$, a quadratic with exactly one positive root for every $V$: the feedback is negative and the line is stable. Which one applies depends on the circuit: a line fed by a current source (as in electromigration tests) has positive feedback; a line across a stiff voltage has negative feedback.
+
+**What a solver sees.** Solving the coupled problem by Picard iteration (solve the potential with the current $\rho_e$, then the temperature, update $\rho_e$, repeat) converges like a geometric series with ratio $x$: each iteration multiplies the error by about $x$. A Picard loop that needs more and more iterations as the current rises is approaching runaway; near $x = 1$ it stalls, and a Newton method, which includes $\partial\rho_e/\partial T$ in the Jacobian, is needed to converge at all.
+:::
+
+Electrons carry both the charge and most of the heat in a metal, so the electrical and thermal conductivities of copper are linked by the Wiedemann–Franz law, $k \approx L_0\sigma_eT$ with $L_0 = 2.44\times10^{-8}$ W·Ω/K² (@sec-conduction). In narrow lines where surface and grain-boundary scattering raise the resistivity above the bulk value, the thermal conductivity of the line drops in proportion. An electro-thermal model that raises $\rho_e$ for a narrow line but keeps the bulk $k$ is inconsistent.
+
+## Heat paths in a 3D stacked package
+
+Heat generated in the transistors and wires of a die leaves mostly vertically, through a series of layers, to a heat sink on one side (or two sinks in double-sided cooling). In steady state the layers act as thermal resistances in series (@eq-cond-resistances), each of resistance per unit area $R'' = t/k$ for a layer of thickness $t$ and conductivity $k$, plus interface resistances. The table gives rough, illustrative values for a stack with two bonded dies, and the temperature drop each layer costs at an average flux of 50 W/cm²:
+
+| Layer | Thickness | $k$ (W/(m·K)), roughly | $R''$ (m²·K/W) | $\Delta T$ at 50 W/cm² |
+|---|---|---|---|---|
+| thinned silicon die | 50 μm | 150 | $3\times10^{-7}$ | 0.2 K |
+| back-end interconnect stack (Cu lines in low-k dielectric) | about 10 μm | roughly 1–5 effective | roughly $2\times10^{-6}$ to $10^{-5}$ | 1–5 K |
+| hybrid-bond layer, oxide only | 2 μm | 1.4 | $1.4\times10^{-6}$ | 0.7 K |
+| hybrid-bond layer, 20 % copper pads | 2 μm | about 80 (pads in parallel) | $2.5\times10^{-8}$ | 0.01 K |
+| microbumps in underfill | about 30 μm | roughly 1–3 effective | roughly $10^{-5}$ to $3\times10^{-5}$ | 5–15 K |
+| thermal interface material | – | – | roughly $5\times10^{-6}$ to $2\times10^{-5}$ | 2.5–10 K |
+| copper lid or spreader | 1 mm | 400 | $2.5\times10^{-6}$ plus spreading | about 1 K or more |
+| air-cooled heat sink, per chip area | – | – | roughly $2\times10^{-5}$ to $5\times10^{-5}$ | 10–25 K |
+
+: Illustrative thermal resistances of a stacked package (values vary widely with the technology) {#tbl-joule-stack}
+
+Four lessons follow. **Silicon is not the problem**: a thinned die costs a fraction of a kelvin. **Thin, poorly conducting layers are**: back-end dielectrics, underfill, interface materials and the heat sink itself. **Copper through a poor conductor is a thermal via**: hybrid-bond pads, through-silicon vias (TSVs) and dummy pads conduct heat across the dielectric, which is why their density matters thermally as well as electrically. **In a stack, the far die sees every resistance in series**: its heat must cross the bonding layer, the near die and everything beyond it, while adding to the near die's own heat.
+
+A hot spot adds a **spreading** (constriction) resistance: heat from a small region of radius $a$ must spread into the material around it. For a circular region on a thick body it is roughly $1/(4ka)$; a 100 μm hot spot on silicon gives about 17 K/W, so 1 W concentrated there raises it by 17 K above the surrounding die, more than the whole vertical stack below it might cost. Average-flux calculations like the table miss this.
+
+## Thermomechanical stress from expansion mismatch
+
+Temperature changes also create stress, because the materials of a package expand at very different rates: copper about 17 ppm/K, silicon about 2.6 ppm/K, silicon dioxide about 0.5 ppm/K, polymer underfills roughly 30–60 ppm/K below their glass transition. A thin film bonded to a thick substrate and cooled by $\Delta T$ is held at the substrate's strain in its plane, and develops the biaxial stress
+
+$$
+\sigma = \frac{E_f}{1 - \nu_f}\,(\alpha_{\mathrm{CTE},f} - \alpha_{\mathrm{CTE},s})\,\Delta T ,
+$$ {#eq-joule-cte}
+
+with $E_f$, $\nu_f$ the film's Young's modulus and Poisson's ratio. Copper on silicon cooled by 200 K from an anneal ($E_f$ roughly 120 GPa, $\nu_f \approx 0.34$) would carry about 520 MPa of tension, far above its yield stress; real films yield and creep. The general rule, stress equals stiffness times the part of the thermal strain that is prevented, and this very example are worked out in [Continuum Mechanics, Plane problems, thermal stress and the boundary-value problem](https://tuanvnmebu.github.io/continuum-elasticity/10-elastic-bvp.html); the curvature such films impose on a wafer is the Stoney equation of [Continuum Mechanics, Classical elastic solutions](https://tuanvnmebu.github.io/continuum-elasticity/13-classical-solutions.html).
+
+In hybrid bonding the mismatch is put to work. The copper pads are polished slightly below the oxide surface; during the anneal, copper expands $(17 - 0.5)\times10^{-6}\times300 \approx 0.5$ % more than the oxide over a 300 K rise, about 5 nm per micrometre of pad thickness, which is the same order as the recess, so the pads close the gap and bond. On cooling, the copper is left in tension. In service, every power cycle repeats a smaller version of this, and Joule hot spots add local thermal stress on top. For electromigration this matters because the hydrostatic stress enters the chemical potential of the atoms (@sec-laws) and therefore the atomic flux (@sec-coupled).
+
+## Why temperature controls the electromigration lifetime
+
+Atoms in a copper line move by thermally activated hops, so every rate in electromigration carries an Arrhenius factor $e^{-E_a/k_BT}$. Black's equation for the median time to failure,
+
+$$
+t_{50} = A\,j^{-n}\,e^{E_a/k_BT},
+$$ {#eq-joule-black}
+
+with $n$ between 1 and 2 and an activation energy $E_a$ of roughly 0.8–1 eV for interface-dominated copper, is derived and discussed in [Molecular Dynamics, Diffusion and electromigration in copper](https://tuanvnmebu.github.io/molecular-dynamics/07-electromigration.html). For thermal design the point is its sensitivity: at 100 °C with $E_a = 0.9$ eV, a temperature rise of only 10 K shortens the lifetime by a factor of $\exp[(E_a/k_B)(1/373 - 1/383)] \approx 2.1$. Joule heating therefore shortens the life twice: through the $j^{-n}$ term and through the self-heating it causes. A line at 6 MA/cm² instead of 2 MA/cm², heated by 46 K instead of 4.5 K above a 100 °C substrate, loses a factor of 9 from the current term and another factor of about 15 from the heating. Temperature gradients add a third effect, a flux divergence where the diffusivity changes along the line, which @sec-coupled treats together with the stress.
+
+## Explore: current and heat in an interconnect and a bond
+
+{{< sim file="bond-joule" height="1025" caption="A 2D cross-section of copper in dielectric: a straight bar (check case), a line turning through a via, and a hybrid-bond pad pair with adjustable misalignment. The potential and temperature equations are solved directly and coupled by Picard iteration through the temperature-dependent resistivity. Left map: current density with moving charge carriers; right map: temperature rise above the 100 C sink. Bottom: peak rise against current density. Illustrative geometry; a 2D slice overestimates the heating." >}}
+
+What to look for:
+
+1. **The check case.** In the straight bar the current is uniform (crowding factor 1.00) and the temperature depends only on height: the closed form, the rise across 2 μm of dielectric plus the small rise inside the copper with the feedback of @eq-joule-runaway, gives 31.38 K at 3 MA/cm², and the simulation gives 31.38 K. With the resistivity fixed (one-way coupling) both give 28.70 K: the feedback adds 9 %.
+2. **Energy balance.** The three power readouts, the integral of $\rho_ej^2$, the electrical input $V\cdot I$ and the heat reaching the sink, agree to all digits shown in every geometry. This is the first test of any electro-thermal code.
+3. **Picard convergence.** The iteration counter shows how many coupled solves were needed. Raise the current to 6 MA/cm² in the bar: the feedback gain $x$ grows to about 0.34, the rise to about 174 K (half as much again as the one-way value of 115 K), and the number of iterations grows. The dashed closed-form curve turns up sharply: runaway would occur near 10 MA/cm² in this geometry.
+4. **Crowding.** In the line–via–line geometry, the current concentrates at the two inner corners (dark spots in the left map, crowding factor about 1.9 on this mesh). Refine the mesh in your head: by @eq-joule-corner the peak would keep growing, so the number reported depends on the mesh and on the corner radius, not only on the physics.
+5. **Copper spreads heat.** The temperature map is nearly uniform inside the copper; the whole temperature drop sits in the dielectric between the metal and the sink. Hot spots in an interconnect are set by where the metal is far from a heat path, not by where the current crowds.
+6. **The bond.** In the hybrid-bond geometry, increase the misalignment from 0 to 1.5 μm: the contact area shrinks, crowding at the contact edges grows (about 1.39 to 1.46 here), the peak rise grows by about 20 %, and the illustrative lifetime factor falls.
+
+## How to check it
+
+- **Energy balance.** $\int\rho_ej^2\,\mathrm{d}V$ must equal the electrical input $V\cdot I$, and in steady state the heat leaving through the boundaries. A mismatch means the Joule source is computed from a gradient that is inconsistent with the current (for example from nodal potentials with a different element order than the current), or a boundary flux is lost.
+- **Straight-line and layer checks.** A straight line of uniform section must give uniform current and $P = I^2R$ with $R = \rho_eL/A$. The temperature rise across a dielectric layer under a line must be close to $q''t/k$ with $q''$ the heat flux; the peak inside a conductor with uniform heating and one cooled face, $\dot qt^2/(2k)$ above that face.
+- **Crowding is mesh dependent.** At a sharp inner corner $j \propto r^{-1/3}$, so the peak current density and peak Joule heat grow with refinement and never converge. Model the real corner radius, or report quantities that converge: the total power, the current through a section, the average $j$ over a region of physical size, or the stress after the flux has been integrated.
+- **Feedback gain.** Estimate $x = \beta_RR_{\mathrm{th}}P_0$ by hand. If it is above about 0.3, expect slow Picard convergence and check the converged solution with a Newton solve or a smaller load step; if it approaches 1, the structure is near runaway and the solution may not exist at that current.
+- **Consistent material data.** Use the resistivity of the actual line (narrow lines are more resistive than bulk copper), reference the temperature coefficient to the right temperature, and keep $k$ and $\rho_e$ consistent through Wiedemann–Franz. Check units: 1 MA/cm² $= 10^{10}$ A/m², 1 μΩ·cm $= 10^{-8}$ Ω·m.
+- **Two dimensions overestimate heating.** A 2D cross-section has no heat flow along the third direction; real lines are cooled from all sides and along their length. Use 2D for patterns and trends, 3D for numbers.
+- **Interfaces.** Bonding interfaces, barriers and liners add electrical and thermal contact resistances. A model without them predicts too little heating at the bond and too uniform a current.
+- **Order of magnitude of the stack.** Sum the layer resistances per area as in @tbl-joule-stack before trusting a full package simulation. If the simulated junction temperature differs from this estimate by more than the spreading effects can explain, look for a missing interface or a wrong conductivity.
+
+## Summary
+
+|  | **Electrical problem** | **Thermal problem** | **Feedback $\rho_e(T)$** | **Thermal stress** | **Electromigration rate** |
+|---|---|---|---|---|---|
+| Equation | $\nabla\cdot(\sigma_e\nabla\phi_e) = 0$ | $\nabla\cdot(k\nabla T) + \rho_ej^2 = 0$ | $\rho_e = \rho_0[1 + \beta_R\Delta T]$ | $\sigma = E_f\Delta\alpha_{\mathrm{CTE}}\Delta T/(1 - \nu_f)$ | $t_{50} = Aj^{-n}e^{E_a/k_BT}$ |
+| Coefficient | $\sigma_e$, about $5\times10^{7}$ S/m for Cu | $k$: 400 (Cu), 1.4 (SiO₂) W/(m·K) | $\beta_R \approx 0.0039$ K$^{-1}$ | $\Delta\alpha_{\mathrm{CTE}} \approx 14$ ppm/K (Cu on Si) | $E_a$ roughly 0.8–1 eV |
+| What concentrates it | inner corners, pad edges: $j \propto r^{-1/3}$ | metal far from a heat path, hot spots | high current, poor heat sinking | sharp CTE contrast, constraint | high $j$ and high $T$ together |
+| Typical size | crowding factors 1.5–3 | 1–50 K local rise | adds $x$ to the rise; runaway at $x = 1$ | hundreds of MPa in Cu films | +10 K halves the life at 100 °C |
+| Check | $\int\rho_ej^2 = VI$ | heat out $=$ Joule power | Picard ratio $\approx x$ | free body has no stress | Arrhenius in kelvin |
+
+: Joule heating and its consequences side by side {#tbl-joule-summary}
+
+::: {.callout-important}
+## Remember
+1. Joule heating $\rho_ej^2$ is the dissipation of the charge flux; it is the one-way bridge from the electrical to the thermal problem, and $\rho_e(T)$ closes the loop. With current drive the loop has gain $x = \beta_RR_{\mathrm{th}}P_0$ and runs away as $x \to 1$.
+2. Heat leaves a stack through resistances in series; thin poor conductors (back-end dielectrics, underfill, interfaces, the heat sink) dominate, copper pads and vias act as thermal vias, and hot spots add spreading resistance.
+3. Temperature controls reliability exponentially: 10 K at 100 °C halves an electromigration lifetime, and current crowding raises both the local current and the local heating at the same places.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Joule heating | dissipation $\boldsymbol j\cdot\boldsymbol E = \rho_ej^2$ of an electric current |
+| current crowding | concentration of current at inner corners, pad edges and constrictions |
+| re-entrant corner | inner corner of a conductor; $j \propto r^{-1/3}$ near a sharp 90° turn |
+| temperature coefficient of resistance $\beta_R$ | relative rise of $\rho_e$ per kelvin, about 0.0039 K$^{-1}$ for copper at 20 °C |
+| thermal runaway | divergence of the temperature when the feedback gain $\beta_RR_{\mathrm{th}}P_0$ reaches 1 |
+| Picard iteration | solving coupled fields one after the other until they stop changing |
+| thermal resistance per area $R''$ | $t/k$ of a layer, m²·K/W |
+| thermal via | copper (TSV, bond pad, dummy pad) conducting heat through a poor conductor |
+| spreading resistance | extra resistance of a small hot region, roughly $1/(4ka)$ |
+| CTE mismatch | difference in thermal expansion coefficients, source of thermal stress |
+| hybrid bonding | direct Cu–Cu and dielectric–dielectric bonding of two dies |
+| Black's equation | $t_{50} = Aj^{-n}e^{E_a/k_BT}$ for electromigration lifetime |
+| Wiedemann–Franz law | $k \approx L_0\sigma_eT$ links thermal and electrical conductivity in metals |
+
+## Check yourself
+
+A copper test line, 100 μm long with a 1 μm × 1 μm cross-section, sits on a substrate at 100 °C. Its resistance at 100 °C is 2.23 Ω and its thermal resistance to the substrate is 5000 K/W. Use $\beta_R = 0.0030$ K$^{-1}$ relative to 100 °C, and Black's equation with $n = 2$ and $E_a = 0.9$ eV. (a) Find the temperature rise at 2 and at 6 MA/cm², with and without the resistivity feedback. (b) By what factor is the median life at 6 MA/cm² shorter than at 2 MA/cm²? (c) What current density would cause runaway?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) The currents are $I = jA$: 20 mA and 60 mA. Without feedback, $\Delta T_0 = R_{\mathrm{th}}I^2R_0$: $5000\times(0.02)^2\times2.23 = 4.46$ K and $5000\times(0.06)^2\times2.23 = 40.1$ K. The gains are $x = 0.0030\times4.46 = 0.013$ and $0.0030\times40.1 = 0.12$, so with feedback $\Delta T = \Delta T_0/(1 - x)$: 4.5 K and 45.6 K.
+
+(b) Current term: $(6/2)^2 = 9$. Temperature term: $\exp[(0.9/8.617\times10^{-5})(1/377.7 - 1/418.8)]$ with the line temperatures 377.7 K and 418.8 K: the bracket is $2.6\times10^{-4}$ K$^{-1}$, the exponent 2.7, the factor about 15. Together the life is shorter by about 135 times. Half of the penalty comes from self-heating, which a model that sets the line at the substrate temperature would miss.
+
+(c) Runaway when $x = \beta_RR_{\mathrm{th}}I^2R_0 = 1$: $I^2 = 1/(0.0030\times5000\times2.23) = 0.030$ A², $I \approx 0.17$ A, which is 17 MA/cm². Long before that, the line would fail by electromigration or melt locally where the current crowds.
+:::

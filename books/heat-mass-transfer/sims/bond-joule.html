@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Joule heating in an interconnect and a hybrid bond</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>canvas.map { width: 100%; height: auto; display: block; border-radius: 8px; background: #fff; } .lab { font-size: 15px; color: var(--mut); font-weight: 500; margin-right: 2px; } .cap { font-size: 15px; font-weight: 600; margin: 2px 0; } .hide { display: none; }</style></head>
+<body data-shot-click="#gV" data-shot-wait="4000">
+<div class="row"><span class="lab">Geometry:</span><button id="gB" class="on">Straight bar (check)</button><button id="gV">Line, via, line</button><button id="gH">Hybrid-bond pad pair</button></div>
+<div class="ctl"><label for="j">Current density in the feed line (MA/cm²)</label><input type="range" id="j" min="0.2" max="6" step="0.1" value="3"><b id="jv"></b></div>
+<div class="ctl hide" id="mc"><label for="mis">Pad misalignment (μm)</label><input type="range" id="mis" min="0" max="1.5" step="0.125" value="0.5"><b id="misv"></b></div>
+<div class="row"><span class="lab">Resistivity:</span><button id="cT" class="on">ρ<sub>e</sub>(T): two-way coupling</button><button id="cF">ρ<sub>e</sub> fixed: one-way</button></div>
+<div class="reads">
+  <div>Picard iteration | change (K)<b id="r0">–</b></div>
+  <div>Crowding: peak j / feed j<b id="r1">–</b></div>
+  <div>Peak temperature rise (K)<b id="r2">–</b></div>
+  <div>Power: ∫q̇ | V·I | to sink (W/m)<b id="r3">–</b></div>
+  <div id="r4w">Bar: closed-form rise (K)<b id="r4">–</b></div>
+  <div>Lifetime factor (illustrative)<b id="r5">–</b></div>
+</div>
+<div class="two">
+  <div><div class="cap">Current density |j| / feed j, with moving charge carriers</div><canvas id="cj" class="map" width="640" height="420" aria-label="Map of current density"></canvas></div>
+  <div><div class="cap">Temperature rise above the sink (bottom, 100 °C)</div><canvas id="cT2" class="map" width="640" height="420" aria-label="Map of temperature rise"></canvas></div>
+</div>
+<div class="leg" id="lg"></div>
+<div class="fig" style="min-height:230px"><svg id="f" role="img" aria-label="Peak temperature rise against current density"></svg></div>
+<p class="note">2D cross-section 8 μm × 5 μm (64 × 40 cells of 0.125 μm): copper (k = 400 W/(m·K), ρ<sub>e</sub> = 1.7 μΩ·cm at 20 °C, temperature coefficient 0.0039/K) in a silicon-dioxide-like dielectric (k = 1.4 W/(m·K)). Current enters at the left, leaves at the right (grounded). Bottom held at 100 °C, other sides insulated. Steady potential and heat equations solved directly (banded elimination), coupled by Picard iteration. A 2D slice has no heat spreading in the third direction, so temperatures are higher than in a real line: illustrative geometry and values. Lifetime factor: Black's law with n = 2, E<sub>a</sub> = 0.9 eV, at the peak j and peak temperature, relative to a straight line at 100 °C carrying the feed j.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const NX = 64, NY = 40, H = 0.125e-6, KCU = 400, KD = 1.4, RHO20 = 1.7e-8, BR = 0.0039, T0 = 100, KB = 8.617e-5, EA = 0.9, NB = 2;
+let geom = 'B', coupled = true;
+/* geometry: mask[c] = 1 for copper; inlet rows on the left face, outlet rows on the right face */
+let M, IN, OUT;
+function build() { M = new Uint8Array(NX * NY); IN = []; OUT = []; const set = (x0, x1, y0, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) M[y * NX + x] = 1; };
+  if (geom === 'B') { set(0, NX, 16, 24); for (let y = 16; y < 24; y++) { IN.push(y); OUT.push(y); } }
+  else if (geom === 'V') { set(0, 40, 24, 32); set(32, 40, 8, 32); set(32, NX, 8, 16); for (let y = 24; y < 32; y++) IN.push(y); for (let y = 8; y < 16; y++) OUT.push(y); }
+  else { const o = Math.round(+$('mis').value / 0.125); set(20, 44, 8, 20); set(44, NX, 8, 14); set(20 + o, 44 + o, 20, 32); set(0, 20 + o, 26, 32); for (let y = 26; y < 32; y++) IN.push(y); for (let y = 8; y < 14; y++) OUT.push(y); } }
+/* banded matrix (bandwidth NX) with Gaussian elimination without pivoting (the matrices are symmetric positive definite) */
+const N = NX * NY, BW = NX, W2 = 2 * BW + 1;
+function bandNew() { return new Float64Array(N * W2); }
+const ix = (r, c) => r * W2 + (c - r + BW);
+function bandFactor(A) { for (let i = 0; i < N; i++) { const p = A[ix(i, i)], rmax = Math.min(N - 1, i + BW);
+    for (let r = i + 1; r <= rmax; r++) { const k = ix(r, i), f = A[k] / p; if (f === 0) continue; A[k] = f; const cmax = Math.min(N - 1, i + BW), ri = r * W2 - r + BW, ii = i * W2 - i + BW; for (let c = i + 1; c <= cmax; c++) A[ri + c] -= f * A[ii + c]; } } }
+function bandSolve(A, b) { const x = Float64Array.from(b);
+  for (let r = 0; r < N; r++) { const cmin = Math.max(0, r - BW), base = r * W2 - r + BW; let s = x[r]; for (let c = cmin; c < r; c++) s -= A[base + c] * x[c]; x[r] = s; }
+  for (let r = N - 1; r >= 0; r--) { const cmax = Math.min(N - 1, r + BW), base = r * W2 - r + BW; let s = x[r]; for (let c = r + 1; c <= cmax; c++) s -= A[base + c] * x[c]; x[r] = s / A[base + r]; } return x; }
+/* fields */
+let PIN = 0, T, PHI, SIG, JX, JY, JM, QV, KF = null, it = 0, dT = 1e9, done = false, jfeed;
+const harm = (a, b) => a + b > 0 ? 2 * a * b / (a + b) : 0;
+function sigma(Tc) { return 1 / (RHO20 * (1 + (coupled ? BR * (Tc - 20) : BR * (T0 - 20)))); }
+function thermalFactor() { /* conduction matrix, constant: sum over faces k_f (T_nb - T_P) + qdot h^2 = 0; bottom face held at T0 */
+  const A = bandNew(); for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const c = y * NX + x, kc = M[c] ? KCU : KD;
+    const nb = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]; for (const [xx, yy] of nb) { if (xx < 0 || xx >= NX || yy >= NY) continue; if (yy < 0) { A[ix(c, c)] += 2 * kc; continue; }
+      const n = yy * NX + xx, kf = harm(kc, M[n] ? KCU : KD); A[ix(c, c)] += kf; A[ix(c, n)] -= kf; } }
+  bandFactor(A); return A; }
+function electric() { /* potential on copper cells; current injected uniformly through the inlet face, outlet face grounded */
+  const A = bandNew(), b = new Float64Array(N); SIG = new Float64Array(N);
+  for (let c = 0; c < N; c++) SIG[c] = M[c] ? sigma(T[c]) : 0;
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const c = y * NX + x; if (!M[c]) { A[ix(c, c)] = 1; continue; }
+    for (const [xx, yy] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) { if (yy < 0 || yy >= NY) continue;
+      if (xx < 0) { if (IN.includes(y)) b[c] += jfeed * H; continue; } /* current per unit depth through one face: j * h */
+      if (xx >= NX) { if (OUT.includes(y)) A[ix(c, c)] += 2 * SIG[c]; continue; }
+      const n = yy * NX + xx, sf = harm(SIG[c], SIG[n]); if (sf > 0) { A[ix(c, c)] += sf; A[ix(c, n)] -= sf; } } }
+  bandFactor(A); PHI = bandSolve(A, b);
+  /* face currents -> cell-centred j and the dissipation, half of each face's sigma_f (dphi)^2 to each neighbour (exact discrete energy balance) */
+  JX = new Float64Array(N); JY = new Float64Array(N); QV = new Float64Array(N); JM = new Float64Array(N);
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const c = y * NX + x; if (!M[c]) continue;
+    if (x + 1 < NX) { const n = c + 1, sf = harm(SIG[c], SIG[n]); if (sf > 0) { const I = sf * (PHI[c] - PHI[n]); JX[c] += I / (2 * H); JX[n] += I / (2 * H); const q = sf * (PHI[c] - PHI[n]) ** 2 / 2; QV[c] += q; QV[n] += q; } }
+    if (y + 1 < NY) { const n = c + NX, sf = harm(SIG[c], SIG[n]); if (sf > 0) { const I = sf * (PHI[c] - PHI[n]); JY[c] += I / (2 * H); JY[n] += I / (2 * H); const q = sf * (PHI[c] - PHI[n]) ** 2 / 2; QV[c] += q; QV[n] += q; } }
+    if (x === 0 && IN.includes(y)) { JX[c] += jfeed / 2; const I = jfeed * H; QV[c] += I * I / (2 * SIG[c]); }
+    if (x === NX - 1 && OUT.includes(y)) { const I = 2 * SIG[c] * PHI[c]; JX[c] += I / (2 * H); QV[c] += I * PHI[c]; } }
+  for (let c = 0; c < N; c++) JM[c] = Math.hypot(JX[c], JY[c]);
+  PIN = 0; IN.forEach(y => { const c = y * NX, I = jfeed * H; PIN += I * (PHI[c] + I / (2 * SIG[c])); }); /* V*I summed over the inlet face */ }
+function picard() { electric(); const Tn = bandSolve(KF, QV.map(q => q)); /* QV is W per unit depth per cell = qdot h^2 */
+  for (let c = 0; c < N; c++) Tn[c] += 0; let ch = 0; const Tabs = new Float64Array(N); for (let c = 0; c < N; c++) { Tabs[c] = T0 + Tn[c]; ch = Math.max(ch, Math.abs(Tabs[c] - T[c])); }
+  T = Tabs; it++; dT = ch; if (ch < 1e-4 || it > 60 || !coupled && it >= 1) done = true; }
+/* the thermal system was assembled for the rise above T0: RHS = heat sources; the bottom boundary rise is 0 */
+function restart() { build(); jfeed = +$('j').value * 1e10; T = new Float64Array(N).fill(T0); it = 0; dT = 1e9; done = false; KF = thermalFactor(); picard(); seed(); sweepReset(); }
+/* closed form for the straight bar: rise = A j^2 / (1 - beta' A j^2) */
+function barClosed(jf) { const rhoT = RHO20 * (1 + BR * (T0 - 20)), bp = BR / (1 + BR * (T0 - 20)), tc = 8 * H, td = 16 * H, A = rhoT * tc * (td / KD + tc / (2 * KCU)), x = A * jf * jf;
+  return coupled ? (bp * x < 1 ? x / (1 - bp * x) : Infinity) : x; }
+/* sweep of peak rise against feed current, computed a few Picard iterations per frame */
+let SW = [], swk = 0, swT = null, swIt = 0;
+const SWJ = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6];
+function sweepReset() { SW = []; swk = 0; swT = null; swIt = 0; }
+function sweepStep() { if (swk >= SWJ.length) return; const keepT = T, keepJ = jfeed, keep = [PHI, SIG, JX, JY, JM, QV, it, dT, done, PIN];
+  jfeed = SWJ[swk] * 1e10; T = swT || new Float64Array(N).fill(T0); electric(); const Tn = bandSolve(KF, QV); let ch = 0; for (let c = 0; c < N; c++) { const v = T0 + Tn[c]; ch = Math.max(ch, Math.abs(v - T[c])); Tn[c] = v; }
+  swT = Tn; swIt++; if (ch < 1e-3 || swIt > 40 || !coupled) { let mx = 0; for (let c = 0; c < N; c++) mx = Math.max(mx, swT[c] - T0); SW.push([SWJ[swk], mx]); swk++; swIt = 0; }
+  T = keepT; jfeed = keepJ; [PHI, SIG, JX, JY, JM, QV, it, dT, done, PIN] = keep; }
+/* carriers moving along j */
+let P = [];
+function seed() { P = []; for (let k = 0; k < 160; k++) P.push(spawn(true)); }
+function spawn(any) { for (let t = 0; t < 400; t++) { const x = any ? Math.random() * NX : 0.01, y = any ? Math.random() * NY : IN[0] + Math.random() * IN.length; if (M[Math.floor(y) * NX + Math.floor(x)]) return { x, y }; } return { x: 0, y: IN[0] }; }
+function moveCarriers() { const sp = 0.35 / jfeed; P.forEach((p, k) => { const c = Math.floor(p.y) * NX + Math.floor(p.x); if (!M[c] || p.x >= NX - 0.01) { P[k] = spawn(false); return; }
+  p.x += JX[c] * sp; p.y += JY[c] * sp; const c2 = Math.floor(p.y) * NX + Math.floor(p.x); if (p.x < 0 || p.y < 0 || p.y >= NY || (p.x < NX && !M[c2])) { p.x -= JX[c] * sp; p.y -= JY[c] * sp; p.x += 0.05; } }); }
+/* drawing */
+const cj = $('cj'), xj = cj.getContext('2d'), ct = $('cT2'), xt = ct.getContext('2d'), sx = 640 / NX, sy = 420 / NY;
+const jcol = v => v < 1 ? mix('#f5f3ff', '#6366f1', v) : mix('#6366f1', '#1e1b4b', Math.min(1, (v - 1) / 2));
+const tcol = v => v < .5 ? mix('#dbeafe', '#f3b562', v / .5) : mix('#f3b562', '#b42318', (v - .5) / .5);
+function drawMaps() { let tmax = 1e-9; for (let c = 0; c < N; c++) tmax = Math.max(tmax, T[c] - T0);
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const c = y * NX + x, X = x * sx, Y = (NY - 1 - y) * sy;
+    xj.fillStyle = M[c] ? jcol(JM[c] / jfeed) : '#e5e7eb'; xj.fillRect(X, Y, sx + .5, sy + .5);
+    xt.fillStyle = tcol((T[c] - T0) / tmax); xt.fillRect(X, Y, sx + .5, sy + .5); }
+  /* copper outline on the temperature map */
+  xt.strokeStyle = '#111'; xt.lineWidth = 2; xt.beginPath(); for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const c = y * NX + x; if (!M[c]) continue; const X = x * sx, Y = (NY - 1 - y) * sy;
+    if (x > 0 && !M[c - 1]) { xt.moveTo(X, Y); xt.lineTo(X, Y + sy); } if (x < NX - 1 && !M[c + 1]) { xt.moveTo(X + sx, Y); xt.lineTo(X + sx, Y + sy); }
+    if (y > 0 && !M[c - NX]) { xt.moveTo(X, Y + sy); xt.lineTo(X + sx, Y + sy); } if (y < NY - 1 && !M[c + NX]) { xt.moveTo(X, Y); xt.lineTo(X + sx, Y); } } xt.stroke();
+  xj.fillStyle = '#f59e0b'; P.forEach(p => { xj.beginPath(); xj.arc(p.x * sx, (NY - p.y) * sy, 4, 0, 2 * Math.PI); xj.fill(); });
+  [[xj, ''], [xt, '']].forEach(([g]) => { g.fillStyle = '#111'; g.font = '600 26px system-ui, sans-serif'; g.textAlign = 'left'; });
+  xj.fillText('in →', 6, (NY - IN[IN.length - 1] - 1) * sy - 6); xj.textAlign = 'right'; xj.fillText('→ out', 634, (NY - OUT[OUT.length - 1] - 1) * sy - 6);
+  xt.textAlign = 'right'; xt.fillStyle = '#111'; xt.fillText('max ' + tmax.toFixed(tmax < 10 ? 2 : 1) + ' K', 634, 30); xt.textAlign = 'center'; xt.fillText('heat sink, 100 °C', 320, 412);
+  if (geom === 'H') { xj.fillStyle = '#111'; xj.textAlign = 'left'; xj.fillText('bond interface', 6, (NY - 20) * sy + 24); } }
+legend('lg', [{ c: '#b42318', t: 'peak rise, this geometry (sweep)' }, { c: C1, dash: '6 5', t: 'straight bar, closed form' }, { dot: 1, c: INK, t: 'current setting' }]);
+const drawF = plot('f', () => { const js = lin(0, 6, 120), cf = js.map(j => [j, barClosed(j * 1e10)]).filter(p => p[1] < 400); let mx = 0; for (let c = 0; c < N; c++) mx = Math.max(mx, T[c] - T0);
+  const ymax = Math.max(20, ...SW.map(p => p[1]), mx, ...cf.map(p => p[1])) * 1.1;
+  return { x: { min: 0, max: 6 }, y: { min: 0, max: Math.min(ymax, 450) }, xl: 'feed current density (MA/cm²)', yl: 'peak rise (K)',
+    series: [{ d: [[0, 0]].concat(SW), c: '#b42318', w: 3 }, { d: cf, c: C1, w: 2.5, dash: '6 5' }], pts: [{ d: [[jfeed / 1e10, mx]], c: INK, r: 6 }] }; });
+function reads() { let mx = 0, jm = 0, P1 = 0, Qs = 0; for (let c = 0; c < N; c++) { mx = Math.max(mx, T[c] - T0); if (M[c]) jm = Math.max(jm, JM[c]); P1 += QV[c]; }
+  for (let x = 0; x < NX; x++) { const c = x; Qs += 2 * (M[c] ? KCU : KD) * (T[c] - T0); }
+  const crowd = jm / jfeed, tp = T0 + mx, lf = Math.pow(crowd, -NB) * Math.exp(EA / KB * (1 / (tp + 273.15) - 1 / (T0 + 273.15)));
+  $('jv').textContent = (+$('j').value).toFixed(1); $('misv').textContent = (+$('mis').value).toFixed(3);
+  $('r0').textContent = it + ' | ' + (dT > 1e8 ? '–' : dT.toExponential(1)); $('r1').textContent = crowd.toFixed(2); $('r2').textContent = mx.toFixed(2);
+  $('r3').textContent = P1.toFixed(1) + ' | ' + PIN.toFixed(1) + ' | ' + Qs.toFixed(1); $('r4w').classList.toggle('hide', geom !== 'B'); $('r4').textContent = barClosed(jfeed).toFixed(2);
+  $('r5').textContent = lf < 0.01 ? lf.toExponential(1) : lf.toFixed(3); }
+let vis = true, fr = 0;
+function loop() { if (vis) { if (!done) picard(); else sweepStep(); moveCarriers(); drawMaps(); if (++fr % 3 === 0 || !done) { drawF(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+const gsel = (id, g) => { $(id).onclick = () => { geom = g; ['gB', 'gV', 'gH'].forEach(k => $(k).classList.toggle('on', k === id)); $('mc').classList.toggle('hide', g !== 'H'); restart(); }; };
+gsel('gB', 'B'); gsel('gV', 'V'); gsel('gH', 'H');
+$('cT').onclick = () => { coupled = true; $('cT').classList.add('on'); $('cF').classList.remove('on'); restart(); };
+$('cF').onclick = () => { coupled = false; $('cF').classList.add('on'); $('cT').classList.remove('on'); restart(); };
+$('j').addEventListener('input', () => { $('jv').textContent = (+$('j').value).toFixed(1); });
+$('j').addEventListener('change', () => { jfeed = +$('j').value * 1e10; it = 0; dT = 1e9; done = false; });
+$('mis').addEventListener('input', () => { $('misv').textContent = (+$('mis').value).toFixed(3); });
+$('mis').addEventListener('change', restart);
+restart(); drawMaps(); drawF(); reads(); requestAnimationFrame(loop);
+}
+</script></body></html>

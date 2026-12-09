@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One bar, many quantities: the same diffusion equation on different clocks</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#cv { width: 100%; height: auto; display: block; border-radius: 8px; background: #fff; } .grp { margin: 0 0 4px; } .hide { display: none; } .lab { font-size: 15px; color: var(--mut); font-weight: 500; margin-right: 4px; }</style></head>
+<body data-shot-wait="2200">
+<div class="row"><span class="lab">Mode:</span><button id="m1" class="on">One quantity, many clocks</button><button id="m2">Coupled: heat drives species (Soret)</button></div>
+<div id="g1" class="grp">
+  <div class="row" id="qb"></div>
+  <div class="ctl"><label for="L">Bar length L</label><input type="range" id="L" min="-5" max="-1" step="0.05" value="-2"><b id="Lv"></b></div>
+</div>
+<div id="g2" class="grp hide">
+  <div class="ctl"><label for="dT">Temperature difference ΔT (K)</label><input type="range" id="dT" min="0" max="40" step="1" value="20"><b id="dTv"></b></div>
+  <div class="ctl"><label for="st">Soret coefficient S<sub>T</sub> (1/K)</label><input type="range" id="st" min="-0.05" max="0.05" step="0.005" value="0.03"><b id="stv"></b></div>
+  <div class="ctl"><label for="le">Lewis number Le = α/D</label><input type="range" id="le" min="0" max="4" step="0.1" value="2"><b id="lev"></b></div>
+</div>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart</button></div>
+<div class="reads" id="rd"></div>
+<canvas id="cv" width="1400" height="190" aria-label="The bar coloured by the transported quantity"></canvas>
+<div class="two">
+  <div><div class="leg" id="lgA"></div><div class="fig" style="min-height:290px"><svg id="fA" role="img" aria-label="Profiles along the bar"></svg></div></div>
+  <div><div class="leg" id="lgB"></div><div class="fig" style="min-height:290px"><svg id="fB" role="img" aria-label="Diffusion times of the quantities, or the history of the coupled run"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), C3c = '#2f6b4f';
+/* diffusivities near room temperature (rounded; the RC line is an illustrative 100 nm × 100 nm Cu wire with 0.2 fF/μm) */
+const Q = [
+  { n: 'Heat in copper', g: 1.17e-4, c: '#b5531f', w: 'heat' },
+  { n: 'Heat in water', g: 1.43e-7, c: '#d9481f', w: 'heat' },
+  { n: 'Momentum in water', g: 1.0e-6, c: '#6b4fa0', w: 'velocity' },
+  { n: 'Glucose in water', g: 6.7e-10, c: C3c, w: 'concentration' },
+  { n: 'Fibrinogen in plasma', g: 2e-11, c: '#3f8f6b', w: 'concentration' },
+  { n: 'Voltage on a chip wire (RC)', g: 3e3, c: '#1d4ed8', w: 'voltage' } ];
+let mode = 1, qi = 0, run = true, vis = true;
+Q.forEach((q, i) => { const b = document.createElement('button'); b.textContent = q.n; b.id = 'q' + i; if (i === qi) b.classList.add('on');
+  b.onclick = () => { qi = i; Q.forEach((_, k) => $('q' + k).classList.toggle('on', k === i)); reset(); }; $('qb').appendChild(b); });
+const p2 = v => String(Number(v.toPrecision(2)));
+const fmtT = s => { const a = Math.abs(s); if (a < 1e-12) return p2(s * 1e15) + ' fs'; if (a < 1e-9) return p2(s * 1e12) + ' ps'; if (a < 1e-6) return p2(s * 1e9) + ' ns'; if (a < 1e-3) return p2(s * 1e6) + ' μs';
+  if (a < 1) return p2(s * 1e3) + ' ms'; if (a < 120) return p2(s) + ' s'; if (a < 7200) return p2(s / 60) + ' min'; if (a < 2 * 86400) return p2(s / 3600) + ' h';
+  if (a < 3.15e7) return p2(s / 86400) + ' days'; return p2(s / 3.15e7) + ' years'; };
+const fmtL = L => L < 1e-3 ? p2(L * 1e6) + ' μm' : L < 1e-2 ? p2(L * 1e3) + ' mm' : p2(L * 100) + ' cm';
+/* tridiagonal solver: a[i] x[i-1] + b[i] x[i] + c[i] x[i+1] = d[i] */
+function tdma(a, b, c, d) { const n = d.length, cp = new Float64Array(n), dp = new Float64Array(n), x = new Float64Array(n);
+  cp[0] = c[0] / b[0]; dp[0] = d[0] / b[0]; for (let i = 1; i < n; i++) { const m = b[i] - a[i] * cp[i - 1]; cp[i] = c[i] / m; dp[i] = (d[i] - a[i] * dp[i - 1]) / m; }
+  x[n - 1] = dp[n - 1]; for (let i = n - 2; i >= 0; i--) x[i] = dp[i] - cp[i] * x[i + 1]; return x; }
+
+/* ---------- mode 1: phi(0)=1, phi(1)=0, phi(x,0)=0; nodes 0..N, backward Euler in Fo ---------- */
+const N = 50, h1 = 1 / N; let P, Fo;
+const series = (x, F) => { let s = 1 - x; for (let n = 1; n <= 400; n++) { const e = Math.exp(-n * n * Math.PI * Math.PI * F); if (e < 1e-14) break; s -= 2 / (n * Math.PI) * Math.sin(n * Math.PI * x) * e; } return s; };
+function step1(dt) { const n = N - 1, a = new Float64Array(n), b = new Float64Array(n), c = new Float64Array(n), d = new Float64Array(n), r = dt / (h1 * h1);
+  for (let i = 0; i < n; i++) { a[i] = -r; c[i] = -r; b[i] = 1 + 2 * r; d[i] = P[i + 1]; } d[0] += r * 1; /* left boundary value 1 */
+  const x = tdma(a, b, c, d); for (let i = 0; i < n; i++) P[i + 1] = x[i]; Fo += dt; }
+
+/* ---------- mode 2: cell-centred finite volumes; theta(0)=1 hot, theta(1)=0 cold, start theta=0 (bar at the cold temperature); c no-flux, start 1 ---------- */
+const M = 60, h2 = 1 / M; let TH, CC, t2, H2;
+const par2 = () => ({ a: +$('st').value * +$('dT').value, Le: 10 ** +$('le').value });
+function step2(dt) { const p = par2(), r = dt / (h2 * h2);
+  /* temperature: Dirichlet on the end faces through half-cell distances */
+  { const a = new Float64Array(M), b = new Float64Array(M), c = new Float64Array(M), d = new Float64Array(M);
+    for (let i = 0; i < M; i++) { a[i] = i ? -r : 0; c[i] = i < M - 1 ? -r : 0; b[i] = 1 + (i ? r : 2 * r) + (i < M - 1 ? r : 2 * r); d[i] = TH[i]; }
+    d[0] += 2 * r * 1; TH = tdma(a, b, c, d); }
+  /* species: flux F = -(1/Le)(dc/dx + a c dtheta/dx), zero at both ends, implicit in c */
+  { const a = new Float64Array(M), b = new Float64Array(M), c = new Float64Array(M), d = new Float64Array(M), k = r / p.Le;
+    for (let i = 0; i < M; i++) { b[i] = 1; d[i] = CC[i]; }
+    for (let f = 0; f < M - 1; f++) { const gth = p.a * (TH[f + 1] - TH[f]) / 2; /* a * dtheta across the face, times 1/2 for the face average */
+      /* flux out of cell f into f+1, times dt/h: k*[(c_f - c_{f+1}) - gth*(c_f + c_{f+1})] */
+      b[f] += k * (1 - gth); c[f] += -k * (1 + gth); b[f + 1] += k * (1 + gth); a[f + 1] += -k * (1 - gth); }
+    CC = tdma(a, b, c, d); }
+  t2 += dt; }
+const ss2 = x => { const p = par2(); let m = 0; for (let i = 0; i < M; i++) m += Math.exp(-p.a * (1 - (i + .5) * h2)) / M; return Math.exp(-p.a * (1 - x)) / m; };
+function hist2() { const i1 = Math.round(.25 * M - .5), i2 = Math.round(.75 * M - .5), p = par2();
+  const gT = 2 * TH.reduce((s, v) => s + v, 0) / M, gC = Math.abs(p.a) > 1e-9 ? Math.log(CC[M - 1] / CC[0]) / (p.a * (1 - h2)) : 0; H2.push([t2, gT, gC]); }
+
+function reset() { run = true; $('play').textContent = 'Pause';
+  if (mode === 1) { P = new Float64Array(N + 1); P[0] = 1; Fo = 0; }
+  else { TH = new Float64Array(M).fill(0); CC = new Float64Array(M).fill(1); t2 = 1e-4; H2 = []; }
+  full(); }
+function advance() { if (mode === 1) { if (Fo < 0.6) { const tg = Math.max(Fo * 1.012, Fo + 2e-4); for (let k = 0; k < 5; k++) step1((tg - Fo) / (5 - k)); } else run = false; }
+  else { const p = par2(), tEnd = 4 * Math.max(1, p.Le), f = Math.pow(tEnd / 1e-4, 1 / 360); if (t2 < tEnd) { const t1 = t2 * f; for (let k = 0; k < 4; k++) step2((t1 - t2) / (4 - k)); hist2(); } else run = false; }
+  if (!run) $('play').textContent = 'Play'; }
+
+/* drawing */
+const cv = $('cv'), ctx = cv.getContext('2d');
+const ramp = (v, c) => mix('#f3f4f6', c, Math.max(0, Math.min(1, v)));
+function drawBar() { const W = cv.width, H = cv.height; ctx.clearRect(0, 0, W, H); const x0 = 60, x1 = W - 60;
+  const strip = (y, h, vals, col, lo, hi) => { const n = vals.length; for (let i = 0; i < n; i++) { ctx.fillStyle = ramp((vals[i] - lo) / (hi - lo), col); ctx.fillRect(x0 + (x1 - x0) * i / n, y, (x1 - x0) / n + 1, h); } ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 2; ctx.strokeRect(x0, y, x1 - x0, h); };
+  ctx.fillStyle = '#111'; ctx.font = '600 30px system-ui, sans-serif'; ctx.textAlign = 'left';
+  if (mode === 1) { const q = Q[qi]; strip(60, 80, Array.from(P), q.c, 0, 1);
+    ctx.fillStyle = '#111'; ctx.fillText(q.n + ': ' + q.w + ' fixed high at the left end, low at the right', x0, 40);
+    ctx.textAlign = 'center'; ctx.font = '500 28px system-ui, sans-serif'; ctx.fillText('Fo = ' + Fo.toFixed(3) + '   elapsed time = ' + fmtT(Fo * Lm() ** 2 / q.g), W / 2, 178); }
+  else { const p = par2(); strip(40, 50, Array.from(TH), '#c2410c', 0, 1); const cmax = Math.max(...CC), cmin = Math.min(...CC);
+    strip(118, 50, Array.from(CC), C3c, Math.min(cmin, .9), Math.max(cmax, 1.1));
+    ctx.fillStyle = '#111'; ctx.font = '600 26px system-ui, sans-serif'; ctx.fillText('temperature: hot end ← → cold end', x0, 30); ctx.fillText('concentration of the solute', x0, 110);
+    ctx.textAlign = 'right'; ctx.fillText('t = ' + t2.toPrecision(2) + ' L²/α', x1, 110); } }
+function Lm() { return 10 ** +$('L').value; }
+legend('lgA', []); legend('lgB', []);
+const drawA = plot('fA', () => { if (mode === 1) { const xs = lin(0, 1, 200);
+    return { x: { min: 0, max: 1 }, y: { min: 0, max: 1.05 }, xl: 'position x/L', yl: 'φ (scaled)',
+      series: [{ d: xs.map(x => [x, series(x, Math.max(Fo, 1e-6))]), c: Q[qi].c, w: 3 }, { d: [[0, 1], [1, 0]], c: C3, w: 1.5, dash: '5 5' }],
+      pts: [{ d: Array.from(P).map((v, i) => [i * h1, v]).filter((_, i) => i % 2 === 0), c: INK, r: 3.5 }] }; }
+  const p = par2(), xs = lin(0, 1, 120), cc = Array.from(CC).map((v, i) => [(i + .5) * h2, v]), tt = Array.from(TH).map((v, i) => [(i + .5) * h2, v]), top = Math.max(1.4, ...CC, ss2(0), ss2(1)) * 1.05;
+  return { x: { min: 0, max: 1 }, y: { min: 0, max: top }, xl: 'position x/L (hot at left)', yl: 'θ = (T − T_cold)/ΔT  and  c/c̄',
+    series: [{ d: tt, c: '#c2410c', w: 3 }, { d: xs.map(x => [x, ss2(x)]), c: C3c, w: 2, dash: '6 5' }, { d: cc, c: C3c, w: 3 }] }; });
+const drawB = plot('fB', () => { if (mode === 1) { const L = Lm(), lo = 1e-14, hi = 1e10;
+    return { x: { min: lo, max: hi, log: true, ticks: [1e-12, 1e-8, 1e-4, 1, 1e4, 1e8] }, y: { min: 0, max: Q.length + .5, ticks: [] }, xl: 'diffusion time L²/Γ (s)', ml: 14,
+      series: Q.map((q, i) => ({ d: [[lo, Q.length - i], [Math.max(lo * 1.01, L * L / q.g), Q.length - i]], c: q.c, w: i === qi ? 16 : 10, op: i === qi ? 1 : .55 })),
+      notes: Q.map((q, i) => ({ x: lo, y: Q.length - i, dx: 6, dy: -11, t: q.n + ': ' + fmtT(L * L / q.g), cl: i === qi ? 'tl' : 'tk' })),
+      vl: [{ x: 1, t: '' }, { x: 3.15e7, t: '' }] }; }
+  return { x: { min: 1e-4, max: 4 * Math.max(1, par2().Le), log: true }, y: { min: -.05, max: 1.15 }, xl: 'time t α / L² (log)', yl: 'fraction of steady value',
+    series: [{ d: H2.map(e => [e[0], e[1]]), c: '#c2410c', w: 3 }, { d: H2.map(e => [e[0], e[2]]), c: C3c, w: 3 }], hl: [{ y: 1 }] }; });
+function reads() { if (mode === 1) { const q = Q[qi], L = Lm(); let err = 0; for (let i = 0; i <= N; i++) err = Math.max(err, Math.abs(P[i] - series(i * h1, Math.max(Fo, 1e-6))));
+    $('Lv').textContent = fmtL(L);
+    $('rd').innerHTML = `<div>Diffusivity Γ (m²/s)<b>${q.g.toExponential(2)}</b></div><div>Diffusion time L²/Γ<b>${fmtT(L * L / q.g)}</b></div><div>Fourier number Fo = Γt/L²<b>${Fo.toFixed(3)}</b></div><div>Elapsed time<b>${fmtT(Fo * L * L / q.g)}</b></div><div>Max |numerical − series|<b>${err.toExponential(1)}</b></div>`; }
+  else { const p = par2(), e = H2.length ? H2[H2.length - 1] : [0, 0, 0], r = CC[M - 1] / CC[0], tT = H2.find(h => h[1] > .9), tC = H2.find(h => h[2] > .9);
+    $('dTv').textContent = (+$('dT').value).toFixed(0); $('stv').textContent = (+$('st').value).toFixed(3); $('lev').textContent = p.Le < 100 ? p.Le.toFixed(1) : p.Le.toFixed(0);
+    $('rd').innerHTML = `<div>S<sub>T</sub>ΔT<b>${p.a.toFixed(2)}</b></div><div>c(cold end)/c(hot end): run | steady theory<b>${r.toFixed(3)} | ${Math.exp(p.a * (1 - h2)).toFixed(3)}</b></div><div>90 % time, heat | species<b>${tT ? tT[0].toPrecision(2) : '…'} | ${tC ? tC[0].toPrecision(2) : '…'}</b></div><div>ratio of the two times<b>${tT && tC ? (tC[0] / tT[0]).toPrecision(2) : '…'}</b></div>`; } }
+function legends() { if (mode === 1) { legend('lgA', [{ c: Q[qi].c, t: 'series solution' }, { dot: 1, c: INK, t: 'numerical (implicit)' }, { c: C3, dash: '5 5', t: 'steady state' }]); legend('lgB', [{ c: Q[qi].c, t: 'diffusion time L²/Γ of each quantity' }, { c: C3, dash: '3 4', w: 1.5, t: '1 s and 1 year' }]);
+    $('nt').textContent = 'The same equation ∂φ/∂t = Γ ∂²φ/∂x² for every quantity: in scaled form the profile at a given Fourier number Fo = Γt/L² is identical, only the clock L²/Γ differs. Diffusivities are rounded room-temperature values; the RC wire is illustrative (100 nm × 100 nm copper, 0.2 fF/μm).'; }
+  else { legend('lgA', [{ c: '#c2410c', t: 'temperature θ' }, { c: C3c, t: 'concentration c/c̄' }, { c: C3c, dash: '6 5', t: 'steady c ∝ exp(−S_T T)' }]); legend('lgB', [{ c: '#c2410c', t: 'heat stored (mean temperature)' }, { c: C3c, t: 'concentration split built' }]);
+    $('nt').textContent = 'The bar starts at the cold temperature; at t = 0 the left end is heated by ΔT. The solute cannot leave the bar. Species flux J = −D(∂c/∂x + c S_T ∂T/∂x). Heat settles on the time L²/α, the solute on the time L²/D, Le times later. Illustrative parameters.'; } }
+function full() { legends(); drawBar(); drawA(); drawB(); reads(); }
+let fr = 0;
+function loop() { if (run && vis) { advance(); drawBar(); if (++fr % 2 === 0) { drawA(); drawB(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('play').onclick = () => { if (!run && ((mode === 1 && Fo >= .6) || (mode === 2 && t2 >= 4 * Math.max(1, par2().Le)))) { reset(); return; } run = !run; $('play').textContent = run ? 'Pause' : 'Play'; };
+$('rst').onclick = reset;
+$('m1').onclick = () => { mode = 1; $('m1').classList.add('on'); $('m2').classList.remove('on'); $('g1').classList.remove('hide'); $('g2').classList.add('hide'); reset(); };
+$('m2').onclick = () => { mode = 2; $('m2').classList.add('on'); $('m1').classList.remove('on'); $('g2').classList.remove('hide'); $('g1').classList.add('hide'); reset(); };
+$('L').addEventListener('input', () => { drawBar(); drawB(); reads(); });
+['dT', 'st', 'le'].forEach(k => $(k).addEventListener('input', reset));
+reset(); requestAnimationFrame(loop);
+}
+</script></body></html>

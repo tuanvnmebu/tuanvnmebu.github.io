@@ -1,0 +1,265 @@
+# Energy, entropy and the laws {#sec-laws}
+
+Every heat transfer calculation is an energy balance, and every transport law hides a statement about entropy. A copper line carrying current turns electrical work into internal energy; the heat then flows from hot to cold and never the other way. A solver that conserves energy but lets heat run uphill is wrong, and so is one that lets heat run downhill but loses energy on the way. The key question of this chapter is: **what do the first and second laws say about heat, and how do they become local equations that a solver can use at every point?**
+
+{{< sim file="map-laws" height="548" caption="Concept map: a system or a control volume obeys two laws. The first conserves energy, the second requires entropy to be produced, never destroyed. Under local equilibrium both hold at every point; the local entropy production is a sum of flux times force, which is where the transport laws of Chapter 2 come from." >}}
+
+::: {.callout-tip}
+## Same or different?
+Heat and work are the **same** in the first law: both change the energy of a system. They are **different** in the second: heat $\delta Q$ carries entropy $\delta Q/T$ across a boundary, work carries none.
+:::
+
+## Systems, control volumes and state
+
+A **system** is the piece of matter we choose to follow: a copper block, a silicon die, a drop of blood. It is **closed** if no mass crosses its boundary, **isolated** if neither mass nor energy does. A **control volume** is a region of space we choose to watch, with mass flowing through it: a cooling channel, a segment of artery, the computational cell of a finite volume code. The same laws apply to both; the control volume only adds the energy carried in and out by the flow.
+
+The **state** of a simple system in equilibrium is fixed by two variables, for example temperature $T$ and pressure $p$. Everything else, internal energy $U$, enthalpy $H$, entropy $S$, follows from them. Quantities that scale with the amount of matter ($U$, $H$, $S$, volume $V$) are **extensive**; quantities that do not ($T$, $p$) are **intensive**. Per unit mass we write a hat: $\hat U = U/m$, $\hat H$, $\hat S$. (The letter $h$ is kept for the heat transfer coefficient of @sec-convection.)
+
+## The first law: energy is conserved
+
+For a closed system, the change of internal energy equals the heat added minus the work done by the system:
+
+$$
+\mathrm{d}U = \delta Q - \delta W .
+$$ {#eq-first-law}
+
+The $\delta$ marks quantities that depend on the path: heat and work are energy in transit, not properties of a state. Work comes in several forms. A gas expanding against a piston does $p\,\mathrm{d}V$. A resistor receives **electrical work** $VI\,\mathrm{d}t$ from the circuit; nothing moves, yet its internal energy rises. This is Joule heating, and in steady state all of that work must leave as heat: a line dissipating $I^2R$ needs a heat path carrying exactly $I^2R$ away (@sec-joule).
+
+### Open systems and enthalpy
+
+When mass flows into and out of a control volume, it carries its internal and kinetic energy, and the fluid behind it pushes it in, doing **flow work** $p\,\hat V = p/\rho$ per unit mass. Internal energy and flow work always appear together, so we combine them into the **enthalpy**:
+
+$$
+\hat H = \hat U + \frac{p}{\rho}.
+$$ {#eq-enthalpy}
+
+The first law for a control volume with inlets and outlets then reads
+
+$$
+\frac{\mathrm{d}E_{\mathrm{cv}}}{\mathrm{d}t} = \dot Q - \dot W_s + \sum_{\mathrm{in}} \dot m\left(\hat H + \tfrac12 u^2 + gz\right) - \sum_{\mathrm{out}} \dot m\left(\hat H + \tfrac12 u^2 + gz\right),
+$$ {#eq-first-law-cv}
+
+where $E_{\mathrm{cv}}$ is the energy inside, $\dot Q$ the heat added, $\dot W_s$ the "shaft" work other than flow work (pumps, turbines, electrical work), and $\dot m$ the mass flow rates.
+
+::: {.callout-note collapse="true"}
+## Derivation: where flow work comes from
+Follow a small parcel of mass $\delta m$ entering the control volume through an inlet of area $A$ where the pressure is $p$. To push it in, the fluid behind it exerts the force $pA$ over the distance $\delta x$ that the parcel occupies, so it does the work $pA\,\delta x = p\,\delta V = p\,\delta m/\rho$. The parcel therefore brings into the control volume its own energy $\delta m(\hat U + \tfrac12u^2 + gz)$ plus this work $\delta m\,p/\rho$. Leaving through an outlet, a parcel must do the same work on the fluid ahead of it. Dividing by $\mathrm{d}t$ and summing over inlets and outlets gives the flow terms of @eq-first-law-cv, with $\hat U + p/\rho = \hat H$. Nothing new is assumed: it is the closed-system first law applied to the moving parcels.
+:::
+
+In steady state, with negligible kinetic and potential energy changes, no shaft work, and one inlet and one outlet, @eq-first-law-cv reduces to the most used balance in convective heat transfer:
+
+$$
+\dot Q = \dot m\,(\hat H_{\mathrm{out}} - \hat H_{\mathrm{in}}) = \dot m\,c_p\,(T_{\mathrm{out}} - T_{\mathrm{in}}).
+$$ {#eq-mdot-cp}
+
+A cold plate removing 100 W from a chip with a water flow of 1 g/s warms the water by $100/(10^{-3}\times4180) \approx 24$ K. This one line tells you whether a cooling design is plausible before any field is solved, and it is the first check on any conjugate heat transfer simulation (@sec-convection).
+
+### Heat capacity
+
+The **specific heats** measure how much the internal energy or the enthalpy rises per kelvin:
+
+$$
+c_v = \left(\frac{\partial \hat U}{\partial T}\right)_{v}, \qquad c_p = \left(\frac{\partial \hat H}{\partial T}\right)_{p}.
+$$ {#eq-heat-capacity}
+
+For liquids and solids the two are nearly equal, because these barely expand; we write $c_p$ throughout. For an ideal gas $c_p - c_v = R/M$, with $R$ the gas constant and $M$ the molar mass. In the heat equation the specific heat always appears multiplied by the density, as the **volumetric heat capacity** $\rho c_p$:
+
+| Material | $\rho$ (kg/m³) | $c_p$ (J/(kg·K)) | $\rho c_p$ (MJ/(m³·K)) |
+|---|---|---|---|
+| copper | 8960 | 385 | 3.45 |
+| silicon | 2330 | about 710 | 1.65 |
+| silicon dioxide (glass) | about 2200 | about 740 | about 1.6 |
+| water, 25 °C | 997 | 4180 | 4.17 |
+| blood | about 1060 | roughly 3600–3800 | roughly 3.9 |
+| air, 25 °C | 1.18 | 1007 | 0.0012 |
+
+: Densities and heat capacities near room temperature (rounded; blood values vary with haematocrit) {#tbl-heat-capacity}
+
+Almost every solid and liquid has $\rho c_p$ between 1.5 and 4 MJ/(m³·K). A simulation input that is a thousand times larger or smaller has a unit error (grams for kilograms, or J/(mol·K) for J/(kg·K)).
+
+The value for copper can be checked from the atoms. At room temperature each atom of a metal vibrates as three classical oscillators, each holding $k_BT$ of energy (equipartition, see [Molecular Dynamics, Temperature, pressure and ensembles](https://tuanvnmebu.github.io/molecular-dynamics/04-ensembles.html)). One mole therefore stores $3RT$ and has a heat capacity of $3R = 24.9$ J/(mol·K), the **Dulong–Petit** value. For copper, with $M = 63.5$ g/mol, that is 392 J/(kg·K), within 2 % of the measured 385. Silicon is stiffer and lighter; its vibrations are partly frozen out at room temperature (its Debye temperature is roughly 650 K, against roughly 340 K for copper), and its measured $c_p$ of about 710 J/(kg·K) falls well below the Dulong–Petit value of 888.
+
+## The second law: entropy is produced
+
+The first law allows heat to flow from a cold block into a hot one, as long as energy is conserved. Experience says it never does. The second law turns this experience into a quantity, the **entropy** $S$. For any process in a closed system,
+
+$$
+\mathrm{d}S = \frac{\delta Q}{T} + \delta S_{\mathrm{gen}}, \qquad \delta S_{\mathrm{gen}} \ge 0 .
+$$ {#eq-second-law}
+
+The first term is the entropy **carried** across the boundary with the heat, evaluated at the boundary temperature $T$ (in kelvin). The second is the entropy **produced** inside by irreversible processes: heat flowing down a temperature gradient, current through a resistor, friction, mixing, chemical reactions. It is zero only for idealised reversible processes. Work carries no entropy; that is the precise sense in which heat and work differ.
+
+### Two blocks: the simplest irreversible process
+
+Join a hot block (heat capacity $C_1$, temperature $T_1$) to a cold one ($C_2$, $T_2$) through a link of thermal conductance $G$, and insulate the pair. The heat flow from 1 to 2 is $\dot Q = G(T_1 - T_2)$. The first law gives $C_1\dot T_1 = -\dot Q$ and $C_2\dot T_2 = +\dot Q$, so $C_1T_1 + C_2T_2$ is constant and the blocks reach the energy-weighted mean
+
+$$
+T_f = \frac{C_1T_1(0) + C_2T_2(0)}{C_1 + C_2}
+$$ {#eq-final-temperature}
+
+with the difference decaying as $e^{-t/\tau}$, $\tau = C_1C_2/[G(C_1 + C_2)]$. Each block's entropy changes by $\mathrm{d}S_i = C_i\,\mathrm{d}T_i/T_i$, and the total entropy of the isolated pair rises at the rate
+
+$$
+\dot S_{\mathrm{gen}} = \dot Q\left(\frac{1}{T_2} - \frac{1}{T_1}\right) = \frac{G\,(T_1 - T_2)^2}{T_1\,T_2} \;\ge\; 0 .
+$$ {#eq-two-block-sgen}
+
+::: {.callout-note collapse="true"}
+## Derivation: entropy of the two-block exchange
+The pair is isolated, so no entropy crosses its outer boundary and all entropy change is production. Block 1 loses heat $\dot Q\,\mathrm{d}t$ at temperature $T_1$, so $\mathrm{d}S_1 = -\dot Q\,\mathrm{d}t/T_1$; block 2 gains it at $T_2$, so $\mathrm{d}S_2 = +\dot Q\,\mathrm{d}t/T_2$. The same heat leaves at a high temperature and arrives at a low one, carrying away less entropy than it brings: the difference is produced, which is @eq-two-block-sgen. With $\dot Q = G(T_1 - T_2)$ it is a square divided by positive temperatures, so it cannot be negative, whatever the sign of $T_1 - T_2$. A link that carried heat from cold to hot would make $\dot Q$ and $T_1 - T_2$ of opposite sign and $\dot S_{\mathrm{gen}} < 0$; the second law forbids exactly this, and in a model it would mean a negative conductance.
+
+Integrating $\mathrm{d}S_i = C_i\,\mathrm{d}T_i/T_i$ from the start to the end state gives the total production in closed form:
+$$
+\Delta S_{\mathrm{tot}} = C_1\ln\frac{T_f}{T_1(0)} + C_2\ln\frac{T_f}{T_2(0)} > 0 .
+$$
+It depends only on the end states. The conductance $G$ sets how fast the entropy is produced, not how much.
+:::
+
+Two lessons carry through the whole book. First, **transport down a gradient produces entropy at a rate proportional to the square of the driving difference.** Second, the total produced depends only on the end states, while the transport coefficient sets the rate. The first is why the conductivity in Fourier's law, the diffusivity in Fick's law and the electrical conductivity in Ohm's law must all be positive. The second is why entropy is a property of the state, and why the "lost work" of an irreversible process, $T_0\,\Delta S_{\mathrm{tot}}$ for surroundings at $T_0$, is fixed once the end states are fixed.
+
+## The local energy equation
+
+A solver does not work with blocks; it works with fields $T(\boldsymbol x, t)$. Apply the first law to an arbitrary fixed volume $V$ inside a solid with surface $A$ and outward normal $\boldsymbol n$. The internal energy inside changes because heat flows across the surface with flux $\boldsymbol q$ (W/m²) and because heat is generated inside at the rate $\dot q$ (W/m³, from Joule heating, reactions, absorbed radiation, metabolism):
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\int_V \rho\,\hat U\,\mathrm{d}V = -\oint_A \boldsymbol q\cdot\boldsymbol n\,\mathrm{d}A + \int_V \dot q\,\mathrm{d}V .
+$$ {#eq-energy-integral}
+
+Turning the surface integral into a volume integral with the divergence theorem and using $\mathrm{d}\hat U = c_p\,\mathrm{d}T$ for a solid gives, since $V$ is arbitrary,
+
+$$
+\rho\,c_p\,\frac{\partial T}{\partial t} = -\nabla\cdot\boldsymbol q + \dot q .
+$$ {#eq-local-energy}
+
+In a moving fluid the same balance, written for a volume that moves with the fluid, gives the material derivative:
+
+$$
+\rho\,c_p\left(\frac{\partial T}{\partial t} + \boldsymbol u\cdot\nabla T\right) = -\nabla\cdot\boldsymbol q + \dot q + \mu\Phi ,
+$$ {#eq-local-energy-flow}
+
+where $\mu\Phi$ is the viscous dissipation (the work of the viscous stresses turned into heat). These are the starting points of @sec-conduction and @sec-convection. The equation is not closed until the flux $\boldsymbol q$ is linked to the temperature; that link is Fourier's law, the subject of @sec-fluxes.
+
+::: {.callout-note collapse="true"}
+## Derivation: from the integral balance to @eq-local-energy-flow
+For a fixed volume in a solid, $\oint_A \boldsymbol q\cdot\boldsymbol n\,\mathrm{d}A = \int_V \nabla\cdot\boldsymbol q\,\mathrm{d}V$ (divergence theorem), so @eq-energy-integral becomes $\int_V(\rho\,\partial\hat U/\partial t + \nabla\cdot\boldsymbol q - \dot q)\,\mathrm{d}V = 0$ for every $V$. An integral that vanishes over every volume has a zero integrand (if it were positive somewhere, a small volume around that point would give a positive integral). With $\partial\hat U/\partial t = c_p\,\partial T/\partial t$ this is @eq-local-energy.
+
+In a fluid, follow a material volume $V(t)$ that moves with the velocity $\boldsymbol u$. Reynolds' transport theorem with mass conservation gives $\frac{\mathrm{d}}{\mathrm{d}t}\int_{V(t)}\rho\hat U\,\mathrm{d}V = \int_{V(t)}\rho\,\mathrm{D}\hat U/\mathrm{D}t\,\mathrm{d}V$, with $\mathrm{D}/\mathrm{D}t = \partial/\partial t + \boldsymbol u\cdot\nabla$. The material volume also exchanges work with its neighbours through the stresses. Subtracting the mechanical energy balance (the momentum equation dotted with $\boldsymbol u$) leaves in the internal energy only the part of the stress power that is not recovered: $-p\nabla\cdot\boldsymbol u$ (zero for an incompressible fluid) and the viscous dissipation $\mu\Phi \ge 0$. For an incompressible liquid with $\mathrm{d}\hat U = c_p\,\mathrm{d}T$ the result is @eq-local-energy-flow. For a gas, the enthalpy form adds a term $\beta T\,\mathrm{D}p/\mathrm{D}t$ ($\beta$ the expansion coefficient), negligible at low Mach number. The full thermomechanical version for a deforming solid, with dissipation and the thermoelastic term $T\,\partial\boldsymbol\sigma/\partial T : \boldsymbol D$, is derived in [Continuum Mechanics, Thermodynamics and constitutive principles](https://tuanvnmebu.github.io/continuum-elasticity/08-constitutive-principles.html); the momentum and mechanical energy balances of a fluid are in [Fluid Dynamics, Conservation laws and the Navier–Stokes equations](https://tuanvnmebu.github.io/fluid-dynamics/03-conservation-laws.html).
+:::
+
+Are the extra terms ever important here? Viscous heating compares with conduction through the **Brinkman number** $\mathrm{Br} = \mu\bar u^2/(k\,\Delta T)$. Water at 1 m/s in a microchannel with a 10 K temperature difference gives $\mathrm{Br} \approx 10^{-3}\times1/(0.6\times10) \approx 2\times10^{-4}$: negligible. Thermoelastic heating in a metal is a fraction of a kelvin per hundred megapascals. In chips and in blood flow, @eq-local-energy and @eq-local-energy-flow without dissipation are the working equations.
+
+A local equation needs **boundary conditions**. There are three kinds, and every heat transfer code offers them:
+
+- **prescribed temperature** $T = T_s$ (Dirichlet, an essential condition in a finite element code);
+- **prescribed flux** $-k\,\partial T/\partial n = q_s$ (Neumann; zero flux on an insulated or symmetry face; natural in finite elements);
+- **convective exchange** $-k\,\partial T/\partial n = h\,(T - T_\infty)$ (Robin), which hands the outside world to a heat transfer coefficient $h$ (@sec-convection).
+
+Why the second and third need nothing more than a boundary integral in a finite element code is explained in [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html).
+
+## The local entropy balance: flux times force
+
+The same steps applied to entropy give a local balance with a carried part and a produced part:
+
+$$
+\rho\,\frac{\mathrm{D}\hat S}{\mathrm{D}t} = -\nabla\cdot\left(\frac{\boldsymbol q}{T}\right) + \dot s_{\mathrm{gen}}, \qquad \dot s_{\mathrm{gen}} \ge 0 .
+$$ {#eq-entropy-local}
+
+The entropy flux is the heat flux divided by temperature, as in @eq-second-law. The production, for heat conduction plus an electric current, turns out to be
+
+$$
+\dot s_{\mathrm{gen}} = \boldsymbol q\cdot\nabla\!\left(\frac{1}{T}\right) + \frac{\boldsymbol j\cdot\boldsymbol E}{T} \;\ge\; 0 .
+$$ {#eq-sgen-local}
+
+Each term is a **flux** ($\boldsymbol q$, $\boldsymbol j$) times a **force** ($\nabla(1/T)$, $\boldsymbol E/T$). With Fourier's law $\boldsymbol q = -k\nabla T$, the first term becomes $k\lvert\nabla T\rvert^2/T^2$, non-negative only if $k \ge 0$. With Ohm's law $\boldsymbol j = \sigma_e\boldsymbol E$, the second becomes $\sigma_e\lvert\boldsymbol E\rvert^2/T$, the Joule heat divided by $T$, non-negative only if $\sigma_e \ge 0$. Add species diffusion and the production gains a term $-\boldsymbol J\cdot\nabla(\mu_c/T)$, with $\mu_c$ the chemical potential. This flux-times-force structure is the doorway to @sec-fluxes, where it organises all the transport laws, including the coupled ones.
+
+::: {.callout-note collapse="true"}
+## Derivation: entropy production in a conductor
+Local equilibrium (next section) lets us use the Gibbs relation at every point. For a rigid conductor, $\mathrm{d}\hat U = T\,\mathrm{d}\hat S$, so $\rho\,\mathrm{D}\hat S/\mathrm{D}t = (\rho\,\mathrm{D}\hat U/\mathrm{D}t)/T$. The energy balance with Joule heating as the source is $\rho\,\mathrm{D}\hat U/\mathrm{D}t = -\nabla\cdot\boldsymbol q + \boldsymbol j\cdot\boldsymbol E$. Divide by $T$ and use the product rule $\nabla\cdot(\boldsymbol q/T) = (\nabla\cdot\boldsymbol q)/T + \boldsymbol q\cdot\nabla(1/T)$:
+$$
+\rho\,\frac{\mathrm{D}\hat S}{\mathrm{D}t} = -\frac{\nabla\cdot\boldsymbol q}{T} + \frac{\boldsymbol j\cdot\boldsymbol E}{T} = -\nabla\cdot\left(\frac{\boldsymbol q}{T}\right) + \boldsymbol q\cdot\nabla\!\left(\frac1T\right) + \frac{\boldsymbol j\cdot\boldsymbol E}{T}.
+$$
+The divergence term moves entropy around without creating it; the rest is the production @eq-sgen-local. The second law requires it to be non-negative at every point and for every possible gradient and field, which is the restriction placed on the transport laws. Continuum Mechanics uses the same argument, in the form of the Clausius–Duhem inequality, to restrict stress–strain laws.
+:::
+
+## Local equilibrium, and when it fails
+
+@eq-local-energy and @eq-entropy-local treat temperature, entropy and chemical potential as fields defined at every point. That requires **local equilibrium**: a volume small compared with the scale of the gradients, yet large enough to contain many carriers that collide often enough to share a temperature. In molecular dynamics this is visible directly: temperature is the mean kinetic energy per degree of freedom, and a local temperature profile is obtained only by averaging over bins with many atoms ([Molecular Dynamics, Temperature, pressure and ensembles](https://tuanvnmebu.github.io/molecular-dynamics/04-ensembles.html)).
+
+The assumption fails when the size of the structure approaches the **mean free path** $\lambda$ of the heat or charge carriers, measured by the Knudsen number $\mathrm{Kn} = \lambda/L$. Rough values at room temperature: about 70 nm for molecules in air, about 40 nm for conduction electrons in copper, and for the phonons that carry heat in silicon a broad spread from nanometres to micrometres. In sub-micrometre copper lines, nanometre films and thin silicon layers, carriers scatter at surfaces and grain boundaries before they can equilibrate. Fourier's and Ohm's laws then still work as a model, but with **size-dependent effective** conductivities: thin copper lines conduct worse than bulk copper, and thin films of silicon conduct heat worse than bulk silicon. When a continuum model of a nanoscale interconnect uses handbook values for bulk materials, this is the first assumption to question.
+
+## Free energy and chemical potential, in one paragraph
+
+At fixed temperature and pressure a system does not minimise its energy; it minimises its **Gibbs free energy** $G = H - TS$, a balance between lowering energy and raising entropy. The derivative of $G$ with respect to the amount of species $i$ is its **chemical potential** $\mu_i$. Species move from high to low chemical potential, not simply from high to low concentration. For a dilute solution $\mu = \mu^0 + k_BT\ln c$ per molecule, so $\nabla\mu = k_BT\,\nabla c/c$, and diffusion down a chemical potential gradient becomes Fick's law (@sec-diffusion). In a stressed solid, an atom's chemical potential also depends on the stress, $\mu = \mu^0 - \Omega\sigma$, which is why atoms in a metal line flow from compressed to tensile regions (@sec-coupled). Free energies and partition functions are developed in [Soft Matter, Microstates, partition functions and free energy](https://tuanvnmebu.github.io/soft-matter/01-microstates-free-energy.html).
+
+## Explore: two blocks exchanging heat
+
+{{< sim file="two-blocks" height="840" caption="Two insulated blocks joined by a conducting link. Set the heat capacities, the start temperatures and the conductance. The left chart shows the energy changes of the blocks and their sum, the right chart the entropy changes and their sum; dashed lines are the closed-form final values. Run backwards forces heat from cold to hot. Heat capacities are illustrative." >}}
+
+What to look for:
+
+1. **Energy is conserved.** $\Delta U_1$ and $\Delta U_2$ are mirror images and their sum stays at zero to round-off (the readout shows about $10^{-12}$ kJ). With the defaults ($C_1 = 200$ J/K at 120 °C, $C_2 = 800$ J/K at 20 °C, $G = 1$ W/K) both blocks end at $T_f = 40$ °C (@eq-final-temperature) with $\tau = 160$ s.
+2. **Entropy is produced.** The hot block loses 45.50 J/K, the cold block gains 52.80 J/K, and the total rises to $\Delta S_{\mathrm{tot}} = 7.30$ J/K. The readout compares $\Delta S_1 + \Delta S_2$ from $C\ln(T/T_0)$ with the time integral of @eq-two-block-sgen: they agree to all digits shown, as they must for an isolated system.
+3. **The rate falls with the square of the difference.** The production rate is largest at the start and decays as $e^{-2t/\tau}$, twice as fast as the temperature difference.
+4. **Change the conductance.** A larger $G$ makes everything faster, but the final temperature and the final entropy are unchanged. Entropy is a property of the state; the transport coefficient sets only the rate.
+5. **Run backwards.** Heat now flows from cold to hot. The energy sum is still exactly zero, so the first law is satisfied, but the total entropy falls. This process is forbidden by the second law alone.
+
+## How to check it
+
+- **Close the global energy balance.** In any heat transfer simulation, integrate over the whole domain: change of stored energy $=$ heat in $-$ heat out $+$ generated heat. A conservative scheme (finite volumes, or finite elements with fluxes computed consistently from the weak form) closes this to round-off or solver tolerance. A gap of a percent means a boundary flux computed by differentiating the solution at the wall, a non-conservative advection term, or a mistake in a boundary condition.
+- **Steady state with a source.** In steady state the heat leaving through the boundaries must equal the total source, for example $\int\rho_ej^2\,\mathrm{d}V$ for a Joule-heated line. This is the cheapest check of a coupled electro-thermal model.
+- **Mixing two bodies.** The final temperature is the heat-capacity-weighted mean (@eq-final-temperature); the entropy change is positive. A code that predicts a final temperature outside the range of the initial temperatures, or a negative entropy change, is broken.
+- **No new extremes.** Without sources, diffusion cannot create a temperature above the highest or below the lowest initial and boundary value (a consequence of the second law, called the maximum principle). Overshoots and undershoots near steep fronts are numerical, typically from a central advection scheme at high cell Péclet number ([Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)).
+- **Kelvin where it matters.** Entropy ($\ln T$, $1/T$), radiation ($T^4$) and every Arrhenius law ($e^{-E_a/k_BT}$) need absolute temperature. Celsius is fine only for differences. A typical symptom: an entropy change or an activation energy that is off by a large, smooth factor.
+- **Units of heat capacity.** Check whether a value is per kilogram, per mole or per cubic metre. $\rho c_p$ of solids and liquids lies between about 1.5 and 4 MJ/(m³·K); for metals near room temperature, $c_p$ is close to the Dulong–Petit value $3R/M$.
+- **Is the continuum valid?** Estimate the Knudsen number for the smallest feature. If it is not small, use size-dependent conductivities, or say clearly that the continuum result is an approximation.
+
+## Summary
+
+|  | **First law** | **Second law** |
+|---|---|---|
+| Statement | energy is conserved | entropy is produced, never destroyed |
+| Closed system | $\mathrm{d}U = \delta Q - \delta W$ | $\mathrm{d}S = \delta Q/T + \delta S_{\mathrm{gen}}$, $\delta S_{\mathrm{gen}} \ge 0$ |
+| Control volume | add $\dot m(\hat H + \tfrac12u^2 + gz)$ for each inlet and outlet | add $\dot m\hat S$ for each inlet and outlet |
+| Local form | $\rho c_p\,\mathrm{D}T/\mathrm{D}t = -\nabla\cdot\boldsymbol q + \dot q$ | $\rho\,\mathrm{D}\hat S/\mathrm{D}t = -\nabla\cdot(\boldsymbol q/T) + \dot s_{\mathrm{gen}}$ |
+| What it gives a model | the equation for the temperature field | the sign of every transport coefficient: $k$, $D$, $\sigma_e \ge 0$ |
+| Two-block example | $T_f$ is the weighted mean | $\Delta S_{\mathrm{tot}} = \sum C_i\ln(T_f/T_i) > 0$ |
+| Check in a solver | global energy balance closes | no new extremes; production $\ge 0$ everywhere |
+
+: The two laws side by side {#tbl-laws-summary}
+
+::: {.callout-important}
+## Remember
+1. The first law is a balance: stored energy changes by heat in, work in and energy carried by flow (as enthalpy). In local form it is $\rho c_p\,\mathrm{D}T/\mathrm{D}t = -\nabla\cdot\boldsymbol q + \dot q$.
+2. The second law makes heat flow from hot to cold: transport down a gradient produces entropy at a rate proportional to the gradient squared, so every transport coefficient must be positive.
+3. Locally, entropy production is a sum of flux times force. This structure, valid under local equilibrium, organises all the transport laws of the next chapter.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| system, control volume | matter followed; region of space watched with flow through it |
+| internal energy $U$ | energy stored in the microscopic motion and bonds of the matter |
+| enthalpy $H = U + pV$ | internal energy plus flow work; what a flowing fluid carries |
+| specific heat $c_p$ | rise of enthalpy per kelvin, per unit mass |
+| volumetric heat capacity $\rho c_p$ | heat stored per kelvin per unit volume; 1.5–4 MJ/(m³·K) for most solids and liquids |
+| Dulong–Petit value | $3R$ per mole of atoms, the classical heat capacity of a solid |
+| entropy $S$ | state property whose change is heat over temperature plus production |
+| entropy production $\dot S_{\mathrm{gen}}$ | entropy created by irreversible processes; never negative |
+| local energy equation | $\rho c_p\,\mathrm{D}T/\mathrm{D}t = -\nabla\cdot\boldsymbol q + \dot q$ |
+| local equilibrium | assumption that temperature and entropy are defined at every point |
+| Knudsen number | carrier mean free path over feature size; small for the continuum to hold |
+| chemical potential $\mu$ | free energy per particle added; species move down its gradient |
+| Brinkman number | viscous heating over conduction; tiny in microchannels and vessels |
+
+## Check yourself
+
+A 100 g copper block at 90 °C is dropped into 200 g of water at 20 °C in an insulated cup. Use $c_p = 385$ J/(kg·K) for copper and 4180 J/(kg·K) for water. (a) Find the final temperature and the heat that flows into the water. (b) Find the entropy produced. (c) A coding assistant's script reports an entropy change of 67 J/K. What did it most likely do wrong?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) $C_1 = 0.1\times385 = 38.5$ J/K and $C_2 = 0.2\times4180 = 836$ J/K. The weighted mean in kelvin is $T_f = (38.5\times363.15 + 836\times293.15)/874.5 = 296.23$ K, that is 23.1 °C. The heat into the water is $836\times3.08 \approx 2.58$ kJ, equal to the heat lost by the copper, $38.5\times66.9$.
+
+(b) $\Delta S_{\mathrm{Cu}} = 38.5\ln(296.23/363.15) = -7.84$ J/K and $\Delta S_{\mathrm{water}} = 836\ln(296.23/293.15) = +8.74$ J/K. The cup is isolated, so the produced entropy is the sum, $+0.90$ J/K.
+
+(c) Using Celsius in the logarithms: $38.5\ln(23.08/90) + 836\ln(23.08/20) \approx 67$ J/K. The right answer needs kelvin. The error is large but smooth and positive, so it would not be caught by a sign check; only a hand estimate reveals it.
+:::

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow over and through a porous clot, and a drug soaking into it</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#cv { width: 100%; height: auto; display: block; border-radius: 8px; background: #fff; } .lab { font-size: 15px; color: var(--mut); font-weight: 500; margin-right: 4px; }</style></head>
+<body data-shot-wait="2100">
+<div class="row"><span class="lab">Mode:</span><button id="m1" class="on">Clot on a channel wall</button><button id="m2">Check: channel filled with porous medium</button></div>
+<div class="ctl"><label for="ka">Permeability κ/H² (log scale)</label><input type="range" id="ka" min="-5" max="-0.5" step="0.1" value="-3"><b id="kav"></b></div>
+<div class="ctl" id="pec"><label for="pe">Péclet number Pe = ūH/D (log scale)</label><input type="range" id="pe" min="1" max="2.5" step="0.1" value="2"><b id="pev"></b></div>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart</button></div>
+<div class="reads" id="rd"></div>
+<canvas id="cv" width="1000" height="220" aria-label="Channel with a porous clot: colour shows speed or drug concentration; dots are tracers carried by the flow"></canvas>
+<div class="two">
+  <div><div class="leg" id="lgA"></div><div class="fig" style="min-height:260px"><svg id="fA" role="img" aria-label="Velocity profile across the channel"></svg></div></div>
+  <div><div class="leg" id="lgB"></div><div class="fig" style="min-height:260px"><svg id="fB" role="img" aria-label="Mean drug concentration inside the clot against time, or mean velocity against permeability"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), C3c = '#2f6b4f';
+/* D2Q9 BGK lattice Boltzmann, tau = 1, body force G along x (a pressure gradient), periodic in x, half-way bounce-back walls at y = 0 and y = H.
+   Porous region: Brinkman drag -(nu/kappa) rho u, applied with Guo forcing and an implicit velocity (Guo and Zhao type). */
+const NX = 200, NY = 40, N = NX * NY, H = NY, R = 16, XC = 70;
+const EX = [0, 1, 0, -1, 0, 1, -1, -1, 1], EY = [0, 0, 1, 0, -1, 1, 1, -1, -1], W = [4 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 9, 1 / 36, 1 / 36, 1 / 36, 1 / 36], OPP = [0, 3, 4, 1, 2, 7, 8, 5, 6];
+const TAU = 1, OM = 1 / TAU, NU = (TAU - .5) / 3, UMAX = .04, G = 8 * NU * UMAX / (H * H);
+const SRC = new Int32Array(9 * N);
+for (let i = 0; i < 9; i++) for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const n = y * NX + x, xs = (x - EX[i] + NX) % NX, ys = y - EY[i];
+  SRC[i * N + n] = (ys < 0 || ys >= NY) ? OPP[i] * N + n : i * N + ys * NX + xs; }
+let F = new Float32Array(9 * N), FN = new Float32Array(9 * N);
+const UX = new Float32Array(N), UY = new Float32Array(N), KI = new Float32Array(N), INC = new Uint8Array(N);
+let mode = 1, run = true, vis = true, S;
+const inClot = (x, y) => (x + .5 - XC) ** 2 + (y + .5) ** 2 <= R * R;
+const kap = () => 10 ** +$('ka').value * H * H;
+const yv = j => j + .5;
+const brink = (y, k) => G * k / NU * (1 - Math.cosh((y - H / 2) / Math.sqrt(k)) / Math.cosh(H / (2 * Math.sqrt(k))));
+const brinkMean = k => G * k / NU * (1 - 2 * Math.sqrt(k) / H * Math.tanh(H / (2 * Math.sqrt(k))));
+function setup() { const k = kap();
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const n = y * NX + x, c = mode === 2 || inClot(x, y); INC[n] = mode === 1 && inClot(x, y) ? 1 : 0; KI[n] = c ? 1 / k : 0;
+    const u0 = c ? (mode === 2 ? brink(yv(y), k) * .5 : 0) : G / (2 * NU) * yv(y) * (H - yv(y));
+    for (let i = 0; i < 9; i++) { const eu = EX[i] * u0; F[i * N + n] = W[i] * (1 + 3 * eu + 4.5 * eu * eu - 1.5 * u0 * u0); } } }
+function lbm() {
+  for (let n = 0; n < N; n++) { let r = 0, mx = 0, my = 0; for (let i = 0; i < 9; i++) { const q = F[i * N + n]; r += q; mx += q * EX[i]; my += q * EY[i]; }
+    const ki = NU * KI[n], inv = 1 / (1 + ki / 2), ux = (mx / r + G / 2) * inv, uy = (my / r) * inv, fx = r * (G - ki * ux), fy = -r * ki * uy, us = 1.5 * (ux * ux + uy * uy), c1 = 1 - OM / 2;
+    UX[n] = ux; UY[n] = uy;
+    for (let i = 0; i < 9; i++) { const eu = EX[i] * ux + EY[i] * uy, fe = W[i] * r * (1 + 3 * eu + 4.5 * eu * eu - us), k = i * N + n;
+      F[k] += OM * (fe - F[k]) + c1 * W[i] * (3 * ((EX[i] - ux) * fx + (EY[i] - uy) * fy) + 9 * eu * (EX[i] * fx + EY[i] * fy)); } }
+  for (let k = 0; k < 9 * N; k++) FN[k] = F[SRC[k]];
+  const t = F; F = FN; FN = t; }
+/* solute: finite volumes on the same grid, van Leer limited upwind advection, central diffusion; inlet c = 1, outlet zero gradient, walls no flux */
+const vl = r => (r + Math.abs(r)) / (1 + Math.abs(r));
+const face = (cu, c0, cd) => { const d = c0 - cu; if (Math.abs(d) < 1e-12) return c0; return c0 + .5 * vl((cd - c0) / d) * d; };
+let C = new Float64Array(N), CN = new Float64Array(N), Dm = .01; const HF = 4, DC = new Float64Array(N); /* diffusivity is hindered HF times inside the clot (illustrative) */
+const Df = (a, b) => 2 * DC[a] * DC[b] / (DC[a] + DC[b]); /* harmonic mean keeps the flux continuous across the clot surface */
+function species(dt) { const g = (x, y) => x < 0 ? 1 : C[y * NX + Math.min(x, NX - 1)];
+  CN.set(C);
+  for (let y = 0; y < NY; y++) for (let x = -1; x < NX; x++) { /* face between x and x+1 */
+    const n0 = y * NX + Math.max(x, 0), n1 = y * NX + Math.min(x + 1, NX - 1);
+    const uf = x < 0 ? UX[n1] : x >= NX - 1 ? UX[n0] : .5 * (UX[n0] + UX[n1]);
+    const cf = uf >= 0 ? face(g(x - 1, y), g(x, y), g(x + 1, y)) : face(g(x + 2, y), g(x + 1, y), g(x, y));
+    const fl = (uf * cf - (x < NX - 1 ? (x < 0 ? DC[n1] : Df(n0, n1)) * (g(x + 1, y) - g(x, y)) : 0)) * dt;
+    if (x >= 0) CN[y * NX + x] -= fl; if (x + 1 < NX) CN[y * NX + x + 1] += fl; }
+  for (let y = 0; y < NY - 1; y++) for (let x = 0; x < NX; x++) { const n0 = y * NX + x, n1 = n0 + NX, vf = .5 * (UY[n0] + UY[n1]);
+    const cu = vf >= 0 ? (y > 0 ? C[n0 - NX] : C[n0]) : (y + 2 < NY ? C[n1 + NX] : C[n1]);
+    const cf = vf >= 0 ? face(cu, C[n0], C[n1]) : face(cu, C[n1], C[n0]);
+    const fl = (vf * cf - Df(n0, n1) * (C[n1] - C[n0])) * dt; CN[n0] -= fl; CN[n1] += fl; }
+  const t = C; C = CN; CN = t; }
+/* pure diffusion into a disk of radius R (the half-disk on a no-flux wall is its mirror half) */
+const Z = [2.404826, 5.520078, 8.653728, 11.791534, 14.930918, 18.071064, 21.211637, 24.352472, 27.493479, 30.634606];
+for (let n = 11; n < 60; n++) Z.push((n - .25) * Math.PI + 1 / (8 * (n - .25) * Math.PI));
+const disk = t => t <= 0 ? 0 : 1 - Z.reduce((s, a) => s + 4 / (a * a) * Math.exp(-a * a * t), 0);
+/* tracers */
+const NP = 260; let PX = new Float32Array(NP), PY = new Float32Array(NP);
+const uAt = (x, y, A) => { x = Math.max(0, Math.min(NX - 1.001, x - .5)); y = Math.max(0, Math.min(NY - 1.001, y - .5)); const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, n = j * NX + i;
+  return (1 - a) * (1 - b) * A[n] + a * (1 - b) * A[n + 1] + (1 - a) * b * A[n + NX] + a * b * A[n + NX + 1]; };
+function seed(i, x) { PX[i] = x; PY[i] = .6 + Math.random() * (H - 1.2); }
+function moveTracers(dt) { for (let i = 0; i < NP; i++) { const u = uAt(PX[i], PY[i], UX), v = uAt(PX[i], PY[i], UY); PX[i] += u * dt; PY[i] = Math.max(.3, Math.min(H - .3, PY[i] + v * dt)); if (PX[i] >= NX) seed(i, PX[i] - NX); } }
+function reset() { run = true; $('play').textContent = 'Pause'; setup(); for (let k = 0; k < 3; k++) lbm();
+  S = { step: 0, phase: 'flow', ts: 0, hist: [], half: null }; C.fill(0); for (let i = 0; i < NP; i++) seed(i, Math.random() * NX); full(); }
+function startSpecies() { Dm = (2 / 3) * UMAX * H / 10 ** +$('pe').value; for (let n = 0; n < N; n++) { C[n] = INC[n] ? 0 : 1; DC[n] = INC[n] ? Dm / HF : Dm; } S.phase = 'species'; S.ts = 0; S.hist = [[0, 0]]; S.half = null; }
+const clotMean = () => { let s = 0, m = 0; for (let n = 0; n < N; n++) if (INC[n]) { s += C[n]; m++; } return s / m; };
+function advance() {
+  if (S.phase === 'flow') { for (let k = 0; k < 40; k++) lbm(); S.step += 40; moveTracers(40); if (S.step >= (mode === 1 ? 6000 : 7000)) { if (mode === 1) startSpecies(); else { S.phase = 'done'; } } }
+  else if (S.phase === 'species') { let um = 1e-9; for (let n = 0; n < N; n++) um = Math.max(um, Math.abs(UX[n]) + Math.abs(UY[n]));
+    const dt = Math.min(.4 / um, .2 / Dm), nsub = Math.max(2, Math.min(40, Math.ceil(.002 * R * R * HF / (Dm * dt)))); for (let k = 0; k < nsub; k++) { species(dt); S.ts += dt; }
+    moveTracers(dt * nsub); const tau = S.ts * Dm / HF / (R * R), m = clotMean(); S.hist.push([tau, m]); if (!S.half && m >= .5) S.half = tau; if (tau > 1) S.phase = 'done'; }
+  else { moveTracers(20); } }
+/* drawing */
+const off = document.createElement('canvas'); off.width = NX; off.height = NY; const octx = off.getContext('2d'), img = octx.createImageData(NX, NY);
+const cv = $('cv'), ctx = cv.getContext('2d');
+function draw() { const sp = S.phase === 'species' || (S.phase === 'done' && mode === 1);
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const n = y * NX + x, p = ((NY - 1 - y) * NX + x) * 4; let r, g, b;
+    if (sp) { const c = Math.max(0, Math.min(1, C[n])); [r, g, b] = [255 - 205 * c, 255 - 120 * c, 255 - 170 * c]; }
+    else { const s = Math.min(1, Math.hypot(UX[n], UY[n]) / (1.4 * UMAX)) ** .8; [r, g, b] = [255 - 200 * s, 255 - 140 * s, 255 - 30 * s]; }
+    if (INC[n]) { r *= .9; g *= .88; b *= .88; }
+    img.data[p] = r; img.data[p + 1] = g; img.data[p + 2] = b; img.data[p + 3] = 255; }
+  octx.putImageData(img, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(off, 0, 0, cv.width, cv.height);
+  const s = cv.width / NX, Y = y => cv.height - y * cv.height / NY;
+  if (mode === 1) { ctx.strokeStyle = '#7a1f1f'; ctx.lineWidth = 2.5; ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.arc(XC * s, cv.height, R * s, Math.PI, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]); }
+  ctx.fillStyle = '#111'; for (let i = 0; i < NP; i++) { ctx.beginPath(); ctx.arc(PX[i] * s, Y(PY[i]), 2.2, 0, 2 * Math.PI); ctx.fill(); }
+  ctx.fillStyle = 'rgba(255,255,255,.82)'; ctx.fillRect(0, 0, cv.width, 30);
+  ctx.fillStyle = '#111'; ctx.font = '600 21px system-ui, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText(sp ? 'colour: drug concentration (green = 1)' : 'colour: flow speed (blue = fast)', 8, 22);
+  ctx.textAlign = 'right'; ctx.fillText(S.phase === 'flow' ? 'flow developing: step ' + S.step : sp ? 'drug soaking in: t D_clot/R² = ' + (S.ts * Dm / HF / (R * R)).toFixed(3) : 'steady flow', cv.width - 8, 22);
+  if (mode === 1) { ctx.textAlign = 'center'; ctx.fillStyle = '#7a1f1f'; ctx.fillText('clot', XC * s, cv.height - 8); } }
+const profile = x => Array.from({ length: NY }, (_, j) => [UX[j * NX + x] / UMAX, yv(j) / H]);
+const drawA = plot('fA', () => { const k = kap();
+  if (mode === 1) return { x: { min: -.05, max: 1.6 }, y: { min: 0, max: 1 }, xl: 'u / u_max of the clear channel', yl: 'height y/H',
+    series: [{ d: profile(5), c: C3, w: 2.5, dash: '6 5' }, { d: profile(XC), c: C1, w: 3 }], hl: [{ y: R / H, c: '#7a1f1f', t: 'clot top' }] };
+  const ys = lin(0, H, 120);
+  return { x: { min: 0, max: 1.05 }, y: { min: 0, max: 1 }, xl: 'u / u_max of the clear channel', yl: 'height y/H',
+    series: [{ d: ys.map(y => [G / (2 * NU) * y * (H - y) / UMAX, y / H]), c: C3, w: 2, dash: '6 5' }, { d: ys.map(y => [brink(y, k) / UMAX, y / H]), c: C2, w: 3 }],
+    pts: [{ d: profile(NX / 2).filter((_, j) => j % 2 === 0), c: C1, r: 3.5 }] }; });
+const drawB = plot('fB', () => { if (mode === 1) { const ts = lin(0, 1, 200);
+    return { x: { min: 0, max: 1 }, y: { min: 0, max: 1.05 }, xl: 'time t D_clot / R²', yl: 'mean concentration in the clot',
+      series: [{ d: ts.map(t => [t, disk(t)]), c: C3, w: 2, dash: '6 5' }, { d: S.hist, c: C3c, w: 3 }], hl: [{ y: .5 }] }; }
+  const ks = lsp(1e-5, .3, 120).map(a => a * H * H), sc = G * H * H / NU;
+  let um = 0; for (let j = 0; j < NY; j++) um += UX[j * NX + NX / 2] / NY;
+  return { x: { min: 1e-5, max: .3, log: true }, y: { min: 1e-6, max: .2, log: true }, xl: 'permeability κ/H²', yl: 'mean velocity ū ν/(G H²)',
+    series: [{ d: ks.map(k => [k / (H * H), brinkMean(k) / sc]), c: C2, w: 3 }, { d: ks.map(k => [k / (H * H), k / (H * H)]), c: C3, w: 2, dash: '6 5' }, { d: [[1e-5, 1 / 12], [.3, 1 / 12]], c: C3, w: 2, dash: '2 4' }],
+    pts: S.phase === 'done' ? [{ d: [[kap() / (H * H), um / sc]], c: C1, r: 6 }] : [] }; });
+function reads() { const k = kap(), kh = k / (H * H); $('kav').textContent = kh < .01 ? kh.toExponential(0) : kh.toFixed(2);
+  $('pev').textContent = Math.round(10 ** +$('pe').value);
+  if (mode === 1) { let qc = 0, qt = 0, uc = 0, nc = 0, uu = 0; for (let j = 0; j < NY; j++) { const n = j * NX + XC; qt += UX[n]; if (INC[n]) qc += UX[n]; uu += UX[j * NX + 5]; }
+    for (let n = 0; n < N; n++) if (INC[n]) { uc += Math.hypot(UX[n], UY[n]); nc++; } uc /= nc; uu /= NY;
+    const pc = uc * R / (Dm / HF), m = S.hist.length ? S.hist[S.hist.length - 1][1] : 0;
+    $('rd').innerHTML = `<div>√κ / clot radius<b>${(Math.sqrt(k) / R).toPrecision(2)}</b></div><div>Flow through the clot<b>${(100 * qc / qt).toPrecision(2)} %</b></div><div>Speed in clot / mean speed<b>${(uc / uu).toPrecision(2)}</b></div>`
+      + `<div>Clot Péclet u<sub>clot</sub>R/D<sub>clot</sub><b>${S.phase === 'flow' ? '…' : pc.toPrecision(2)}</b></div><div>Mean c in clot<b>${m.toFixed(3)}</b></div><div>Half-filled at tD<sub>clot</sub>/R²: run | pure diffusion<b>${S.half ? S.half.toFixed(3) : '…'} | 0.063</b></div>`; }
+  else { let e = 0, um = 0, ue = 0; for (let j = 0; j < NY; j++) { const u = UX[j * NX + NX / 2], a = brink(yv(j), k); e = Math.max(e, Math.abs(u - a)); um += u / NY; ue = Math.max(ue, a); }
+    $('rd').innerHTML = `<div>√κ / H<b>${(Math.sqrt(k) / H).toPrecision(2)}</b></div><div>Max |u<sub>LBM</sub> − u<sub>Brinkman</sub>| / max u<b>${S.phase === 'done' ? (100 * e / ue).toPrecision(2) + ' %' : '…'}</b></div>`
+      + `<div>Mean ū: run | Brinkman | Darcy Gκ/μ (×10⁻³)<b>${(1e3 * um).toPrecision(3)} | ${(1e3 * brinkMean(k)).toPrecision(3)} | ${(1e3 * G * k / NU).toPrecision(3)}</b></div>`; } }
+function legends() { if (mode === 1) { legend('lgA', [{ c: C1, t: 'across the clot centre' }, { c: C3, dash: '6 5', t: 'upstream' }]); legend('lgB', [{ c: C3c, t: 'run' }, { c: C3, dash: '6 5', t: 'pure diffusion, surface held at c = 1' }]); $('pec').style.display = '';
+    $('nt').textContent = 'Lattice Boltzmann (D2Q9, 200 × 40) at Re ≈ 10, driven by a fixed pressure gradient; the clot is a half-disk of radius 0.4 H with a Brinkman drag. After the flow settles, plasma carrying a drug (concentration 1) surrounds the clot, which starts drug-free. Illustrative parameters.'; }
+  else { legend('lgA', [{ c: C1, dot: 1, t: 'lattice Boltzmann' }, { c: C2, t: 'Brinkman, exact' }, { c: C3, dash: '6 5', t: 'Poiseuille (no medium)' }]); legend('lgB', [{ c: C2, t: 'Brinkman mean' }, { c: C3, dash: '6 5', t: 'Darcy Gκ/μ' }, { c: C3, dash: '2 4', t: 'Poiseuille 1/12' }, { c: C1, dot: 1, t: 'this run' }]); $('pec').style.display = 'none';
+    $('nt').textContent = 'The whole channel is filled with a porous medium of permeability κ. The steady profile is compared with the exact Brinkman solution u = (Gκ/μ)[1 − cosh((y − H/2)/√κ)/cosh(H/2√κ)].'; } }
+function full() { legends(); draw(); drawA(); drawB(); reads(); }
+let fr = 0;
+function loop() { if (run && vis) { advance(); draw(); if (++fr % 3 === 0) { drawA(); drawB(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('play').onclick = () => { run = !run; $('play').textContent = run ? 'Pause' : 'Play'; };
+$('rst').onclick = reset;
+$('m1').onclick = () => { mode = 1; $('m1').classList.add('on'); $('m2').classList.remove('on'); reset(); };
+$('m2').onclick = () => { mode = 2; $('m2').classList.add('on'); $('m1').classList.remove('on'); reset(); };
+$('ka').addEventListener('input', reset);
+$('pe').addEventListener('input', () => { if (mode === 1 && S.phase !== 'flow') { startSpecies(); } reads(); });
+reset(); requestAnimationFrame(loop);
+}
+</script></body></html>

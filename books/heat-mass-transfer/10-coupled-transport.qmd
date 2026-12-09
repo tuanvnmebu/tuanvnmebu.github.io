@@ -1,0 +1,227 @@
+# Coupled heat, mass, charge and mechanics {#sec-coupled}
+
+A copper line or a Cu–Cu hybrid bond under current is where every chapter of this book meets. The current obeys Ohm's law and heats the metal; the heat flows out by conduction; the electrons push the copper atoms along; the atoms pile up at one end and leave the other, which builds stress; the stress pushes the atoms back; and when the tension somewhere exceeds a threshold, a void opens and the current has to find another path. Each step is a flux driven by a force, exactly as in @sec-fluxes. What makes the problem hard is that the steps run on clocks that differ by more than twenty orders of magnitude. The key question of this chapter is: **in a line or a bond under current, how do charge, heat, atoms and stress feed each other, which couplings matter, and how should a solver couple them?**
+
+{{< sim file="map-coupled" height="537" caption="Concept map: the coupled electromigration problem ordered by time scale. Charge (instantaneous) heats the metal by Joule heating and is slowed by the temperature through the resistivity; the electron wind and the temperature drive the atoms, whose flux divergence builds stress (Korhonen); a void forms where the tension reaches a threshold and changes the current path. Parameters come from atomistics, the initial stress from thermal mismatch. On the website, click a box to open its chapter." >}}
+
+::: {.callout-tip}
+## Same or different?
+Every arrow of the coupled problem is a flux–force pair of @sec-fluxes (Ohm, Joule, Fourier, the electron wind, thermomigration, a stress gradient); the fields **differ** mainly in their time scale, from instantaneous for the current to years for the stress.
+:::
+
+## The coupled system
+
+Write the problem for a metal line, or one Cu pad of a hybrid bond, carrying a current. Five fields are involved.
+
+| Field | Equation | Coefficient | Time scale | Driven by | Drives |
+|---|---|---|---|---|---|
+| electric potential $\phi_e$ | $\nabla\cdot(\sigma_e\nabla\phi_e) = 0$ | $\sigma_e(T)$ | instantaneous | boundary currents, geometry | Joule heating, electron wind |
+| temperature $T$ | $\rho c_p\,\partial_tT = \nabla\cdot(k\nabla T) + \rho_ej^2$ | $k$, $\alpha$ | μs (a line) to ms (a chip) | Joule heating, the package | $\rho_e(T)$, $D_a(T)$, thermal stress, thermomigration |
+| atomic flux $\boldsymbol J_a$ and stress $\sigma$ | @eq-cpl-flux and @eq-cpl-korhonen | $D_a(T)$, $B$, $Z^*$ | hours to years | wind, $\nabla T$, $\nabla\sigma$ | voids, extrusions |
+| displacement (mechanics) | elasticity with thermal and atomic eigenstrain | $E$, $\nu$, $\alpha_{\mathrm{CTE}}$ | quasi-static | temperature, atom gain or loss | the stress $\sigma$ |
+| void geometry | nucleation where $\sigma \ge \sigma_{\mathrm{th}}$, then growth | threshold $\sigma_{\mathrm{th}}$ | event, then slow growth | tension at a flux divergence | the current path |
+
+: The fields of the electromigration problem {#tbl-cpl-fields}
+
+The first two lines are @sec-joule. The fourth is linear elasticity with an eigenstrain, as in [Continuum Mechanics, Plane problems, thermal stress and the boundary-value problem](https://tuanvnmebu.github.io/continuum-elasticity/10-elastic-bvp.html). The new ingredient is the third: the atoms.
+
+## The atomic flux: three driving forces
+
+Atoms in a metal diffuse by hopping into vacancies, mostly along grain boundaries and interfaces; the atomic picture, with the Arrhenius law $D_a = D_0e^{-E_a/k_BT}$, the electron wind and the effective valence $Z^*$, is in [Molecular Dynamics, Diffusion and electromigration in copper](https://tuanvnmebu.github.io/molecular-dynamics/07-electromigration.html). Here we need only its continuum result. A small force $F$ on a diffusing atom gives a drift velocity $D_aF/k_BT$ (the Nernst–Einstein relation), so with an atomic density $1/\Omega$ the atomic flux along a line is
+
+$$
+J_a = \frac{D_a}{\Omega\,k_BT}\left(F + \Omega\frac{\partial\sigma}{\partial x} - \frac{Q^*}{T}\frac{\partial T}{\partial x}\right), \qquad F = \lvert Z^*\rvert\,e\,\rho_e\,j ,
+$$ {#eq-cpl-flux}
+
+with $x$ along the electron flow. Three forces push the atoms:
+
+- the **electron wind** $F$, along the electron flow (for copper the wind beats the direct force of the field, so $Z^*$ is negative and the net push is toward the anode);
+- the **stress gradient**: an atom's chemical potential is $\mu = \mu^0 - \Omega\sigma$ (@sec-laws), so atoms are driven toward higher tension ($\sigma$ positive in tension), from compressed regions into stretched ones;
+- **thermomigration**, a force $-Q^*\nabla T/T$ set by the heat of transport $Q^*$, the off-diagonal Onsager term between heat and atoms (@sec-fluxes).
+
+How do they compare? With $\lvert Z^*\rvert = 5$, $\rho_e = 2\times10^{-8}$ Ω·m and $j = 1$ MA/cm² $= 10^{10}$ A/m², the wind is $F \approx 1.6\times10^{-16}$ N. Taking $Q^* = 0.1$ eV and $T = 400$ K as illustrative values, a temperature gradient of 1000 K/cm gives a thermomigration force of about $4\times10^{-18}$ N, forty times smaller; it takes of order $10^4$ K/cm to compete. Such gradients occur next to strong hot spots and in solder joints, less often along copper lines. In most electromigration models the wind and the stress gradient are the two forces that matter, and temperature enters mainly through $D_a(T)$.
+
+Temperature also creates flux divergence even where the current is uniform. Because $D_a$ is exponential in $T$, a line that is hotter in the middle than at its cooled ends carries a larger flux in the middle: atoms leave the region where the temperature rises along the electron flow and pile up where it falls. Joule heating therefore puts damage sites at the transitions between hot and cold parts of a conductor, not only at its ends.
+
+## Stress build-up: the Korhonen equation
+
+A uniform flux does no harm; damage needs a **divergence** of the flux. Where more atoms leave a small volume than arrive, the volume is left with vacancies; if the metal is confined by a stiff surrounding (a dielectric, a barrier, the opposite pad), it cannot shrink freely and goes into tension. Where atoms accumulate, it goes into compression. The effective modulus of the confined metal, $B$, links the two: removing a fraction $\delta N/N$ of the atoms raises the hydrostatic stress by $-B\,\delta N/N$. Combining this with atom conservation and @eq-cpl-flux at uniform temperature gives the **Korhonen equation**, a diffusion equation for the stress:
+
+$$
+\frac{\partial\sigma}{\partial t} = \frac{\partial}{\partial x}\left[D_\sigma\left(\frac{\partial\sigma}{\partial x} + \frac{F}{\Omega}\right)\right], \qquad D_\sigma = \frac{D_a\,B\,\Omega}{k_BT} .
+$$ {#eq-cpl-korhonen}
+
+The **stress diffusivity** $D_\sigma$ is written $\kappa$ in the Molecular Dynamics book; here $\kappa$ is the permeability of @sec-clot-transport. A line whose ends block the atoms (a via with a barrier, a pad end) has $J_a = 0$ there, which in terms of the stress is the Neumann condition $\partial\sigma/\partial x = -F/\Omega$.
+
+::: {.callout-note collapse="true"}
+## Derivation: the Korhonen equation from atom conservation
+Let $N$ be the number of atoms per unit volume. Conservation of atoms is $\partial N/\partial t = -\partial J_a/\partial x$. In a confined line the lattice sites stay where they are, so a change of $N$ is a change of vacancy content, which the surroundings oppose elastically: $\partial\sigma/\partial t = -B\,\Omega\,\partial N/\partial t$ (removing atoms, $\partial N/\partial t < 0$, raises the tension). Hence
+$$
+\frac{\partial\sigma}{\partial t} = B\,\Omega\,\frac{\partial J_a}{\partial x} .
+$$
+Insert @eq-cpl-flux at uniform temperature, $J_a = (D_a/\Omega k_BT)(F + \Omega\,\partial\sigma/\partial x)$:
+$$
+\frac{\partial\sigma}{\partial t} = \frac{\partial}{\partial x}\left[\frac{D_aB\Omega}{k_BT}\left(\frac{\partial\sigma}{\partial x} + \frac{F}{\Omega}\right)\right],
+$$
+which is @eq-cpl-korhonen. It is a diffusion equation because the stress plays the role of a (negative) concentration of atoms, and the constant $F/\Omega$ is a uniform "wind" that does nothing inside the line but injects stress at the ends, where $J_a = 0$ forces $\partial\sigma/\partial x = -F/\Omega$. In three dimensions the same logic says that the divergence of the atomic flux is a volumetric eigenstrain rate, and the stress follows from an elasticity problem with that eigenstrain: a coupled diffusion–elasticity system of the same structure as Biot's poroelasticity ([Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html)).
+:::
+
+### Steady state and the Blech condition
+
+If the line survives long enough, the atomic flux stops: the stress gradient exactly balances the wind, $\partial\sigma/\partial x = -F/\Omega$. The stress is then linear along the line, tensile at the cathode end (where electrons enter and atoms leave) and compressive at the anode, with a total difference
+
+$$
+\Delta\sigma = \frac{F\,L}{\Omega} = \frac{\lvert Z^*\rvert\,e\,\rho_e\,j\,L}{\Omega} .
+$$ {#eq-cpl-delta-sigma}
+
+Since atoms are conserved and the initial stress is zero, the mean stress stays zero, so the cathode reaches $+\Delta\sigma/2$. If this is below the tension $\sigma_{\mathrm{th}}$ needed to nucleate a void, the line never fails, however long it carries the current. This is the **Blech condition**, a condition on the product of current density and length:
+
+$$
+j\,L < (jL)_c = \frac{2\,\Omega\,\sigma_{\mathrm{th}}}{\lvert Z^*\rvert\,e\,\rho_e} .
+$$ {#eq-cpl-blech}
+
+With the illustrative values of the simulation ($\lvert Z^*\rvert = 5$, $\sigma_{\mathrm{th}} = 300$ MPa, $\rho_e = 3.6\times10^{-8}$ Ω·m at 300 °C), $(jL)_c \approx 2.5\times10^5$ A/m $= 2500$ A/cm: at 1 MA/cm², lines shorter than about 25 μm are "immortal". Measured critical products for copper are of this order, but they depend on the threshold, the effective valence and the confinement, all uncertain, so treat any single number with caution. The time to reach steady state is set by the slowest mode of @eq-cpl-korhonen, $L^2/(\pi^2D_\sigma)$.
+
+### Early times: a square-root law, and Black's exponent
+
+Long before steady state, the stress at a blocking cathode grows as if the line were infinitely long. For that semi-infinite problem the solution is classical:
+
+$$
+\sigma(0, t) = \frac{2F}{\Omega}\sqrt{\frac{D_\sigma t}{\pi}}, \qquad
+t_{\mathrm{nuc}} = \frac{\pi}{D_\sigma}\left(\frac{\Omega\,\sigma_{\mathrm{th}}}{2F}\right)^2 .
+$$ {#eq-cpl-sqrt}
+
+::: {.callout-note collapse="true"}
+## Derivation: stress at a blocking end, and the nucleation time
+Inside the line $F$ is constant, so @eq-cpl-korhonen is the plain diffusion equation $\partial_t\sigma = D_\sigma\partial_x^2\sigma$ with $\sigma(x, 0) = 0$ and the flux condition $\partial_x\sigma(0, t) = -F/\Omega$. Differentiate the equation with respect to $x$: the gradient $g = \partial_x\sigma$ obeys the same diffusion equation, with $g = -F/\Omega$ held at $x = 0$ and $g = 0$ initially. That is the step problem of @sec-diffusion, with solution $g = -(F/\Omega)\operatorname{erfc}\big(x/2\sqrt{D_\sigma t}\big)$. Integrating from $x$ to infinity, where the stress is zero,
+$$
+\sigma(x, t) = \frac{F}{\Omega}\int_x^\infty\operatorname{erfc}\frac{x'}{2\sqrt{D_\sigma t}}\,\mathrm{d}x' = \frac{F}{\Omega}\left[2\sqrt{\frac{D_\sigma t}{\pi}}\,e^{-x^2/4D_\sigma t} - x\operatorname{erfc}\frac{x}{2\sqrt{D_\sigma t}}\right],
+$$
+using $\int_z^\infty\operatorname{erfc}(s)\,\mathrm{d}s = e^{-z^2}/\sqrt\pi - z\operatorname{erfc}(z)$. At $x = 0$ this is @eq-cpl-sqrt. Setting $\sigma(0, t) = \sigma_{\mathrm{th}}$ gives the nucleation time. The formula holds while the diffusion length $\sqrt{D_\sigma t}$ is small compared with $L$; a finite line builds stress more slowly, and below the Blech product never reaches the threshold.
+:::
+
+The nucleation time carries the two dependences of Black's empirical law, $t_{50} = A\,j^{-n}e^{E_a/k_BT}$ (recalled in [Molecular Dynamics, Diffusion and electromigration in copper](https://tuanvnmebu.github.io/molecular-dynamics/07-electromigration.html)). Since $F \propto j$, $t_{\mathrm{nuc}} \propto j^{-2}$: the current exponent $n = 2$ observed when void nucleation controls failure. Since $D_\sigma \propto D_a/T$, $t_{\mathrm{nuc}} \propto T\,e^{E_a/k_BT}$: Arrhenius behaviour with the activation energy of the dominant diffusion path. When void growth, rather than nucleation, controls the lifetime, the same model gives $n$ close to 1, because the growth rate is proportional to the flux and hence to $j$.
+
+### After nucleation: the void grows, then stops
+
+Once a void exists, its surface is free of stress: the boundary condition at the cathode changes from "no atomic flux" to $\sigma = 0$. The tension next to the void relaxes as atoms flow out of the void surface into the line, and the void grows by the atomic volume carried away. The flux is not unlimited: the back stress builds up along the rest of the line until it balances the wind again, now with $\sigma = 0$ at the void and $-FL/\Omega$ at the anode. Conservation of atoms then gives the final void length per unit cross-section,
+
+$$
+\ell_{\mathrm{void}} = \frac{F\,L^2}{2\,B\,\Omega} = \frac{\Delta\sigma\,L}{2B} ,
+$$ {#eq-cpl-void}
+
+about 4 μm for a 100 μm line at 1 MA/cm² with the simulation's illustrative values. Whether that is harmless or fatal depends on the structure: a void under a conducting barrier or liner raises the resistance gradually, as current detours through the higher-resistivity liner; a void that spans the whole cross-section of a pad or a via opens the circuit. The resistance change is what experiments record, and it couples the void back to the electric problem.
+
+## Temperature enters three times
+
+Temperature affects the atoms through three separate routes, and a model should know which of them it includes:
+
+1. **Diffusivity.** $D_a \propto e^{-E_a/k_BT}$ dominates. With $E_a = 0.9$ eV, a 10 K error at 100 °C changes every time scale of the problem by a factor of about two. This is why a few kelvin of Joule heating matters (@sec-joule).
+2. **Wind force.** $F \propto \rho_e(T)$, which rises by roughly 0.4 % per kelvin in copper. Weak, but it multiplies both the stress scale and the Joule heating.
+3. **Stress.** The package was bonded and annealed hot. On cooling, copper (thermal expansion roughly 17 ppm/K) shrinks more than silicon (roughly 3 ppm/K) and the oxide around it, so the confined copper carries a residual hydrostatic stress, often tensile and of order hundreds of megapascals (a free film on silicon cooled by 200 K would reach about 500 MPa; see the thin-film example in [Continuum Mechanics, Plane problems, thermal stress and the boundary-value problem](https://tuanvnmebu.github.io/continuum-elasticity/10-elastic-bvp.html)). That residual tension adds to the electromigration stress and uses up part of the margin to $\sigma_{\mathrm{th}}$. Temperature gradients add thermomigration on top.
+
+## Time scales and how to couple the solvers
+
+The coupled problem looks frightening, but its time scales are so far apart that most of the couplings can be handled one way at a time.
+
+| Process | Time scale | Treatment |
+|---|---|---|
+| charge redistribution in the metal | below $10^{-14}$ s | quasi-static: solve $\nabla\cdot(\sigma_e\nabla\phi_e) = 0$ whenever needed |
+| heat across a 10 μm copper line | $L^2/\alpha \approx 1$ μs | quasi-static on the scale of hours |
+| heat across a chip and its package | ms to s | quasi-static, or transient for power cycling |
+| mechanical equilibrium | elastic wave transit, ns | quasi-static |
+| stress build-up along a line | $L^2/(\pi^2D_\sigma)$, hours (test) to years (use) | time-dependent: the only real transient |
+| void growth | the same as stress | time-dependent, with a moving boundary |
+
+: Time scales of the coupled problem {#tbl-cpl-time-scales}
+
+The couplings sort themselves accordingly ([Fluid–Structure Interaction, Coupling strategies](https://tuanvnmebu.github.io/fsi/05-coupling-strategies.html) introduces the vocabulary):
+
+- **Electric ↔ thermal** is two-way (Joule heating one way, $\rho_e(T)$ back) and both are fast. Solve them together to a steady state: a fixed-point (Picard) loop, potential with the current $\rho_e(T)$, then temperature, repeat, converges quickly as long as the loop gain $\beta_R\,\Delta T$ is small, and ever more slowly as the line approaches thermal runaway (@sec-joule). Near runaway, relaxation or a monolithic Newton solve with the full block Jacobian is the cure ([Fluid–Structure Interaction, Strong coupling and acceleration](https://tuanvnmebu.github.io/fsi/07-strong-coupling.html), [Fluid–Structure Interaction, Monolithic coupling](https://tuanvnmebu.github.io/fsi/08-monolithic.html)).
+- **Electric and thermal → atoms and stress** is one-way while no void exists: the stress does not change the current or the temperature. Compute the fields $F(\boldsymbol x)$, $D_\sigma(\boldsymbol x)$ once and march @eq-cpl-korhonen with large implicit time steps.
+- **Void → electric** is two-way but slow. Treat it as an event: when the void geometry or the resistance changes appreciably, re-solve the potential and the temperature, then continue the slow march.
+- **Mechanics ↔ stress** is two-way in 3D (the eigenstrain from atom flux makes the stress, whose gradient drives the flux) and is best solved together, like poroelasticity.
+
+In words, a practical algorithm is: (1) solve the electro-thermal problem to steady state with the initial geometry; (2) compute the wind force and the stress diffusivity at every point; (3) advance the atom–stress (and mechanics) problem with an implicit scheme and time steps of minutes to days; (4) check the void criterion at flux-divergence sites; (5) when a void nucleates or has grown enough to change the resistance, update the geometry and return to (1). The parameters that this continuum model cannot compute ($Z^*$, the barriers and prefactors of $D_a$ along each path, the void threshold) come from atomistic simulation and experiment.
+
+### What changes in a hybrid bond
+
+A Cu–Cu hybrid bond is short: a pad of a few micrometres. By @eq-cpl-blech, short conductors are protected by the back stress at moderate current densities. Three features erode that protection. **Current crowding** at pad edges and at misaligned pads raises the local current density several-fold above the nominal value (@sec-joule), and the Blech argument applies to the local $jL$. The **bonding interface** and the Cu/dielectric interfaces are fast diffusion paths with low $E_a$, which raise $D_\sigma$ by orders of magnitude, and they are where flux divergence concentrates. And **pre-existing voids** from incomplete bonding skip the nucleation stage altogether: such a joint is in the growth regime from the first day. The model of this chapter applies, but in 3D, with a real current distribution and with interface diffusion paths.
+
+## Explore: stress build-up in a line under current
+
+{{< sim file="korhonen-line" height="1258" caption="A metal line under current solved with the Korhonen equation. Set the current density, the length and the test temperature (with or without Joule heating). The line is coloured by stress (red tension at the cathode, blue compression at the anode); the left chart shows the stress profile, the right the cathode stress against time with the square-root law, and the bottom chart the Blech map. When the cathode tension reaches 300 MPa a void nucleates and grows until the back stress stops it. All material parameters are illustrative." >}}
+
+What to look for:
+
+1. **The square-root law.** With the defaults (1 MA/cm², 100 μm, 300 °C) the cathode stress follows $(2F/\Omega)\sqrt{D_\sigma t/\pi}$ exactly at first, and the void nucleates after 5.9 h, the same value as @eq-cpl-sqrt. Make the line longer: the nucleation time does not change, because the far end of a long line never hears about the cathode in time.
+2. **The Blech condition.** Shorten the line to 20 μm: $jL = 2000$ A/cm, below $(jL)_c \approx 2500$ A/cm. The cathode stress saturates at 240 MPa, below the threshold, and no void ever forms. At 30 μm ($jL = 3000$ A/cm) the line still fails, but after 6.9 h instead of 5.9 h: the finite length slows the build-up near the critical product. On the Blech map, the point crosses the boundary of the shaded immortal region.
+3. **Black's exponent.** Double the current density: the nucleation time drops by four, $t_{\mathrm{nuc}} \propto j^{-2}$. Lower the temperature to 105 °C at 0.5 MA/cm²: the same 100 μm line now lasts about 60 years (54 years from the square-root formula, which slightly underestimates in a line this close to its Blech length): the Arrhenius factor at work.
+4. **Void growth saturates.** After nucleation the cathode stress drops to zero (the void surface is stress-free) and the void grows. Its length levels off at $FL^2/(2B\Omega)$, 4 μm for the defaults and 0.37 μm for a 30 μm line: atoms are conserved, and the back stress stops the flow.
+5. **Joule heating.** At 1 MA/cm² the line runs only about 1 K above the substrate with the illustrative heat path; at 5 MA/cm², about 34 K, which shortens the nucleation time well beyond the $j^{-2}$ factor alone.
+
+## How to check it
+
+- **Steady state.** With blocking ends, the stress must become linear with slope $-F/\Omega$ and zero mean, the cathode reaching $FL/(2\Omega)$ (@eq-cpl-delta-sigma). The atomic flux then vanishes everywhere; any residual flux means the wind and stress terms are discretised inconsistently.
+- **Early times.** The cathode stress must follow @eq-cpl-sqrt until $\sqrt{D_\sigma t}$ approaches a quarter of the line length. If it rises too slowly at first, the first cells are too coarse to resolve the boundary layer $\sqrt{D_\sigma t}$; refine near flux-divergence sites.
+- **Atom conservation.** With blocking ends, $\int\sigma\,\mathrm{d}x$ stays constant (zero from a stress-free start); after nucleation, the void volume must equal the atoms gained by the line, $-\int\Delta\sigma\,\mathrm{d}x/B$, which gives @eq-cpl-void at saturation.
+- **Blech test.** Run two lines, one just below and one just above $(jL)_c$. The first must saturate below the threshold, the second must fail. This tests the wind force, the boundary condition and the threshold in one go.
+- **Scaling with current and temperature.** In the nucleation regime, halving $j$ must multiply $t_{\mathrm{nuc}}$ by four; changing $T$ must change it by the Arrhenius factor of $D_a$ times $T$. A different exponent signals extra physics (Joule heating, $\rho_e(T)$) or a bug.
+- **Signs.** Electrons flow opposite to the conventional current. Voids form at the cathode end (where electrons enter), hillocks and extrusions at the anode. A model that puts the void at the anode has the sign of $Z^*$ or of the current reversed.
+- **Units.** Current densities are quoted in MA/cm² ($10^{10}$ A/m²) and Blech products in A/cm ($100$ A/m); activation energies in eV ($k_B = 8.617\times10^{-5}$ eV/K); $\Omega = 1.18\times10^{-29}$ m³ for copper. A Blech product off by a factor of 100 is almost always a cm/m slip.
+- **Temperature in the right place.** Use the local temperature of the metal, including Joule heating, in $D_a$ and $\rho_e$, and in kelvin. An error of 10 K near 100 °C is a factor of about two in every time.
+- **Coupling convergence.** The electro-thermal fixed point should converge in a few iterations at normal current densities. Slow convergence that worsens with current is a physical warning (approaching runaway), not only a numerical one.
+
+## Summary
+
+|  | **Charge** | **Heat** | **Atoms and stress** | **Mechanics and voids** |
+|---|---|---|---|---|
+| Equation | $\nabla\cdot(\sigma_e\nabla\phi_e) = 0$ | $\rho c_p\partial_tT = \nabla\cdot(k\nabla T) + \rho_ej^2$ | Korhonen, @eq-cpl-korhonen | elasticity with eigenstrain; void where $\sigma \ge \sigma_{\mathrm{th}}$ |
+| Flux–force pair | Ohm | Fourier; Joule source | wind, stress gradient, thermomigration | – |
+| Time scale | instantaneous | μs to ms | hours to years | quasi-static; void growth as slow as the stress |
+| Depends on $T$ through | $\rho_e(T)$ | – | $D_a \propto e^{-E_a/k_BT}$, $\rho_e(T)$ | residual stress from cooling |
+| Couples to | heat (two-way) | charge, atoms | voids, mechanics | charge (new current path) |
+| Solver treatment | solved with heat, to steady state | solved with charge | implicit march with large steps | event-driven geometry update |
+
+: The coupled problem field by field {#tbl-cpl-summary}
+
+::: {.callout-important}
+## Remember
+1. The atomic flux has three drivers, the electron wind $\lvert Z^*\rvert e\rho_ej$, the stress gradient and thermomigration; its divergence builds a stress that obeys a diffusion equation (Korhonen) with diffusivity $D_aB\Omega/k_BT$.
+2. The back stress can stop the flux: lines with $jL < 2\Omega\sigma_{\mathrm{th}}/(\lvert Z^*\rvert e\rho_e)$ never fail (Blech); longer lines nucleate a void after $t_{\mathrm{nuc}} \propto j^{-2}T\,e^{E_a/k_BT}$, the origin of Black's law with $n = 2$.
+3. The time scales are separated (current instantaneous, heat μs to ms, stress hours to years): solve the electro-thermal problem to steady state, march the stress with large implicit steps, and update the geometry when a void changes the current path.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| electron wind force | $F = \lvert Z^*\rvert e\rho_ej$, momentum given to atoms by scattering electrons |
+| effective valence $Z^*$ | lumps wind and direct force; negative for copper |
+| flux divergence | place where the atomic flux changes, so atoms pile up or deplete |
+| Korhonen equation | diffusion equation for the hydrostatic stress in a confined line |
+| stress diffusivity $D_\sigma$ | $D_aB\Omega/k_BT$ (written $\kappa$ in the Molecular Dynamics book) |
+| effective modulus $B$ | stiffness with which the confinement opposes a change of atom content |
+| Blech condition | $jL < (jL)_c$: the back stress balances the wind before the threshold is reached |
+| Blech length | critical length at a given current density, $(jL)_c/j$ |
+| void nucleation threshold | tension needed to open a void at a flaw or interface |
+| square-root law | early cathode stress $(2F/\Omega)\sqrt{D_\sigma t/\pi}$ |
+| saturated void length | $FL^2/(2B\Omega)$, where the back stress stops void growth |
+| thermomigration | atomic flux driven by a temperature gradient, through the heat of transport $Q^*$ |
+| one-way, two-way coupling | one field drives another without, or with, feedback |
+| event-driven update | re-solving the fast fields only when the slow geometry changes |
+
+## Check yourself
+
+Use the illustrative parameters of the simulation and ignore Joule heating: $\lvert Z^*\rvert = 5$, $\Omega = 1.18\times10^{-29}$ m³, $\sigma_{\mathrm{th}} = 300$ MPa and, at 250 °C, $\rho_e = 3.2\times10^{-8}$ Ω·m. (a) Find the critical Blech product. (b) A 50 μm line carries 2 MA/cm². Does it fail? (c) By how much does the nucleation time change if the current density is halved, and what current density would make the line immortal? (d) Would a 10 μm line at 2 MA/cm² fail?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) $(jL)_c = 2\Omega\sigma_{\mathrm{th}}/(\lvert Z^*\rvert e\rho_e) = 2\times1.18\times10^{-29}\times3\times10^8/(5\times1.602\times10^{-19}\times3.2\times10^{-8}) \approx 2.7\times10^5$ A/m, about 2700 A/cm.
+
+(b) $jL = 2\times10^6$ A/cm² $\times\,5\times10^{-3}$ cm $= 10^4$ A/cm, well above 2700 A/cm: the cathode tension reaches the threshold and a void nucleates. Since the line is long compared with its Blech length (about 14 μm at this current), the square-root law applies and $t_{\mathrm{nuc}} \propto j^{-2}$.
+
+(c) Halving $j$ multiplies $t_{\mathrm{nuc}}$ by four, but at 1 MA/cm² $jL = 5000$ A/cm is still above the critical product, so the line still fails, later. At 0.5 MA/cm², $jL = 2500$ A/cm is below 2700 A/cm: the line becomes immortal, because the steady cathode stress, $FL/(2\Omega)$, stays below 300 MPa.
+
+(d) $jL = 2000$ A/cm, below the critical product: the short line is immortal at 2 MA/cm². This is why short conductors, such as hybrid-bond pads, are robust, unless current crowding raises the local current density well above the nominal value.
+:::

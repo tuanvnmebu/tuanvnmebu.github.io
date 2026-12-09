@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Random walkers and Fick's law</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>#cv { width: 100%; max-width: 340px; height: auto; display: block; margin: 0 auto; border-radius: 6px; background: #fff; }</style></head>
+<body data-shot-wait="1300">
+<div class="row"><button id="mP" class="on">Point release (Gaussian)</button><button id="mS">Step: diffusion couple (erfc)</button><button id="play">Pause</button><button id="rst">Restart</button></div>
+<div class="ctl"><label for="d">Diffusivity D (m²/s)</label><input type="range" id="d" min="-11" max="-8.7" step="0.1" value="-9"><b id="dv"></b></div>
+<div class="ctl"><label for="hl">Hop length ℓ (μm)</label><input type="range" id="hl" min="1" max="6" step="0.5" value="2"><b id="hlv"></b></div>
+<div class="reads" id="rd"></div>
+<div class="two">
+  <div><canvas id="cv" width="600" height="600" aria-label="Particles random-walking in a 200 micrometre square box"></canvas><p class="note" style="text-align:center">box 200 μm × 200 μm, reflecting walls</p></div>
+  <div><div class="leg" id="lgH"></div><div class="fig" style="min-height:300px"><svg id="fH" role="img" aria-label="Histogram of particle positions against the continuum solution"></svg></div></div>
+</div>
+<div class="leg" id="lgM"></div>
+<div class="fig" style="min-height:220px"><svg id="fM" role="img" aria-label="Mean-squared displacement against time"></svg></div>
+<p class="note">Each walker hops a distance ℓ in a random direction every τ = ℓ²/(4D), so the mean-squared displacement per direction grows by ℓ²/2 per hop and D = ℓ²/(4τ). Lines: exact solution of Fick's law in the box (cosine series); dashed: the open-space solution (Gaussian or error function). 6000 walkers. In the step mode the mean-squared displacement uses the walkers that started at least 50 μm from the walls.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id), X = 100, NP = 6000, NB = 40, C3c = '#2f6b4f', HOPS = 3; /* lengths in μm */
+let mode = 'P', run = true, vis = true, S;
+const Dm = () => 10 ** +$('d').value, Du = () => Dm() * 1e12 /* μm²/s */, ell = () => +$('hl').value;
+const p2 = v => String(Number(v.toPrecision(2)));
+const fmtT = s => s === 0 ? '0' : s < 0.9995e-3 ? p2(s * 1e6) + ' μs' : s < 1 ? p2(s * 1e3) + ' ms' : s < 120 ? p2(s) + ' s' : s < 7200 ? p2(s / 60) + ' min' : p2(s / 3600) + ' h';
+/* erfc by a rational approximation (Numerical Recipes erfcc, error below 1.2e-7) */
+const erfc = x => { const z = Math.abs(x), t = 1 / (1 + .5 * z), r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (.37409196 + t * (.09678418 + t * (-.18628806 + t * (.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-.82215223 + t * .17087277))))))))); return x >= 0 ? r : 2 - r; };
+function reset() { const x = new Float64Array(NP), y = new Float64Array(NP);
+  for (let i = 0; i < NP; i++) { if (mode === 'P') { x[i] = 0; y[i] = 0; } else { x[i] = -X * Math.random(); y[i] = X * (2 * Math.random() - 1); } }
+  S = { x, y, x0: Float64Array.from(x), y0: Float64Array.from(y), t: 0, n: 0, msd: [[0, 0]] }; run = true; $('play').textContent = 'Pause'; full(); }
+function hop() { const l = ell(), tau = l * l / (4 * Du());
+  for (let i = 0; i < NP; i++) { const th = 2 * Math.PI * Math.random(); let x = S.x[i] + l * Math.cos(th), y = S.y[i] + l * Math.sin(th);
+    if (x > X) x = 2 * X - x; else if (x < -X) x = -2 * X - x; if (y > X) y = 2 * X - y; else if (y < -X) y = -2 * X - y; S.x[i] = x; S.y[i] = y; }
+  S.t += tau; S.n++; }
+/* per direction; in the step mode only walkers that started at least 50 μm from every wall, so the walls matter later */
+function msd() { let s = 0, n = 0; for (let i = 0; i < NP; i++) { if (mode === 'S' && (S.x0[i] < -X + 50 || Math.abs(S.y0[i]) > X - 50)) continue; const a = S.x[i] - S.x0[i], b = S.y[i] - S.y0[i]; s += a * a + b * b; n++; } return s / (2 * n); }
+const tEnd = () => 0.25 * X * X / Du();
+/* exact solution in the box [-X, X] with zero-flux walls (cosine series), and the open-space solution */
+function theory(xx, t, open) { const D = Du(), Dt = D * Math.max(t, 1e-12);
+  if (mode === 'P') { if (open) return Math.exp(-xx * xx / (4 * Dt)) / Math.sqrt(4 * Math.PI * Dt);
+    let s = 1; for (let n = 1; n < 400; n++) { const k = n * Math.PI / (2 * X), e = Math.exp(-k * k * Dt); if (e < 1e-10) break; s += 2 * Math.cos(n * Math.PI / 2) * Math.cos(k * (xx + X)) * e; } return s / (2 * X); }
+  if (open) return .5 * erfc(xx / (2 * Math.sqrt(Dt)));
+  let s = .5; for (let n = 1; n < 400; n++) { const k = n * Math.PI / (2 * X), e = Math.exp(-k * k * Dt); if (e < 1e-10) break; s += 2 / (n * Math.PI) * Math.sin(n * Math.PI / 2) * Math.cos(k * (xx + X)) * e; } return s; }
+function hist() { const h = new Float64Array(NB), w = 2 * X / NB; for (let i = 0; i < NP; i++) { const b = Math.min(NB - 1, Math.floor((S.x[i] + X) / w)); h[b]++; }
+  return Array.from(h).map((v, b) => [-X + (b + .5) * w, mode === 'P' ? v / (NP * w) : v / (NP * w / X)]); }
+const cv = $('cv'), ctx = cv.getContext('2d');
+function drawBox() { const W = cv.width, sc = W / (2 * X); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, W);
+  if (mode === 'S') { ctx.fillStyle = '#eef2ff'; ctx.fillRect(0, 0, W / 2, W); ctx.strokeStyle = '#9aa0ab'; ctx.setLineDash([8, 8]); ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, W); ctx.stroke(); ctx.setLineDash([]); }
+  ctx.fillStyle = mode === 'P' ? '#c2410c' : '#1d4ed8'; for (let i = 0; i < NP; i++) ctx.fillRect((S.x[i] + X) * sc - 1.5, (X - S.y[i]) * sc - 1.5, 3, 3);
+  const r = Math.sqrt(2 * Du() * S.t); /* rms displacement per direction */
+  if (mode === 'P' && r > 0) { ctx.strokeStyle = '#111'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(X * sc, X * sc, Math.SQRT2 * r * sc, 0, 2 * Math.PI); ctx.stroke(); }
+  ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, W - 3, W - 3);
+  ctx.fillStyle = '#111'; ctx.fillRect(20, W - 30, 50 * sc, 6); ctx.font = '600 28px system-ui, sans-serif'; ctx.fillText('50 μm', 20, W - 40); }
+legend('lgM', [{ dot: 1, c: INK, t: 'walkers: ⟨Δx²⟩ per direction' }, { c: C1, t: 'Fick: 2Dt' }]);
+const drawH = plot('fH', () => { const xs = lin(-X, X, 200), h = hist(), top = mode === 'P' ? Math.max(.02, ...h.map(e => e[1])) * 1.15 : 1.15;
+  return { x: { min: -X, max: X }, y: { min: 0, max: top, fmt: v => mode === 'P' ? (v * 1000).toFixed(0) : String(+v.toFixed(2)) }, xl: 'position x (μm)', yl: mode === 'P' ? 'probability density (10⁻³/μm)' : 'concentration c/c₀',
+    series: [{ d: xs.map(x => [x, theory(x, S.t, true)]), c: C3, w: 2.5, dash: '6 5' }, { d: xs.map(x => [x, theory(x, S.t, false)]), c: C1, w: 3 }],
+    pts: [{ d: h, c: mode === 'P' ? '#c2410c' : INK, r: 3.5 }] }; });
+const drawM = plot('fM', () => { const te = tEnd(), top = 2 * Du() * te * 1.05;
+  return { x: { min: 0, max: te, fmt: v => fmtT(v) }, y: { min: 0, max: top }, xl: 'time t', yl: '⟨Δx²⟩ (μm²)',
+    series: [{ d: [[0, 0], [te, 2 * Du() * te]], c: C1, w: 2.5 }, { d: S.msd, c: INK, w: 2.5 }], hl: mode === 'P' ? [{ y: X * X / 3, t: 'walls: X²/3 when spread evenly', c: C3 }] : [] }; });
+function reads() { const l = ell(), tau = l * l / (4 * Du()), m = msd(), th = 2 * Du() * S.t;
+  $('dv').textContent = Dm().toExponential(1); $('hlv').textContent = l.toFixed(1);
+  $('rd').innerHTML = `<div>Time t<b>${fmtT(S.t)}</b></div><div>Hop time τ = ℓ²/4D<b>${fmtT(tau)}</b></div><div>Hops so far<b>${S.n}</b></div><div>√(2Dt), rms per direction<b>${Math.sqrt(th).toFixed(1)} μm</b></div><div>⟨Δx²⟩ / 2Dt<b>${S.t > 0 ? (m / th).toFixed(3) : '–'}</b></div>`; }
+function full() { legend('lgH', mode === 'P' ? [{ dot: 1, c: '#c2410c', t: 'walkers (histogram)' }, { c: C1, t: 'Fick, in the box' }, { c: C3, dash: '6 5', t: 'Gaussian' }] : [{ dot: 1, c: INK, t: 'walkers (histogram)' }, { c: C1, t: 'Fick, in the box' }, { c: C3, dash: '6 5', t: '½ erfc(x/2√Dt)' }]);
+  drawBox(); drawH(); drawM(); reads(); }
+let fr = 0;
+function loop() { if (run && vis) { for (let k = 0; k < HOPS; k++) hop(); S.msd.push([S.t, msd()]); if (S.t >= tEnd()) { run = false; $('play').textContent = 'Play'; }
+    drawBox(); if (++fr % 3 === 0 || !run) { drawH(); drawM(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('play').onclick = () => { if (!run && S.t >= tEnd()) { reset(); return; } run = !run; $('play').textContent = run ? 'Pause' : 'Play'; };
+$('rst').onclick = reset;
+$('mP').onclick = () => { mode = 'P'; $('mP').classList.add('on'); $('mS').classList.remove('on'); reset(); };
+$('mS').onclick = () => { mode = 'S'; $('mS').classList.add('on'); $('mP').classList.remove('on'); reset(); };
+['d', 'hl'].forEach(k => $(k).addEventListener('input', reset));
+reset(); requestAnimationFrame(loop);
+}
+</script></body></html>
