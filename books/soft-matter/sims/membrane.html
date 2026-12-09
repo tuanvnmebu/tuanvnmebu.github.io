@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Membranes: shape and thermal ripples</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .box { position: relative; width: 100%; aspect-ratio: 1.6; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 15em minmax(0, 1fr) 6.5em; }
+  .hd { font-weight: 700; font-size: 16px; color: var(--ink); margin: 6px 0 6px; border-top: 1.5px solid var(--line); padding-top: 8px; }
+  .hd:first-child { border-top: none; padding-top: 0; margin-top: 0; }
+  #msg { font-weight: 600; color: var(--ink); }
+</style></head>
+<body>
+<p class="hd">A. Shape of a closed membrane (2D model: fixed perimeter and enclosed area)</p>
+<div class="ctl"><label for="sN">Reduced area ν = 4πA/P²</label><input type="range" id="sN" min="0.45" max="1" step="0.01" value="0.62"><b id="vN"></b></div>
+<div class="ctl"><label for="sK">Thermal energy k<sub>B</sub>T R/κ<sub>b</sub></label><input type="range" id="sK" min="0" max="0.1" step="0.005" value="0"><b id="vK"></b></div>
+<div class="row"><button id="bD">Deflate from a circle</button><button id="bP">Pause</button></div>
+<div class="reads">
+  <div>reduced area now<b id="r1"></b></div>
+  <div>bending energy / circle<b id="r2"></b></div>
+  <div>shape<b id="r3"></b></div>
+</div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="box"><canvas id="cv" aria-label="Outline of a closed membrane coloured by curvature"></canvas></div></div>
+  <div><div class="leg" id="le"></div><div class="fig" style="min-height:250px"><svg id="fe" role="img" aria-label="Bending energy against reduced area"></svg></div></div>
+</div>
+<p class="hd">B. Thermal ripples of a flat patch (4 µm × 4 µm, 37 °C, water on both sides)</p>
+<div class="ctl"><label for="sB">Bending modulus κ<sub>b</sub> (k<sub>B</sub>T)</label><input type="range" id="sB" min="5" max="100" step="1" value="25"><b id="vB"></b></div>
+<div class="ctl"><label for="sS">Tension σ<sub>m</sub> (N/m, log scale)</label><input type="range" id="sS" min="-9" max="-5" step="0.1" value="-6.5"><b id="vS"></b></div>
+<div class="row"><button id="bR">Restart averages</button></div>
+<div class="reads">
+  <div>crossover q<sub>c</sub> = (σ<sub>m</sub>/κ<sub>b</sub>)<sup>1/2</sup><b id="r4"></b></div>
+  <div>rms height: measured / theory<b id="r5"></b></div>
+  <div>slowest mode relaxes in<b id="r6"></b></div>
+</div>
+<div class="two">
+  <div><div class="leg" id="lh"></div><div class="fig" style="min-height:250px"><svg id="fh" role="img" aria-label="Height of the membrane along a line"></svg></div></div>
+  <div><div class="leg" id="lq"></div><div class="fig" style="min-height:250px"><svg id="fq" role="img" aria-label="Fluctuation spectrum against wavenumber"></svg></div></div>
+</div>
+<p class="note" id="msg"></p>
+<p class="note">A: a closed curve of 72 nodes with bending energy (κ<sub>b</sub>/2)∮c² ds, stiff springs that keep the perimeter P and a penalty that keeps the enclosed area A, relaxed by energy minimisation (FIRE) or, with thermal energy, by Brownian dynamics. It is a simplified two-dimensional vesicle, not a three-dimensional red cell; the grey curve is the energy of the relaxed shapes computed beforehand with the same model. B: each Fourier mode of the height is an independent Ornstein–Uhlenbeck process with variance k<sub>B</sub>T/(A(κ<sub>b</sub>q⁴ + σ<sub>m</sub>q²)) and relaxation rate (κ<sub>b</sub>q⁴ + σ<sub>m</sub>q²)/(4ηq), η = 1 mPa·s; one frame is 1 ms.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/net.js"></script>
+<script>
+{
+/* ===================== A. closed membrane ===================== */
+const N = 72, P = 2 * Math.PI, L0 = P / N, KB = 0.05, ECIRC = 2 * Math.PI * Math.PI * KB / P;
+/* relaxed branch (reduced area, energy / circle) computed offline with the same model (FIRE, force tolerance 1e-9) */
+const BRANCH = [[0.9968,1.0071],[0.9867,1.0371],[0.9767,1.0672],[0.9667,1.0976],[0.9567,1.1281],[0.9466,1.1588],[0.9366,1.1896],[0.9266,1.2206],[0.9166,1.2519],[0.9066,1.2833],[0.8965,1.3148],[0.8865,1.3466],[0.8765,1.3786],[0.8665,1.4107],[0.8564,1.4431],[0.8464,1.4756],[0.8364,1.5084],[0.8264,1.5413],[0.8163,1.5745],[0.8063,1.6078],[0.7963,1.6414],[0.7863,1.6752],[0.7762,1.7092],[0.7662,1.7434],[0.7562,1.7779],[0.7462,1.8126],[0.7362,1.8475],[0.7261,1.8826],[0.7161,1.918],[0.7061,1.9537],[0.6961,1.9895],[0.686,2.0257],[0.676,2.062],[0.666,2.0987],[0.656,2.1355],[0.646,2.1727],[0.6359,2.2101],[0.6259,2.2478],[0.6159,2.2858],[0.6059,2.324],[0.5958,2.3626],[0.5858,2.4014],[0.5758,2.4405],[0.5658,2.4799],[0.5558,2.5197],[0.5457,2.5597],[0.5357,2.6],[0.5257,2.6407],[0.5157,2.6817],[0.5057,2.7231],[0.4956,2.7647],[0.4856,2.8067],[0.4756,2.8491],[0.4656,2.8918],[0.4556,2.9349],[0.4506,2.9566]];
+const S = { run: true, vis: true, nuT: 0.995 };
+let net, ids, gauss2 = null;
+const gauss = () => { if (gauss2 !== null) { const g = gauss2; gauss2 = null; return g; } let u = 0; while (u === 0) u = Math.random(); const v = Math.random(), r = Math.sqrt(-2 * Math.log(u)); gauss2 = r * Math.sin(6.2832 * v); return r * Math.cos(6.2832 * v); };
+function build() {
+  net = new Net({ dtMax: 0.02, dt0: 0.002 }); const pts = [];
+  for (let i = 0; i < N; i++) { const t = 2 * Math.PI * i / N; pts.push([1.02 * Math.cos(t), 0.98 * Math.sin(t)]); }   // slightly elliptic start breaks the symmetry
+  let per = 0; for (let i = 0; i < N; i++) { const a = pts[i], b = pts[(i + 1) % N]; per += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+  pts.forEach(p => net.addNode(p[0] * P / per, p[1] * P / per));
+  for (let i = 0; i < N; i++) net.addBond(i, (i + 1) % N, 2000, L0);
+  for (let i = 0; i < N; i++) net.addBend((i + N - 1) % N, i, (i + 1) % N, KB / L0, 0);
+  ids = [...Array(N).keys()]; net.addArea(ids, 2000); net.finalize(); S.nuT = 0.995; net.Ar[0].A0 = S.nuT * P * P / (4 * Math.PI);
+}
+function perim() { let s = 0; for (let i = 0; i < N; i++) { const c = (i + 1) % N; s += Math.hypot(net.x[c] - net.x[i], net.y[c] - net.y[i]); } return s; }
+function turning(i) { const a = (i + N - 1) % N, c = (i + 1) % N, ax = net.x[i] - net.x[a], ay = net.y[i] - net.y[a], bx = net.x[c] - net.x[i], by = net.y[c] - net.y[i];
+  return Math.atan2(ax * by - ay * bx, ax * bx + ay * by); }
+function stepShape() {
+  const target = +sN.value, th = +sK.value;
+  S.nuT += Math.max(-0.004, Math.min(0.004, target - S.nuT)); net.Ar[0].A0 = S.nuT * P * P / (4 * Math.PI);
+  if (th <= 0) { net.relax(1500, 1e-9); return; }
+  /* Brownian dynamics, friction 1 per node: x += dt F + sqrt(2 kT dt) xi */
+  const kT = th * KB, dt = 1e-4, a = Math.sqrt(2 * kT * dt);
+  for (let s = 0; s < 700; s++) { net.forces(); for (let i = 0; i < N; i++) { net.x[i] += dt * net.fx[i] + a * gauss(); net.y[i] += dt * net.fy[i] + a * gauss(); } }
+  net.forces(); net.resetFire();
+}
+legend('la', [{ c: C2, t: 'convex (c > 0)' }, { c: C1, t: 'concave (c < 0)' }, { c: C3, dash: '5 5', t: 'circle, same perimeter' }]);
+legend('le', [{ c: C3, w: 3, t: 'relaxed shapes (same model)' }, { dot: true, c: INK, t: 'now' }]);
+const drawE = plot('fe', () => { const pr = perim(), nu = 4 * Math.PI * net.polyArea(ids) / (pr * pr);
+  return { x: { min: 0.45, max: 1 }, y: { min: 1, max: 3 }, xl: 'reduced area ν', yl: 'bending energy / circle',
+    series: [{ d: BRANCH, c: C3, w: 3 }], vl: [{ x: 0.81, t: 'sides turn concave', c: C1, left: true }], pts: [{ d: [[nu, net.Eb / ECIRC]], c: INK, r: 6 }] }; });
+function drawShape() {
+  const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  const ctx = cv.getContext('2d'); ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, w, h);
+  let cx = 0, cy = 0; for (let i = 0; i < N; i++) { cx += net.x[i]; cy += net.y[i]; } cx /= N; cy /= N;
+  /* rotate so that the long axis is horizontal */
+  let sxx = 0, syy = 0, sxy = 0; for (let i = 0; i < N; i++) { const dx = net.x[i] - cx, dy = net.y[i] - cy; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), ca = Math.cos(-ang), sa = Math.sin(-ang);
+  const sc = Math.min(w / 4.2, h / 2.3), X = (x, y) => w / 2 + sc * (ca * (x - cx) - sa * (y - cy)), Y = (x, y) => h / 2 - sc * (sa * (x - cx) + ca * (y - cy));
+  ctx.fillStyle = '#f2f4f9'; ctx.fillRect(0, 0, w, h);
+  ctx.setLineDash([5, 5]); ctx.strokeStyle = C3; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(w / 2, h / 2, sc, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(217,72,31,.10)'; ctx.beginPath(); for (let i = 0; i <= N; i++) { const k = i % N; i ? ctx.lineTo(X(net.x[k], net.y[k]), Y(net.x[k], net.y[k])) : ctx.moveTo(X(net.x[k], net.y[k]), Y(net.x[k], net.y[k])); } ctx.fill();
+  ctx.lineWidth = 5; ctx.lineCap = 'round';
+  for (let i = 0; i < N; i++) { const c = (i + 1) % N, tc = (turning(i) + turning(c)) / 2 / L0;   // curvature, R = 1 for the circle
+    ctx.strokeStyle = tc >= 0 ? mix('#f2b8a5', C2, Math.min(1, tc / 2.5)) : mix('#a9bdf0', C1, Math.min(1, -tc / 1.2));
+    ctx.beginPath(); ctx.moveTo(X(net.x[i], net.y[i]), Y(net.x[i], net.y[i])); ctx.lineTo(X(net.x[c], net.y[c]), Y(net.x[c], net.y[c])); ctx.stroke(); }
+}
+
+/* ===================== B. flat patch ===================== */
+const L = 4e-6, M = 16, KT = 1.380649e-23 * 310, ETA = 1e-3, A2 = L * L, DT = 1e-3, NX = 161;
+const modes = [];
+for (let n = 0; n <= M; n++) for (let m = -M; m <= M; m++) { if (n === 0 && m <= 0) continue; const qx = 2 * Math.PI * m / L, qy = 2 * Math.PI * n / L, q = Math.hypot(qx, qy);
+  if (q > 2 * Math.PI * M / L + 1e-9) continue; modes.push({ m, n, q, re: 0, im: 0, sum: 0 }); }
+const NB = 12, QMIN = 2 * Math.PI / L, QMAX = 2 * Math.PI * M / L, bin = q => Math.min(NB - 1, Math.floor(Math.log(q / QMIN) / Math.log(QMAX / QMIN) * NB + 1e-9));
+const cosT = [], sinT = []; for (let m = -M; m <= M; m++) { const c = [], s = []; for (let k = 0; k < NX; k++) { const x = L * k / (NX - 1); c.push(Math.cos(2 * Math.PI * m * x / L)); s.push(Math.sin(2 * Math.PI * m * x / L)); } cosT.push(c); sinT.push(s); }
+let nsamp = 0, h2sum = 0, prof = new Float64Array(NX);
+const kap = () => +sB.value * KT, sig = () => 10 ** (+sS.value), Kq = q => kap() * q ** 4 + sig() * q * q;
+function restart() { nsamp = 0; h2sum = 0; modes.forEach(o => o.sum = 0); }
+function initModes() { modes.forEach(o => { const v = KT / (2 * A2 * Kq(o.q)); o.re = Math.sqrt(v) * gauss(); o.im = Math.sqrt(v) * gauss(); }); restart(); }
+function stepPatch() {
+  let h2 = 0;
+  modes.forEach(o => { const K = Kq(o.q), v = KT / (2 * A2 * K), w = K / (4 * ETA * o.q), c = Math.exp(-w * DT), a = Math.sqrt(v * (1 - c * c));
+    o.re = c * o.re + a * gauss(); o.im = c * o.im + a * gauss(); const p = o.re * o.re + o.im * o.im; o.sum += p; h2 += 2 * p; });
+  nsamp++; h2sum += h2;
+  prof.fill(0); modes.forEach(o => { const C = cosT[o.m + M], Sn = sinT[o.m + M]; for (let k = 0; k < NX; k++) prof[k] += 2 * (o.re * C[k] - o.im * Sn[k]); });
+}
+legend('lh', [{ c: C1, t: 'height h(x) along one line' }]);
+legend('lq', [{ dot: true, c: C2, t: '<em style="font-style:normal">measured ⟨|h<sub>q</sub>|²⟩ (binned)</em>' }, { c: C1, t: '<em style="font-style:normal">k<sub>B</sub>T / A(κ<sub>b</sub>q⁴ + σ<sub>m</sub>q²)</em>' }, { c: C3, dash: '4 4', t: 'q⁻⁴ and q⁻² limits' }]);
+const rmsTh = () => Math.sqrt(modes.reduce((s, o) => s + 2 * KT / (A2 * Kq(o.q)), 0));
+const drawH = plot('fh', () => { const lim = Math.max(20, Math.ceil(3.2 * rmsTh() * 1e9 / 20) * 20);
+  return { x: { min: 0, max: 4 }, y: { min: -lim, max: lim }, xl: 'position x (µm)', yl: 'height h (nm)', series: [{ d: Array.from(prof, (v, k) => [4 * k / (NX - 1), v * 1e9]), c: C1, w: 2.5 }], hl: [{ y: 0 }] }; });
+const drawQ = plot('fq', () => { const qs = lsp(QMIN * 0.9, QMAX * 1.1, 80), conv = q => q * 1e-6, th = q => KT / (A2 * Kq(q)) * 1e18;
+  const sb = new Float64Array(NB), cb = new Float64Array(NB), qb = new Float64Array(NB);
+  if (nsamp) modes.forEach(o => { const b = bin(o.q); sb[b] += o.sum / nsamp * 1e18; cb[b]++; qb[b] += Math.log(o.q); });
+  const pts = []; for (let b = 0; b < NB; b++) if (cb[b]) { const q = Math.exp(qb[b] / cb[b]); const thAvg = modes.filter(o => bin(o.q) === b).reduce((s, o) => s + th(o.q), 0) / cb[b];
+    pts.push([conv(q), sb[b] / cb[b] * th(q) / thAvg]); }   // bin average rescaled to the bin's mean wavenumber
+  const qc = Math.sqrt(sig() / kap());
+  return { x: { min: 1, max: 30, log: true, ticks: [1, 3, 10, 30], fmt: v => String(v) }, y: { min: 1e-3, max: 1e4, log: true }, ml: 68, xl: 'wavenumber q (µm⁻¹)', yl: '⟨|h<tspan baseline-shift="sub" font-size="12">q</tspan>|²⟩ (nm²)',
+    series: [{ d: qs.map(q => [conv(q), KT / (A2 * kap() * q ** 4) * 1e18]), c: C3, w: 1.6, dash: '4 4' }, { d: qs.map(q => [conv(q), KT / (A2 * sig() * q * q) * 1e18]), c: C3, w: 1.6, dash: '4 4' }, { d: qs.map(q => [conv(q), th(q)]), c: C1, w: 3 }],
+    pts: [{ d: pts, c: C2, r: 5.5 }], vl: qc * 1e-6 > 1 && qc * 1e-6 < 30 ? [{ x: qc * 1e-6, t: 'q<tspan baseline-shift="sub" font-size="12">c</tspan>', c: C3, left: qc * 1e-6 > 15 }] : [] }; });
+
+/* ===================== loop and wiring ===================== */
+function readouts() {
+  const pr = perim(), nu = 4 * Math.PI * net.polyArea(ids) / (pr * pr); let neg = 0; for (let i = 0; i < N; i++) if (turning(i) < -0.003) neg++;
+  vN.textContent = (+sN.value).toFixed(2); vK.textContent = (+sK.value).toFixed(3);
+  r1.textContent = nu.toFixed(3); r2.textContent = (net.Eb / ECIRC).toFixed(3);
+  r3.textContent = nu > 0.997 ? 'circle' : neg >= 2 ? 'biconcave (concave sides)' : 'convex, elliptical';
+  vB.innerHTML = (+sB.value).toFixed(0) + ' k<sub>B</sub>T'; vS.innerHTML = (10 ** (+sS.value)).toExponential(1).replace('e', '×10<sup>').replace(/$/, '</sup>');
+  const qc = Math.sqrt(sig() / kap()); r4.innerHTML = (qc * 1e-6).toPrecision(2) + ' µm<sup>−1</sup>';
+  r5.textContent = nsamp > 30 ? (Math.sqrt(h2sum / nsamp) * 1e9).toFixed(1) + ' / ' + (rmsTh() * 1e9).toFixed(1) + ' nm' : '…';
+  const wmin = Kq(QMIN) / (4 * ETA * QMIN); r6.textContent = (1000 / wmin).toPrecision(2) + ' ms';
+  msg.textContent = (nu > 0.81 ? 'A: with little excess perimeter the curve is convex, close to an ellipse. ' : 'A: below ν ≈ 0.81 the cheapest way to hold the area at fixed perimeter is to dent both long sides: a biconcave outline. ')
+    + (qc * 1e-6 < 1.6 ? 'B: tension is negligible on these scales; the spectrum falls as q⁻⁴ (bending).' : qc * 1e-6 > 25 ? 'B: tension dominates on these scales; the spectrum falls as q⁻².' : 'B: tension dominates long wavelengths (q⁻²), bending short ones (q⁻⁴).'); }
+function frame() {
+  if (S.run && S.vis) { stepShape(); stepPatch(); }
+  drawShape(); drawE(); drawH(); drawQ(); readouts(); requestAnimationFrame(frame);
+}
+bD.onclick = () => build();
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+bR.onclick = () => restart();
+sB.oninput = () => restart(); sS.oninput = () => restart();
+if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => S.vis = e.isIntersecting), { threshold: 0.05 }).observe(document.body);
+build(); initModes(); requestAnimationFrame(frame);
+}
+</script></body></html>

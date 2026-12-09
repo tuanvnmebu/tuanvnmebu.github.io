@@ -1,0 +1,233 @@
+# Membranes and red blood cells {#sec-membranes}
+
+About 40 to 45 percent of the volume of blood is red cells, and a contracted clot can be mostly red cells packed between fibrin fibres. A red cell has no nucleus and no internal skeleton of filaments; its whole mechanical identity is its envelope, a lipid bilayer a few nanometres thick backed by a thin network of spectrin. That envelope lets the cell fold through capillaries narrower than itself, tank-tread in shear flow and be squeezed into a polyhedron inside a clot, and then recover. The key question of this chapter is: **what sets the shape of a red blood cell and how easily it deforms, and how large are the thermal ripples that a simulation must reproduce?** The answer has three parts: a bending energy (Helfrich), constraints on area and volume, and a weak shear elasticity from the spectrin network, all competing with $k_BT$.
+
+{{< sim file="map-membranes" height="700" caption="Concept map: the red-cell envelope is a lipid bilayer (a 2D fluid that resists bending and area change) plus a spectrin skeleton (a 2D solid that resists shear). Constraints on area and volume set the shape, thermal energy sets the ripples, and the moduli set how the cell deforms in flow and in a clot." >}}
+
+::: {.callout-tip}
+## Same or different?
+The bilayer and the skeleton share the **same** geometry, a thin sheet described by its curvature and in-plane strain, and the same thermal agitation. They **differ** in what they resist: the bilayer is a two-dimensional fluid that resists bending and area change but not shear; the skeleton is a two-dimensional solid whose shear modulus comes from entropic springs.
+:::
+
+## A membrane is a two-dimensional material
+
+A **lipid bilayer** forms by itself in water: each lipid has a water-loving head and two oily tails, and the tails hide from water by facing each other. The driving force is largely entropic (water molecules next to an oily surface lose orientational freedom), the same hydrophobic effect that folds proteins. The bilayer is about 4 to 5 nm thick and has three mechanical properties, each with its own energy:
+
+- **No shear stiffness.** Lipids diffuse freely within each leaflet, so the bilayer is a two-dimensional **fluid**. Shearing it in its plane costs no elastic energy, only viscous dissipation.
+- **Area is nearly fixed.** Pulling lipids apart exposes the oily tails. The **area modulus** $K_A$ is roughly 0.2 N/m, and the bilayer ruptures at an area strain of only a few percent. In most models the area is simply a constraint.
+- **Bending is easy.** Bending squeezes the heads on one side and spreads them on the other. The **bending modulus** $\kappa_b$ is of order $10^{-19}$ J, roughly 10 to 50 $k_BT$. This is the soft direction, and it is soft enough for thermal energy to ripple the membrane visibly.
+
+All membrane moduli are **two-dimensional**: $K_A$ and the shear modulus are in N/m (force per length), and $\kappa_b$ is an energy (J). Plate theory, in [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html), explains why bending is the soft mode: a plate's bending stiffness $Eh^3/12(1 - \nu^2)$ falls with the cube of its thickness $h$, its stretching stiffness only linearly.
+
+## The Helfrich bending energy
+
+At each point of a surface there are two principal curvatures $c_1$ and $c_2$ (the inverse radii of the most and least curved directions). Their mean $H = (c_1 + c_2)/2$ is the **mean curvature** and their product $K = c_1c_2$ is the **Gaussian curvature**. Helfrich (1973) wrote the most general energy that is quadratic in the curvatures and does not care about rotations of the surface:
+
+$$
+E_{\mathrm{bend}} = \int_{\mathcal S} \left[ \frac{\kappa_b}{2}\left(2H - c_0\right)^2 + \kappa_G\,K \right] \mathrm{d}A
+$$ {#eq-helfrich}
+
+The terms are:
+
+- $\kappa_b$, the bending modulus: the energy cost of mean curvature.
+- $c_0$, the **spontaneous curvature**: the curvature the membrane would like to have, nonzero when the two leaflets differ (different lipids, proteins bound on one side). For the red cell it is usually set to zero or replaced by the area-difference term below.
+- $\kappa_G$, the Gaussian (saddle-splay) modulus. By the Gauss–Bonnet theorem, $\int K\,\mathrm{d}A = 4\pi$ for any closed surface without holes, whatever its shape. So the Gaussian term is a **constant** as long as the topology does not change (no fusion, no pores), and it drops out of every shape calculation in this book.
+
+The energy of a sphere of radius $R$ with $c_0 = 0$ follows at once: $2H = 2/R$, so
+
+$$
+E_{\mathrm{sphere}} = \frac{\kappa_b}{2}\left(\frac{2}{R}\right)^2 4\pi R^2 = 8\pi\kappa_b
+$$ {#eq-sphere-bending}
+
+**independent of the radius**. A vesicle of 10 µm and one of 100 nm cost the same bending energy. With $\kappa_b \approx 25\,k_BT$, that is about $630\,k_BT$: a closed membrane is very far from being destroyed by thermal energy, yet its shape fluctuations, mode by mode, are only a few $k_BT$ each. @eq-sphere-bending is the first test of any discretised membrane model.
+
+::: {.callout-note collapse="true"}
+## Derivation: the Helfrich energy as the leading terms of an expansion
+Treat the energy per area as a function $w(c_1, c_2)$ of the local curvatures, which are small compared with the inverse thickness. Isotropy within the surface requires $w$ to be symmetric in $c_1$ and $c_2$, so it can depend only on $c_1 + c_2 = 2H$ and $c_1c_2 = K$. Expanding to second order in the curvatures,
+
+$$
+w = w_0 + a\,(2H) + b\,(2H)^2 + \kappa_G K + \dots
+$$
+
+The constant $w_0$ is a surface tension (with the area fixed, it is a constant). Completing the square, $a(2H) + b(2H)^2 = \tfrac{\kappa_b}{2}(2H - c_0)^2 + \text{const}$ with $\kappa_b = 2b$ and $c_0 = -a/b$. This is @eq-helfrich. Higher-order terms matter only when the radius of curvature approaches the membrane thickness.
+
+Different papers write the bending term as $\tfrac{\kappa}{2}(c_1 + c_2 - c_0)^2$ (the same thing), as $2\kappa(H - H_0)^2$ (the same with $H_0 = c_0/2$), or as $\tfrac{\kappa}{2}(H - H_0)^2$ with $H = c_1 + c_2$ (the same again, but with $H$ defined as the sum). The value of $\kappa$ can only be compared after the convention has been identified.
+:::
+
+## Constraints and the shape of a red cell
+
+A bending energy alone would make every closed membrane a sphere, because the sphere is the closed surface of least bending energy for a given area. A red cell is not a sphere because it is **constrained**:
+
+- its **area** $A$ is fixed by the number of lipids (about 135 µm², roughly 130–140 µm²);
+- its **volume** $V$ is fixed by osmotic balance: water crosses the membrane freely, but the dissolved ions and haemoglobin inside do not, so the volume adjusts until the osmotic pressures balance (about 90 µm³, roughly 85–95 µm³).
+
+A sphere of that area would hold about 148 µm³. The red cell has much less volume than its area could enclose. The **reduced volume** measures this:
+
+$$
+v = \frac{V}{\tfrac{4\pi}{3}R_0^3}, \qquad R_0 = \sqrt{\frac{A}{4\pi}}, \qquad v_{\mathrm{RBC}} \approx \frac{90}{148} \approx 0.6
+$$ {#eq-reduced-volume}
+
+With $v < 1$ the membrane must fold in some way, and the shape that minimises the bending energy at fixed $A$ and $V$ depends on $v$ alone (for $c_0 = 0$). The computed phase diagram (Seifert, Berndl and Lipowsky 1991) has elongated, prolate shapes for $v$ above about 0.65, flattened **discocytes** with two dimples in a narrow window around $v \approx 0.6$, and cup-shaped **stomatocytes** below. So bending plus the two constraints already gives a biconcave disc near the red cell's reduced volume. The real cell needs two more ingredients to make the discocyte robust and to explain the sequence of shapes seen when its environment changes:
+
+- **Area-difference elasticity.** The two leaflets contain fixed numbers of lipids and cannot easily exchange them. Bending changes the difference between the outer and inner leaflet areas, and deviation from the preferred difference costs energy. This term plays the role of an effective spontaneous curvature.
+- **Skeleton shear elasticity**, treated in the next section, which resists the strong in-plane shear that other shapes would require.
+
+With both, the observed stomatocyte–discocyte–echinocyte sequence follows from membrane mechanics (Lim, Wortis and Mukhopadhyay 2002). For a mesoscale clot model the practical message is: a red-cell model that is given the right area and volume and a reasonable $\kappa_b$ relaxes to a biconcave disc; one that turns into a sphere has lost its volume constraint, and one that turns into a cup has the wrong area difference or spontaneous curvature.
+
+## The spectrin skeleton: a two-dimensional network of entropic springs
+
+Under the bilayer lies a network of **spectrin** tetramers, flexible proteins roughly 200 nm long in contour, joined at short actin filaments into a mostly triangular mesh with roughly 75 nm between junctions. Each spectrin strand is far from fully extended, so it behaves as an entropic spring of the kind treated in @sec-polymers. The network gives the envelope what the fluid bilayer lacks: a **shear modulus** $\mu_s$, roughly 2 to 10 µN/m depending on the method (micropipette aspiration, optical tweezers), and an area modulus far smaller than that of the bilayer, so the bilayer still sets the area.
+
+For a network of identical linear springs of stiffness $k$ on a triangular lattice, unstressed at rest, the two-dimensional moduli are
+
+$$
+\mu_s = \frac{\sqrt3}{4}\,k, \qquad K = \frac{\sqrt3}{2}\,k
+$$ {#eq-spring-network-moduli}
+
+independent of the lattice spacing. Here $K$ is the area (bulk) modulus of the network alone. This is the bridge between a spring-network model and a measured modulus, used for red-cell models in @sec-mesoscale. With $\mu_s = 6$ µN/m it gives a spring constant $k = 4\mu_s/\sqrt3 \approx 14$ µN/m, a few times $10^{-6}$ N/m. Real spectrin springs are nonlinear (worm-like chains, @sec-polymers) and the network is under some prestress, so @eq-spring-network-moduli is the small-strain limit; at large strain the skeleton stiffens.
+
+::: {.callout-note collapse="true"}
+## Derivation: moduli of a triangular spring network
+Apply a small uniform strain $\boldsymbol\varepsilon$ to a triangular lattice of spacing $a$. Each bond with unit direction $\boldsymbol e$ changes length by $a\,\boldsymbol e\cdot\boldsymbol\varepsilon\,\boldsymbol e$ (affine deformation is exact for a perfect lattice of identical springs, by symmetry). Each node owns three bonds and an area $\sqrt3a^2/2$, so the energy per area is
+
+$$
+W = \frac{2}{\sqrt3 a^2}\sum_{b = 1}^{3}\frac{k}{2}a^2(\boldsymbol e_b\cdot\boldsymbol\varepsilon\,\boldsymbol e_b)^2 = \frac{k}{\sqrt3}\sum_{b = 1}^{3}(\boldsymbol e_b\cdot\boldsymbol\varepsilon\,\boldsymbol e_b)^2 ,
+$$
+
+with bonds at $0^\circ$, $60^\circ$ and $120^\circ$. For a simple shear $\varepsilon_{xy} = \gamma/2$, the products $e_xe_y$ are $0$, $\sqrt3/4$ and $-\sqrt3/4$, so $W = \tfrac{k}{\sqrt3}\cdot\tfrac{3}{8}\gamma^2 = \tfrac{\sqrt3}{8}k\gamma^2$. Comparing with $W = \tfrac12\mu_s\gamma^2$ gives $\mu_s = \sqrt3k/4$. For an isotropic strain $\boldsymbol\varepsilon = \epsilon\boldsymbol I$, each bond gives $\epsilon$, so $W = \sqrt3k\epsilon^2$; with area strain $\Delta A/A = 2\epsilon$ and $W = \tfrac12K(\Delta A/A)^2 = 2K\epsilon^2$, $K = \sqrt3k/2$. The network engine of this book reproduces $\mu_s = \sqrt3k/4$ to five digits for a full lattice.
+:::
+
+At large deformation the envelope is often described by a two-dimensional strain energy, for example the law of Skalak et al. (1973), which separates shear and area change much as the decoupled hyperelastic energies of [Hyperelasticity, Strain energy and the neo-Hookean solid](https://tuanvnmebu.github.io/hyperelasticity/04-neo-hookean.html) separate shape and volume. The ratio of the two energies, stretching against bending, decides how a cell deforms. The dimensionless **Föppl–von Kármán number** $\mu_sR^2/\kappa_b$ is roughly $6\times10^{-6} \times (3.3\times10^{-6})^2/(2\times10^{-19}) \approx 300$ for a red cell. Large values mean that at the scale of the cell it is much cheaper to bend than to shear, so the envelope deforms by bending, folding and buckling while keeping its in-plane metric nearly unchanged.
+
+## Thermal flicker
+
+A red cell under a microscope flickers: its edge moves by tens of nanometres. This is thermal motion of the envelope, and its spectrum measures the bending modulus. Describe a nearly flat patch of membrane of area $A$ by its height $h(x, y)$ above a reference plane (the **Monge gauge**). To second order in the gradients, the mean curvature is $2H \approx \nabla^2 h$, and the extra area of a tilted surface is $\tfrac12|\nabla h|^2$ per unit projected area. With a tension $\sigma_m$ (N/m), the energy is
+
+$$
+E = \int \left[ \frac{\kappa_b}{2}\left(\nabla^2 h\right)^2 + \frac{\sigma_m}{2}\left|\nabla h\right|^2 \right]\mathrm{d}A
+= \frac{A}{2}\sum_{\boldsymbol q}\left(\kappa_b q^4 + \sigma_m q^2\right)\left|h_{\boldsymbol q}\right|^2
+$$
+
+where $h_{\boldsymbol q}$ are the Fourier amplitudes of the height, $h = \sum_{\boldsymbol q} h_{\boldsymbol q}e^{i\boldsymbol q\cdot\boldsymbol r}$. Each mode is an independent quadratic degree of freedom, so equipartition (@eq-equipartition) gives the **fluctuation spectrum**:
+
+$$
+\left\langle\left|h_{\boldsymbol q}\right|^2\right\rangle = \frac{k_BT}{A\left(\kappa_b q^4 + \sigma_m q^2\right)}
+$$ {#eq-flicker}
+
+Two regimes meet at the crossover wavenumber $q_c = \sqrt{\sigma_m/\kappa_b}$:
+
+- **short wavelengths** ($q > q_c$): bending dominates and the spectrum falls as $q^{-4}$; its amplitude gives $\kappa_b$;
+- **long wavelengths** ($q < q_c$): tension dominates and the spectrum falls as $q^{-2}$; its amplitude gives $\sigma_m$.
+
+Fitting @eq-flicker to a measured spectrum is **flicker spectroscopy**, first applied to red cells by Brochard and Lennon (1975). The total roughness of a tensionless patch of size $L$ is dominated by the longest wavelengths: summing @eq-flicker gives $\langle h^2\rangle \approx k_BTL^2/(16\pi^3\kappa_b)$, about 36 nm root-mean-square for $\kappa_b = 25\,k_BT$ and $L = 4$ µm. Each mode also relaxes at its own rate. In a fluid of viscosity $\eta$ on both sides, a mode of wavenumber $q$ relaxes at
+
+$$
+\omega_q = \frac{\kappa_bq^4 + \sigma_mq^2}{4\eta q}
+$$
+
+so long-wavelength ripples are slow (milliseconds for micrometre wavelengths) and short ones fast. The factor $4\eta q$ comes from the flow the ripple drives in the surrounding liquid; a model without hydrodynamics relaxes the modes with a different dependence on $q$, which is a useful diagnostic (@sec-coarse-graining).
+
+::: {.callout-note collapse="true"}
+## Derivation: the fluctuation spectrum
+Insert $h = \sum_{\boldsymbol q}h_{\boldsymbol q}e^{i\boldsymbol q\cdot\boldsymbol r}$ into the energy, with $\boldsymbol q = 2\pi(m, n)/L$ for a periodic patch of side $L$ and $h_{-\boldsymbol q} = h_{\boldsymbol q}^*$ because $h$ is real. Then $\nabla^2h = -\sum q^2h_{\boldsymbol q}e^{i\boldsymbol q\cdot\boldsymbol r}$ and $\nabla h = \sum i\boldsymbol q\,h_{\boldsymbol q}e^{i\boldsymbol q\cdot\boldsymbol r}$. Integrating over the patch, $\int e^{i(\boldsymbol q + \boldsymbol q')\cdot\boldsymbol r}\mathrm{d}A = A\,\delta_{\boldsymbol q', -\boldsymbol q}$, so every cross term vanishes and $\int(\nabla^2h)^2\mathrm{d}A = A\sum q^4|h_{\boldsymbol q}|^2$, $\int|\nabla h|^2\mathrm{d}A = A\sum q^2|h_{\boldsymbol q}|^2$.
+
+The modes $\boldsymbol q$ and $-\boldsymbol q$ carry the same amplitude, so the independent variables are the real and imaginary parts of $h_{\boldsymbol q}$ for $\boldsymbol q$ in half of the plane. Each pair contributes $A(\kappa_bq^4 + \sigma_mq^2)\left[(\operatorname{Re}h_{\boldsymbol q})^2 + (\operatorname{Im}h_{\boldsymbol q})^2\right]$, two quadratic terms. Equipartition gives each a mean of $\tfrac12k_BT$, so $\langle(\operatorname{Re}h_{\boldsymbol q})^2\rangle = \langle(\operatorname{Im}h_{\boldsymbol q})^2\rangle = k_BT/[2A(\kappa_bq^4 + \sigma_mq^2)]$, and their sum is @eq-flicker.
+
+For the roughness, sum over modes, replacing the sum by an integral, $\sum_{\boldsymbol q} \to \tfrac{A}{4\pi^2}\int 2\pi q\,\mathrm{d}q$: with $\sigma_m = 0$, $\langle h^2\rangle = \tfrac{k_BT}{2\pi\kappa_b}\int_{q_{\min}}^{\infty} q^{-3}\mathrm{d}q = \tfrac{k_BT}{4\pi\kappa_bq_{\min}^2}$, and $q_{\min} = 2\pi/L$ gives $k_BTL^2/(16\pi^3\kappa_b)$.
+:::
+
+## Red cells in flow and in clots
+
+In flow, the relevant comparison is between the viscous stress of the plasma and the elastic resistance of the envelope. The **capillary number** compares them:
+
+$$
+\mathrm{Ca} = \frac{\eta\,\dot\gamma\,R}{\mu_s}
+$$ {#eq-capillary}
+
+with $\eta$ the plasma viscosity (about 1.2 mPa·s), $\dot\gamma$ the shear rate and $R$ the cell radius (about 4 µm). At $\dot\gamma = 1000$ s⁻¹ and $\mu_s = 6$ µN/m, $\mathrm{Ca} \approx 0.8$: the cell deforms strongly. In simple shear a red cell **tumbles** like a rigid coin at low shear rates and **tank-treads** (its membrane rotates around the interior while the shape stays oriented) at high shear rates, with intermediate swinging motions; in capillaries it takes parachute or slipper shapes. These deformations are why blood is shear-thinning and why red cells migrate away from vessel walls, which produces a cell-free layer and the Fåhræus–Lindqvist effect; the continuum consequences are in [Fluid Dynamics, What is a fluid?](https://tuanvnmebu.github.io/fluid-dynamics/01-what-is-a-fluid.html) and [Fluid Dynamics, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html). Simulating individual deformable cells in flow needs a method that couples a moving membrane to a fluid, typically an immersed boundary or lattice Boltzmann approach, as in [Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html).
+
+In a clot the same mechanics act under compression. When platelets contract the fibrin network, trapped red cells are pressed into close-packed **polyhedrocytes** (Cines et al. 2014), which lowers the clot's permeability. With area and volume nearly fixed, packed red cells resist further compaction, while their low shear and bending stiffness let them fill the gaps. A clot model therefore needs red cells with the right area, volume, $\kappa_b$ and $\mu_s$, not just the right size (@sec-mesoscale).
+
+## Explore: membrane shape and ripples
+
+The simulation has two parts. Part A is a closed **two-dimensional** membrane: a curve of 72 nodes with bending energy $\tfrac{\kappa_b}{2}\oint c^2\,\mathrm{d}s$, a fixed perimeter $P$ and a fixed enclosed area $A$. Its reduced area $\nu = 4\pi A/P^2$ plays the role of the reduced volume. It is a simplified model, a two-dimensional vesicle rather than a section through a three-dimensional cell, but it shows the same competition between bending and constraints. Part B is a flat patch of membrane whose Fourier modes fluctuate, each relaxing at the rate given above with the variance of @eq-flicker.
+
+{{< sim file="membrane" height="1275" caption="A: a closed two-dimensional membrane with bending energy, fixed perimeter and fixed enclosed area, relaxed by energy minimisation or, with thermal energy, by Brownian dynamics; the outline is coloured by curvature. B: thermal ripples of a flat 4 um patch at 37 C, the height along one line and the measured mode spectrum against the equipartition prediction. Simplified models; parameters illustrative." >}}
+
+What to look for:
+
+1. **Deflation.** Press *Deflate from a circle*. As the reduced area falls, the circle becomes an ellipse and then, below $\nu \approx 0.81$, its long sides turn concave (blue): a biconcave outline. The energy follows the grey curve computed beforehand with the same model: about 1.14 times the circle at $\nu = 0.95$ and 2.27 times at $\nu = 0.62$.
+2. **Why concave.** At fixed perimeter, the only way to enclose less area is to bring the sides together. Two gentle dents cost less bending than one tight fold; the curvature concentrates at the two rims, as in a red cell.
+3. **Thermal energy.** Raise the thermal slider. The outline flickers around the relaxed shape and the bending energy rises above the grey curve: each fluctuating mode stores about $\tfrac12k_BT$ on average.
+4. **Spectrum.** In part B the measured points lie on the line $k_BT/A(\kappa_bq^4 + \sigma_mq^2)$, and the measured roughness converges to the theoretical one (about 37 nm at the defaults). This is equipartition, mode by mode.
+5. **Bending against tension.** Lower the tension to $10^{-9}$ N/m: the whole spectrum falls as $q^{-4}$. Raise it to $10^{-5}$ N/m: $q_c$ moves to the right, long-wavelength modes are suppressed and follow $q^{-2}$, and the roughness drops. Doubling $\kappa_b$ lowers the $q^{-4}$ part by a factor of 2 and the roughness by $\sqrt2$.
+
+## How to check it
+
+- **Sphere energy.** A closed membrane model relaxed to a sphere must have bending energy $8\pi\kappa_b$ (@eq-sphere-bending), whatever its radius. A discrete model converges to this value as the mesh is refined; an energy that changes with radius, or is off by a factor of 2 or 4, signals a curvature convention or a discrete-bending calibration error.
+- **Curvature convention.** Identify whether the paper or code uses $2H = c_1 + c_2$, $H = c_1 + c_2$, $\tfrac{\kappa}{2}$ or $2\kappa$. Convert before copying $\kappa_b$ or $c_0$.
+- **Units.** $\kappa_b$ is an energy: roughly $10^{-19}$ J, or 25–50 $k_BT$. $\mu_s$ and $K_A$ are two-dimensional moduli in N/m: a few µN/m for the red-cell skeleton, of order 0.1–1 N/m for area stretching. A "shear modulus of 6 kPa" for a membrane is a three-dimensional number and needs a thickness to be converted.
+- **Constraints.** Track the total area and volume of every cell during a simulation. Drifts of more than about 1 percent mean the penalty terms are too weak or the time step too large. A red cell that becomes a sphere has lost its volume constraint; one that becomes a cup has an area-difference or spontaneous-curvature problem.
+- **Reduced volume.** Check $v \approx 0.6$ for the initial red cell (@eq-reduced-volume). With area 135 µm² and volume 90 µm³, $v = 0.61$.
+- **Spring-network moduli.** For a triangulated membrane with linear springs, $\mu_s = \sqrt3k/4$ and $K = \sqrt3k/2$ (@eq-spring-network-moduli). Verify by shearing a flat periodic patch of the model; nonlinear springs and prestress change the numbers, so measure rather than assume.
+- **Flicker spectrum.** In a thermal simulation, compute $\langle|h_{\boldsymbol q}|^2\rangle$ for a nearly flat patch or for the edge of a cell. The slope at large $q$ must be $-4$, and fitting @eq-flicker must return the input $\kappa_b$. A slope of $-2$ everywhere means a large tension (perhaps from an area constraint that is too strong); amplitudes off by a constant factor mean a wrong temperature or a Fourier normalisation mismatch: with $h_{\boldsymbol q} = \tfrac1A\int h\,e^{-i\boldsymbol q\cdot\boldsymbol r}\mathrm{d}A$, as here, the spectrum carries the $1/A$ of @eq-flicker, while discrete transforms add factors of the number of grid points.
+- **Dynamics.** With hydrodynamics, mode relaxation rates follow $\omega_q \approx \kappa_bq^3/4\eta$ (tensionless). A model with only local friction (Brownian dynamics without hydrodynamic interactions) relaxes them as $q^4$; the static spectrum is still right, the dynamics is not.
+- **Deformation in flow.** Estimate $\mathrm{Ca}$ (@eq-capillary). For $\mathrm{Ca}$ of order 1, cells must deform visibly and tank-tread; cells that stay rigid at arterial shear rates are too stiff, often because $\mu_s$ was set in the wrong units. Validate against single-cell experiments such as optical-tweezers stretching (Dao, Lim and Suresh 2003) before simulating suspensions.
+
+## Summary
+
+|  | **Lipid bilayer** | **Spectrin skeleton** | **Red-cell envelope** |
+|---|---|---|---|
+| Structure | two leaflets of lipids, 4–5 nm | triangular network of spectrin strands | bilayer anchored to the skeleton |
+| Behaves as | 2D fluid | 2D solid | 2D solid with bending |
+| Resists | bending ($\kappa_b$), area change ($K_A$) | shear ($\mu_s$) | all three |
+| Typical modulus (roughly) | $\kappa_b \approx 10^{-19}$ J; $K_A \approx 0.2$ N/m | $\mu_s \approx 2$–10 µN/m | $\mu_sR^2/\kappa_b \approx 300$ |
+| Origin | hydrophobic effect, lipid packing | entropic springs | combination |
+| Role in shape | bending + constraints: biconcave near $v \approx 0.6$ | stabilises the discocyte, resists shear | discocyte, tank-treading, polyhedrocytes |
+| Thermal signature | flicker, $\langle\vert h_q\vert^2\rangle \propto q^{-4}$ | shifts the long-wavelength spectrum | measured flicker of a living cell |
+| Model term | Helfrich energy, area constraint | spring network, $\mu_s = \sqrt3k/4$ | spring network + bending + area + volume |
+
+: The parts of the red-cell envelope, side by side {#tbl-membranes-summary}
+
+::: {.callout-important}
+## Remember
+1. A membrane is a two-dimensional material: the bilayer is a fluid that resists bending ($\kappa_b$, tens of $k_BT$) and area change, the spectrin skeleton a solid with a small shear modulus (a few µN/m). The Helfrich energy of a sphere is $8\pi\kappa_b$ for any radius.
+2. A red cell is biconcave because its volume is only about 60 percent of what its area could hold; bending plus the area and volume constraints give a discocyte, and the leaflet area difference and the skeleton make it robust.
+3. Thermal ripples obey equipartition mode by mode: $\langle|h_q|^2\rangle = k_BT/A(\kappa_bq^4 + \sigma_mq^2)$. The spectrum measures $\kappa_b$ and $\sigma_m$, and it is the test that a thermal membrane model is at the right temperature.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| lipid bilayer | two-leaflet sheet of lipids, a two-dimensional fluid |
+| bending modulus $\kappa_b$ | energy cost of curvature; roughly $10^{-19}$ J for membranes |
+| spontaneous curvature $c_0$ | curvature a membrane prefers when its leaflets differ |
+| mean and Gaussian curvature | $H = (c_1 + c_2)/2$, $K = c_1c_2$ |
+| Helfrich energy | $\int[\tfrac{\kappa_b}{2}(2H - c_0)^2 + \kappa_GK]\,\mathrm{d}A$ |
+| Gauss–Bonnet theorem | $\int K\,\mathrm{d}A = 4\pi$ for a closed surface without holes |
+| area modulus $K_A$ | resistance to change of area, N/m |
+| reduced volume $v$ | volume over that of a sphere of the same area; about 0.6 for a red cell |
+| discocyte, stomatocyte, echinocyte | biconcave disc, cup and spiculated shapes of red cells |
+| area-difference elasticity | energy of the difference between leaflet areas |
+| spectrin skeleton | network of entropic springs under the red-cell bilayer |
+| shear modulus $\mu_s$ | two-dimensional shear stiffness of the skeleton, a few µN/m |
+| Föppl–von Kármán number | $\mu_sR^2/\kappa_b$; large means bending is cheaper than stretching |
+| Monge gauge | describing a nearly flat membrane by its height $h(x, y)$ |
+| flicker spectroscopy | measuring $\kappa_b$ and $\sigma_m$ from the spectrum of thermal ripples |
+| capillary number Ca | viscous stress over membrane elasticity, $\eta\dot\gamma R/\mu_s$ |
+| tank-treading, tumbling | membrane rotation at fixed orientation; rigid-body rotation |
+| polyhedrocyte | red cell compressed into a polyhedron in a contracted clot |
+
+## Check yourself
+
+1. A red cell has area 135 µm² and volume 90 µm³. What is its reduced volume? What is the bending energy of a sphere made from the same membrane with $\kappa_b = 2\times10^{-19}$ J, in units of $k_BT$ at 37 °C?
+2. A triangulated red-cell model uses linear springs with $k = 12$ µN/m. What are its shear and area moduli, and is the shear modulus in the measured range?
+3. In a flicker measurement on a tensionless membrane, the mode at $q = 2$ µm⁻¹ has $\langle|h_q|^2\rangle$ 16 times larger than the mode at $q = 4$ µm⁻¹. In a second cell the ratio is only 5. What does the second cell have that the first does not?
+
+::: {.callout-tip collapse="true"}
+## Show answers
+1. $R_0 = \sqrt{135/4\pi} = 3.28$ µm, and a sphere of that radius holds $\tfrac43\pi R_0^3 = 148$ µm³, so $v = 90/148 = 0.61$. The sphere's bending energy is $8\pi\kappa_b = 5.0\times10^{-18}$ J; with $k_BT = 4.28\times10^{-21}$ J that is about $1200\,k_BT$, independent of the size.
+2. $\mu_s = \sqrt3k/4 = 0.433 \times 12 = 5.2$ µN/m, inside the measured range of roughly 2–10 µN/m. $K = \sqrt3k/2 = 10.4$ µN/m: the network alone has a small area modulus, so the model needs a separate area constraint (the bilayer) to keep the area fixed.
+3. Doubling $q$ divides a bending-dominated spectrum by $2^4 = 16$, as in the first cell. A tension-dominated spectrum would be divided by $2^2 = 4$. A ratio of 5 means the second cell has a tension $\sigma_m$ with $q_c$ above these wavenumbers: from $(\kappa_b\cdot 256 + \sigma_m\cdot 16)/(\kappa_b\cdot 16 + \sigma_m\cdot 4) = 5$ (with $q$ in µm⁻¹), $\sigma_m = 44\kappa_b$ µm⁻², so $q_c = \sqrt{44} \approx 6.6$ µm⁻¹. Membrane tension, for example from a swollen cell or an attached skeleton under prestress, suppresses the long-wavelength flicker.
+:::

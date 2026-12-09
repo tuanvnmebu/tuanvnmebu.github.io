@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-state molecules: energy against entropy</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .box { position: relative; width: 100%; aspect-ratio: 1.05; max-width: 330px; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 6em; }
+  #msg { font-weight: 600; color: var(--ink); }
+</style></head>
+<body>
+<div class="ctl"><label for="sE">Energy cost ΔE (pN·nm)</label><input type="range" id="sE" min="0" max="200" step="2" value="100"><b id="vE"></b></div>
+<div class="ctl"><label for="sS">Entropy gain ΔS (k<sub>B</sub>)</label><input type="range" id="sS" min="0" max="60" step="0.5" value="24"><b id="vS"></b></div>
+<div class="ctl"><label for="sT">Temperature T (K)</label><input type="range" id="sT" min="250" max="400" step="1" value="310"><b id="vT"></b></div>
+<div class="ctl"><label for="sF">Force f (pN), Δx = 4 nm</label><input type="range" id="sF" min="0" max="10" step="0.1" value="0"><b id="vF"></b></div>
+<div class="row"><button id="b25">25 °C</button><button id="b37" class="on">37 °C</button><button id="bR">Restart statistics</button><button id="bP">Pause</button></div>
+<div class="reads">
+  <div>k<sub>B</sub>T<b id="r0"></b></div>
+  <div>ΔF = ΔE − TΔS − fΔx<b id="r1"></b></div>
+  <div>unfolded: Boltzmann<b id="r2"></b></div>
+  <div>unfolded: measured<b id="r3"></b></div>
+  <div>spread of the count: measured / binomial<b id="r4"></b></div>
+  <div>melting temperature T<sub>m</sub><b id="r5"></b></div>
+</div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="box"><canvas id="cv" aria-label="One hundred molecules, folded or unfolded"></canvas></div></div>
+  <div><div class="leg" id="lt"></div><div class="fig" style="min-height:270px"><svg id="ft" role="img" aria-label="Fraction unfolded against time"></svg></div></div>
+  <div><div class="leg" id="lf"></div><div class="fig" style="min-height:235px"><svg id="ff" role="img" aria-label="Free energy per molecule against the fraction unfolded"></svg></div></div>
+  <div><div class="leg" id="lm"></div><div class="fig" style="min-height:235px"><svg id="fm" role="img" aria-label="Fraction unfolded against temperature"></svg></div></div>
+</div>
+<p class="note" id="msg"></p>
+<p class="note">100 independent molecules, each folded (low energy, few shapes) or unfolded (energy ΔE higher, e<sup>ΔS/k<sub>B</sub></sup> times more shapes, longer by Δx = 4 nm along the force). Each frame a molecule flips with probabilities that obey detailed balance, so the population relaxes to the Boltzmann distribution. Parameter values are illustrative, chosen to resemble a small protein domain.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const N = 100, KB = 0.0138065, DX = 4, NU = 0.08, NB = 12, WAIT = 40;   // KB in pN·nm/K; NU = flip attempt probability per frame
+const S = { run: true, vis: true };
+const st = new Uint8Array(N), mo = new Float32Array(N), ph = Float32Array.from({ length: N }, () => Math.random() * 6.28);
+let stats, trace = [];
+const P = () => ({ E: +sE.value, dS: +sS.value, T: +sT.value, f: +sF.value });
+const kT = p => KB * p.T;
+const dF = p => p.E - p.T * KB * p.dS - p.f * DX;                 // free-energy difference unfolded − folded (pN·nm)
+const pu = p => 1 / (1 + Math.exp(dF(p) / kT(p)));               // Boltzmann probability of being unfolded
+function newStats() { stats = { wait: WAIT, n: 0, s: 0, s2: 0 }; }
+function init() { const p = P(), q = pu(p); for (let i = 0; i < N; i++) { st[i] = Math.random() < q ? 1 : 0; mo[i] = st[i]; } newStats(); trace = []; }
+
+/* ===== Charts ===== */
+legend('la', [{ dot: true, c: C1, t: 'folded' }, { dot: true, c: C2, t: 'unfolded' }]);
+legend('lt', [{ c: C2, t: 'fraction unfolded (live)' }, { c: INK, dash: '6 4', t: 'Boltzmann' }, { fill: true, c: INK, t: '± binomial spread' }]);
+legend('lf', [{ c: C1, t: 'free energy per molecule' }, { c: C2, dash: '6 4', w: 2, t: 'x ΔF' }, { c: C3, dash: '3 4', w: 2, t: '<em style="font-style:normal">−TS<sub>mix</sub></em>' }]);
+legend('lm', [{ c: C2, t: 'Boltzmann: unfolded vs T' }, { dot: true, c: INK, t: 'measured now' }]);
+const drawT = plot('ft', () => { const p = P(), q = pu(p), sd = Math.sqrt(q * (1 - q) / N), n = trace.length, t0 = Math.max(0, n - 400);
+  const d = trace.slice(t0).map((v, k) => [k, v]);
+  return { x: { min: 0, max: 400, ticks: [0, 100, 200, 300, 400] }, y: { min: 0, max: 1 }, xl: 'time (frames)', yl: 'fraction unfolded',
+    series: [{ d: [[0, q + sd], [400, q + sd], [400, Math.max(0, q - sd)], [0, Math.max(0, q - sd)]], c: 'none', fill: INK, fo: .1, close: true },
+      { d: [[0, q], [400, q]], c: INK, w: 1.8, dash: '6 4' }, { d, c: C2, w: 2.2 }] }; });
+const drawF = plot('ff', () => { const p = P(), a = dF(p) / kT(p), xs = lin(0.001, 0.999, 200);
+  const g = x => x * a + x * Math.log(x) + (1 - x) * Math.log(1 - x);
+  const tot = xs.map(x => [x, g(x)]), lo = Math.min(...tot.map(v => v[1])), q = pu(p);
+  const hi = Math.max(0, a), ymin = Math.max(-8, Math.min(lo, -0.7) - 0.3), ymax = Math.min(8, hi + 0.3);
+  const xm = stats.n ? stats.s / stats.n / N : NaN;
+  return { x: { min: 0, max: 1 }, y: { min: ymin, max: ymax }, xl: 'fraction unfolded x', yl: 'F per molecule (k<tspan baseline-shift="sub" font-size="12">B</tspan>T)',
+    series: [{ d: xs.map(x => [x, x * a]), c: C2, w: 2, dash: '6 4' }, { d: xs.map(x => [x, x * Math.log(x) + (1 - x) * Math.log(1 - x)]), c: C3, w: 2, dash: '3 4' }, { d: tot, c: C1, w: 3 }],
+    vl: [{ x: q, t: 'minimum', c: C1, left: q > 0.6 }], pts: isFinite(xm) ? [{ d: [[xm, g(Math.min(0.999, Math.max(0.001, xm)))]], c: INK, r: 5 }] : [] }; });
+const drawM = plot('fm', () => { const p = P(), Ts = lin(250, 400, 150), Tm = (p.E - p.f * DX) / (KB * p.dS);
+  const xm = stats.n ? stats.s / stats.n / N : NaN;
+  return { x: { min: 250, max: 400 }, y: { min: 0, max: 1 }, xl: 'temperature T (K)', yl: 'fraction unfolded',
+    series: [{ d: Ts.map(T => [T, pu({ ...p, T })]), c: C2, w: 3 }],
+    vl: isFinite(Tm) && Tm > 250 && Tm < 400 ? [{ x: Tm, t: 'T<tspan baseline-shift="sub" font-size="12">m</tspan>', c: C3, left: Tm > 380 }] : [],
+    pts: isFinite(xm) ? [{ d: [[p.T, xm]], c: INK, r: 5.5 }] : [] }; });
+
+/* ===== Drawing the molecules ===== */
+function fitCanvas(cv) { const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  const ctx = cv.getContext('2d'); ctx.setTransform(r, 0, 0, r, 0, 0); return { ctx, w, h }; }
+function drawMol() { const { ctx, w, h } = fitCanvas(cv), cs = Math.min(w, h) / 10, ox = (w - 10 * cs) / 2, oy = (h - 10 * cs) / 2, p = P();
+  ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#f2f4f9'; ctx.fillRect(ox, oy, 10 * cs, 10 * cs);
+  const amp = 0.035 * cs * Math.sqrt(p.T / 310);
+  for (let i = 0; i < N; i++) { const cx = ox + (i % 10 + 0.5) * cs, cy = oy + (Math.floor(i / 10) + 0.5) * cs, s = mo[i];
+    const col = mix(C1, C2, s), pts = [];
+    for (let k = 0; k < NB; k++) { const u = k / (NB - 1), ang = ph[i] + u * 2 * Math.PI * 1.6;
+      const r0 = 0.12 * cs + 0.06 * cs * Math.sin(5 * u * Math.PI);                         // compact coil
+      const ax = cx + r0 * Math.cos(ang), ay = cy + r0 * Math.sin(ang);
+      const bx = cx + (u - 0.5) * 0.84 * cs, by = cy + 0.12 * cs * Math.sin(u * Math.PI * 3 + ph[i]);   // extended chain
+      pts.push([ax + (bx - ax) * s + amp * (Math.random() - 0.5) * 2, ay + (by - ay) * s + amp * (Math.random() - 0.5) * 2]); }
+    ctx.strokeStyle = col; ctx.lineWidth = Math.max(1.5, cs * 0.05); ctx.lineJoin = 'round'; ctx.beginPath();
+    pts.forEach((q, k) => k ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.stroke();
+    ctx.fillStyle = col; pts.forEach(q => { ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(1.6, cs * 0.045), 0, 6.283); ctx.fill(); }); }
+  ctx.lineWidth = 1.5; ctx.strokeStyle = '#1a1a1a'; ctx.strokeRect(ox, oy, 10 * cs, 10 * cs);
+  if (p.f > 0) { ctx.fillStyle = '#1a1a1a'; ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'right'; ctx.fillText('force pulls each molecule  →', ox + 10 * cs - 6, oy + 10 * cs - 6); } }
+
+/* ===== Loop ===== */
+function frame() {
+  const p = P(), q = pu(p);
+  if (S.run && S.vis) {
+    let n = 0;
+    for (let i = 0; i < N; i++) { const r = Math.random();
+      if (st[i] === 0 && r < NU * q) st[i] = 1; else if (st[i] === 1 && r < NU * (1 - q)) st[i] = 0;   // Glauber rates: detailed balance
+      n += st[i]; }
+    trace.push(n / N); if (trace.length > 400) trace.shift();
+    if (stats.wait > 0) stats.wait--; else { stats.n++; stats.s += n; stats.s2 += n * n; }
+  }
+  for (let i = 0; i < N; i++) mo[i] += (st[i] - mo[i]) * 0.18;
+  drawMol(); drawT(); drawF(); drawM(); readouts(); requestAnimationFrame(frame);
+}
+function readouts() { const p = P(), k = kT(p), d = dF(p), q = pu(p), Tm = (p.E - p.f * DX) / (KB * p.dS);
+  vE.textContent = p.E.toFixed(0); vS.textContent = p.dS.toFixed(1); vT.textContent = p.T.toFixed(0) + ' K'; vF.textContent = p.f.toFixed(1) + ' pN';
+  r0.textContent = k.toFixed(2) + ' pN·nm';
+  r1.innerHTML = d.toFixed(1) + ' pN·nm = ' + (d / k).toFixed(1) + ' k<sub>B</sub>T';
+  r2.textContent = (100 * q).toFixed(1) + ' %';
+  const m = stats.n ? stats.s / stats.n : NaN, sd = stats.n > 5 ? Math.sqrt(Math.max(0, stats.s2 / stats.n - m * m)) : NaN;
+  r3.textContent = stats.n > 20 ? (m).toFixed(1) + ' %' : '…';
+  r4.textContent = stats.n > 100 ? sd.toFixed(1) + ' / ' + Math.sqrt(N * q * (1 - q)).toFixed(1) : '…';
+  r5.textContent = p.dS > 0 && Tm > 0 ? Tm.toFixed(0) + ' K (' + (Tm - 273.15).toFixed(0) + ' °C)' : (p.E - p.f * DX > 0 ? 'none: energy wins' : 'none: always unfolded');
+  msg.textContent = Math.abs(d) < 0.5 * k ? 'ΔF is close to zero: folded and unfolded are about equally likely. Energy and entropy are in balance; this is the melting point.'
+    : d > 0 ? (p.T * KB * p.dS > 0.3 * p.E ? 'Energy wins, but only just: TΔS cancels part of ΔE. Raise T or pull to tip the balance.' : 'Energy wins: most molecules stay folded, the low-energy state.')
+    : 'Entropy (or the force) wins: most molecules are unfolded, although each unfolded molecule has the higher energy.'; }
+
+/* ===== Wiring ===== */
+[sE, sS, sT, sF].forEach(e => e.addEventListener('input', () => { newStats(); b25.classList.toggle('on', +sT.value === 298); b37.classList.toggle('on', +sT.value === 310); }));
+b25.onclick = () => { sT.value = 298; sT.dispatchEvent(new Event('input')); };
+b37.onclick = () => { sT.value = 310; sT.dispatchEvent(new Event('input')); };
+bR.onclick = () => newStats();
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => S.vis = e.isIntersecting), { threshold: 0.05 }).observe(document.body);
+init(); requestAnimationFrame(frame);
+}
+</script></body></html>

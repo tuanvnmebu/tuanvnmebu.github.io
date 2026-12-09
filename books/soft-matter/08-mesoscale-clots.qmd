@@ -1,0 +1,205 @@
+# Mesoscale models of blood and clots {#sec-mesoscale}
+
+The previous chapters built the pieces: entropic springs (@sec-polymers), fibre networks that stiffen (@sec-networks), membranes with bending and shear (@sec-membranes), bonds that break under force (@sec-adhesion) and solvents that carry friction, noise and momentum (@sec-coarse-graining). This chapter assembles them into a model of a blood clot. The key question is: **how are red cells, fibrin fibres and platelets turned into beads, springs and rules, how do the parameters of those rules map onto quantities that can be measured, and how do we know that the assembled clot model is right?** The answer is a discipline more than a formula: every term of the model is tied to a measurable modulus or force, each component is calibrated on its own, and the whole is validated against data that were not used to build it.
+
+{{< sim file="map-clot-model" height="610" caption="Concept map: a clot is fibrin, platelets, red cells and plasma. Each becomes a model whose parameters are fitted to measurable moduli and forces; they interact through adhesion links, excluded volume and the solvent; the outputs are checked against experiments and handed to the continuum." >}}
+
+::: {.callout-tip}
+## Same or different?
+Every component of a mesoscale clot model is made of the **same** parts: springs (often entropic), bending terms, area and volume constraints, bonds with force-dependent kinetics and a solvent with friction and noise. The components **differ** only in geometry (a closed surface, a line, a point) and in which measured quantity fixes their parameters: a 2D shear modulus for the red-cell membrane, a fibre stiffness for fibrin, a contractile force for a platelet, a viscosity for plasma.
+:::
+
+## The components and their scales
+
+| Component | Size and amount (rough values) | Mechanical role | Book chapter |
+|---|---|---|---|
+| red blood cell | biconcave disc, diameter roughly 8 μm, thickness about 2 μm; area roughly 130–140 μm², volume roughly 90 μm³; about 40–45 percent of blood volume | soft, area- and volume-preserving inclusion; packs and is compressed during contraction | @sec-membranes |
+| platelet | roughly 2–3 μm when resting; roughly 150–400 × $10^9$ per litre of blood | adheres, spreads and pulls on fibrin; drives contraction | this chapter, @sec-adhesion |
+| fibrin | from fibrinogen, roughly 2–4 g/L in plasma; monomer about 45 nm long; fibres roughly tens to a few hundred nm thick; pores of order a micrometre | the load-bearing network; strain-stiffening | @sec-polymers, @sec-networks |
+| plasma | water with proteins; viscosity roughly 1.2–1.3 mPa·s at 37 °C, Newtonian | fills the pores; friction, drainage, flow | @sec-coarse-graining |
+
+: The four components of a clot, with rough magnitudes. Values vary between people and with conditions. {#tbl-clot-components}
+
+Two numbers set the size of a model. A cube of clot 30 μm on a side holds about a hundred red cells at the haematocrit of blood, a handful of platelets (more where platelets have accumulated) and many thousands of fibre segments. A model that resolves the spectrin network of every red cell is out of reach at that size; one that represents each red cell by a few hundred vertices, each fibre by a chain of beads and each platelet by a small active body is not. That is the resolution of the models in this chapter.
+
+## Red blood cells as spring networks
+
+The red-cell membrane is a lipid bilayer (fluid in its plane, resisting bending and area change) supported by the spectrin skeleton (a 2D network that resists shear), as described in @sec-membranes. A mesoscale model represents the whole membrane by a **triangulated surface** of $N_v$ vertices joined by links. Discher, Boal and Boey (1998) simulated the spectrin skeleton as a 2D network of entropic springs, deformed as in micropipette aspiration; Fedosov, Caswell and Karniadakis (2010) built a multiscale model in which the same energy is used with anything from a few hundred to tens of thousands of vertices, with parameters rescaled so that the macroscopic moduli stay the same (a coarse version with about 500 vertices was shown to be accurate by Pivkin and Karniadakis 2008). The energy has four parts:
+
+$$
+E_{\mathrm{RBC}} = \sum_{\text{links}} U_s(l) \;+\; \sum_{\text{edges}} k_b\big[1 - \cos(\theta - \theta_0)\big] \;+\; \frac{k_a}{2}\frac{(A - A_0)^2}{A_0} + \sum_{\text{triangles}}\frac{k_d}{2}\frac{(A_j - A_{j0})^2}{A_{j0}} \;+\; \frac{k_v}{2}\frac{(V - V_0)^2}{V_0}
+$$ {#eq-rbc-energy}
+
+term by term:
+
+- **In-plane links** $U_s(l)$ give the shear elasticity of the spectrin skeleton. A natural choice is the worm-like-chain spring of @sec-polymers, the Marko–Siggia force integrated over the link length: $U_{\mathrm{WLC}} = \frac{k_BT\,l_m}{4p}\,\frac{3x^2 - 2x^3}{1 - x}$ with $x = l/l_m$, maximum length $l_m$ and persistence length $p$. Because a WLC spring has no compressive resistance, Fedosov et al. add a repulsive power-law term that sets the rest length of each link.
+- **Bending** between neighbouring triangles, with $\theta$ the angle between their normals, gives the bending modulus of the bilayer.
+- **Area** terms keep the total area $A$ and each triangle area $A_j$ close to their reference values: the bilayer barely stretches, so $k_a$ and $k_d$ are penalties, chosen large.
+- **Volume:** water crosses the membrane only slowly, so the enclosed volume $V$ is kept near $V_0$. Together with the area this fixes the reduced volume, about 0.6, that makes the cell biconcave (@sec-membranes).
+
+**From parameters to moduli.** For a regular triangular network of linear springs of stiffness $k$, the 2D shear and area moduli are
+
+$$
+\mu_s = \frac{\sqrt3}{4}\,k, \qquad K_A = \frac{\sqrt3}{2}\,k
+$$ {#eq-rbc-moduli}
+
+(derived in @sec-membranes). For nonlinear springs the same calculation is done with the stiffness of each link linearised about its rest length, plus a contribution from the tension the links carry at rest; Fedosov et al. (2010) give the resulting expressions for their spring model. The discrete bending energy maps onto the Helfrich bending modulus in the limit of a fine, nearly regular triangulation:
+
+$$
+k_b = \frac{2}{\sqrt3}\,\kappa_b
+$$ {#eq-bending-discrete}
+
+(Fedosov et al. 2010). Note what the spring network alone does **not** give: its area modulus $K_A$ is of the same order as $\mu_s$, a few μN/m, whereas the real membrane resists area change roughly $10^4$ to $10^5$ times more strongly, because the bilayer cannot stretch. That is why the area terms in @eq-rbc-energy are needed and are made stiff.
+
+**Calibration and validation.** The parameters $N_v$, $l_0$ (from the area per vertex), $l_m/l_0$ (how soon links stiffen), $p$, $k_b$ and the penalties are fixed so that the model has the measured shear modulus (roughly 2–10 μN/m depending on the method), bending modulus (of order $10^{-19}$ J) and the biconcave shape. Then it must reproduce, without further fitting, the stretching of a cell by optical tweezers (axial and transverse diameters against force up to roughly 200 pN, Dao, Lim and Suresh 2003), the thermal flicker spectrum if the model is thermal (@sec-membranes), and in flow the tank-treading and tumbling motions and the viscosity of suspensions as a function of haematocrit ([Fluid Dynamics, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)). In a contracting clot the cells must also withstand being compressed by their neighbours and by fibrin into tightly packed polyhedra (Cines et al. 2014), which needs contact forces between cells and between cells and fibres, and a volume constraint that holds under large pressure.
+
+## Fibrin as a network of fibres
+
+A fibrin fibre is a bundle of many protofibrils, a few tens to a few hundred nanometres thick. Between branch points it is nearly straight: its persistence length is far longer than the segment length (@sec-polymers). A mesoscale model therefore treats each fibre as a chain of beads with stretching and bending energies, and the branch points (mostly three-way junctions) and crossings as nodes:
+
+$$
+E_{\mathrm{fib}} = \sum_{\text{segments}} \frac{EA}{2l_0}\,(l - l_0)^2 \;+\; \sum_{\text{joints}} \frac{\kappa_f}{l_0}\,\big(1 - \cos\theta\big), \qquad \kappa_f = EI
+$$ {#eq-fibre-energy}
+
+with $E$ the Young's modulus of the fibre material, $A = \pi d^2/4$ and $I = \pi d^4/64$ for a solid fibre of diameter $d$, $l_0$ the segment length and $\theta$ the angle between consecutive segments. The bending term is the discrete form of the beam energy $\tfrac12\kappa_f\int(\mathrm{d}\theta/\mathrm{d}s)^2\,\mathrm{d}s$ ([Continuum Mechanics, Beams and buckling](https://tuanvnmebu.github.io/continuum-elasticity/14-beams-buckling.html)). The ratio of the two stiffnesses, $\kappa_f/EA = d^2/16$, tells how much easier it is to bend a fibre than to stretch it; for thin fibres between widely spaced branch points, bending is very much easier.
+
+Four refinements matter for clots:
+
+1. **Nonlinear stretching.** A single fibrin fibre can be stretched to several times its length (Liu et al. 2006). Under large strain its protein domains unfold and the gel loses water (Brown et al. 2009). The segment energy then needs a stiffening or a two-state unfolding element (@sec-free-energy) with force-dependent rates (@sec-adhesion).
+2. **Compression.** A slender fibre buckles at a small compressive load, so in a network its compressive stiffness is effectively much lower than its tensile stiffness. Models resolve the buckling with several beads per segment or soften the compressive response explicitly.
+3. **Connectivity.** Branch points join about three fibres, far below the connectivity needed to make a pure spring network rigid (@sec-networks). The network is held together at small strain by fibre bending and stiffens strongly as fibres align and are pulled taut. The model must keep this low connectivity, or it will be too stiff and stiffen too little.
+4. **Geometry.** Networks are generated from random point processes (Voronoi or Delaunay constructions with pruned links, random lines) with measured fibre density, diameter and branch-point density, or reconstructed from three-dimensional confocal images of real clots.
+
+Single-fibre moduli reported in the literature span more than an order of magnitude, depending on hydration, diameter and method. A fibre model should therefore be calibrated against force–extension data for fibres of the kind being modelled, and the network against the shear modulus and its strain dependence measured by rheometry (@sec-networks).
+
+## Platelets as active contractile elements
+
+An activated platelet spreads, extends filopodia, binds fibrin through its integrin receptors and pulls on it with its actomyosin machinery. Many platelets pulling together make the clot **contract** (retract): over minutes it shrinks, expels serum and compresses the red cells inside it (Cines et al. 2014). Lam et al. (2011) measured the force of single platelets and found contraction forces of order 10 nN per platelet (roughly; the value depends on time and conditions), with larger forces on stiffer substrates, and argued that this contraction stiffens the clot.
+
+A mesoscale platelet is a small body (often a single node, or a rigid cluster of beads) linked to the fibre nodes within its reach. Two kinds of rule are used for each link. **Kinematic:** the rest length shortens with time,
+
+$$
+L_0(t) = \big[1 - c(t)\big]\,L_{\mathrm{init}}, \qquad f_{\mathrm{link}} = k_p\,\big(l - L_0(t)\big)
+$$ {#eq-platelet}
+
+where $c(t)$ rises from 0 to a final contraction fraction at a rate fitted to the measured kinetics. **Force-controlled:** each link pulls like a motor, with a force that decreases linearly with its shortening velocity $v$ and stalls at $f_s$: $f = f_s(1 - v/v_0)$ for $0 \le v \le v_0$. The stall force times the number of links should match the measured force of one platelet; the free velocity $v_0$ fixes the time scale. The force-controlled rule automatically pulls harder on a stiff surrounding and less on a soft one, as the experiments suggest, whereas the kinematic rule imposes a strain regardless of the stiffness. In either case the links attach and detach as bonds with the kinetics of @sec-adhesion, so a platelet pulling too hard can tear its links, and its links can re-form elsewhere.
+
+## Plasma and coupling
+
+The solvent can be treated at four levels of detail (@sec-coarse-graining):
+
+- **Implicit and quasi-static.** No fluid at all: the network and cells are in mechanical equilibrium at each instant (energy minimisation) or move by Brownian dynamics against a fixed background. Appropriate for the extent of contraction and for small-strain stiffness, when loading is slow compared with drainage.
+- **DPD.** Plasma as DPD particles, with the cells and fibres as DPD beads in the same fluid (as in the red-cell models of Fedosov et al. 2010). Momentum is conserved and flow around cells is resolved; mind the Schmidt number and the mapping of time.
+- **Lattice Boltzmann with immersed boundaries.** Plasma on a grid, cells and fibres as Lagrangian points: efficient for flow past and through a clot ([FSI, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)).
+- **Continuum porous medium.** At the scale of the whole clot, plasma flow through the pores is a Darcy or Brinkman drag ([FSI, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)), and the expulsion of serum during contraction or compression is a poroelastic process ([Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html)). The transport of thrombin, fibrinogen and drugs into the clot is treated in [Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html).
+
+Time scales decide the choice. Platelet contraction takes minutes; flow around cells relaxes in milliseconds; serum drains from a clot on a poroelastic time scale that grows with the square of the clot size. If the question is how far a clot contracts or how stiff it is at small strain, a quasi-static model is enough. If it is how fast it contracts, how much it resists flow or whether it embolises in a stenosis, the solvent must be explicit or the drainage modelled.
+
+## How composition sets the clot's properties
+
+The purpose of a mesoscale clot model is to predict how the **composition** of the clot changes its mechanics. Each composition variable acts through a specific mechanism in the model, and each has an experimental counterpart to compare with:
+
+| Change in composition | Mechanism in the model | What the model should predict | Compare with |
+|---|---|---|---|
+| more fibrin (fibrinogen) | denser, better-connected network | higher modulus, growing faster than linearly with concentration; onset of stiffening | shear rheometry of fibrin and plasma clots |
+| thicker or thinner fibres | $EA$ and $EI$ per fibre, mesh size | stiffness at small and large strain; permeability | microscopy plus rheometry; permeation tests |
+| more platelets, or more active ones | more contractile links, larger prestress | larger volume loss; prestressed fibres in the stiffened regime, hence a stiffer clot | clot contraction assays; single-platelet forces (Lam et al. 2011) |
+| more red cells | more area- and volume-preserving inclusions occupying pores | how much they limit contraction; their compression into polyhedra (Cines et al. 2014); effect on permeability | contraction and rheometry at different haematocrits; microscopy |
+| flow during formation | fibre alignment along the flow | anisotropic stiffness (@sec-network-continuum) | biaxial or directional tests |
+
+: Composition variables, their mechanisms in a mesoscale model and the data to compare with {#tbl-composition}
+
+The table states mechanisms and comparisons, not settled numbers: how large each effect is, and how the effects combine, is exactly what a calibrated model is for.
+
+## Calibration and validation targets
+
+Calibration fixes parameters; validation tests predictions with data that were not used. Mixing the two is the most common way a complex model fools its author.
+
+| Level | Quantity | Experiment | Model test | Use |
+|---|---|---|---|---|
+| plasma | viscosity, about 1.2 mPa·s at 37 °C | viscometer | reverse Poiseuille flow (@sec-coarse-graining) | calibration (time unit) |
+| red cell | shear modulus $\mu_s$ | micropipette aspiration, optical tweezers | small-strain stretch of a model cell | calibration |
+| red cell | bending modulus $\kappa_b$, shape | flicker spectroscopy; microscopy | fluctuation spectrum; equilibrium shape at reduced volume 0.6 | calibration |
+| red cell | large deformation | optical tweezers up to roughly 200 pN (Dao et al. 2003) | diameters against force | validation |
+| red cell | behaviour in flow | tank-treading frequency; suspension viscosity vs haematocrit | shear-flow simulations | validation |
+| fibrin fibre | force–extension | single-fibre AFM or optical tweezers | stretch one model fibre | calibration |
+| fibrin network | modulus and stiffening; normal stress | shear rheometry of fibrin gels | RVE shear test (@sec-networks, @sec-network-continuum) | validation |
+| platelet | force and its kinetics | single-platelet force measurement (Lam et al. 2011) | one platelet in a model network or on a model substrate | calibration |
+| whole clot | extent and rate of contraction vs composition | clot contraction assays | full model | validation |
+| whole clot | storage and loss moduli vs frequency | oscillatory rheometry | oscillatory test with solvent friction | validation |
+| whole clot | permeability | pressure-driven permeation (Darcy) | flow through a model clot | validation |
+
+: Calibration and validation targets for a mesoscale clot model {#tbl-validation}
+
+## Explore: an illustrative clot
+
+The simulation is a deliberately simple 2D version of the model above, built from the elastic network engine used in @sec-networks. Fibrin is a diluted triangular lattice of straight fibres with 60 percent of its bonds present, below the rigidity threshold of a pure spring network, with weak bending stiffness and easy buckling in compression; it is clamped between two walls. Red cells are rings that keep their area, tied to nearby fibres. Platelets are nodes linked to their neighbouring fibre nodes by links that follow the kinematic rule of @eq-platelet. Each state is found by energy minimisation, so the model answers equilibrium questions only. The stiffness is the extra pull on the walls for a further 1 percent stretch, divided by its value for the same clot at rest.
+
+{{< sim file="clot-model" height="1060" caption="An illustrative 2D clot anchored between two walls: a fibrin network (fibres coloured by tension), platelets with contractile links and red cells that keep their area. Sliders set platelet contraction and the numbers of platelets and red cells; a sweep traces clot area and stiffness against contraction for the current composition. Reduced units; qualitative only." >}}
+
+What to look for:
+
+1. **Force chains.** As $c$ rises, platelets pull nearby fibres inward and lines of taut fibres form between platelets and from platelets to the walls, while most fibres stay slack or buckle. The load is carried by a small fraction of the network.
+2. **Contraction.** With the default composition (8 platelets, 4 red cells) a sweep to $c = 0.6$ shrinks the clot to about 78 percent of its area and builds a pull on the walls. With 4 platelets the clot keeps about 88 percent: contraction scales with the number of active platelets.
+3. **Prestress stiffening.** At $c = 0.6$ the default clot is about four times stiffer than at rest. Nothing about the fibres changed; the platelets moved the network along its own stiffening curve (@sec-networks). This is the mechanism by which platelet contraction stiffens clots (Lam et al. 2011).
+4. **Red cells.** The rings keep their area and are squeezed into flatter shapes where fibres press on them; adding red cells slightly reduces the area loss in this model. A 2D model with a few cells cannot say how large the effect is in a real clot.
+5. **Randomness.** Press *New random clot* and sweep again. Other networks of the same composition give stiffening factors from about 2 to 7 at $c = 0.6$. A network this small is not a representative volume: results must be averaged over many realisations and checked for size dependence (@sec-network-continuum).
+
+## How to check it
+
+- **One component at a time.** Before assembling, test each part alone against its calibration data: a model red cell stretched as in optical tweezers, one model fibre pulled to large strain, a fibrin-only network sheared (modulus and stiffening), one platelet pulling on a network of known stiffness. An assembled model whose parts were never tested separately cannot be debugged.
+- **Moduli from parameters.** Check @eq-rbc-moduli numerically: shear a flat patch of the triangulated membrane by a small amount and compare the stress with $\mu_s\gamma$. Check @eq-bending-discrete with a sphere: its bending energy must approach $8\pi\kappa_b$ as the mesh is refined (@sec-membranes).
+- **Constraints hold.** Report the relative errors of total area, local areas and volume during the most violent part of the simulation; a cell that loses volume under compression is not a red cell. Large penalty constants also need small time steps (@sec-coarse-graining).
+- **Force magnitudes.** A platelet force of order 10 nN is large at the scale of a red cell, which deforms strongly under about 100 pN in optical tweezers, so platelets can indeed compress cells. It is also large for a single fibre: with a diameter of 100 nm and a Young's modulus of a few MPa, $EA$ is of order tens of nN, so 10 nN on one fibre would be a strain of tens of percent. Platelets must spread their pull over many fibres, and fibres must stiffen. If a model shows platelets barely deforming the network, or tearing it apart, check units and attachment rules first.
+- **Energy unit.** If the model is thermal, $k_BT \approx 4.3$ pN·nm at 37 °C. The membrane bending energy, of order 50 $k_BT$, is not large compared with $k_BT$ (red cells flicker), but the elastic energy of a fibre segment under nanonewton forces is many thousands of $k_BT$: thermal fluctuations matter for the membranes and for unbinding of bonds, much less for the stretched fibre network.
+- **Equilibrium versus rate.** Energy minimisation gives the end state, not its timing. Check that results do not depend on the path to the end state; where they do (buckled fibres, bonds that broke on the way, as when a sweep is not started from the relaxed clot), decide whether this is physical hysteresis or an artefact of the solver.
+- **Size and randomness.** Repeat with larger domains and several random networks; report means and spreads. The simulation shows a spread of more than a factor of two in stiffening between realisations of the same small clot.
+- **Boundary conditions.** Clamped walls, free surfaces and periodic boundaries give different contraction and stiffness. State which experiment the boundary conditions represent (a clot attached to a cup, a free-floating clot, a sample between rheometer plates).
+- **Independent validation.** Keep a list of which data fixed which parameter. A prediction counts only if it uses none of the data it is compared with.
+
+## Summary
+
+|  | **Red cell** | **Fibrin fibre** | **Fibrin network** | **Platelet** | **Plasma** |
+|---|---|---|---|---|---|
+| Physical object | bilayer plus spectrin skeleton | bundle of protofibrils | fibres joined at branch points | active cell with actomyosin | water with proteins |
+| Model | triangulated spring network with bending, area, volume | chain of beads, stretch and bend | beads and fibres; low connectivity | node with contractile or motor links | DPD, LBM + IB, or implicit |
+| Key parameters | link springs, $k_b$, penalties | $EA$, $EI$, unfolding | fibre density, branch density | stall force or contraction fraction, rate | viscosity, time unit |
+| Fitted to | $\mu_s$, $\kappa_b$, shape | single-fibre force–extension | gel modulus and stiffening | single-platelet force | plasma viscosity |
+| Typical pitfall | area modulus too low; volume not held | too stiff in compression | too well connected, so too stiff and not stiffening | force too large for the attached fibres | wrong time unit; low Schmidt number |
+
+: The components of a mesoscale clot model side by side {#tbl-mesoscale-summary}
+
+::: {.callout-important}
+## Remember
+1. A mesoscale clot model is built from the same few parts as the earlier chapters: springs, bending terms, constraints, bonds and a solvent. Each parameter must map onto something measurable: $\mu_s = \sqrt3 k/4$, $k_b = 2\kappa_b/\sqrt3$, $\kappa_f = EI$, a platelet force of roughly 10 nN.
+2. Platelets contract the clot and, by pulling the fibre network along its stiffening curve, stiffen it; red cells resist compaction and fill pores; fibrin connectivity decides how soft the network is at rest and how strongly it stiffens.
+3. Calibrate each component alone, validate the assembled clot against data never used for calibration, and average over sizes and random realisations before believing a number.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| triangulated membrane model | red-cell membrane as vertices joined by links, with bending, area and volume terms |
+| WLC link | spring whose force is the Marko–Siggia worm-like-chain law |
+| area and volume penalties | stiff energy terms that keep total area, triangle areas and enclosed volume near reference values |
+| $\mu_s = \sqrt3 k/4$, $K_A = \sqrt3 k/2$ | 2D moduli of a triangular network of linear springs |
+| $k_b = 2\kappa_b/\sqrt3$ | discrete bending constant for a fine triangulation |
+| bead–spring fibre | fibre as a chain of beads with stretching ($EA$) and bending ($EI$) terms |
+| branch point, connectivity | junction of (usually three) fibres; average number of fibres per node |
+| clot contraction (retraction) | volume loss of a clot driven by platelet actomyosin |
+| kinematic and force-controlled contraction | shortening rest length versus motor force with stall force and free velocity |
+| prestress stiffening | higher stiffness of a network already under internal tension |
+| polyhedrocytes | red cells compressed into polyhedral shapes in a contracted clot |
+| calibration, validation | fixing parameters from data; testing predictions against independent data |
+
+## Check yourself
+
+1. A model red-cell membrane uses linear springs of stiffness $k = 10$ μN/m on a regular triangulation, and no area terms. What are its shear and area moduli, and why is this not enough for a red cell?
+2. A model platelet attaches to 10 fibre nodes with force-controlled links. What stall force per link reproduces a platelet force of about 10 nN, and what goes wrong if all links attach to the same single fibre of diameter 100 nm and Young's modulus 5 MPa?
+
+::: {.callout-tip collapse="true"}
+## Show answers
+1. $\mu_s = \sqrt3 k/4 = 0.433 \times 10 = 4.3$ μN/m, within the measured range, and $K_A = \sqrt3 k/2 = 8.7$ μN/m. The real membrane resists area change through its bilayer with an area modulus of order 0.1–1 N/m, ten to a hundred thousand times larger. Without area terms the model cell would change its area by tens of percent when stretched or squeezed, which a real cell cannot do without lysing. The global and local area penalties of @eq-rbc-energy restore this constraint.
+2. If the links pull in roughly the same direction, about 1 nN each (more if they pull in different directions and partly cancel). On one fibre: $A = \pi d^2/4 = 7.9\times10^{-15}$ m², so $EA = 5\times10^6 \times 7.9\times10^{-15} = 3.9\times10^{-8}$ N, about 39 nN. A 10 nN pull would stretch that fibre by about 25 percent, deep into its nonlinear range, where the linear spring of @eq-fibre-energy no longer applies. The platelet must be attached to many fibres, and the fibre model must include stiffening or unfolding.
+:::

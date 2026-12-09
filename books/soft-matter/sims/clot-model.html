@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An illustrative 2D clot: fibrin, platelets and red cells</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .box { position: relative; width: 100%; aspect-ratio: 1.8; max-height: 380px; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 15em minmax(0, 1fr) 4.5em; }
+  #msg { font-weight: 600; color: var(--ink); }
+</style></head>
+<body>
+<div class="ctl"><label for="sC">Platelet contraction c</label><input type="range" id="sC" min="0" max="0.6" step="0.02" value="0.4"><b id="vC"></b></div>
+<div class="ctl"><label for="sP">Number of platelets</label><input type="range" id="sP" min="0" max="10" step="1" value="8"><b id="vP"></b></div>
+<div class="ctl"><label for="sR">Number of red cells</label><input type="range" id="sR" min="0" max="6" step="1" value="4"><b id="vR"></b></div>
+<div class="row"><button id="bS">Sweep contraction 0 → 0.6</button><button id="bX">Clear curves</button><button id="bN">New random clot</button><button id="bP">Pause</button></div>
+<div class="reads">
+  <div>clot area / initial<b id="r1"></b></div>
+  <div>pull on the walls<b id="r2"></b></div>
+  <div>stiffness / at rest<b id="r3"></b></div>
+  <div>fibres in tension<b id="r4"></b></div>
+</div>
+<div class="leg" id="la"></div>
+<div class="box"><canvas id="cv" aria-label="A 2D clot: fibre network between two walls with platelets and red cells"></canvas></div>
+<div class="two">
+  <div><div class="leg" id="l1"></div><div class="fig" style="min-height:205px"><svg id="f1" role="img" aria-label="Clot area against platelet contraction"></svg></div></div>
+  <div><div class="leg" id="l2"></div><div class="fig" style="min-height:205px"><svg id="f2" role="img" aria-label="Stiffness against platelet contraction"></svg></div></div>
+</div>
+<p class="note" id="msg"></p>
+<p class="note">Illustrative 2D model in reduced units (mesh spacing 1, fibre stretching stiffness 1). Fibrin: a diluted triangular lattice of straight fibres (60 percent of bonds present, below the rigidity threshold of a pure spring network), with weak bending stiffness, buckling easily in compression, clamped to two walls. Red cells: rings that keep their area. Platelets: nodes whose links to nearby fibres shorten by the fraction c. Each state is found by energy minimisation; the stiffness is the extra wall force for a further 1 percent stretch, relative to the same clot at c = 0.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/net.js"></script>
+<script src="lib/clot.js"></script>
+<script>
+{
+const S = { run: true, vis: true, seed: 3, sweep: null, curves: [] }, COLS = [C1, C2, '#2f6b4f', '#7b3fa0', '#8a6d1d'];
+let C, A0, K0, Kc = null, needProbe = true, tRef = 0.05;
+function build() { C = buildClot({ nRBC: +sR.value, nPlt: +sP.value, seed: S.seed, p: 0.6, kb: 0.003, kc: 0.05, R: 1.5 });
+  C.net.relax(4000, 1e-7); A0 = clotArea(C); K0 = probeStiffness(C); setContraction(C, +sC.value); C.net.resetFire(); Kc = null; needProbe = true; }
+build();
+
+/* ===== drawing ===== */
+function fitCanvas(cv) { const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  const ctx = cv.getContext('2d'); ctx.setTransform(r, 0, 0, r, 0, 0); return { ctx, w, h }; }
+function draw() { const { ctx, w, h } = fitCanvas(cv), n = C.net, pad = 14, s = Math.min((w - 2 * pad) / (C.W + 1.2), (h - 2 * pad) / (C.H + 1)), ox = (w - C.W * s) / 2, oy = (h - C.H * s) / 2;
+  const X = v => ox + v * s, Y = v => oy + (C.H - v) * s; ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#f4f1ec'; ctx.fillRect(X(0), Y(C.H + 0.4), C.W * s, (C.H + 0.8) * s);            // plasma
+  ctx.fillStyle = '#7d828f'; ctx.fillRect(X(-0.55), Y(C.H + 0.5), 0.45 * s, (C.H + 1) * s); ctx.fillRect(X(C.W + 0.1), Y(C.H + 0.5), 0.45 * s, (C.H + 1) * s);   // walls
+  /* red cells */
+  C.rings.forEach(r => { ctx.beginPath(); r.ids.forEach((q, k) => k ? ctx.lineTo(X(n.x[q]), Y(n.y[q])) : ctx.moveTo(X(n.x[q]), Y(n.y[q]))); ctx.closePath();
+    ctx.fillStyle = 'rgba(214,72,60,0.35)'; ctx.fill(); ctx.strokeStyle = '#a8261b'; ctx.lineWidth = 2.2; ctx.stroke(); });
+  /* fibres coloured by tension */
+  ctx.lineCap = 'round';
+  for (let b = 0; b < C.nFib; b++) { const B = n.B[b], T = n.T[b]; ctx.strokeStyle = tensionColor(T / tRef); ctx.lineWidth = 1.4 + 2.2 * Math.min(1, Math.abs(T) / tRef);
+    ctx.beginPath(); ctx.moveTo(X(n.x[B.i]), Y(n.y[B.i])); ctx.lineTo(X(n.x[B.j]), Y(n.y[B.j])); ctx.stroke(); }
+  /* links of cells to fibres */
+  ctx.strokeStyle = 'rgba(168,38,27,0.5)'; ctx.lineWidth = 1;
+  for (let b = C.nFib; b < n.B.length; b++) if (n.B[b].tag === 3) { const B = n.B[b]; ctx.beginPath(); ctx.moveTo(X(n.x[B.i]), Y(n.y[B.i])); ctx.lineTo(X(n.x[B.j]), Y(n.y[B.j])); ctx.stroke(); }
+  /* platelets and their filopodia */
+  C.plates.forEach(p => { ctx.strokeStyle = '#6a2c91'; ctx.lineWidth = 1.8;
+    p.links.forEach(b => { const B = n.B[b]; ctx.beginPath(); ctx.moveTo(X(n.x[B.i]), Y(n.y[B.i])); ctx.lineTo(X(n.x[B.j]), Y(n.y[B.j])); ctx.stroke(); });
+    ctx.beginPath(); ctx.arc(X(n.x[p.id]), Y(n.y[p.id]), 0.42 * s, 0, 6.283); ctx.fillStyle = '#8e44c0'; ctx.fill(); ctx.strokeStyle = '#3d1257'; ctx.lineWidth = 1.5; ctx.stroke(); });
+}
+
+/* ===== charts ===== */
+legend('la', [{ c: tensionColor(1), t: 'fibre in tension' }, { c: tensionColor(0), t: 'slack' }, { c: tensionColor(-1), t: 'compressed' }, { dot: true, c: '#8e44c0', t: 'platelet' }, { dot: true, c: '#d6483c', t: 'red cell' }]);
+legend('l1', [{ c: C3, t: 'one line per sweep (composition)' }, { dot: true, c: INK, t: 'now' }]);
+legend('l2', [{ c: C3, t: 'one line per sweep' }, { dot: true, c: INK, t: 'now' }]);
+const ser = k => S.curves.map((cv, i) => ({ d: cv.pts.map(p => [p[0], p[k]]), c: COLS[i % COLS.length], w: 2.5 }));
+const lab = () => S.curves.map((cv, i) => ({ x: cv.pts[cv.pts.length - 1][0], y: cv.pts[cv.pts.length - 1][1], t: '', dx: 0 }));
+const draw1 = plot('f1', () => ({ x: { min: 0, max: 0.6 }, y: { min: 0.6, max: 1.02 }, xl: 'platelet contraction c', yl: 'area / initial',
+  series: ser(1), pts: [{ d: [[+sC.value, clotArea(C) / A0]], c: INK, r: 5 }] }));
+const draw2 = plot('f2', () => { const top = Math.max(4, ...S.curves.flatMap(cv => cv.pts.map(p => p[2]))) * 1.08;
+  return { x: { min: 0, max: 0.6 }, y: { min: 0, max: top }, xl: 'platelet contraction c', yl: 'stiffness / at rest',
+    series: ser(2), hl: [{ y: 1, c: C3 }], pts: Kc ? [{ d: [[+sC.value, Kc / K0]], c: INK, r: 5 }] : [] }; });
+function curveLegend() { legend('l1', S.curves.length ? S.curves.map((cv, i) => ({ c: COLS[i % COLS.length], t: cv.name })) : [{ c: C3, t: 'press Sweep: one line per composition' }]);
+  legend('l2', S.curves.length ? S.curves.map((cv, i) => ({ c: COLS[i % COLS.length], t: cv.name })) : [{ dot: true, c: INK, t: 'current state' }]); }
+curveLegend();
+
+/* ===== loop ===== */
+function frame() {
+  if (S.run && S.vis) {
+    const it = C.net.relax(260, 1e-6), done = C.net.fmax <= 1e-6;
+    if (done && needProbe) { Kc = probeStiffness(C); needProbe = false;
+      if (S.sweep) { S.sweep.pts.push([+sC.value, clotArea(C) / A0, Kc / K0]);
+        const c = Math.round((+sC.value + 0.06) * 100) / 100;
+        if (c <= 0.6 + 1e-9) setC(c); else { S.sweep = null; bS.classList.remove('on'); } } }
+  }
+  draw(); draw1(); draw2(); readouts(); requestAnimationFrame(frame);
+}
+function readouts() { const a = clotArea(C) / A0, F = wallForce(C), done = C.net.fmax <= 1e-6;
+  vC.textContent = (+sC.value).toFixed(2); vP.textContent = C.plates.length; vR.textContent = C.rings.length + (C.rings.length < +sR.value ? ' (full)' : '');
+  r1.textContent = (100 * a).toFixed(1) + ' %'; r2.textContent = F.toFixed(3);
+  r3.textContent = Kc && !needProbe ? '× ' + (Kc / K0).toFixed(2) : 'relaxing…'; r4.textContent = (100 * fibresInTension(C)).toFixed(0) + ' %';
+  msg.textContent = !done ? 'The network is relaxing to its new equilibrium (energy minimisation).'
+    : +sC.value === 0 ? 'Resting clot: no prestress. The fibre network is floppy because few fibres are connected and they bend easily.'
+    : C.plates.length === 0 ? 'No platelets: nothing pulls on the network, so contraction has no effect.'
+    : `Platelets pull nearby fibres inward: paths of taut fibres form between platelets and towards the walls, the clot narrows to ${(100 * a).toFixed(0)} percent of its area, and the prestressed network is ${(Kc / K0).toFixed(1)} times stiffer than at rest. Red cells keep their area and resist being squeezed.`; }
+
+/* ===== wiring ===== */
+function setC(c) { sC.value = c; setContraction(C, c); C.net.resetFire(); needProbe = true; }
+sC.oninput = () => setC(+sC.value);
+sP.oninput = () => { S.sweep = null; bS.classList.remove('on'); build(); }; sR.oninput = () => { S.sweep = null; bS.classList.remove('on'); build(); };
+bN.onclick = () => { S.seed++; build(); };
+bS.onclick = () => { sC.value = 0; build();                     // start every sweep from the stress-free clot: contraction then only increases
+  if (S.curves.length >= 5) S.curves.shift(); S.sweep = { name: `${C.plates.length} platelets, ${C.rings.length} red cells`, pts: [] }; S.curves.push(S.sweep); curveLegend(); bS.classList.add('on'); };
+bX.onclick = () => { S.curves = []; S.sweep = null; bS.classList.remove('on'); curveLegend(); };
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => S.vis = e.isIntersecting), { threshold: 0.05 }).observe(document.body);
+requestAnimationFrame(frame);
+}
+</script></body></html>

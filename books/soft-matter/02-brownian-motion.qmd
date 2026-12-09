@@ -1,0 +1,257 @@
+# Fluctuations and Brownian motion {#sec-brownian}
+
+@sec-free-energy described equilibrium as a set of probabilities. This chapter adds time: how a particle actually moves while it samples those probabilities. A protein in plasma, a bead in a fibrin gel or a coarse-grained "blob" in a mesoscale model is pushed around by the molecules of the surrounding liquid, far too many and too fast to follow one by one. The key question is: **how does a small particle in a liquid move when no force acts on it, how far does it get, and why are the friction that slows it down and the random kicks that keep it moving two faces of the same thing?** The answers, the Langevin equation and the fluctuation–dissipation theorem, are the basis of every thermostat, every Brownian dynamics code and every DPD model in this book.
+
+{{< sim file="map-brownian" height="760" caption="Concept map: the solvent force on a particle splits into a mean part (friction) and a fluctuating part (noise). Because both come from the same molecular collisions their strengths are tied, which gives equipartition, the Einstein relation and Stokes-Einstein; at long times the motion is diffusive and inertia can be dropped." >}}
+
+::: {.callout-tip}
+## Same or different?
+A Brownian bead in plasma, an atom under a Langevin thermostat in MD and a bead in a Brownian dynamics or DPD model obey the **same** equation: friction plus noise, tied by fluctuation–dissipation. They **differ** in what the friction stands for: real solvent drag for the bead and the coarse-grained bead, an artificial heat bath for the thermostatted atom.
+:::
+
+## Brownian motion and its scales
+
+Pollen grains in water, observed under a microscope, jiggle without stopping. Einstein (1905) explained the motion as the visible result of molecular collisions and predicted how far a particle wanders; Perrin's measurements of it confirmed the existence of atoms. The motion has two very different time scales, which a few numbers make concrete. Take a sphere of radius $a = 0.5$ μm and density close to water's, in water at 25 °C (viscosity $\eta \approx 0.89$ mPa·s):
+
+- its mass is $m \approx 5.5\times10^{-16}$ kg, so equipartition gives a thermal speed $\sqrt{k_BT/m} \approx 2.7$ mm/s per direction;
+- its Stokes friction coefficient is $\zeta = 6\pi\eta a \approx 8.4\times10^{-9}$ N·s/m, so any velocity is forgotten after $\tau_m = m/\zeta \approx 66$ ns;
+- in that time it travels only $\sqrt{k_BT/m}\,\tau_m \approx 0.2$ nm, a thousandth of its own size;
+- yet over a second it wanders about a micrometre, because its diffusion coefficient is $D = k_BT/\zeta \approx 0.5$ μm²/s.
+
+The thermal velocity is real but invisible. What a microscope sees is a **random walk** made of an enormous number of tiny, uncorrelated steps.
+
+## The Langevin equation
+
+Langevin (1908) wrote Newton's law for the particle and split the force of the solvent into two parts: its average over many collisions, which for a moving particle is a friction force opposing the velocity, and the fluctuation around that average, a rapidly varying random force:
+
+$$
+m\frac{\mathrm{d}\boldsymbol v}{\mathrm{d}t} = -\zeta\,\boldsymbol v + \boldsymbol f_{\mathrm{ext}} + \boldsymbol R(t), \qquad \frac{\mathrm{d}\boldsymbol r}{\mathrm{d}t} = \boldsymbol v
+$$ {#eq-langevin}
+
+- $m$ is the particle mass (for a particle in a liquid, strictly the mass plus some entrained liquid);
+- $\zeta$ is the **friction coefficient**: the drag force per unit velocity, $6\pi\eta a$ for a sphere of radius $a$ with no slip at its surface (the Stokes drag, derived in [Fluid Dynamics, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html));
+- $\boldsymbol f_{\mathrm{ext}}$ is any other force: a spring, an optical trap, the bonds of a network, gravity;
+- $\boldsymbol R(t)$ is the **random force**, with zero mean and no memory:
+
+$$
+\langle R_\alpha(t)\rangle = 0, \qquad \langle R_\alpha(t)\,R_\beta(t')\rangle = 2\zeta k_BT\,\delta_{\alpha\beta}\,\delta(t - t')
+$$ {#eq-noise}
+
+The strength $2\zeta k_BT$ is not a free choice; the next section derives it. The assumptions behind @eq-langevin are worth stating, because each fails somewhere in a clot:
+
+1. **Time-scale separation.** Solvent collisions decorrelate in picoseconds, much faster than $\tau_m$. So $\boldsymbol R$ can be treated as white noise (the delta function) and the friction as instantaneous.
+2. **Gaussian noise.** $\boldsymbol R$ is the sum of very many small, independent impulses, so by the central limit theorem it is Gaussian.
+3. **Steady Stokes drag.** The friction uses the steady drag law. For a particle in a liquid this neglects the fluid's own inertia, which makes the friction depend on the history of the motion and gives the velocity correlation a slowly decaying $t^{-3/2}$ tail. It matters at times of order $a^2/\nu$ ($\nu$ the kinematic viscosity; a fraction of a microsecond for a micron bead in water), not at the diffusive times of interest.
+4. **A simple liquid.** In a viscoelastic medium (a fibrin gel, cytoplasm) the friction has memory, and @eq-langevin becomes a generalised Langevin equation with a memory kernel (@sec-coarse-graining).
+
+The same equation is the **Langevin thermostat** of molecular dynamics, with $\zeta = m/\tau_T$; there the friction is artificial, chosen only to exchange energy with a heat bath, as explained in [Molecular Dynamics, Temperature, pressure and ensembles](https://tuanvnmebu.github.io/molecular-dynamics/04-ensembles.html).
+
+## The noise strength from equipartition
+
+Friction alone would stop the particle: with $\boldsymbol R = 0$ the velocity decays as $e^{-t/\tau_m}$ and the particle comes to rest, at zero temperature. Noise alone would heat it without limit. In equilibrium the two must balance so that the kinetic energy stays at its equipartition value $\tfrac12 m\langle v_\alpha^2\rangle = \tfrac12 k_BT$ (@eq-equipartition). Solving @eq-langevin and imposing that balance fixes the noise strength.
+
+::: {.callout-note collapse="true"}
+## Derivation: the fluctuation–dissipation relation for the Langevin equation
+Take one velocity component with no external force. With $\tau_m = m/\zeta$, @eq-langevin is a linear equation with the solution
+
+$$
+v(t) = v(0)\,e^{-t/\tau_m} + \frac{1}{m}\int_0^t e^{-(t - s)/\tau_m}\,R(s)\,\mathrm{d}s .
+$$
+
+Square it and average. The cross term vanishes because $R$ has zero mean and is uncorrelated with $v(0)$. With $\langle R(s)R(s')\rangle = \Gamma\,\delta(s - s')$ for an unknown strength $\Gamma$, the double integral collapses to a single one:
+
+$$
+\langle v(t)^2\rangle = \langle v(0)^2\rangle e^{-2t/\tau_m} + \frac{\Gamma}{m^2}\int_0^t e^{-2(t - s)/\tau_m}\,\mathrm{d}s
+\;\xrightarrow{\;t \gg \tau_m\;}\; \frac{\Gamma\,\tau_m}{2m^2} = \frac{\Gamma}{2m\zeta}.
+$$
+
+Equipartition requires the long-time value to be $k_BT/m$. Hence $\Gamma = 2\zeta k_BT$, which is @eq-noise. The same calculation over one time step $h$ gives the exact update used in the simulation below and in the Langevin thermostat of MD: $v \to c\,v + \sqrt{(1 - c^2)k_BT/m}\;\xi$ with $c = e^{-h/\tau_m}$ and $\xi$ a standard Gaussian number.
+:::
+
+This is the simplest form of the **fluctuation–dissipation theorem**: the strength of the random force (fluctuation) is proportional to the friction (dissipation) and to the temperature. Physically, a solvent that drags strongly on a moving particle also kicks strongly on a resting one, because both effects come from the same collisions.
+
+## Velocity memory and the mean-squared displacement
+
+The solution above also gives how long the particle remembers its velocity. The **velocity autocorrelation function** (VACF) decays exponentially:
+
+$$
+\langle v_\alpha(t)\,v_\alpha(0)\rangle = \frac{k_BT}{m}\,e^{-t/\tau_m}
+$$ {#eq-vacf}
+
+Integrating the velocity twice gives the **mean-squared displacement** (MSD) in $d$ dimensions:
+
+$$
+\langle|\boldsymbol r(t) - \boldsymbol r(0)|^2\rangle = 2dD\left[\,t - \tau_m\left(1 - e^{-t/\tau_m}\right)\right], \qquad D = \frac{k_BT}{\zeta}
+$$ {#eq-msd}
+
+It has two limits. For $t \ll \tau_m$ the bracket is $t^2/(2\tau_m)$ and the MSD is $d\,(k_BT/m)\,t^2$: **ballistic** motion at the thermal speed. For $t \gg \tau_m$ it is $2dDt$: **diffusive** motion, growing only linearly in time. On a log–log plot the MSD has slope 2, then bends to slope 1 near $t = \tau_m$.
+
+::: {.callout-note collapse="true"}
+## Derivation: MSD from the VACF, and the Green–Kubo formula
+For one component, $x(t) - x(0) = \int_0^t v(s)\,\mathrm{d}s$, so
+
+$$
+\langle (x(t) - x(0))^2\rangle = \int_0^t\!\!\int_0^t \langle v(s)v(s')\rangle\,\mathrm{d}s\,\mathrm{d}s' = 2\int_0^t (t - u)\,C(u)\,\mathrm{d}u, \qquad C(u) = \langle v(u)v(0)\rangle ,
+$$
+
+using stationarity, $\langle v(s)v(s')\rangle = C(|s - s'|)$. With $C(u) = (k_BT/m)e^{-u/\tau_m}$ the integral gives $2(k_BT/m)\tau_m[t - \tau_m(1 - e^{-t/\tau_m})]$, and $k_BT\tau_m/m = k_BT/\zeta = D$. Summing $d$ components gives @eq-msd. At long times the term $u\,C(u)$ is negligible and the MSD grows as $2t\int_0^\infty C(u)\,\mathrm{d}u$. Comparing with $2Dt$ gives the **Green–Kubo** formula:
+
+$$
+D = \int_0^\infty \langle v_\alpha(t)\,v_\alpha(0)\rangle\,\mathrm{d}t .
+$$
+
+It holds for any VACF, not only the exponential one, and is how diffusion coefficients are often computed in MD.
+:::
+
+The two routes to $D$, the slope of the MSD and the integral of the VACF, are the same two used in [Molecular Dynamics, Measuring properties](https://tuanvnmebu.github.io/molecular-dynamics/06-measuring.html) for atoms in a liquid. In a Langevin model they must both return $k_BT/\zeta$.
+
+## The Einstein and Stokes–Einstein relations
+
+The result $D = k_BT/\zeta$ is the **Einstein relation**:
+
+$$
+D = \frac{k_BT}{\zeta}
+$$ {#eq-einstein}
+
+It links a fluctuation property (how fast the particle spreads) to a dissipation property (how hard it is to drag). The mobility $1/\zeta$, the drift velocity per unit force, equals $D/k_BT$. For a sphere with Stokes friction it becomes the **Stokes–Einstein relation**:
+
+$$
+D = \frac{k_BT}{6\pi\eta a}
+$$ {#eq-stokes-einstein}
+
+which is how a hydrodynamic radius is measured from a diffusion coefficient, and how the diffusivity of a protein or a cell in plasma is estimated. Plasma at 37 °C has a viscosity of roughly 1.2 mPa·s.
+
+| Particle (in plasma, 37 °C) | Radius $a$ (rough) | $D = k_BT/(6\pi\eta a)$ | Time to diffuse 1 μm, $(1\ \mu\mathrm{m})^2/6D$ |
+|---|---|---|---|
+| small ion or solute | 0.2 nm | about $10^{-9}$ m²/s | about 0.2 ms |
+| fibrinogen (hydrodynamic radius) | roughly 10 nm | about $2\times10^{-11}$ m²/s | about 10 ms |
+| platelet (equivalent sphere) | roughly 1 μm | about $2\times10^{-13}$ m²/s | about 1 s |
+| red blood cell (equivalent sphere) | roughly 2.8 μm | about $7\times10^{-14}$ m²/s | about 2.5 s |
+
+: Brownian diffusivities from @eq-stokes-einstein with $\eta = 1.2$ mPa·s and $k_BT = 4.28$ pN·nm. Shapes and radii are rough, and the smallest entry is only an order of magnitude, since Stokes drag is a poor model for a molecule of solvent size. {#tbl-diffusivities}
+
+The fibrinogen value can be checked against measurement: a diffusion coefficient of about $2\times10^{-11}$ m²/s in water at room temperature corresponds, through @eq-stokes-einstein, to a hydrodynamic radius near 10 nm, although the molecule itself is a rod about 45 nm long. A hydrodynamic radius is the radius of the sphere with the same friction, not a geometric size. The macroscopic, Fickian side of diffusion, with fluxes and concentration fields, is in [Heat and Mass Transfer, Diffusion](https://tuanvnmebu.github.io/heat-mass-transfer/06-diffusion.html).
+
+## The overdamped limit and the Smoluchowski equation
+
+For everything slower than $\tau_m$, which for proteins and cells means every time scale of interest, inertia can be dropped. Setting $m\,\mathrm{d}\boldsymbol v/\mathrm{d}t = 0$ in @eq-langevin gives the **overdamped Langevin equation**:
+
+$$
+\zeta\frac{\mathrm{d}\boldsymbol r}{\mathrm{d}t} = \boldsymbol f(\boldsymbol r) + \boldsymbol R(t), \qquad \boldsymbol f = -\nabla U
+$$ {#eq-overdamped}
+
+The particle moves with the velocity at which friction balances the force, plus a random displacement. This is **Brownian dynamics**, the cheapest dynamic model of particles in a solvent (@sec-coarse-graining). Instead of following one particle, one can follow the probability density $P(\boldsymbol r, t)$ of many. It obeys the **Smoluchowski equation**, a diffusion equation with a drift:
+
+$$
+\frac{\partial P}{\partial t} = \nabla\cdot\left[\,D\,\nabla P - \frac{\boldsymbol f}{\zeta}\,P\,\right]
+$$ {#eq-smoluchowski}
+
+The bracket is minus the probability flux: diffusion down the gradient plus drift along the force. In equilibrium the flux must vanish, and the solution must be the Boltzmann distribution $P \propto e^{-U/k_BT}$ of @sec-free-energy. Inserting it, $\nabla P = (\boldsymbol f/k_BT)P$, and the flux is zero only if $D/k_BT = 1/\zeta$. This is Einstein's original argument: **the Einstein relation is the condition for the dynamics to reach the Boltzmann distribution.** A model that sets $D$ and $\zeta$ independently, for example a Brownian dynamics code with a mismatched noise amplitude, will drift to the wrong distribution.
+
+## Fluctuation–dissipation in general
+
+Kubo (1966) showed that the link between noise and friction is one case of a general law. Apply a small force $f(t)$ to a system, coupled to a coordinate $x$ (so the energy changes by $-fx$). The mean response is linear, $\langle\delta x(t)\rangle = \int_{-\infty}^{t}\chi(t - s)\,f(s)\,\mathrm{d}s$, and the **response function** $\chi$ is fixed by the equilibrium fluctuations of $x$ without any force:
+
+$$
+\chi(t) = -\frac{1}{k_BT}\,\frac{\mathrm{d}}{\mathrm{d}t}\,\langle \delta x(t)\,\delta x(0)\rangle \qquad (t > 0)
+$$ {#eq-fdt}
+
+**How a system responds to a push is written in how it fluctuates on its own.** A bead held in an optical trap of stiffness $k$ illustrates it. The overdamped equation $\zeta\dot x = -kx + f + R$ gives the position correlation $\langle\delta x(t)\delta x(0)\rangle = (k_BT/k)\,e^{-kt/\zeta}$, and @eq-fdt then gives $\chi(t) = e^{-kt/\zeta}/\zeta$, which is exactly the response of a damped spring to a force. Two practical uses follow:
+
+- **Calibration and microrheology.** Optical-trap stiffnesses are routinely calibrated from $\langle x^2\rangle = k_BT/k$ or from the corner frequency $k/(2\pi\zeta)$ of the position power spectrum. In passive **microrheology**, the thermal motion of beads embedded in a gel is converted, through the fluctuation–dissipation theorem and a generalised Stokes–Einstein relation, into the storage and loss moduli $G'(\omega)$ and $G''(\omega)$ of the gel (Mason and Weitz 1995). The moduli themselves are explained in [Viscoelasticity, Dynamic loading](https://tuanvnmebu.github.io/viscoelasticity/09-dynamic.html).
+- **Detecting activity.** The theorem holds only in equilibrium. In a network driven by molecular motors, passive fluctuations measured with beads exceed what the active response predicts at low frequencies; the violation measures the motor activity (Mizuno et al. 2007). A clot with contracting platelets is such an active material, so a mesoscale clot model with platelet forces is **not** expected to satisfy fluctuation–dissipation for the network as a whole, even though its solvent noise must.
+
+## When does Brownian motion matter in blood?
+
+Whether thermal motion matters for a particle in flow depends on the ratio of transport by the flow to transport by diffusion over the particle's own size, the **Péclet number**:
+
+$$
+\mathrm{Pe} = \frac{\dot\gamma\,a^2}{D} = \frac{6\pi\eta\,\dot\gamma\,a^3}{k_BT}
+$$ {#eq-peclet}
+
+with $\dot\gamma$ the local shear rate. In a vessel with a shear rate of 100 s⁻¹, a platelet ($a \approx 1$ μm, $D \approx 2\times10^{-13}$ m²/s) has $\mathrm{Pe} \approx 500$, a red cell about $10^4$, while fibrinogen ($a \approx 10$ nm) has $\mathrm{Pe} \approx 5\times10^{-4}$. So:
+
+- **proteins and small molecules** move mainly by Brownian diffusion at their own scale, and are carried by the flow over larger distances; how this sets the supply of fibrinogen and thrombin to a growing clot is a question of advection–diffusion, treated in [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html) and [Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html);
+- **cells** move with the flow. Their random lateral motion in flowing blood comes mainly from collisions with red cells (shear-induced diffusion), which exceeds their Brownian diffusion by orders of magnitude. A mesoscale blood model therefore needs correct cell–cell hydrodynamics, not strong thermal noise on the cells. The flow side of blood as a suspension of cells is in [Fluid Dynamics, What is a fluid?](https://tuanvnmebu.github.io/fluid-dynamics/01-what-is-a-fluid.html).
+
+Thermal fluctuations are nevertheless important **inside** the cells and fibres: in the bending of red-cell membranes (@sec-membranes), the wiggling of protein chains (@sec-polymers) and the breaking of bonds (@sec-adhesion), because those structures are soft at the scale of $k_BT$.
+
+## Explore: Brownian particles
+
+The simulation follows 80 free particles with the Langevin equation in two dimensions, using the exact velocity update of the derivation above. The upper graph is the MSD on log–log axes against @eq-msd; the lower graph is the normalised VACF against $e^{-t/\tau_m}$.
+
+{{< sim file="brownian" height="1030" caption="Free Brownian particles obeying the Langevin equation in 2D, with the paths of four of them. Friction and temperature sliders; the noise can be set to the fluctuation-dissipation value, four times too strong, or off. The mean-squared displacement and the velocity autocorrelation are measured live and compared with the Langevin theory. Reduced units with m = 1." >}}
+
+What to look for:
+
+1. **Equipartition.** With the correct noise, $\tfrac12 m\langle v_x^2\rangle$ settles at $\tfrac12 k_BT$ within a fraction of a percent, for any friction.
+2. **Ballistic, then diffusive.** The MSD follows the dashed $t^2$ line below $\tau_m$ and the dotted $4Dt$ line above it, bending at $\tau_m = m/\zeta$. Raise $\zeta$ tenfold: $\tau_m$ and $D$ both drop tenfold, the bend moves left and the diffusive line moves down.
+3. **Einstein relation.** The measured $D$ (long-time MSD slope divided by 4) agrees with $k_BT/\zeta$ within a few percent once statistics accumulate (the estimate uses lags well below the elapsed time, where many time origins are available). At the defaults ($k_BT = 1$, $\zeta = 1$) it should read close to 1.000.
+4. **Memory.** The VACF follows $e^{-t/\tau_m}$; its integral, $k_BT/(m/\tau_m) = k_BT/\zeta$, is the same $D$ (Green–Kubo).
+5. **Breaking fluctuation–dissipation.** Choose "none": the particles slow down and stop. Choose "4 × too strong": the kinetic energy settles at four times $\tfrac12 k_BT$ and $D$ at four times the Einstein value. The temperature of a Langevin model is set by the ratio of noise to friction, not by the slider label.
+
+## How to check it
+
+- **Noise amplitude.** For a time step $h$ and a Gaussian number $\xi$, the random force or displacement must have variance $2\zeta k_BT/h$ (force, inertial Langevin) or $2Dh = 2k_BTh/\zeta$ (displacement per component, overdamped). Write the formula down from the code and compare: errors of $\sqrt2$, of $h$ versus $\sqrt h$, or a missing $k_BT$ are the most common bugs in Langevin and Brownian dynamics codes.
+- **Equipartition.** Measure $\tfrac12 m\langle v_\alpha^2\rangle$ (inertial) or the variance of a harmonic coordinate, $k_BT/k$ (both). It must match within its statistical error. A kinetic temperature that is too high often means the time step is too large compared with $\tau_m$ in a scheme that is not exact for the friction.
+- **Free diffusion.** Switch off all forces: the MSD must be $2dDt$ at long times with $D = k_BT/\zeta$ (and ballistic below $\tau_m$ in an inertial model). Do this test in every new Brownian or DPD code before adding interactions.
+- **Boltzmann in a potential.** Put one particle in a known potential, for example a harmonic trap or a double well: the histogram of positions must approach $e^{-U/k_BT}$. If the shape is right but the width is wrong, the noise is wrong; if it is skewed, the force evaluation or the time step is wrong.
+- **Magnitudes in plasma.** $D \approx 2\times10^{-11}$ m²/s for fibrinogen and about $10^{-13}$ m²/s for cells. A cell that diffuses micrometres per millisecond in a model has a units error, typically in the viscosity (mPa·s versus Pa·s) or in $k_BT$.
+- **Péclet number.** Compute $\mathrm{Pe}$ for every species in a model of blood in flow. Thermal noise on cells with $\mathrm{Pe}$ in the thousands only adds cost and, if exaggerated, wrong dispersion.
+- **Units of the friction in MD.** LAMMPS's `fix langevin` takes a damping time, $\tau_T = m/\zeta$, not a friction coefficient. A damping time of 100 fs in an atomistic run and a physical $\tau_m$ of 66 ns for a micron bead are different things; do not mix them.
+- **Equilibrium only.** Fluctuation–dissipation is guaranteed for the solvent noise, but not for a system with active forces (contractile platelets, motors) or driven by flow. Do not use passive fluctuations to infer moduli in such systems.
+
+## Summary
+
+|  | **Short times, $t \ll \tau_m$** | **Long times, $t \gg \tau_m$** | **Overdamped model (Brownian dynamics)** |
+|---|---|---|---|
+| Equation | $m\dot{\boldsymbol v} = -\zeta\boldsymbol v + \boldsymbol f + \boldsymbol R$ | same | $\zeta\dot{\boldsymbol r} = \boldsymbol f + \boldsymbol R$ |
+| MSD | $d\,(k_BT/m)\,t^2$ (ballistic) | $2dDt$ (diffusive) | $2dDt$ at all times |
+| Velocity | thermal, $\sqrt{k_BT/m}$, remembered | forgotten after $\tau_m$ | not defined (no inertia) |
+| What sets it | mass and temperature | friction and temperature | friction and temperature |
+| Noise strength | $2\zeta k_BT$ | $2\zeta k_BT$ | $2\zeta k_BT$ (displacement variance $2Dh$) |
+| Relevant for | MD, thermostats | microscopy, transport | proteins, cells, coarse-grained beads |
+
+: Brownian motion on short and long time scales, and the overdamped model, side by side {#tbl-brownian-summary}
+
+::: {.callout-important}
+## Remember
+1. A particle in a liquid feels friction $-\zeta\boldsymbol v$ and a random force $\boldsymbol R(t)$ from the same molecular collisions; equipartition fixes the noise strength at $2\zeta k_BT$ (fluctuation–dissipation).
+2. Motion is ballistic below $\tau_m = m/\zeta$ and diffusive above it, with $D = k_BT/\zeta$ (Einstein) and, for a sphere, $D = k_BT/(6\pi\eta a)$ (Stokes–Einstein). The Einstein relation is the condition for reaching the Boltzmann distribution.
+3. In blood, proteins diffuse and cells are carried by the flow ($\mathrm{Pe} \gg 1$); thermal fluctuations matter inside the soft parts (membranes, chains, bonds). Response is written in fluctuation only in equilibrium.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| Brownian motion | random motion of a small particle caused by molecular collisions |
+| Langevin equation | Newton's law with friction $-\zeta\boldsymbol v$ and a random force $\boldsymbol R(t)$ |
+| friction coefficient $\zeta$ | drag force per unit velocity; $6\pi\eta a$ for a sphere (Stokes) |
+| white noise | random force with no memory, $\langle R(t)R(t')\rangle \propto \delta(t - t')$ |
+| momentum relaxation time $\tau_m$ | $m/\zeta$; time over which the velocity is forgotten |
+| velocity autocorrelation function | $\langle v(t)v(0)\rangle$; exponential for the Langevin equation |
+| mean-squared displacement | $\langle\vert\boldsymbol r(t) - \boldsymbol r(0)\vert^2\rangle$; $2dDt$ at long times |
+| Einstein relation | $D = k_BT/\zeta$ |
+| Stokes–Einstein relation | $D = k_BT/(6\pi\eta a)$; defines a hydrodynamic radius |
+| Green–Kubo formula | $D = \int_0^\infty\langle v_\alpha(t)v_\alpha(0)\rangle\,\mathrm{d}t$ |
+| overdamped limit | dropping inertia: $\zeta\dot{\boldsymbol r} = \boldsymbol f + \boldsymbol R$ |
+| Smoluchowski equation | diffusion equation with drift for the probability density |
+| fluctuation–dissipation theorem | equilibrium fluctuations determine the linear response (Kubo) |
+| microrheology | moduli of a gel from the thermal motion of embedded beads |
+| Péclet number | $\dot\gamma a^2/D$; flow transport against diffusion at the particle scale |
+
+## Check yourself
+
+A bead of radius 0.5 μm is held in an optical trap in water at 25 °C ($\eta = 0.89$ mPa·s). Its position fluctuates with a root-mean-square amplitude of 9 nm along $x$.
+
+1. What is the trap stiffness?
+2. What is the relaxation time of the bead in the trap, and the corner frequency of its position power spectrum?
+3. The same bead is now embedded in a fibrin gel, and its fluctuations shrink to 3 nm. What does this tell you, and what would you need to turn it into a shear modulus?
+
+::: {.callout-tip collapse="true"}
+## Show answers
+1. Equipartition: $k = k_BT/\langle x^2\rangle = 4.11/81 = 0.051$ pN/nm (51 μN/m).
+2. $\zeta = 6\pi\eta a = 6\pi \times 0.89\times10^{-3} \times 0.5\times10^{-6} = 8.4\times10^{-9}$ N·s/m. The relaxation time is $\zeta/k = 8.4\times10^{-9}/5.1\times10^{-5} = 1.6\times10^{-4}$ s, and the corner frequency $k/(2\pi\zeta) \approx 970$ Hz. Both are far above $\tau_m \approx 66$ ns, so the overdamped description is exact enough.
+3. The variance dropped ninefold, so the bead now feels an effective stiffness about nine times larger, $k_{\mathrm{eff}} \approx 0.46$ pN/nm, of which the gel provides about 0.41 pN/nm. For an elastic medium a bead of radius $a$ feels a stiffness of order $6\pi\mu a$ (the elastic analogue of Stokes drag), which gives a gel shear modulus of order 40 Pa, a plausible value for a soft fibrin gel. A proper analysis uses the full time dependence of the fluctuations and the generalised Stokes–Einstein relation, and it is valid only if the gel is in equilibrium: with active platelets pulling on the fibres, fluctuation–dissipation no longer holds.
+:::

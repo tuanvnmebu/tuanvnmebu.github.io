@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map of the notes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; padding: 6px 4px; background: #fff; }
+  svg { display: block; width: 100%; height: auto; font-family: "STIX Two Text", "Times New Roman", Times, serif; }
+  a .item { transition: stroke-width .15s; }
+  a:hover .item { stroke-width: 2.2; }
+  a { cursor: pointer; }
+</style></head>
+<body>
+<svg id="map" viewBox="0 0 1000 590" role="img" aria-label="Map of the notes"></svg>
+<script>
+{
+/* ===== Content of the map: edit here =====
+   ROOT: the subject in the top box.  SOURCE: the source box (two lines).
+   COLS: up to three branches. Each item: [chapter number, [line 1, optional line 2], link to the chapter page or ''].
+   Text may contain I('x') for italic math letters, and <tspan baseline-shift="sub" font-size="13">..</tspan> for subscripts. */
+const I = s => `<tspan font-style="italic">${s}</tspan>`;
+const ROOT = 'Soft Matter';
+const SOURCE = ['based on', 'standard texts (see Sources)'];
+const COLS = [
+  { title: 'A. Statistical physics', stroke: '#2b4c7e', head: '#dfe7f1', fill: '#f1f5fa', items: [
+    [1, ['Microstates, partition', 'functions, free energy'], '01-microstates-free-energy.html'],
+    [2, ['Fluctuations and', 'Brownian motion'], '02-brownian-motion.html'] ] },
+  { title: 'B. Soft matter', stroke: '#b5531f', head: '#f6e6dc', fill: '#fbf4ef', items: [
+    [3, ['Polymers: random walks', 'and worm-like chains'], '03-polymers.html'],
+    [4, ['Networks and gels:', 'rubber and fibrin'], '04-networks-gels.html'],
+    [5, ['Membranes and', 'red blood cells'], '05-membranes-rbc.html'],
+    [6, ['Adhesion and', 'bond kinetics'], '06-adhesion-bonds.html'] ] },
+  { title: 'C. Mesoscale modelling', stroke: '#2f6b4f', head: '#e0ede6', fill: '#f2f7f4', items: [
+    [7, ['Coarse-graining:', 'Brownian dynamics, DPD'], '07-coarse-graining.html'],
+    [8, ['Mesoscale models of', 'blood and clots'], '08-mesoscale-clots.html'],
+    [9, ['From networks', 'to continuum'], '09-network-to-continuum.html'] ] } ];
+
+const X0 = [40, 365, 690], CW = 270, HY = 128, HH = 40, Y0 = 194, LH = 21, GAP = 14;
+let s = `<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9" fill="none" stroke="#9a9a9a" stroke-width="1.6"/></marker></defs>`;
+/* root and source */
+const RW = Math.min(300, Math.max(180, ROOT.replace(/<[^>]+>/g, '').length * 12 + 40));   /* keep ROOT under ~20 characters */
+s += `<rect x="${500 - RW / 2}" y="20" width="${RW}" height="44" rx="8" fill="#eef1f5" stroke="#2b4c7e" stroke-width="1.6"/><text x="500" y="49" text-anchor="middle" font-size="22" font-weight="600" fill="#111">${ROOT}</text>`;
+s += `<rect x="40" y="12" width="300" height="60" rx="8" fill="#f4f4f4" stroke="#555" stroke-width="1.2"/>` + SOURCE.map((l, i) => `<text x="190" y="${37 + i * 22}" text-anchor="middle" font-size="16.5" fill="#222">${l}</text>`).join('');
+s += `<line x1="342" y1="42" x2="${494 - RW / 2}" y2="42" stroke="#9a9a9a" stroke-width="1.6" marker-end="url(#ar)"/>`;
+/* trunk to the three columns */
+s += `<path d="M500 64V96M${X0[0] + CW / 2} 96H${X0[2] + CW / 2}M${X0[0] + CW / 2} 96V${HY}M${X0[1] + CW / 2} 96V${HY}M${X0[2] + CW / 2} 96V${HY}" fill="none" stroke="#b5b5b5" stroke-width="1.6"/>`;
+let maxY = 0;
+COLS.forEach((c, ci) => { const x = X0[ci];
+  s += `<rect x="${x}" y="${HY}" width="${CW}" height="${HH}" rx="7" fill="${c.head}" stroke="${c.stroke}" stroke-width="1.6"/><text x="${x + CW / 2}" y="${HY + 27}" text-anchor="middle" font-size="19" font-weight="600" fill="#111">${c.title}</text>`;
+  let y = Y0, mids = []; const ix = x + 34, iw = CW - 34;
+  c.items.forEach(it => { const h = 16 + it[1].length * LH; mids.push(y + h / 2);
+    s += (it[2] ? `<a href="../${it[2]}" target="_top">` : '<g>') + `<rect class="item" x="${ix}" y="${y}" width="${iw}" height="${h}" rx="6" fill="${c.fill}" stroke="${c.stroke}" stroke-width="1.1"/>`;
+    s += `<text x="${ix + 12}" y="${y + 24}" font-size="14" font-weight="600" fill="${c.stroke}">${it[0]}</text>`;
+    s += it[1].map((l, li) => `<text x="${ix + 36}" y="${y + 25 + li * LH}" font-size="17" fill="#111">${l}</text>`).join('') + (it[2] ? '</a>' : '</g>');
+    y += h + GAP; maxY = Math.max(maxY, y); });
+  s += `<path d="M${x + 16} ${HY + HH}V${mids[mids.length - 1]}" fill="none" stroke="#b5b5b5" stroke-width="1.6"/>` + mids.map(m => `<path d="M${x + 16} ${m}H${ix}" fill="none" stroke="#b5b5b5" stroke-width="1.6"/>`).join('');
+});
+const svg = document.getElementById('map'); svg.setAttribute('viewBox', `0 0 1000 ${Math.max(300, maxY + 6)}`); svg.innerHTML = s;
+}
+</script></body></html>

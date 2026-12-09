@@ -1,0 +1,154 @@
+# Overview {.unnumbered}
+
+**Soft matter** is matter that the thermal energy $k_BT$ can rearrange. A steel beam does not care that it sits at room temperature: the energy that holds its atoms together is hundreds of times $k_BT$. A polymer coil, a lipid membrane, a fibrin network or a receptor–ligand bond is different. The energies that hold these structures together are only a few to a few tens of $k_BT$, so random thermal kicks constantly bend, stretch, unfold and break them. The result is that **entropy** competes with energy on equal terms. A rubber band pulls back because a straight chain has fewer shapes than a crumpled one; a red blood cell flickers because its membrane is soft enough for thermal energy to ripple it; a platelet detaches from a vessel wall when force and thermal agitation together carry a bond over its energy barrier. The same ideas run through every part of a blood clot: the fibrin network, the red cells packed inside it, the platelets that pull on it and the plasma that fills it.
+
+These notes give the statistical physics and soft-matter background needed to build, direct and judge a **mesoscale model of a blood clot**: what each bead, spring and rule in such a model stands for, which equation it comes from, what it assumes, and which known limit it must reproduce. They contain no code. Part A is a compact foundation (free energy, fluctuations, Brownian motion); Part B treats the four building blocks of a clot (polymers, networks, membranes, bonds); Part C turns them into simulation methods and connects the mesoscale model to continuum mechanics. In the library this book sits between the atoms and the continuum: [Molecular Dynamics with LAMMPS](https://tuanvnmebu.github.io/molecular-dynamics/) supplies ensembles, thermostats and atomistic parameters; [Hyperelasticity](https://tuanvnmebu.github.io/hyperelasticity/) and [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/) receive the strain energy and rate effects that a network model predicts; [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/) and [Fluid Dynamics and CFD](https://tuanvnmebu.github.io/fluid-dynamics/) put the clot and the red cells into blood flow; [Heat and Mass Transfer](https://tuanvnmebu.github.io/heat-mass-transfer/) treats diffusion and transport from the continuum side. Where one of those books already explains a topic, this one gives a short recap and links to the exact chapter.
+
+## Map of the notes
+
+{{< sim file="overview-map" height="440" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+
+**Part A. Statistical physics.** Microstates, the Boltzmann distribution, the partition function and the free energy $F = U - TS$, with $k_BT$ as the unit of energy (@sec-free-energy). Then motion: the Langevin equation, friction and noise tied by the fluctuation–dissipation theorem, the Einstein and Stokes–Einstein relations, and when Brownian motion matters in blood (@sec-brownian).
+
+**Part B. Soft matter.** Polymers as entropic springs, from the freely jointed chain to the worm-like chain and fibrin (@sec-polymers); networks and gels, from rubber elasticity and the neo-Hookean solid to the strain-stiffening of fibrin (@sec-networks); membranes and red blood cells, bending energy, shape and flicker (@sec-membranes); and adhesion bonds that break under force, the Bell model and dynamic force spectroscopy (@sec-adhesion).
+
+**Part C. Mesoscale modelling.** Coarse-graining: what is kept (the free energy) and what must be added back (friction and noise), with Brownian dynamics and dissipative particle dynamics (@sec-coarse-graining); how red cells, fibrin, platelets and plasma become a mesoscale clot model and how to calibrate and validate it (@sec-mesoscale); and how a network model becomes a strain energy $W(\boldsymbol F)$ for a continuum code (@sec-network-continuum).
+
+## The big picture
+
+{{< sim file="map-big-picture" height="670" caption="Concept map: one root, free energy minimised and fluctuations sized by kBT, branches into polymers, networks, membranes, adhesion and mesoscale methods, which meet in a clot model and then in a continuum strain energy. On the website, click a box to open its chapter or book." >}}
+
+Everything in this book grows from **one root**. In equilibrium at temperature $T$, a system does not minimise its energy $U$ but its **free energy** $F = U - TS$, and it does not sit at that minimum: it fluctuates around it by amounts set by $k_BT$ (@sec-free-energy). When the system is also moving, the solvent that exerts friction on it is the same solvent that kicks it at random; the two are tied together by the fluctuation–dissipation theorem (@sec-brownian). The branches differ only in **what** competes with entropy. In a polymer it is nothing at all, so the chain's elasticity is purely entropic: $f = 3k_BTR/(Nb^2)$. In a network of such chains it is the cross-links that tie the chains to the deformation, giving a shear modulus $\mu = nk_BT$; in fibrin the stiff fibres add bending and stretching energies, and the network stiffens. In a membrane it is the bending energy $\kappa_b$, a few tens of $k_BT$, against the entropy of its ripples. In a bond it is the depth of an energy well against thermal escape, tilted by force. And a mesoscale method keeps the free energy of whatever it has removed, but must put back the friction and noise that the removed parts provided. A clot model combines all of these; its stress–strain response becomes a continuum strain energy.
+
+::: {.callout-tip}
+## Same or different?
+A chain, a network, a membrane and a bond are described by the **same** statistical mechanics: Boltzmann weights, a free energy to minimise and fluctuations of size $k_BT$. They **differ** in which energy competes with entropy (none, cross-linking, bending, binding) and in the geometry of what fluctuates (a line, a mesh, a surface, a reaction coordinate).
+:::
+
+## How to use these notes
+
+::: {.callout-note}
+## Website and PDF
+- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action. The concept maps are clickable.
+- **PDF** (download button in the sidebar): each simulation is replaced by a screenshot, for printing.
+:::
+
+Each chapter opens with its key question in **bold** and a concept map that shows what is shared and what differs. Long derivations are folded away; open them when you want every step. Before the summary, the section **How to check it** lists the limits a model must recover, the magnitudes to expect and the typical mistakes with their symptoms: this is the section to use when judging a simulation. Each chapter ends with a table of **key terms** and a short **check yourself** question with a hidden answer. Numbers for biological materials are given as rounded or "roughly" values; they scatter between methods and laboratories, and a model should be calibrated against measurements of the system it describes.
+
+## Notation
+
+Bold symbols are vectors and tensors. The continuum symbols follow [Hyperelasticity](https://tuanvnmebu.github.io/hyperelasticity/) and the atomistic ones [Molecular Dynamics with LAMMPS](https://tuanvnmebu.github.io/molecular-dynamics/). Two choices differ from other books of the library and are marked below.
+
+| Symbol | Meaning | Units |
+|:---:|---|---|
+| $k_B$, $T$, $\beta = 1/k_BT$ | Boltzmann constant, absolute temperature, inverse thermal energy | J/K, K, 1/J |
+| $k_BT$ | thermal energy: 4.1 pN·nm at 25 °C, 4.3 pN·nm at 37 °C | J (pN·nm) |
+| $E_i$, $p_i$, $\Omega$ | energy and probability of microstate $i$, number of microstates | J, –, – |
+| $Z$ | partition function | – |
+| $U = \langle E\rangle$, $S$ | mean (internal) energy, entropy | J, J/K |
+| $F = U - TS$ | Helmholtz free energy (italic $F$; the bold $\boldsymbol F$ is the deformation gradient) | J |
+| $f$ | force on one molecule, chain or bond (lower case, to keep $\boldsymbol F$ free) | N (pN) |
+| $\zeta$ | friction coefficient of a particle ($m/\tau_T$ in the Langevin thermostat of the MD book) | N·s/m |
+| $\eta$ | solvent (plasma) viscosity; **written $\mu$ in the Fluid Dynamics and FSI books**, here $\mu$ is the shear modulus | Pa·s |
+| $D$ | diffusion coefficient | m²/s |
+| $N$, $b$, $L_c = Nb$ | number of Kuhn segments, Kuhn length, contour length of a chain | –, m, m |
+| $\boldsymbol R$, $\ell_p$ | end-to-end vector, persistence length | m, m |
+| $\kappa_f$ | bending stiffness of a filament (= $EI$ of a beam) | N·m² |
+| $n$ | number of network strands per unit volume | 1/m³ |
+| $\boldsymbol F$, $J$, $\boldsymbol C$, $\boldsymbol b$, $I_1$, $\lambda$ | deformation gradient, volume ratio, Cauchy–Green tensors, first invariant, stretch (as in Hyperelasticity) | – |
+| $W$, $\boldsymbol P$, $\boldsymbol\sigma$ | strain energy per reference volume, first Piola–Kirchhoff and Cauchy stress | Pa |
+| $\mu$ | shear modulus | Pa |
+| $\kappa_b$, $c_0$ | membrane bending modulus, spontaneous curvature; **$\kappa_b$, not $\kappa$**, because Hyperelasticity uses $\kappa$ for the bulk modulus | J, 1/m |
+| $\sigma_m$, $\mu_s$, $K_A$ | membrane tension, 2D shear modulus, 2D area modulus | N/m |
+| $k_0$, $k_{\mathrm{off}}$, $x_\beta$, $r_f$ | zero-force off rate, off rate, distance to the transition state, loading rate | 1/s, 1/s, m, N/s |
+| $a_{ij}$, $\gamma$, $\sigma_R$, $r_c$ | DPD conservative amplitude, dissipative strength, random amplitude, cutoff radius | – |
+| $\mathrm{Pe}$, $\mathrm{Sc}$, $\mathrm{Ca}$ | Péclet, Schmidt and capillary numbers | – |
+
+: Main symbols {#tbl-notation}
+
+## Sources and further reading
+
+These notes are an independent study summary written in my own words. The main textbooks are:
+
+- M. Doi, *Soft Matter Physics*, Oxford University Press, 2013.
+- M. Rubinstein and R. H. Colby, *Polymer Physics*, Oxford University Press, 2003.
+- R. Phillips, J. Kondev, J. Theriot and H. G. Garcia, *Physical Biology of the Cell*, 2nd ed., Garland Science, 2012.
+- D. Boal, *Mechanics of the Cell*, 2nd ed., Cambridge University Press, 2012.
+- J. Howard, *Mechanics of Motor Proteins and the Cytoskeleton*, Sinauer, 2001.
+- J. P. Sethna, *Statistical Mechanics: Entropy, Order Parameters, and Complexity*, Oxford University Press, 2006.
+- P. M. Chaikin and T. C. Lubensky, *Principles of Condensed Matter Physics*, Cambridge University Press, 1995.
+- R. Zwanzig, *Nonequilibrium Statistical Mechanics*, Oxford University Press, 2001.
+- L. R. G. Treloar, *The Physics of Rubber Elasticity*, 3rd ed., Oxford University Press, 1975.
+
+Fluctuations and Brownian motion:
+
+- A. Einstein, Über die von der molekularkinetischen Theorie der Wärme geforderte Bewegung von in ruhenden Flüssigkeiten suspendierten Teilchen, *Annalen der Physik* 17, 549 (1905).
+- P. Langevin, Sur la théorie du mouvement brownien, *Comptes Rendus de l'Académie des Sciences (Paris)* 146, 530 (1908).
+- R. Kubo, The fluctuation-dissipation theorem, *Reports on Progress in Physics* 29, 255 (1966).
+- T. G. Mason and D. A. Weitz, Optical measurements of frequency-dependent linear viscoelastic moduli of complex fluids, *Physical Review Letters* 74, 1250 (1995).
+- D. Mizuno, C. Tardin, C. F. Schmidt and F. C. MacKintosh, Nonequilibrium mechanics of active cytoskeletal networks, *Science* 315, 370 (2007).
+
+Polymers and networks:
+
+- J. F. Marko and E. D. Siggia, Stretching DNA, *Macromolecules* 28, 8759 (1995).
+- C. Bouchiat, M. D. Wang, J.-F. Allemand, T. Strick, S. M. Block and V. Croquette, Estimating the persistence length of a worm-like chain molecule from force-extension measurements, *Biophysical Journal* 76, 409 (1999).
+- T. Odijk, Stiff chains and filaments under tension, *Macromolecules* 28, 7016 (1995).
+- E. M. Arruda and M. C. Boyce, A three-dimensional constitutive model for the large stretch behavior of rubber elastic materials, *Journal of the Mechanics and Physics of Solids* 41, 389 (1993).
+- A. N. Gent, A new constitutive relation for rubber, *Rubber Chemistry and Technology* 69, 59 (1996).
+- A. Cohen, A Padé approximant to the inverse Langevin function, *Rheologica Acta* 30, 270 (1991).
+- F. C. MacKintosh, J. Käs and P. A. Janmey, Elasticity of semiflexible biopolymer networks, *Physical Review Letters* 75, 4425 (1995).
+- C. Storm, J. J. Pastore, F. C. MacKintosh, T. C. Lubensky and P. A. Janmey, Nonlinear elasticity in biological gels, *Nature* 435, 191 (2005).
+- D. A. Head, A. J. Levine and F. C. MacKintosh, Deformation of cross-linked semiflexible polymer networks, *Physical Review Letters* 91, 108102 (2003).
+- P. R. Onck, T. Koeman, T. van Dillen and E. van der Giessen, Alternative explanation of stiffening in cross-linked semiflexible networks, *Physical Review Letters* 95, 178102 (2005).
+- P. A. Janmey, M. E. McCormick, S. Rammensee, J. L. Leight, P. C. Georges and F. C. MacKintosh, Negative normal stress in semiflexible biopolymer gels, *Nature Materials* 6, 48 (2007).
+- C. P. Broedersz and F. C. MacKintosh, Modeling semiflexible polymer networks, *Reviews of Modern Physics* 86, 995 (2014).
+- R. Hill, Elastic properties of reinforced solids: some theoretical principles, *Journal of the Mechanics and Physics of Solids* 11, 357 (1963).
+- C. Miehe, S. Göktepe and F. Lulei, A micro-macro approach to rubber-like materials. Part I: the non-affine micro-sphere model of rubber elasticity, *Journal of the Mechanics and Physics of Solids* 52, 2617 (2004).
+
+Fibrin and clots:
+
+- J. W. Weisel, The mechanical properties of fibrin for basic scientists and clinicians, *Biophysical Chemistry* 112, 267 (2004).
+- W. Liu, L. M. Jawerth, E. A. Sparks, M. R. Falvo, R. R. Hantgan, R. Superfine, S. T. Lord and M. Guthold, Fibrin fibers have extraordinary extensibility and elasticity, *Science* 313, 634 (2006).
+- A. E. X. Brown, R. I. Litvinov, D. E. Discher, P. K. Purohit and J. W. Weisel, Multiscale mechanics of fibrin polymer: gel stretching with protein unfolding and loss of water, *Science* 325, 741 (2009).
+- W. A. Lam, O. Chaudhuri, A. Crow, K. D. Webster, T.-D. Li, A. Kita, J. Huang and D. A. Fletcher, Mechanics and contraction dynamics of single platelets and implications for clot stiffening, *Nature Materials* 10, 61 (2011).
+- D. B. Cines, T. Lebedeva, C. Nagaswami, V. Hayes, W. Massefski, R. I. Litvinov, L. Rauova, T. J. Lowery and J. W. Weisel, Clot contraction: compression of erythrocytes into tightly packed polyhedra and redistribution of platelets and fibrin, *Blood* 123, 1596 (2014).
+
+Membranes and red blood cells:
+
+- W. Helfrich, Elastic properties of lipid bilayers: theory and possible experiments, *Zeitschrift für Naturforschung* 28c, 693 (1973).
+- F. Brochard and J. F. Lennon, Frequency spectrum of the flicker phenomenon in erythrocytes, *Journal de Physique* 36, 1035 (1975).
+- U. Seifert, K. Berndl and R. Lipowsky, Shape transformations of vesicles: phase diagram for spontaneous-curvature and bilayer-coupling models, *Physical Review A* 44, 1182 (1991).
+- G. H. W. Lim, M. Wortis and R. Mukhopadhyay, Stomatocyte–discocyte–echinocyte sequence of the human red blood cell: evidence for the bilayer-couple hypothesis from membrane mechanics, *Proceedings of the National Academy of Sciences USA* 99, 16766 (2002).
+- R. Skalak, A. Tozeren, R. P. Zarda and S. Chien, Strain energy function of red blood cell membranes, *Biophysical Journal* 13, 245 (1973).
+- D. E. Discher, D. H. Boal and S. K. Boey, Simulations of the erythrocyte cytoskeleton at large deformation. II. Micropipette aspiration, *Biophysical Journal* 75, 1584 (1998).
+- M. Dao, C. T. Lim and S. Suresh, Mechanics of the human red blood cell deformed by optical tweezers, *Journal of the Mechanics and Physics of Solids* 51, 2259 (2003).
+- D. A. Fedosov, B. Caswell and G. E. Karniadakis, A multiscale red blood cell model with accurate mechanics, rheology, and dynamics, *Biophysical Journal* 98, 2215 (2010).
+- I. V. Pivkin and G. E. Karniadakis, Accurate coarse-grained modeling of red blood cells, *Physical Review Letters* 101, 118105 (2008).
+
+Adhesion:
+
+- G. I. Bell, Models for the specific adhesion of cells to cells, *Science* 200, 618 (1978).
+- E. Evans and K. Ritchie, Dynamic strength of molecular adhesion bonds, *Biophysical Journal* 72, 1541 (1997).
+- H. A. Kramers, Brownian motion in a field of force and the diffusion model of chemical reactions, *Physica* 7, 284 (1940).
+- O. K. Dudko, G. Hummer and A. Szabo, Intrinsic rates and activation free energies from single-molecule pulling experiments, *Physical Review Letters* 96, 108101 (2006).
+- R. Merkel, P. Nassoy, A. Leung, K. Ritchie and E. Evans, Energy landscapes of receptor–ligand bonds explored with dynamic force spectroscopy, *Nature* 397, 50 (1999).
+- M. Dembo, D. C. Torney, K. Saxman and D. Hammer, The reaction-limited kinetics of membrane-to-surface adhesion and detachment, *Proceedings of the Royal Society of London B* 234, 55 (1988).
+- B. T. Marshall, M. Long, J. W. Piper, T. Yago, R. P. McEver and C. Zhu, Direct observation of catch bonds involving cell-adhesion molecules, *Nature* 423, 190 (2003).
+- T. Yago et al., Platelet glycoprotein Ibα forms catch bonds with human WT vWF but not with type 2B von Willebrand disease vWF, *Journal of Clinical Investigation* 118, 3195 (2008).
+- S. W. Schneider, S. Nuschele, A. Wixforth, C. Gorzelanny, A. Alexander-Katz, R. R. Netz and M. F. Schneider, Shear-induced unfolding triggers adhesion of von Willebrand factor fibers, *Proceedings of the National Academy of Sciences USA* 104, 7899 (2007).
+- T. Erdmann and U. S. Schwarz, Stability of adhesion clusters under constant force, *Physical Review Letters* 92, 108102 (2004).
+- D. A. Hammer and S. M. Apte, Simulation of cell rolling and adhesion on surfaces in shear flow: general results and analysis of selectin-mediated neutrophil adhesion, *Biophysical Journal* 63, 35 (1992).
+
+Coarse-graining and mesoscale methods:
+
+- D. L. Ermak and J. A. McCammon, Brownian dynamics with hydrodynamic interactions, *Journal of Chemical Physics* 69, 1352 (1978).
+- P. J. Hoogerbrugge and J. M. V. A. Koelman, Simulating microscopic hydrodynamic phenomena with dissipative particle dynamics, *Europhysics Letters* 19, 155 (1992).
+- P. Español and P. Warren, Statistical mechanics of dissipative particle dynamics, *Europhysics Letters* 30, 191 (1995).
+- R. D. Groot and P. B. Warren, Dissipative particle dynamics: bridging the gap between atomistic and mesoscopic simulation, *Journal of Chemical Physics* 107, 4423 (1997).
+- J. A. Backer, C. P. Lowe, H. C. J. Hoefsloot and P. D. Iedema, Poiseuille flow to measure the viscosity of particle model fluids, *Journal of Chemical Physics* 122, 154503 (2005).
+- X. Fan, N. Phan-Thien, S. Chen, X. Wu and T. Y. Ng, Simulating flow of DNA suspension using dissipative particle dynamics, *Physics of Fluids* 18, 063102 (2006).
+- A. Malevanets and R. Kapral, Mesoscopic model for solvent dynamics, *Journal of Chemical Physics* 110, 8605 (1999).
+- D. Reith, M. Pütz and F. Müller-Plathe, Deriving effective mesoscale potentials from atomistic simulations, *Journal of Computational Chemistry* 24, 1624 (2003).
+- W. G. Noid, Perspective: Coarse-grained models for biomolecular systems, *Journal of Chemical Physics* 139, 090901 (2013).
+
+© 2026 Anh Tuan Le. All rights reserved.

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shearing a fibre network</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .cvw { position: relative; width: 100%; height: 300px; }
+  .cvw canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 14em minmax(0, 1fr) 6.5em; }
+  #msg { font-weight: 600; color: var(--ink); }
+</style></head>
+<body>
+<div class="ctl"><label for="sK">Bending stiffness κ<sub>f</sub> / (k ℓ²)</label><input type="range" id="sK" min="-4" max="-1" step="0.25" value="-3"><b id="vK"></b></div>
+<div class="ctl"><label for="sP">Fraction of bonds present p</label><input type="range" id="sP" min="0.5" max="1" step="0.05" value="0.6"><b id="vP"></b></div>
+<div class="ctl"><label for="sG">Shear strain γ</label><input type="range" id="sG" min="0" max="100" step="1" value="0"><b id="vG"></b></div>
+<div class="row"><button id="bR">Ramp the strain</button><button id="bN">New network</button><button id="bRel" class="on">Relaxed (non-affine)</button><button id="bAff">Affine (no relaxation)</button><button id="bP">Pause</button></div>
+<div class="reads">
+  <div>shear stress σ<sub>xy</sub> (k/ℓ)<b id="r1"></b></div>
+  <div>modulus K = dσ/dγ: relaxed / affine<b id="r2"></b></div>
+  <div>energy in bending<b id="r3"></b></div>
+  <div>normal stress σ<sub>yy</sub><b id="r4"></b></div>
+  <div>mean connectivity z<b id="r5"></b></div>
+</div>
+<div class="leg" id="lc"></div>
+<div class="cvw"><canvas id="cv" aria-label="A fibre network between two plates, fibres coloured by tension"></canvas></div>
+<div class="two">
+  <div><div class="leg" id="ls"></div><div class="fig" style="min-height:230px"><svg id="fs" role="img" aria-label="Shear stress against shear strain"></svg></div></div>
+  <div><div class="leg" id="lk"></div><div class="fig" style="min-height:230px"><svg id="fk" role="img" aria-label="Differential modulus against strain, log-log"></svg></div></div>
+</div>
+<p class="note" id="msg"></p>
+<p class="note">A 2D network of straight fibres on a triangular lattice (16 × 17 nodes, periodic left–right), with each bond kept with probability p. Bonds are springs of stiffness k and length ℓ; consecutive bonds along a fibre resist bending with stiffness κ<sub>f</sub>. The bottom plate is fixed and the top plate is moved sideways; every other node is moved to the position of minimum energy (FIRE minimisation). Stress from the virial, tension positive, in units of k/ℓ (2D). Illustrative model, not calibrated to fibrin.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/net.js"></script>
+<script>
+{
+const NX = 16, NY = 17, ITF = 500, FTOL = 2e-8;
+const GS = Array.from({ length: 26 }, (_, k) => 0.002 * Math.pow(10, k / 10));       // ramp strains 0.002 ... 0.5
+const gOf = v => v <= 0 ? 0 : 0.001 * Math.pow(600, v / 100);                          // slider 0..100 -> 0.001 ... 0.6 (log)
+const vOf = g => g <= 0 ? 0 : 100 * Math.log(g / 0.001) / Math.log(600);
+const S = { run: true, vis: true, ramp: -1, aff: false, seed: 3 };
+let T, net, W, H, A, curve = [], affC = [], g = 0, conv = false;
+
+function build() { const kb = Math.pow(10, +sK.value), p = +sP.value;
+  T = triNetwork({ nx: NX, ny: NY, p, periodic: true, clampRows: true, kb, seed: S.seed }); net = T.net.finalize(); W = T.W; H = T.H; A = W * H;
+  curve = []; g = 0; conv = false; affineCurve(); }
+function place(gam) { for (let i = 0; i < net.N; i++) if (net.fx0[i] === 2) net.x[i] = net.x0[i] + gam * H; }
+function affinePos(gam) { for (let i = 0; i < net.N; i++) { net.x[i] = net.x0[i] + gam * net.y0[i]; net.y[i] = net.y0[i]; } }
+/* affine stress-strain curve: every node follows the plates (no relaxation) */
+function affineCurve() { const sx = Float64Array.from(net.x), sy = Float64Array.from(net.y), gs = lsp(0.001, 0.6, 80);
+  affC = gs.map(gm => { affinePos(gm); net.forces(); return [gm, net.vir.xy / A]; });
+  net.x.set(sx); net.y.set(sy); net.forces(); }
+const deriv = (c, i) => i === 0 ? c[0][1] / c[0][0] : (c[i][1] - c[i - 1][1]) / (c[i][0] - c[i - 1][0]);
+const kCurve = c => c.map((p, i) => [i === 0 ? p[0] : Math.sqrt(p[0] * c[i - 1][0]), deriv(c, i)]);
+function interp(c, x) { if (!c.length) return NaN; if (x <= c[0][0]) return c[0][1]; for (let i = 1; i < c.length; i++) if (x <= c[i][0]) { const t = Math.log(x / c[i - 1][0]) / Math.log(c[i][0] / c[i - 1][0]); return c[i - 1][1] * (1 - t) + c[i][1] * t; } return c[c.length - 1][1]; }
+function setStrain(gm) { g = gm; place(g); net.resetFire(); conv = false; }
+function startRamp() { build(); S.ramp = 0; setStrain(GS[0]); bR.classList.add('on'); }
+
+/* ===== Charts ===== */
+legend('lc', [{ c: '#c82819', t: 'fibre in tension' }, { c: '#1e54dc', t: 'fibre in compression' }, { c: '#787c87', t: 'unloaded' }]);
+legend('ls', [{ c: C2, t: 'relaxed network' }, { c: C1, dash: '6 4', t: 'affine (upper bound)' }]);
+legend('lk', [{ c: C2, t: 'relaxed: K = dσ/dγ' }, { c: C1, dash: '6 4', t: 'affine' }]);
+const drawS = plot('fs', () => { const gm = Math.max(0.5, g * 1.05), cmax = Math.max(1e-6, ...curve.map(p => p[1]), interp(curve, gm) || 0);
+  return { x: { min: 0, max: gm }, y: { min: 0, max: cmax * 1.15 }, xl: 'shear strain γ', yl: 'shear stress σ (k/ℓ)', ml: 64,
+    series: [{ d: affC.filter(p => p[0] <= gm), c: C1, w: 2, dash: '6 4' }, { d: [[0, 0], ...curve], c: C2, w: 3 }],
+    pts: curve.length ? [{ d: [curve[curve.length - 1]], c: C2, r: 4 }] : [], vl: [{ x: g, t: '', c: C3 }] }; });
+const drawK = plot('fk', () => { const kc = kCurve(curve), ka = kCurve(affC), ys = [...kc, ...ka].map(p => p[1]).filter(v => v > 0);
+  const lo = Math.pow(10, Math.floor(Math.log10(Math.max(1e-5, Math.min(...ys, 1))))), hi = Math.pow(10, Math.ceil(Math.log10(Math.max(...ys, 1e-3)) + 0.01));
+  return { x: { min: 0.001, max: 0.6, log: true }, y: { min: lo, max: hi, log: true }, xl: 'shear strain γ (log)', yl: 'modulus K (k/ℓ)', ml: 60,
+    series: [{ d: ka, c: C1, w: 2, dash: '6 4' }, { d: kc, c: C2, w: 3 }], pts: [{ d: kc, c: C2, r: 3.5 }], vl: g > 0 ? [{ x: g, t: '', c: C3 }] : [] }; });
+
+/* ===== Drawing ===== */
+function draw() { const { ctx, w, h } = fitCanvas(cv), gmax = 0.6, s = Math.min((w - 20) / (W + gmax * H + 1), (h - 46) / (H + 0.6)), ox = 10 + 0.5 * s, oy = h - 14;
+  const X = x => ox + x * s, Y = y => oy - y * s; ctx.clearRect(0, 0, w, h);
+  const sh = S.aff ? (affinePos(g), net.forces(), true) : false;
+  const Ts = Array.from(net.T).map(Math.abs).sort((a, b) => a - b), Tref = Math.max(1e-9, Ts[Math.floor(0.97 * (Ts.length - 1))]);
+  ctx.save(); ctx.beginPath(); ctx.moveTo(X(0), Y(-0.3)); ctx.lineTo(X(W), Y(-0.3)); ctx.lineTo(X(W + g * (H + 0.3)), Y(H + 0.3)); ctx.lineTo(X(g * (H + 0.3)), Y(H + 0.3)); ctx.closePath();
+  ctx.fillStyle = '#f4f5fb'; ctx.fill(); ctx.clip(); ctx.lineCap = 'round';
+  const order = net.B.map((_, b) => b).sort((a, b) => Math.abs(net.T[a]) - Math.abs(net.T[b]));
+  for (const b of order) { const B = net.B[b], t = net.T[b] / Tref; ctx.strokeStyle = tensionColor(t); ctx.lineWidth = 1.3 + 2.6 * Math.min(1, Math.abs(t));
+    for (const sh2 of B.sx ? [0, -B.sx] : [0]) { const x1 = net.x[B.i] + sh2 * W, x2 = net.x[B.j] + (B.sx + sh2) * W;   /* periodic bonds drawn on both sides */
+      ctx.beginPath(); ctx.moveTo(X(x1), Y(net.y[B.i])); ctx.lineTo(X(x2), Y(net.y[B.j])); ctx.stroke(); } }
+  ctx.restore();
+  /* plates */
+  ctx.fillStyle = '#3a3f4b'; ctx.fillRect(X(-0.4), Y(-0.15), (W + 0.8) * s, 7); ctx.fillRect(X(g * H - 0.4), Y(H) - 7 - 0.15 * s, (W + 0.8) * s, 7);
+  ctx.fillStyle = '#111'; ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('top plate moved by γH →', X(g * H + 0.2), Y(H) - 12 - 0.15 * s + 0); ctx.textAlign = 'left'; ctx.fillText('fixed plate', X(W + 0.6), Y(-0.15) + 5);
+  if (sh) { net.x.set(saved.x); net.y.set(saved.y); net.forces(); } }
+const saved = { x: null, y: null };
+
+/* ===== Loop ===== */
+function frame() {
+  if (S.run && S.vis && !conv) { const it = net.relax(ITF, FTOL * Math.max(1, Math.abs(net.vir.xy / A) / 1e-3)); if (net.fmax <= FTOL * Math.max(1, Math.abs(net.vir.xy / A) / 1e-3)) conv = true; }
+  if (S.ramp >= 0 && conv) { curve.push([g, net.vir.xy / A]); S.ramp++;
+    if (S.ramp < GS.length) { setStrain(GS[S.ramp]); sG.value = vOf(g); } else { S.ramp = -1; bR.classList.remove('on'); } }
+  saved.x = Float64Array.from(net.x); saved.y = Float64Array.from(net.y);
+  draw(); drawS(); drawK(); readouts(); requestAnimationFrame(frame);
+}
+function readouts() { const st = S.aff ? (affinePos(g), net.forces(), net.stress(A)) : net.stress(A), Eb = net.E > 0 ? net.Eb / net.E : 0;
+  if (S.aff) { net.x.set(saved.x); net.y.set(saved.y); net.forces(); }
+  vK.textContent = (+Math.pow(10, +sK.value).toPrecision(2)).toExponential(0); vP.textContent = (+sP.value).toFixed(2); vG.textContent = g ? g.toPrecision(2) : '0';
+  r1.textContent = g ? st.xy.toExponential(2) : '0';
+  const kr = interp(kCurve(curve), g || 0.002), ka = interp(kCurve(affC), g || 0.002);
+  r2.textContent = (isFinite(kr) && curve.length ? kr.toExponential(1) : '…') + ' / ' + ka.toExponential(1);
+  r3.textContent = g ? (100 * Eb).toFixed(0) + ' %' : '…';
+  r4.textContent = g ? (st.yy > 0 ? '+' : '') + st.yy.toExponential(1) + (st.yy > 0 ? ' (pulls plates in)' : ' (pushes plates out)') : '…';
+  let deg = new Int32Array(net.N); net.B.forEach(B => { deg[B.i]++; deg[B.j]++; }); let s = 0, c = 0; for (let i = 0; i < net.N; i++) if (!net.fx0[i] && deg[i] > 0) { s += deg[i]; c++; }
+  r5.textContent = (s / c).toFixed(2) + (s / c < 4 ? ' < 4 (floppy)' : ' ≥ 4');
+  const ratio = curve.length > 3 ? curve.length && kCurve(curve).slice(-1)[0][1] / kCurve(curve)[0][1] : NaN;
+  msg.textContent = S.ramp >= 0 ? `Ramping the strain: step ${S.ramp + 1} of ${GS.length}. Each point waits until the network is in equilibrium.`
+    : S.aff ? 'Affine view: every node follows the plates. Every fibre is stretched or compressed, so the network is as stiff as it can be: this is the upper bound.'
+    : +sP.value >= 0.999 ? 'Full lattice: the relaxed and affine curves coincide (a perfect triangular spring lattice deforms affinely), with K = √3 k/(4ℓ) ≈ 0.43.'
+    : isFinite(ratio) ? `The relaxed network is soft at small strain (bending dominates; tension paths are sparse) and stiffens by a factor of about ${ratio.toFixed(0)} as fibres align and stretching takes over. Its fibres pull the plates together: a negative normal stress.` : ''; }
+
+/* ===== Wiring ===== */
+sK.addEventListener('input', startRamp); sP.addEventListener('input', startRamp);
+sG.addEventListener('input', () => { S.ramp = -1; bR.classList.remove('on'); setStrain(gOf(+sG.value)); });
+bR.onclick = startRamp; bN.onclick = () => { S.seed++; startRamp(); };
+bRel.onclick = () => { S.aff = false; bRel.classList.add('on'); bAff.classList.remove('on'); };
+bAff.onclick = () => { S.aff = true; bAff.classList.add('on'); bRel.classList.remove('on'); };
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+whenVisible(document.body, v => S.vis = v);
+startRamp(); requestAnimationFrame(frame);
+}
+</script></body></html>

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DPD flow: hydrodynamics from pairwise friction and noise</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .wrap { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .box { position: relative; width: 100%; aspect-ratio: 0.8; max-height: 370px; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 13.5em minmax(0, 1fr) 4.5em; }
+  #msg { font-weight: 600; color: var(--ink); }
+  @media (max-width: 560px) { .wrap { grid-template-columns: 1fr; } }
+</style></head>
+<body>
+<div class="row"><button id="bD" class="on">DPD: pairwise friction + noise</button><button id="bB">Langevin to a fixed background (BD-like)</button></div>
+<div class="ctl"><label for="sG">Body force ±g</label><input type="range" id="sG" min="0" max="0.15" step="0.005" value="0.03"><b id="vG"></b></div>
+<div class="ctl"><label for="sGa">Friction γ (DPD) or ζ</label><input type="range" id="sGa" min="0.25" max="20" step="0.25" value="4.5"><b id="vGa"></b></div>
+<div class="ctl"><label for="sDt">Time step Δt</label><input type="range" id="sDt" min="0.01" max="0.12" step="0.005" value="0.04"><b id="vDt"></b></div>
+<div class="row"><button id="bR">Restart from rest</button><button id="bP">Pause</button></div>
+<div class="reads">
+  <div>temperature (target 1)<b id="r1"></b></div>
+  <div>viscosity η (fit)<b id="r2"></b></div>
+  <div>peak of mean profile<b id="r3"></b></div>
+  <div>momentum error<b id="r4"></b></div>
+</div>
+<div class="wrap">
+  <div><div class="leg" id="la"></div><div class="box"><canvas id="cv" aria-label="DPD particles coloured by their x-velocity"></canvas></div></div>
+  <div><div class="leg" id="lp"></div><div class="fig" style="min-height:360px"><svg id="fp" role="img" aria-label="Velocity profile across the box"></svg></div></div>
+</div>
+<div class="leg" id="lt"></div>
+<div class="fig" style="min-height:150px"><svg id="ftT" role="img" aria-label="Kinetic temperature against time"></svg></div>
+<p class="note" id="msg"></p>
+<p class="note">420 particles in a periodic 10 × 14 box (density 3, cutoff r<sub>c</sub> = 1, conservative amplitude a = 25, k<sub>B</sub>T = 1, mass 1), modified velocity Verlet with λ = 0.65. A body force +g pushes the lower half to the right and −g the upper half to the left ("reverse Poiseuille" flow); in DPD each half develops a parabola whose curvature gives the viscosity. The temperature is measured from velocities relative to the local mean flow. Illustrative reduced units.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/dpd.js"></script>
+<script>
+{
+const NB = 14, STEPS = 15;
+const S = { mode: 'dpd', run: true, vis: true };
+let d, st;
+const par = () => ({ g: +sG.value, gamma: +sGa.value, dt: +sDt.value });
+function reset() { const p = par(); d = new DPD({ Lx: 10, Ly: 14, rho: 3, a: 25, gamma: p.gamma, zeta: p.gamma, g: p.g, dt: p.dt, mode: S.mode, seed: 7 }); newStats(true); }
+function newStats(full) { st = { ema: new Float64Array(NB), emaInit: false, sum: new Float64Array(NB), cnt: 0, t0: d.t + (full ? 45 : 35), T: [], Tsum: 0, Tn: 0, Tt0: d.t + 5 };
+  if (full) d.Pres = 0; }
+reset();
+
+/* ===== measurements ===== */
+function profileNow() { const bs = new Float64Array(NB), bc = new Float64Array(NB);
+  for (let i = 0; i < d.N; i++) { const b = Math.min(NB - 1, Math.floor(d.y[i] / d.Ly * NB)); bs[b] += d.vx[i]; bc[b]++; }
+  let Kx = 0, Ky = 0, nb = 0; for (let b = 0; b < NB; b++) if (bc[b]) { bs[b] /= bc[b]; nb++; }
+  for (let i = 0; i < d.N; i++) { const b = Math.min(NB - 1, Math.floor(d.y[i] / d.Ly * NB)); Kx += (d.vx[i] - bs[b]) ** 2; Ky += d.vy[i] ** 2; }
+  return { u: bs, T: 0.5 * (Kx / (d.N - nb) + Ky / (d.N - 1)) }; }
+function fit(prof) { const h = d.Ly / 2; let Sxx = 0, Sx = 0, Sxy = 0, Sy = 0;
+  for (let b = 0; b < NB; b++) { const y = (b + 0.5) * d.Ly / NB, yp = y < h ? y : y - h, s = y < h ? 1 : -1, X = s * yp * (h - yp); Sxx += X * X; Sx += X; Sxy += X * prof[b]; Sy += prof[b]; }
+  const A = (NB * Sxy - Sx * Sy) / (NB * Sxx - Sx * Sx), c = (Sy - A * Sx) / NB; return { A, c, h }; }
+
+/* ===== charts ===== */
+legend('la', [{ dot: true, c: C2, t: 'moving right' }, { dot: true, c: C1, t: 'moving left' }]);
+legend('lp', [{ dot: true, c: C1, t: 'mean velocity in each layer' }, { c: C2, t: 'fitted parabolas' }, { c: C3, dash: '6 4', t: 'drift g/ζ' }]);
+legend('lt', [{ c: C1, t: 'kinetic temperature (running mean over 2 time units)' }, { c: INK, dash: '6 4', t: '<em style="font-style:normal">target k<sub>B</sub>T = 1</em>' }]);
+const drawP = plot('fp', () => { const prof = st.cnt > 20 ? Array.from(st.sum, v => v / st.cnt) : st.emaInit ? st.ema : new Float64Array(NB), um = Math.max(0.15, ...Array.from(prof, Math.abs)) * 1.25;
+  const pts = Array.from(prof, (u, b) => [u, (b + 0.5) * d.Ly / NB]), ser = [];
+  if (st.cnt > 20 && S.mode === 'dpd' && par().g > 0) { const f = fit(Array.from(st.sum, v => v / st.cnt));
+    for (const [y0, s] of [[0, 1], [d.Ly / 2, -1]]) ser.push({ d: lin(0, f.h, 40).map(yp => [s * f.A * yp * (f.h - yp) + f.c, y0 + yp]), c: C2, w: 2.5 }); }
+  if (S.mode === 'bd' && par().g > 0) { const u = par().g / par().gamma; ser.push({ d: [[u, 0], [u, d.Ly / 2], [-u, d.Ly / 2], [-u, d.Ly]], c: C3, w: 2, dash: '6 4' }); }
+  return { x: { min: -um, max: um }, y: { min: 0, max: d.Ly }, xl: 'flow velocity u<tspan baseline-shift="sub" font-size="12">x</tspan>', yl: 'height y', series: [{ d: [[0, 0], [0, d.Ly]], c: C3, w: 1 }, ...ser], pts: [{ d: pts, c: C1, r: 4.5 }] }; });
+const drawT = plot('ftT', () => { const T = st.T, n = T.length, tm = n ? T[n - 1][0] : 1, t0 = Math.max(0, tm - 120);
+  const lo = Math.min(0.9, ...T.map(p => p[1])), hi = Math.max(1.1, ...T.map(p => p[1]));
+  return { x: { min: t0, max: Math.max(t0 + 10, tm) }, y: { min: lo, max: hi }, xl: 'time (DPD units)', yl: 'k<tspan baseline-shift="sub" font-size="12">B</tspan>T', mt: 8,
+    series: [{ d: [[t0, 1], [Math.max(t0 + 10, tm), 1]], c: INK, w: 1.5, dash: '6 4' }, { d: T.filter(p => p[0] >= t0), c: C1, w: 2.2 }] }; });
+
+/* ===== particle view ===== */
+function fitCanvas(cv) { const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  const ctx = cv.getContext('2d'); ctx.setTransform(r, 0, 0, r, 0, 0); return { ctx, w, h }; }
+function drawBox() { const { ctx, w, h } = fitCanvas(cv), pad = 22, s = Math.min((w - 2 * pad) / d.Lx, (h - 8) / d.Ly), ox = (w - d.Lx * s) / 2, oy = (h - d.Ly * s) / 2;
+  const X = v => ox + v * s, Y = v => oy + (d.Ly - v) * s, um = Math.max(0.3, Math.max(...Array.from(st.ema, Math.abs)) * 1.3);
+  ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#f2f4f9'; ctx.fillRect(ox, oy, d.Lx * s, d.Ly * s);
+  for (let i = 0; i < d.N; i++) { const t = Math.max(-1, Math.min(1, d.vx[i] / um));
+    ctx.beginPath(); ctx.arc(X(d.x[i]), Y(d.y[i]), 0.2 * s, 0, 6.283); ctx.fillStyle = t >= 0 ? mix('#c7cbd6', C2, t) : mix('#c7cbd6', C1, -t); ctx.fill(); }
+  ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 1.5; ctx.strokeRect(ox, oy, d.Lx * s, d.Ly * s);
+  ctx.setLineDash([5, 4]); ctx.strokeStyle = '#555'; ctx.beginPath(); ctx.moveTo(ox, Y(d.Ly / 2)); ctx.lineTo(ox + d.Lx * s, Y(d.Ly / 2)); ctx.stroke(); ctx.setLineDash([]);
+  if (par().g > 0) { ctx.fillStyle = '#1a1a1a'; ctx.font = '600 15px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.lineJoin = 'round';
+    for (const [t, yy] of [['+g →', d.Ly / 4], ['← −g', 3 * d.Ly / 4]]) { ctx.strokeText(t, ox + d.Lx * s / 2, Y(yy) + 5); ctx.fillText(t, ox + d.Lx * s / 2, Y(yy) + 5); } } }
+
+/* ===== loop ===== */
+function frame() {
+  const p = par();
+  if (S.run && S.vis && !d.blown) {
+    for (let k = 0; k < STEPS; k++) d.step(p.dt);
+    const m = profileNow();
+    if (!isFinite(m.T)) d.blown = true;
+    const a = st.emaInit ? Math.min(1, STEPS * p.dt / 6) : 1; for (let b = 0; b < NB; b++) st.ema[b] += a * (m.u[b] - st.ema[b]); st.emaInit = true;
+    if (d.t >= st.t0) { for (let b = 0; b < NB; b++) st.sum[b] += m.u[b]; st.cnt++; }
+    st.Tq = (st.Tq ?? m.T) + Math.min(1, STEPS * p.dt / 2) * (m.T - (st.Tq ?? m.T)); st.T.push([d.t, st.Tq]); if (st.T.length > 900) st.T.shift();
+    if (d.t >= st.Tt0) { st.Tsum += m.T; st.Tn++; }
+  }
+  drawBox(); drawP(); drawT(); readouts(); requestAnimationFrame(frame);
+}
+function readouts() { const p = par();
+  vG.textContent = p.g.toFixed(3); vGa.textContent = p.gamma.toFixed(1); vDt.textContent = p.dt.toFixed(3);
+  if (d.blown) { r1.textContent = 'blown up'; msg.textContent = 'The time step is far too large: the integration became unstable. Lower Δt and press Restart.'; return; }
+  const Tm = st.Tn ? st.Tsum / st.Tn : NaN; r1.textContent = st.Tn > 10 ? Tm.toFixed(3) + ' (' + (Tm >= 1 ? '+' : '') + (100 * (Tm - 1)).toFixed(1) + ' %)' : '…';
+  let f = null; if (st.cnt > 20 && p.g > 0) f = fit(Array.from(st.sum, v => v / st.cnt));
+  r2.textContent = S.mode === 'bd' ? 'no parabola' : p.g === 0 ? 'no flow' : f && f.A > 0 ? (3 * p.g / (2 * f.A)).toFixed(2) : 'developing…';
+  { const prof = st.cnt > 20 ? Array.from(st.sum, v => v / st.cnt) : Array.from(st.ema); r3.textContent = Math.max(...prof.map(Math.abs)).toFixed(3); }   // time-averaged profile once available
+  r4.textContent = d.Pres.toExponential(1);
+  msg.textContent = S.mode === 'bd'
+    ? `Langevin to a fixed background: each particle drifts at about g/ζ = ${(p.g / p.gamma).toFixed(3)}, set by its own friction with the background, not by its neighbours. The profile is a rounded step, not a parabola: there is no viscous transport of momentum to speak of, and because the friction acts against a background, total momentum is not conserved (the balance error wanders).`
+    : d.t < st.t0 ? 'The flow is developing from rest: momentum diffuses across the layers through the pairwise friction. The viscosity is read once the profile is steady.'
+    : Math.abs(Tm - 1) > 0.03 && p.dt > 0.06 ? `The time step is too large: the measured temperature is ${(100 * (Tm - 1)).toFixed(0)} percent off the target. The flow may still look parabolic, but its thermodynamics is wrong.`
+    : Math.abs(Tm - 1) > 0.03 ? `Viscous heating: the shear is strong enough that the work of the body force raises the temperature by ${(100 * (Tm - 1)).toFixed(0)} percent. Lower g (or raise γ) to stay in the linear, near-equilibrium regime.`
+    : 'Steady flow: each half is a parabola, as for a Newtonian fluid with viscosity η = ρg/(2A), where A is the fitted curvature. Pairwise forces conserve momentum exactly (balance error at round-off level).'; }
+
+/* ===== wiring ===== */
+const setMode = m => { S.mode = m; bD.classList.toggle('on', m === 'dpd'); bB.classList.toggle('on', m === 'bd'); d.mode = m;
+  sGa.value = m === 'bd' ? 0.5 : 4.5; d.gamma = d.zeta = +sGa.value; newStats(true); };
+bD.onclick = () => setMode('dpd'); bB.onclick = () => setMode('bd');
+sG.oninput = () => { d.g = +sG.value; newStats(false); };
+sGa.oninput = () => { d.gamma = +sGa.value; d.zeta = +sGa.value; newStats(false); };
+sDt.oninput = () => { newStats(false); };
+bR.onclick = () => reset();
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => S.vis = e.isIntersecting), { threshold: 0.05 }).observe(document.body);
+requestAnimationFrame(frame);
+}
+</script></body></html>

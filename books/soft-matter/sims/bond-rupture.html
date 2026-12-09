@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bonds under a force ramp: dynamic force spectroscopy</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .box { position: relative; width: 100%; aspect-ratio: 1.35; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 15em minmax(0, 1fr) 7em; }
+  #msg { font-weight: 600; color: var(--ink); }
+</style></head>
+<body>
+<div class="ctl"><label for="sX">Distance to barrier x<sub>β</sub> (nm)</label><input type="range" id="sX" min="0.1" max="1.5" step="0.05" value="0.5"><b id="vX"></b></div>
+<div class="ctl"><label for="sK">Zero-force off rate k<sub>0</sub> (1/s, log)</label><input type="range" id="sK" min="-3" max="1" step="0.1" value="0"><b id="vK"></b></div>
+<div class="ctl"><label for="sR">Loading rate r<sub>f</sub> (pN/s, log)</label><input type="range" id="sR" min="0" max="5" step="0.1" value="3"><b id="vR"></b></div>
+<div class="row"><button id="bSl" class="on">Slip bond (Bell)</button><button id="bCa">Catch bond (two pathways)</button>
+  <button id="bGo">Pull 200 bonds</button><button id="bSw">Sweep five rates</button><button id="bCl">Clear spectroscopy</button></div>
+<div class="reads">
+  <div>force scale f<sub>β</sub> = k<sub>B</sub>T/x<sub>β</sub><b id="r1"></b></div>
+  <div>most probable force f*<b id="r2"></b></div>
+  <div>mean force: measured / theory<b id="r3"></b></div>
+  <div>spread: measured / theory<b id="r4"></b></div>
+  <div>lifetime 1/k<sub>off</sub>: at 0 pN / longest<b id="r5"></b></div>
+</div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="box"><canvas id="cv" aria-label="Two hundred bonds pulled with a rising force"></canvas></div></div>
+  <div><div class="leg" id="lh"></div><div class="fig" style="min-height:270px"><svg id="fh" role="img" aria-label="Histogram of rupture forces"></svg></div></div>
+  <div><div class="leg" id="ls"></div><div class="fig" style="min-height:250px"><svg id="fs" role="img" aria-label="Fraction of intact bonds against force"></svg></div></div>
+  <div><div class="leg" id="ld"></div><div class="fig" style="min-height:250px"><svg id="fd" role="img" aria-label="Mean rupture force against the logarithm of the loading rate"></svg></div></div>
+</div>
+<p class="note" id="msg"></p>
+<p class="note">Each of the 200 bonds feels the same force f = r<sub>f</sub> t and breaks in a step dt with probability 1 − exp(−k<sub>off</sub>(f) dt). Slip bond: k<sub>off</sub> = k<sub>0</sub> exp(f x<sub>β</sub>/k<sub>B</sub>T). Catch bond: an extra pathway 100 k<sub>0</sub> exp(−2 f x<sub>β</sub>/k<sub>B</sub>T) that force closes. 37 °C (k<sub>B</sub>T = 4.28 pN·nm). Parameter values are illustrative, within the range reported for receptor–ligand bonds.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const NB = 200, KT = 0.0138065 * 310, FRAMES = 180, SUB = 20, NBIN = 30, RATES = [1, 2, 3, 4, 5];
+const S = { mode: 'slip', vis: true, run: false, sweep: [] };
+let B = [], t = 0, fEnd = 100, dt = 0.001, rupt = [], dfs = [];
+const par = () => ({ xb: +sX.value, k0: 10 ** (+sK.value), r: 10 ** (+sR.value) });
+const fb = p => KT / p.xb;
+const koff = (f, p) => p.k0 * Math.exp(f / fb(p)) + (S.mode === 'catch' ? 100 * p.k0 * Math.exp(-2 * f / fb(p)) : 0);
+/* integrated rate H(f) = (1/r) int_0^f k_off df'  ->  survival S = exp(-H), density p = k_off(f)/r S(f) */
+const Hint = (f, p) => (p.k0 * fb(p) * (Math.exp(f / fb(p)) - 1) + (S.mode === 'catch' ? 100 * p.k0 * fb(p) / 2 * (1 - Math.exp(-2 * f / fb(p))) : 0)) / p.r;
+const surv = (f, p) => Math.exp(-Hint(f, p)), pdf = (f, p) => koff(f, p) / p.r * surv(f, p);
+const fStar = p => { const g = lin(0, fEndOf(p), 600); let best = 0, bp = -1; g.forEach(f => { const q = pdf(f, p); if (q > bp) { bp = q; best = f; } }); return best; };
+const fStarBell = p => Math.max(0, fb(p) * Math.log(p.r / (p.k0 * fb(p))));
+function fEndOf(p) { let f = 0; const step = fb(p) / 20; while (surv(f, p) > 1e-4 && f < 2000) f += step; return f + 2 * fb(p); }
+function moments(p) { const fe = fEndOf(p), n = 2000, df = fe / n; let m = 0, m2 = 0; for (let i = 0; i < n; i++) { const f = (i + 0.5) * df, q = pdf(f, p) * df; m += f * q; m2 += f * f * q; } return { m, sd: Math.sqrt(Math.max(0, m2 - m * m)) }; }
+function start() { const p = par(); fEnd = fEndOf(p); dt = fEnd / p.r / (FRAMES * SUB); t = 0; rupt = [];
+  B = Array.from({ length: NB }, () => ({ ok: true, f: 0, fly: 0, ph: Math.random() * 6.28 })); S.run = true; }
+
+/* ===== Charts ===== */
+legend('la', [{ dot: true, c: C1, t: 'receptor' }, { dot: true, c: C2, t: 'ligand (pulled)' }]);
+legend('lh', [{ fill: true, c: C2, t: 'measured rupture forces' }, { c: C1, t: 'theory p(f)' }]);
+legend('ls', [{ c: C2, t: 'fraction intact (measured)' }, { c: C1, dash: '6 4', t: 'theory S(f)' }]);
+legend('ld', [{ c: C1, t: 'theory: mean force' }, { c: INK, dash: '6 4', t: 'Evans–Ritchie f*' }, { dot: true, c: C2, t: 'measured mean' }]);
+const drawH = plot('fh', () => { const p = par(), bw = fEnd / NBIN, h = new Float64Array(NBIN); rupt.forEach(f => h[Math.min(NBIN - 1, Math.floor(f / bw))]++);
+  const bars = []; for (let i = 0; i < NBIN; i++) bars.push([i * bw, 0], [i * bw, h[i]], [(i + 1) * bw, h[i]], [(i + 1) * bw, 0]);
+  const th = lin(0, fEnd, 200).map(f => [f, NB * bw * pdf(f, p)]), ym = Math.max(5, ...th.map(v => v[1]), ...h) * 1.12;
+  return { x: { min: 0, max: fEnd }, y: { min: 0, max: ym }, xl: 'rupture force f (pN)', yl: 'number of bonds',
+    series: [{ d: bars, c: C2, w: 1, fill: C2, fo: .35, close: true }, { d: th, c: C1, w: 3 }], vl: [{ x: fStar(p), t: 'f*', c: INK, left: fStar(p) > 0.7 * fEnd }] }; });
+const drawS = plot('fs', () => { const p = par(), srt = rupt.slice().sort((a, b) => a - b), d = [[0, 1]];
+  srt.forEach((f, i) => { d.push([f, 1 - i / NB], [f, 1 - (i + 1) / NB]); }); if (S.run) d.push([p.r * t, 1 - srt.length / NB]);
+  return { x: { min: 0, max: fEnd }, y: { min: 0, max: 1.02 }, xl: 'force f (pN)', yl: 'fraction intact',
+    series: [{ d: lin(0, fEnd, 200).map(f => [f, surv(f, p)]), c: C1, w: 2.5, dash: '6 4' }, { d, c: C2, w: 2.5 }], vl: S.run ? [{ x: p.r * t, t: 'now', c: C3 }] : [] }; });
+const drawD = plot('fd', () => { const p = par(), xs = lin(0, 5, 60);
+  const mean = xs.map(lr => [lr, moments({ ...p, r: 10 ** lr }).m]), fs = xs.map(lr => [lr, fStarBell({ ...p, r: 10 ** lr })]);
+  const ym = Math.max(20, ...mean.map(v => v[1]), ...dfs.map(q => q.m + q.e)) * 1.1;
+  const err = dfs.map(q => ({ d: [[q.lr, q.m - q.e], [q.lr, q.m + q.e]], c: C2, w: 2 }));
+  return { x: { min: 0, max: 5, ticks: [0, 1, 2, 3, 4, 5], fmt: v => '10' + sup(v) }, y: { min: 0, max: ym }, xl: 'loading rate r<tspan baseline-shift="sub" font-size="12">f</tspan> (pN/s)', yl: 'rupture force (pN)',
+    series: [{ d: mean, c: C1, w: 3 }, ...(S.mode === 'slip' ? [{ d: fs, c: INK, w: 1.8, dash: '6 4' }] : []), ...err], pts: [{ d: dfs.map(q => [q.lr, q.m]), c: C2, r: 5.5 }] }; });
+
+/* ===== Drawing the bonds ===== */
+function drawBonds() {
+  const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  const ctx = cv.getContext('2d'); ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, w, h);
+  const p = par(), f = p.r * t, cols = 20, rows = 10, cw = w / cols, rh = (h - 26) / rows, ext = Math.min(1, f / Math.max(1, fEnd));
+  ctx.fillStyle = '#f2f4f9'; ctx.fillRect(0, 0, w, h - 24);
+  for (let k = 0; k < NB; k++) { const b = B[k], cx = (k % cols + 0.5) * cw, by = 4 + (Math.floor(k / cols) + 1) * rh - 3, j = 0.6 * Math.sin(b.ph + 9 * t / Math.max(1e-9, fEnd / p.r));
+    ctx.fillStyle = '#9aa0ab'; ctx.fillRect(cx - cw * 0.35, by, cw * 0.7, 2.5);
+    const ry = by - 4, len = b.ok ? 4 + ext * (rh - 14) : 4, ly = ry - len - b.fly;
+    ctx.globalAlpha = 1; ctx.fillStyle = C1; ctx.beginPath(); ctx.arc(cx + j, ry, 3, 0, 6.283); ctx.fill();
+    if (b.ok) { ctx.strokeStyle = mix('#8a8f9c', C2, ext); ctx.lineWidth = 1.4; ctx.beginPath(); const nz = 5;
+      for (let z = 0; z <= nz; z++) { const yy = ry - z * len / nz, xx = cx + j + (z % 2 ? 2.2 : -2.2) * (z > 0 && z < nz ? 1 : 0); z ? ctx.lineTo(xx, yy) : ctx.moveTo(xx, yy); } ctx.stroke(); }
+    ctx.globalAlpha = b.ok ? 1 : Math.max(0.22, 1 - b.fly / 25); ctx.fillStyle = C2; ctx.beginPath(); ctx.arc(cx - j, ly, 3, 0, 6.283); ctx.fill(); ctx.globalAlpha = 1; }
+  ctx.fillStyle = INK; ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'left';
+  const left = B.filter(b => b.ok).length;
+  ctx.fillText(`force ${f.toFixed(1)} pN   ·   intact ${left} / ${NB}   ·   time ${(t).toPrecision(2)} s`, 4, h - 6);
+}
+
+/* ===== Loop ===== */
+function frame() {
+  const p = par();
+  if (S.run && S.vis) {
+    for (let s = 0; s < SUB; s++) { const f = p.r * (t + dt / 2), q = 1 - Math.exp(-koff(f, p) * dt);
+      for (const b of B) if (b.ok && Math.random() < q) { b.ok = false; b.f = p.r * (t + dt * Math.random()); rupt.push(b.f); }
+      t += dt; }
+    if (rupt.length === NB || p.r * t >= fEnd) { S.run = false; finish(p); }
+  }
+  B.forEach(b => { if (!b.ok && b.fly < 30) b.fly += 1.2; });
+  drawBonds(); drawH(); drawS(); drawD(); readouts(); requestAnimationFrame(frame);
+}
+function finish(p) { if (rupt.length > 20) { const m = rupt.reduce((a, b) => a + b, 0) / rupt.length, sd = Math.sqrt(rupt.reduce((a, b) => a + (b - m) ** 2, 0) / rupt.length);
+    dfs = dfs.filter(q => Math.abs(q.lr - Math.log10(p.r)) > 0.05); dfs.push({ lr: Math.log10(p.r), m, e: sd / Math.sqrt(rupt.length), sd }); }
+  if (S.sweep.length) { sR.value = S.sweep.shift(); start(); } }
+function readouts() { const p = par(), mo = moments(p), fsb = fStarBell(p);
+  vX.textContent = p.xb.toFixed(2) + ' nm'; vK.textContent = p.k0.toPrecision(2) + ' /s'; vR.innerHTML = '10<sup>' + (+sR.value).toFixed(1) + '</sup> pN/s';
+  r1.textContent = fb(p).toFixed(1) + ' pN';
+  r2.textContent = fStar(p).toFixed(1) + ' pN' + (S.mode === 'slip' ? '' : ' (numerical)');
+  const n = rupt.length, m = n ? rupt.reduce((a, b) => a + b, 0) / n : NaN, sd = n > 2 ? Math.sqrt(rupt.reduce((a, b) => a + (b - m) ** 2, 0) / n) : NaN;
+  r3.textContent = (n > 20 ? m.toFixed(1) : '…') + ' / ' + mo.m.toFixed(1) + ' pN';
+  r4.textContent = (n > 20 ? sd.toFixed(1) : '…') + ' / ' + mo.sd.toFixed(1) + ' pN';
+  let lmax = 0, fmax = 0; for (let f = 0; f < 6 * fb(p); f += fb(p) / 50) { const l = 1 / koff(f, p); if (l > lmax) { lmax = l; fmax = f; } }
+  r5.textContent = (1 / koff(0, p)).toPrecision(2) + ' s / ' + lmax.toPrecision(2) + ' s' + (fmax > 0 ? ' at ' + fmax.toFixed(0) + ' pN' : '');
+  const ratio = p.r / (p.k0 * fb(p));
+  msg.innerHTML = S.mode === 'catch' ? 'Catch bond: up to about ' + fmax.toFixed(0) + ' pN, force closes the fast escape route and the bond lives longer; beyond it, the slip pathway takes over. The rupture-force histogram can become broad or bimodal.'
+    : ratio < 3 ? 'Slow loading: the bond breaks by thermal escape before much force builds up. The most probable rupture force is near zero; strength is a matter of lifetime, not force.'
+    : 'Slip bond: the rupture force is not a property of the bond alone. Each tenfold increase of the loading rate adds f<sub>β</sub> ln 10 = ' + (fb(p) * Math.log(10)).toFixed(1) + ' pN to f*.'; }
+
+/* ===== Wiring ===== */
+const setMode = m => { S.mode = m; bSl.classList.toggle('on', m === 'slip'); bCa.classList.toggle('on', m === 'catch'); dfs = []; if (m === 'catch') { sK.value = -1.3; sX.value = 0.5; } else { sK.value = 0; } start(); };
+bSl.onclick = () => setMode('slip'); bCa.onclick = () => setMode('catch');
+bGo.onclick = () => start();
+bSw.onclick = () => { S.sweep = RATES.slice(1); sR.value = RATES[0]; start(); };
+bCl.onclick = () => { dfs = []; };
+[sX, sK].forEach(e => e.addEventListener('input', () => { dfs = []; start(); }));
+sR.addEventListener('input', () => start());
+if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => S.vis = e.isIntersecting), { threshold: 0.05 }).observe(document.body);
+start(); requestAnimationFrame(frame);
+}
+</script></body></html>

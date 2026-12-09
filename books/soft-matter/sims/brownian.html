@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brownian particles: friction, noise, diffusion</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .box { position: relative; width: 100%; aspect-ratio: 1; max-width: 330px; }
+  .box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ctl { grid-template-columns: 12.5em minmax(0, 1fr) 5.5em; }
+  #msg { font-weight: 600; color: var(--ink); }
+</style></head>
+<body>
+<div class="ctl"><label for="sZ">Friction ζ (m per time)</label><input type="range" id="sZ" min="-1" max="1" step="0.02" value="0"><b id="vZ"></b></div>
+<div class="ctl"><label for="sT">Temperature k<sub>B</sub>T</label><input type="range" id="sT" min="0.2" max="3" step="0.05" value="1"><b id="vT"></b></div>
+<div class="row"><span style="font-size:15px;color:var(--mut);font-weight:500">Noise strength:</span>
+  <button id="n1" class="on">2ζk<sub>B</sub>T (correct)</button><button id="n4">4 × too strong</button><button id="n0">none</button>
+  <button id="bR">Restart</button><button id="bP">Pause</button></div>
+<div class="reads">
+  <div>momentum relaxation τ<sub>m</sub> = m/ζ<b id="r0"></b></div>
+  <div>½m⟨v²⟩ per direction vs ½k<sub>B</sub>T<b id="r1"></b></div>
+  <div>D measured (MSD slope / 4)<b id="r2"></b></div>
+  <div>D Einstein = k<sub>B</sub>T/ζ<b id="r3"></b></div>
+</div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="box"><canvas id="cv" aria-label="Brownian particles with the paths of four of them"></canvas></div></div>
+  <div><div class="leg" id="lm"></div><div class="fig" style="min-height:310px"><svg id="fm" role="img" aria-label="Mean-squared displacement against time lag on log axes"></svg></div></div>
+</div>
+<div class="leg" id="lv"></div>
+<div class="fig" style="min-height:190px"><svg id="fv" role="img" aria-label="Velocity autocorrelation against time lag"></svg></div>
+<p class="note" id="msg"></p>
+<p class="note">80 independent particles in a periodic box, each obeying the Langevin equation m dv/dt = −ζv + R(t) in two dimensions; the velocity update over each small step is the exact solution for a free particle. Reduced units: mass m = 1, k<sub>B</sub>T from the slider, length and time arbitrary. Statistics restart when a parameter changes. For a real 1 μm bead in water τ<sub>m</sub> is about 0.06 μs, so only the diffusive regime is seen under a microscope.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const N = 80, L = 40, DT = 0.01, SPF = 20, SNAP = 0.05, NBUF = 2400, TR = [3, 22, 41, 60];
+const S = { run: true, vis: true, noise: 1 };
+let x, y, ux, uy, vx, vy, t, buf, head, nsnap, msd, vac, trails, nextSnap, gs = null;
+const LAGS = (() => { const a = new Set(); for (let k = 0; k <= 40; k++) a.add(Math.max(1, Math.round(10 ** (k * Math.log10(NBUF - 1) / 40)))); return [...a].sort((p, q) => p - q); })();
+const gauss = () => { if (gs !== null) { const g = gs; gs = null; return g; } let u = 0; while (u === 0) u = Math.random(); const v = Math.random(), r = Math.sqrt(-2 * Math.log(u)); gs = r * Math.sin(6.283185307 * v); return r * Math.cos(6.283185307 * v); };
+const zeta = () => 10 ** +sZ.value, kT = () => +sT.value;
+function reset() { x = new Float64Array(N); y = new Float64Array(N); vx = new Float64Array(N); vy = new Float64Array(N);
+  for (let i = 0; i < N; i++) { x[i] = Math.random() * L; y[i] = Math.random() * L; const s = Math.sqrt(kT()); vx[i] = s * gauss(); vy[i] = s * gauss(); }
+  ux = Float64Array.from(x); uy = Float64Array.from(y); t = 0; newStats(); trails = TR.map(() => []); }
+function newStats() { buf = []; head = 0; nsnap = 0; nextSnap = t;
+  msd = { s: new Float64Array(LAGS.length), c: new Float64Array(LAGS.length) }; vac = { s: new Float64Array(240), c: new Float64Array(240), v2: 0, n: 0 }; }
+function vacLag(k) { return Math.max(1, Math.round(k * (5 / zeta()) / SNAP / 60)); }   // 60 lags spread over 0..5 tau_m (stored at 4 per entry below)
+
+/* ===== Langevin step (exact Ornstein–Uhlenbeck velocity update, then drift) ===== */
+function step() { const z = zeta(), c = Math.exp(-z * DT), a = S.noise * Math.sqrt((1 - c * c) * kT());   // noise amplitude from fluctuation–dissipation (times a factor)
+  for (let i = 0; i < N; i++) {
+    let dx = 0.5 * DT * vx[i], dy = 0.5 * DT * vy[i];
+    vx[i] = c * vx[i] + a * gauss(); vy[i] = c * vy[i] + a * gauss();
+    dx += 0.5 * DT * vx[i]; dy += 0.5 * DT * vy[i];
+    ux[i] += dx; uy[i] += dy; x[i] = ((x[i] + dx) % L + L) % L; y[i] = ((y[i] + dy) % L + L) % L; }
+  t += DT; }
+function sample() { const snap = { x: Float64Array.from(ux), y: Float64Array.from(uy), vx: Float64Array.from(vx), vy: Float64Array.from(vy) };
+  if (buf.length < NBUF) buf.push(snap); else buf[head] = snap; const cur = buf.length < NBUF ? buf.length - 1 : head; head = (head + 1) % NBUF; nsnap++;
+  const n = buf.length, get = k => buf[((cur - k) % NBUF + NBUF) % NBUF];
+  LAGS.forEach((k, j) => { if (k >= n) return; const o = get(k); let s = 0; for (let i = 0; i < N; i++) s += (snap.x[i] - o.x[i]) ** 2 + (snap.y[i] - o.y[i]) ** 2; msd.s[j] += s / N; msd.c[j]++; });
+  let v2 = 0; for (let i = 0; i < N; i++) v2 += snap.vx[i] ** 2 + snap.vy[i] ** 2; vac.v2 += v2 / N; vac.n++;
+  for (let j = 0; j < 60; j++) { const k = j === 0 ? 0 : vacLag(j); if (k >= n) continue; const o = get(k); let s = 0;
+    for (let i = 0; i < N; i++) s += snap.vx[i] * o.vx[i] + snap.vy[i] * o.vy[i]; vac.s[j] += s / N; vac.c[j]++; } }
+
+/* ===== Charts ===== */
+legend('la', [{ dot: true, c: '#8fa9e6', t: 'particles' }, { c: C2, t: 'paths of four particles' }]);
+legend('lm', [{ c: C2, t: 'MSD measured' }, { c: INK, w: 2, t: 'Langevin theory' }, { c: C1, dash: '6 4', w: 2, t: '<em style="font-style:normal">ballistic 2(k<sub>B</sub>T/m)t²</em>' }, { c: C3, dash: '3 4', w: 2, t: 'diffusive 4Dt' }]);
+legend('lv', [{ c: C2, t: 'velocity autocorrelation ⟨v(t)·v(0)⟩ / ⟨v²⟩ measured' }, { c: INK, dash: '6 4', w: 2, t: '<em style="font-style:normal">exp(−t/τ<sub>m</sub>), Langevin theory</em>' }]);
+const theory = tt => { const z = zeta(), D = kT() / z, tm = 1 / z; return 4 * D * (tt - tm * (1 - Math.exp(-tt / tm))); };
+const drawM = plot('fm', () => { const d = []; LAGS.forEach((k, j) => { if (msd.c[j] > 2) d.push([k * SNAP, msd.s[j] / msd.c[j]]); });
+  const ts = lsp(SNAP, NBUF * SNAP, 120), z = zeta(), D = kT() / z, ymin = 10 ** Math.floor(Math.log10(Math.max(1e-6, 0.3 * theory(SNAP)))), ymax = 10 ** Math.ceil(Math.log10(4 * D * NBUF * SNAP * 2));
+  return { x: { min: SNAP, max: 100, log: true }, y: { min: ymin, max: ymax, log: true }, xl: 'time lag t', yl: 'MSD', ml: 50,
+    series: [{ d: ts.map(q => [q, 2 * kT() * q * q]), c: C1, w: 1.8, dash: '6 4' }, { d: ts.map(q => [q, 4 * D * q]), c: C3, w: 1.8, dash: '3 4' }, { d: ts.map(q => [q, theory(q)]), c: INK, w: 2 }, { d, c: C2, w: 3 }],
+    vl: [{ x: 1 / z, t: 'τ<tspan baseline-shift="sub" font-size="12">m</tspan>', c: C3 }] }; });
+const drawV = plot('fv', () => { const tm = 1 / zeta(), d = [], c0 = vac.c[0] ? vac.s[0] / vac.c[0] : 1;
+  for (let j = 0; j < 60; j++) if (vac.c[j] > 2) d.push([(j === 0 ? 0 : vacLag(j)) * SNAP, vac.s[j] / vac.c[j] / c0]);
+  const ts = lin(0, 5 * tm, 100);
+  return { x: { min: 0, max: 5 * tm }, y: { min: -0.2, max: 1.05 }, xl: 'time lag t', yl: 'normalised VACF', mt: 8,
+    series: [{ d: ts.map(q => [q, Math.exp(-q / tm)]), c: INK, w: 2, dash: '6 4' }, { d, c: C2, w: 3 }], hl: [{ y: 0, c: C3 }], vl: [{ x: tm, t: 'τ<tspan baseline-shift="sub" font-size="12">m</tspan>', c: C3 }] }; });
+
+/* ===== Drawing ===== */
+function fitCanvas(cv) { const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  const ctx = cv.getContext('2d'); ctx.setTransform(r, 0, 0, r, 0, 0); return { ctx, w, h }; }
+function drawBox() { const { ctx, w, h } = fitCanvas(cv), s = Math.min(w, h) / L, ox = (w - L * s) / 2, oy = (h - L * s) / 2, X = v => ox + v * s, Y = v => oy + (L - v) * s;
+  ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#f2f4f9'; ctx.fillRect(ox, oy, L * s, L * s);
+  ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, L * s, L * s); ctx.clip();
+  ctx.strokeStyle = '#b4321a'; ctx.lineWidth = 1.6;
+  trails.forEach(tr => { ctx.beginPath(); tr.forEach((p, k) => { const q = tr[k - 1]; if (!k || Math.abs(p[0] - q[0]) > L / 2 || Math.abs(p[1] - q[1]) > L / 2) ctx.moveTo(X(p[0]), Y(p[1])); else ctx.lineTo(X(p[0]), Y(p[1])); }); ctx.stroke(); });
+  for (let i = 0; i < N; i++) { const tag = TR.includes(i); ctx.beginPath(); ctx.arc(X(x[i]), Y(y[i]), (tag ? 0.75 : 0.55) * s, 0, 6.283); ctx.fillStyle = tag ? C2 : '#8fa9e6'; ctx.fill(); ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(20,25,35,.55)'; ctx.stroke(); }
+  ctx.restore(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#1a1a1a'; ctx.strokeRect(ox, oy, L * s, L * s); }
+
+/* ===== Loop ===== */
+function frame() {
+  if (S.run && S.vis) { for (let k = 0; k < SPF; k++) { step(); if (t >= nextSnap - 1e-9) { sample(); nextSnap += SNAP; } }
+    TR.forEach((i, k) => { const tr = trails[k]; tr.push([x[i], y[i]]); if (tr.length > 500) tr.shift(); }); }
+  drawBox(); drawM(); drawV(); readouts(); requestAnimationFrame(frame);
+}
+function readouts() { const z = zeta(), D = kT() / z;
+  vZ.textContent = z.toFixed(2); vT.textContent = kT().toFixed(2);
+  r0.textContent = (1 / z).toFixed(2);
+  const ke = vac.n ? 0.5 * vac.v2 / vac.n / 2 : NaN; r1.textContent = vac.n > 20 ? ke.toFixed(3) + ' vs ' + (0.5 * kT()).toFixed(3) : '…';
+  let Dm = NaN; const pts = []; LAGS.forEach((k, j) => { const tt = k * SNAP; if (msd.c[j] > 20 && tt > 8 / z && tt > 2 && tt < Math.max(12 / z, 0.2 * nsnap * SNAP)) pts.push(msd.s[j] / msd.c[j] / (4 * (tt - (1 / z) * (1 - Math.exp(-tt * z))))); });
+  if (pts.length >= 3) Dm = pts.reduce((p, q) => p + q, 0) / pts.length;
+  r2.textContent = isFinite(Dm) ? Dm.toFixed(3) : '…'; r3.textContent = D.toFixed(3);
+  msg.innerHTML = S.noise === 0 ? 'No noise: friction alone drains the kinetic energy. The particles slow down and stop; the "temperature" falls to zero and nothing diffuses. Friction without noise is not a heat bath.'
+    : S.noise > 1 ? 'Noise four times too strong in variance for this friction: the kinetic energy settles at 4 × ½k<sub>B</sub>T. The particles are at the wrong temperature, and D is four times the Einstein value for the slider temperature.'
+    : 'Fluctuation–dissipation holds: kinetic energy ½k<sub>B</sub>T per direction, MSD ballistic (∝ t²) below τ<sub>m</sub> and diffusive (4Dt) above it, with D = k<sub>B</sub>T/ζ. Raise ζ: τ<sub>m</sub> and D both drop.'; }
+
+/* ===== Wiring ===== */
+[sZ, sT].forEach(e => e.addEventListener('input', () => newStats()));
+const setN = (v, b) => { S.noise = v; [n1, n4, n0].forEach(q => q.classList.toggle('on', q === b)); newStats(); };
+n1.onclick = () => setN(1, n1); n4.onclick = () => setN(2, n4); n0.onclick = () => setN(0, n0);
+bR.onclick = () => reset();
+bP.onclick = () => { S.run = !S.run; bP.textContent = S.run ? 'Pause' : 'Run'; bP.classList.toggle('on', !S.run); };
+if ('IntersectionObserver' in window) new IntersectionObserver(es => es.forEach(e => S.vis = e.isIntersecting), { threshold: 0.05 }).observe(document.body);
+reset(); requestAnimationFrame(frame);
+}
+</script></body></html>

@@ -1,0 +1,203 @@
+# Polymers: from random walks to worm-like chains {#sec-polymers}
+
+Pull on a single protein chain, a strand of DNA or the unstructured tail of a fibrin molecule and it resists, although no chemical bond is stretched and no energy is stored in any obvious place. Pull on a fibrin fibre between two branch points and it also resists, but for a completely different reason: it is a bundle of hundreds of molecules that must be bent or stretched like a beam. The key question of this chapter is: **why does a floppy chain resist being stretched although no bond is stretched, and when does a filament's bending stiffness matter more than its entropy?** The answer rests on one comparison, between the length of the chain and its **persistence length**, and it sets which spring law each element of a clot model should have.
+
+{{< sim file="map-polymers" height="690" caption="Concept map: a chain at temperature T is an entropic spring at small extension. Flexible chains (freely jointed) and semiflexible chains (worm-like) share that root and differ in what sets the segment length and in how they approach full extension." >}}
+
+::: {.callout-tip}
+## Same or different?
+Flexible and semiflexible chains are the **same** kind of object: a curve whose shapes are weighted by Boltzmann factors, which acts as a linear entropic spring at small force with stiffness $3k_BT/\langle R^2\rangle$. They **differ** in the physics of the segments (independent links versus a continuous bending stiffness), and therefore in how the extension approaches the contour length at large force.
+:::
+
+## A chain as a random walk
+
+The simplest model of a polymer is the **freely jointed chain** (FJC): $N$ rigid segments of length $b$, each pointing in a random direction independent of the others, with no energy attached to any shape. The end-to-end vector is the sum of the segment vectors, $\boldsymbol R = \sum_{i=1}^N \boldsymbol b_i$. Its average is zero, by symmetry. Its mean square is
+
+$$
+\langle R^2\rangle = \sum_{i}\sum_{j}\langle\boldsymbol b_i\cdot\boldsymbol b_j\rangle = N b^2, \qquad L_c = Nb
+$$ {#eq-fjc-r2}
+
+because the cross terms $\langle\boldsymbol b_i\cdot\boldsymbol b_j\rangle$ with $i \neq j$ vanish for independent random directions, and each diagonal term is $b^2$. The chain is a **random walk**: its size grows like $\sqrt N\,b$, far below its **contour length** $L_c = Nb$. A chain of 100 segments has a typical size of 10 segments; a chain of 10 000 segments, of 100.
+
+Real chains are not freely jointed. Bond angles are fixed, rotations about bonds are hindered, and neighbouring segments are correlated (these are the bonded terms of an atomistic force field; see [Molecular Dynamics, Interatomic potentials](https://tuanvnmebu.github.io/molecular-dynamics/02-potentials.html)). But the correlations die out after a few bonds, so any real chain can be **mapped** onto an equivalent FJC with the same $\langle R^2\rangle$ and the same contour length. The segment length of that equivalent chain is the **Kuhn length** $b$, and $N = L_c/b$ is the number of Kuhn segments. From here on, $b$ always means the Kuhn length.
+
+Two simplifications are hidden in @eq-fjc-r2. The chain may cross itself (it is a **phantom** chain), and it has no interactions with the solvent. In a good solvent, a real chain avoids itself and swells to $R \propto N^{0.588}$ (the Flory exponent). In a dense melt or a cross-linked network the swelling is screened by the other chains and the ideal result holds again. For the strands of a clot model the ideal chain is the right starting point; excluded volume becomes important only for isolated long chains in solution.
+
+## The Gaussian chain and the entropic spring
+
+When $N$ is large, $\boldsymbol R$ is the sum of many independent random vectors, and the central limit theorem says its distribution is Gaussian:
+
+$$
+P(\boldsymbol R) = \left(\frac{3}{2\pi Nb^2}\right)^{3/2}\exp\!\left(-\frac{3R^2}{2Nb^2}\right)
+$$ {#eq-gauss-P}
+
+Each Cartesian component of $\boldsymbol R$ is Gaussian with variance $Nb^2/3$. Now apply the free-energy profile of @sec-free-energy, $F(\boldsymbol R) = -k_BT\ln P(\boldsymbol R)$ + const (@eq-landscape). Every shape of an FJC has the same energy, so the whole free energy is entropy:
+
+$$
+F(\boldsymbol R) = \frac{3k_BT}{2Nb^2}\,R^2, \qquad
+\boldsymbol f = \frac{\partial F}{\partial\boldsymbol R} = \frac{3k_BT}{Nb^2}\,\boldsymbol R, \qquad k_s = \frac{3k_BT}{Nb^2}
+$$ {#eq-entropic-spring}
+
+This is the **entropic spring**: the force needed to hold the ends at separation $\boldsymbol R$ grows linearly with $\boldsymbol R$, with spring constant $k_s$. Three features distinguish it from a mechanical spring:
+
+- It is **proportional to temperature**. Heat a stretched rubber band and it pulls harder; this is the opposite of a metal spring, which softens slightly when heated.
+- It is **softer for longer chains**: $k_s \propto 1/N$. A chain of 100 Kuhn segments of 1 nm at 37 °C has $k_s = 3 \times 4.28/100 = 0.13$ pN/nm.
+- It is consistent with **equipartition**: the quadratic free energy $\tfrac12 k_s R_x^2$ gives $\langle R_x^2\rangle = k_BT/k_s = Nb^2/3$ (@eq-equipartition), exactly the variance of the Gaussian. A thermal model of the chain must show these fluctuations.
+
+::: {.callout-note collapse="true"}
+## Derivation: the Gaussian distribution of the end-to-end vector
+Each segment $\boldsymbol b_i$ is uniformly distributed on a sphere of radius $b$, so $\langle b_{i\alpha}\rangle = 0$ and $\langle b_{i\alpha}b_{i\beta}\rangle = \tfrac{b^2}{3}\delta_{\alpha\beta}$ (the three components share $b^2$ equally). The segments are independent, so the covariance of the sum is the sum of the covariances: $\langle R_\alpha R_\beta\rangle = \tfrac{Nb^2}{3}\delta_{\alpha\beta}$. By the central limit theorem, for large $N$ the sum is Gaussian with this covariance, which is @eq-gauss-P. The approximation fails in the tails: the Gaussian gives a non-zero probability to $R > Nb$, which is impossible. This is why the entropic spring must be corrected near full extension (below, and @sec-networks).
+:::
+
+The Gaussian spring is the basis of the **bead–spring** models used in coarse-grained simulation (@sec-coarse-graining): a bead stands for a stretch of chain containing $N_s$ Kuhn segments, and the spring between beads is the entropic spring of that sub-chain, $k_s = 3k_BT/(N_s b^2)$.
+
+## Stiff chains: the worm-like chain
+
+The freely jointed chain has no bending energy at all. Many biological filaments are the opposite: they resist bending and only thermal energy curves them gently. The **worm-like chain** (WLC) is a continuous curve $\boldsymbol r(s)$ of contour length $L_c$, with unit tangent $\boldsymbol t = \mathrm{d}\boldsymbol r/\mathrm{d}s$ and bending energy
+
+$$
+E_{\mathrm{bend}} = \frac{\kappa_f}{2}\int_0^{L_c}\left|\frac{\mathrm{d}\boldsymbol t}{\mathrm{d}s}\right|^2\mathrm{d}s
+$$
+
+The **bending stiffness** $\kappa_f$ (N·m²) is the $EI$ of beam theory, Young's modulus times the second moment of area, as in [Continuum Mechanics, Beams and buckling](https://tuanvnmebu.github.io/continuum-elasticity/14-beams-buckling.html). Thermal fluctuations make the tangent forget its direction exponentially along the chain:
+
+$$
+\langle\boldsymbol t(s)\cdot\boldsymbol t(0)\rangle = e^{-s/\ell_p}, \qquad \ell_p = \frac{\kappa_f}{k_BT}
+$$ {#eq-wlc-tangent}
+
+The **persistence length** $\ell_p$ is the length over which thermal energy bends the filament by about one radian. It is a competition, in the spirit of @sec-free-energy, between a bending energy and $k_BT$. Integrating the tangent correlation twice gives the size of the chain:
+
+$$
+\langle R^2\rangle = 2\ell_pL_c\left[1 - \frac{\ell_p}{L_c}\left(1 - e^{-L_c/\ell_p}\right)\right]
+$$ {#eq-wlc-r2}
+
+with two limits. A short or stiff chain ($L_c \ll \ell_p$) gives $\langle R^2\rangle \to L_c^2$: a rod. A long chain ($L_c \gg \ell_p$) gives $\langle R^2\rangle \to 2\ell_pL_c$: a random walk with Kuhn length $b = 2\ell_p$ and $N = L_c/(2\ell_p)$ segments. A long worm-like chain is therefore a Gaussian chain on large scales; the difference only shows up at scales comparable to $\ell_p$, or when the chain is pulled nearly straight.
+
+::: {.callout-note collapse="true"}
+## Derivation: tangent correlation and chain size of the WLC
+Cut the chain into short pieces of length $\Delta s$. Between neighbouring pieces the tangent turns by a small angle $\theta$, with bending energy $\tfrac{\kappa_f}{2}(\theta/\Delta s)^2\Delta s = \tfrac{\kappa_f}{2\Delta s}\theta^2$. The angle has two independent transverse components, each with this quadratic energy, so by equipartition each has variance $k_BT\Delta s/\kappa_f$ and $\langle\theta^2\rangle = 2\Delta s/\ell_p$. Then $\langle\cos\theta\rangle \approx 1 - \tfrac12\langle\theta^2\rangle = 1 - \Delta s/\ell_p$. The next tangent is the current one rotated by a random angle whose direction is symmetric about the current tangent, so its projection on any earlier tangent is, on average, multiplied by $\langle\cos\theta\rangle$ at each step. After $s/\Delta s$ steps, $\langle\boldsymbol t(s)\cdot\boldsymbol t(0)\rangle = (1 - \Delta s/\ell_p)^{s/\Delta s} \to e^{-s/\ell_p}$.
+
+For the size, $\boldsymbol R = \int_0^{L_c}\boldsymbol t\,\mathrm{d}s$, so $\langle R^2\rangle = \int_0^{L_c}\!\!\int_0^{L_c} e^{-|s - s'|/\ell_p}\,\mathrm{d}s\,\mathrm{d}s' = 2\int_0^{L_c}(L_c - u)\,e^{-u/\ell_p}\,\mathrm{d}u$, which evaluates to @eq-wlc-r2. In two dimensions only one transverse angle fluctuates and $\ell_p = 2\kappa_f/k_BT$: a factor-of-two trap when 2D simulations are compared with 3D formulas.
+:::
+
+## Pulling on a chain: force–extension
+
+Apply a force $f$ to one end of the chain and hold the other fixed. The force favours shapes that point along it, and the mean extension $x = \langle R_x\rangle$ follows from the Boltzmann distribution.
+
+**Freely jointed chain.** The force adds the energy $-fb\cos\theta_i$ to each segment, where $\theta_i$ is the angle to the force. The segments remain independent, so the problem reduces to one segment, and the result is exact for any $N$:
+
+$$
+\frac{x}{L_c} = \mathcal L\!\left(\frac{fb}{k_BT}\right), \qquad \mathcal L(u) = \coth u - \frac1u
+$$ {#eq-fjc-force}
+
+$\mathcal L$ is the **Langevin function** (the same function describes the alignment of magnetic dipoles in a field). At small force $\mathcal L(u) \approx u/3$ and $x = fNb^2/(3k_BT)$: the Gaussian spring of @eq-entropic-spring. At large force $\mathcal L(u) \approx 1 - 1/u$, so the gap to full extension closes like $1 - x/L_c \approx k_BT/(fb)$.
+
+::: {.callout-note collapse="true"}
+## Derivation: the Langevin function
+For one segment with energy $-fb\cos\theta$, the partition function over all directions is $Z_1 = \int_0^{2\pi}\!\!\int_0^\pi e^{u\cos\theta}\sin\theta\,\mathrm{d}\theta\,\mathrm{d}\phi = 4\pi\,\sinh u/u$, with $u = fb/k_BT$. The mean projection is $\langle\cos\theta\rangle = \partial\ln Z_1/\partial u = \coth u - 1/u$. The $N$ segments are independent, so $x = Nb\langle\cos\theta\rangle$. The same result follows from the free energy of the chain at fixed force, $G(f) = -Nk_BT\ln Z_1$, and $x = -\partial G/\partial f$. Inverting $x(f)$ gives the force needed to hold a given extension, $f = (k_BT/b)\,\mathcal L^{-1}(x/L_c)$, which diverges as $x \to L_c$; @sec-networks builds the finite extensibility of rubber networks on it.
+:::
+
+**Worm-like chain.** There is no closed form, but Marko and Siggia (1995) gave an interpolation that is exact at both ends:
+
+$$
+\frac{f\ell_p}{k_BT} = \frac{1}{4\left(1 - x/L_c\right)^2} - \frac14 + \frac{x}{L_c}
+$$ {#eq-marko-siggia}
+
+At small extension the right-hand side is $\tfrac32 x/L_c$, so $f = 3k_BT\,x/(2\ell_pL_c)$: the Gaussian spring with $b = 2\ell_p$. At large extension the first term dominates and $1 - x/L_c \approx \tfrac12\sqrt{k_BT/(f\ell_p)}$. In between the interpolation is off by up to about 10 percent; more accurate fits exist (Bouchiat et al. 1999), but @eq-marko-siggia is the standard working formula.
+
+Why does the WLC approach full extension so much more slowly ($1/\sqrt f$ rather than $1/f$)? A freely jointed chain has only to align a finite number of rigid segments. A worm-like chain must iron out thermal undulations of **every** wavelength, and long-wavelength bends cost very little bending energy; pulling them out needs ever larger forces. The difference is measurable: DNA follows the WLC, not the FJC, to high precision, which is how its persistence length of about 50 nm (at physiological salt) was established.
+
+**Force scales.** The natural force unit of a chain is $k_BT/\ell_p$. For DNA it is $4.1/50 \approx 0.08$ pN, so DNA is half extended by a fraction of a piconewton. For an unfolded protein chain ($\ell_p$ roughly 0.4 nm) it is about 10 pN. For a fibrin fibre, whose persistence length is enormous (below), it is negligible: entropic elasticity plays no role at the level of whole fibres.
+
+**Beyond the inextensible chain.** At high force the backbone itself stretches, and the WLC is extended by a linear term, $x/L_c = 1 - \tfrac12\sqrt{k_BT/(f\ell_p)} + f/K_s$, with a stretch modulus $K_s$ ($= EA$ of the backbone) (Odijk 1995). Proteins also **unfold**: a folded domain under force is a two-state system (@eq-two-state) whose unfolded state adds tens of nanometres of contour length. A chain of domains pulled at constant speed therefore shows a saw-tooth force trace, one tooth per domain; the force at which each tooth breaks depends on the pulling rate, which is the subject of @sec-adhesion.
+
+## Flexible or semiflexible?
+
+The ratio of contour length to persistence length decides which description applies to each element of a clot model. Whatever the model, the steep rise of force as a chain nears full extension is the molecular origin of the J-shaped stress–strain curves of soft tissues described in [Hyperelasticity, Why small-strain elasticity is not enough](https://tuanvnmebu.github.io/hyperelasticity/01-why-hyperelastic.html); @sec-networks follows it from chains to networks.
+
+| Object | Persistence length (roughly) | Length that matters | Behaviour | Role in a clot model |
+|---|---|---|---|---|
+| unfolded polypeptide, fibrin αC region | about 0.4 nm | tens of nm | flexible coil: entropic spring, Langevin or WLC | molecular origin of fibre extensibility |
+| spectrin tetramer (red-cell skeleton) | roughly 10–20 nm (values vary) | contour roughly 200 nm, spacing tens of nm | flexible: entropic spring | in-plane elasticity of the red-cell membrane (@sec-membranes) |
+| double-stranded DNA | about 50 nm | μm | semiflexible to coil | textbook test of the WLC |
+| actin filament | roughly 10–17 μm | μm | semiflexible | platelet cytoskeleton, contraction |
+| fibrin fibre (bundle of protofibrils) | far longer than the mesh (estimate below) | branch-to-branch, roughly 1 μm | elastic rod: bending and stretching | the load-bearing network (@sec-networks) |
+
+: Flexible and semiflexible elements of a clot. Biological values are rough ranges. {#tbl-persistence}
+
+The fibrin entry deserves a short estimate. A fibrin fibre is a bundle of many two-stranded **protofibrils**, each built from half-staggered fibrin monomers 45 nm long; fibre diameters are typically of order 0.1 μm (roughly tens to a few hundred nanometres). Treat the fibre as a solid rod of radius $r = 50$ nm with a hydrated Young's modulus of a few MPa (measurements on single fibres scatter by more than an order of magnitude). Then $\kappa_f = E\pi r^4/4 \approx 10^{-23}$ J·m, and $\ell_p = \kappa_f/k_BT$ is of order millimetres, a thousand times the distance between branch points. Between branch points a fibrin fibre is therefore **not** a thermal coil but an elastic rod, and the network built from such rods is held together by bending and stretching energies, not by entropy (@sec-networks). Entropy re-enters at the molecular scale: the flexible αC regions and the unfolding of coiled coils give single fibres their remarkable extensibility; they can be stretched to several times their length and recover elastically from large strains (Liu et al. 2006), and stretched fibrin gels show protein unfolding (Brown et al. 2009).
+
+## Explore: pulling a chain
+
+The simulation holds eight independent chains of $N = 24$ segments, all pinned at the same anchor, with a force $f$ on the free end. Instead of integrating the motion, it samples chain shapes directly from the Boltzmann distribution with a **Monte Carlo** method: at each step one segment is turned by a small random rotation, and the move is accepted with probability $\min(1, e^{-\Delta E/k_BT})$. This obeys detailed balance (@sec-free-energy), so averages converge to equilibrium averages; a Brownian simulation would give the same averages, only more slowly (@sec-brownian). The persistence-length slider adds a bending energy $-K\,\boldsymbol u_i\cdot\boldsymbol u_{i+1}$ between neighbouring segments; its value of $K$ is chosen so that $\langle\boldsymbol u_i\cdot\boldsymbol u_{i+1}\rangle = e^{-b/\ell_p}$.
+
+{{< sim file="chain-pull" height="1085" caption="Eight chains of 24 segments pinned at one anchor and pulled by a force on the free end, sampled by Monte Carlo from the Boltzmann distribution. Left: mean extension against force with the freely jointed (Langevin), worm-like (Marko-Siggia) and Gaussian curves; Sweep forces collects points. Right: free energy of the extension from the histogram of end positions. Forces in units of kBT/b." >}}
+
+What to look for:
+
+1. **Size at zero force.** With $\ell_p = 0$ (freely jointed) the measured $\langle R^2\rangle/Nb^2$ approaches 1.00, as @eq-fjc-r2 requires. With $\ell_p = 4b$ the exact value for this discrete chain is 6.72: the chain behaves as a random walk with a Kuhn length of about $8b = 2\ell_p$, shortened slightly by its finite length (@eq-wlc-r2).
+2. **The Langevin function.** Press *Sweep forces* with $\ell_p = 0$. The points fall on the blue curve within their error bars: $x/L_c = 0.313$ at $fb/k_BT = 1$ and 0.900 at 10. At small force all three curves coincide (the Gaussian spring); above $fb \approx k_BT$ the Gaussian line overshoots and would pass through the contour length.
+3. **Worm-like chain.** Set $\ell_p = 4b$ and sweep again. The points now follow the Marko–Siggia curve, within a few percent at intermediate force, and lie well below the freely jointed curve with the same Kuhn length at large force: the $1/\sqrt f$ approach. At the smallest forces they fall slightly below the curve because the chain is only six persistence lengths long, while @eq-marko-siggia assumes a long chain.
+4. **The entropic spring as a free energy.** The right plot turns the histogram of end positions into $F(x) = -k_BT\ln P(x)$ + const, after removing the work $fx$ done by the force (@eq-landscape). At zero force it is the parabola $3k_BTx^2/(2\langle R^2\rangle)$ of the Gaussian spring; under force the measured piece slides along the **same** curve, which rises much more steeply than the parabola near $\pm L_c$.
+
+## How to check it
+
+- **Size of a free chain.** $\langle R^2\rangle = Nb^2$ for a freely jointed chain (@eq-fjc-r2) and @eq-wlc-r2 for a worm-like chain. For a discrete chain with $\langle\boldsymbol u_i\cdot\boldsymbol u_{i+1}\rangle = c$, the exact result is $\langle R^2\rangle/Nb^2 = (1 + c)/(1 - c) - 2c(1 - c^N)/[N(1 - c)^2]$. Each component of $\boldsymbol R$ must have variance $\langle R^2\rangle/3$ and a Gaussian histogram for long chains.
+- **Linear response equals fluctuations.** For any chain, at small force $x = f\langle R_x^2\rangle_0/k_BT$, where the average is taken at zero force. The small-force stiffness of a simulated chain must equal $k_BT$ divided by the variance of its free end-to-end component. A mismatch means the thermostat or the noise is wrong (@sec-brownian).
+- **Gaussian limit of the WLC.** At small force the Marko–Siggia law gives $f = 3k_BTx/(2\ell_pL_c)$, the Gaussian spring with $b = 2\ell_p$. Kuhn length and persistence length differ by a factor of 2: confusing them is the most common error when parameters are copied between papers.
+- **Large-force asymptote identifies the model.** Plot $1 - x/L_c$ against $f$ on log–log axes: slope $-1$ for a freely jointed chain, $-1/2$ for a worm-like chain. A fitted persistence length from data that never reach the $1/\sqrt f$ regime is poorly determined.
+- **Entropic forces scale with $T$.** At fixed extension, doubling the absolute temperature must double the force of a coil. A purely enthalpic element (a fibrin fibre between branch points) must not change.
+- **Units.** $k_BT/b$ in piconewtons is $4.1/b$ with $b$ in nanometres at 25 °C ($4.3/b$ at 37 °C). A spring constant $3k_BT/(Nb^2)$ for a sub-chain of 100 nm contour and 1 nm Kuhn length is about 0.13 pN/nm; a bead–spring model with springs of N/m is not modelling entropy.
+- **Persistence length in 2D and 3D.** $\ell_p = \kappa_f/k_BT$ in three dimensions and $2\kappa_f/k_BT$ in two. Check which one a 2D model uses before comparing with measured values.
+- **Constraints can bias angles.** In a dynamic simulation, rigid bond constraints change the equilibrium distribution of bond angles unless a correction (the Fixman potential) is added. The test: in a freely jointed chain, $\langle\boldsymbol u_i\cdot\boldsymbol u_{i+1}\rangle$ must be 0. Stiff springs instead of constraints, or Monte Carlo on bond directions as in the simulation, avoid the bias.
+- **Never use a Gaussian spring at large extension.** It has no maximum length. Coarse-grained springs that may be stretched to a sizeable fraction of their contour must diverge at $L_c$ (inverse Langevin, WLC or FENE springs). Symptom of the mistake: beads that separate by more than the contour length they represent.
+
+## Summary
+
+|  | **Gaussian chain** | **Freely jointed chain** | **Worm-like chain** | **Elastic rod** |
+|---|---|---|---|---|
+| Picture | random walk, large $N$ | $N$ rigid independent segments | continuous curve with bending stiffness | filament with $L_c \ll \ell_p$ |
+| Parameters | $Nb^2$ | $N$, $b$ | $L_c$, $\ell_p = \kappa_f/k_BT$ | $EI$, $EA$, length |
+| $\langle R^2\rangle$ | $Nb^2$ | $Nb^2$ | @eq-wlc-r2; $2\ell_pL_c$ when long | $L_c^2$ |
+| Small-force law | $f = 3k_BTx/(Nb^2)$ | same | same with $b = 2\ell_p$ | enthalpic: $EA/L$ along, $EI/L^3$ across |
+| Approach to $L_c$ | none (unbounded) | $1 - x/L_c \approx k_BT/(fb)$ | $1 - x/L_c \approx \tfrac12\sqrt{k_BT/(f\ell_p)}$ | already straight |
+| Depends on $T$ | $\propto T$ | $\propto T$ | $\propto T$ at fixed $\ell_p$ | hardly |
+| Examples | strands of rubber, sub-chains of a bead model | unfolded protein, αC region (mapped) | DNA, actin, spectrin (roughly) | fibrin fibre between branch points |
+
+: Four chain models side by side {#tbl-polymers-summary}
+
+::: {.callout-important}
+## Remember
+1. A flexible chain is a random walk, $\langle R^2\rangle = Nb^2$, and an entropic spring, $f = 3k_BTR/(Nb^2)$: its stiffness comes from the loss of shapes, grows with $T$ and falls with chain length.
+2. Stiffness enters through the persistence length $\ell_p = \kappa_f/k_BT$; on scales longer than $\ell_p$ a worm-like chain is a random walk with Kuhn length $b = 2\ell_p$. Near full extension the freely jointed chain follows the Langevin function, the worm-like chain the Marko–Siggia law, with a slower $1/\sqrt f$ approach.
+3. Compare $L_c$ with $\ell_p$: protein loops and spectrin are entropic springs; fibrin fibres between branch points are elastic rods whose persistence length is far longer than the mesh, so their network is held together by bending and stretching, not by entropy.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| freely jointed chain | $N$ rigid segments with independent random directions |
+| Kuhn length $b$ | segment length of the equivalent freely jointed chain: $\langle R^2\rangle = Nb^2$, $L_c = Nb$ |
+| contour length $L_c$ | length of the chain measured along its backbone |
+| ideal (phantom) chain | chain without self-avoidance or solvent interactions |
+| Gaussian chain | large-$N$ limit: Gaussian distribution of $\boldsymbol R$ |
+| entropic spring | $f = 3k_BTR/(Nb^2)$; stiffness from the loss of shapes |
+| worm-like chain | continuous curve with bending energy $\tfrac{\kappa_f}{2}\int\vert\mathrm{d}\boldsymbol t/\mathrm{d}s\vert^2\mathrm{d}s$ |
+| bending stiffness $\kappa_f$ | $EI$ of the filament |
+| persistence length $\ell_p$ | decay length of tangent correlations, $\kappa_f/k_BT$ in 3D |
+| Langevin function $\mathcal L$ | $\coth u - 1/u$; force–extension of the freely jointed chain |
+| Marko–Siggia law | interpolation formula for the force–extension of the worm-like chain |
+| stretch modulus $K_s$ | $EA$ of the backbone; adds enthalpic stretching at high force |
+| protofibril, fibre | two-stranded fibrin polymer; bundle of many protofibrils |
+
+## Check yourself
+
+1. A DNA molecule has a contour length of 16.4 μm and a persistence length of 50 nm. At 25 °C, what is its root-mean-square end-to-end distance, its spring constant at small extension, and the force needed to stretch it to 90 percent of its contour length? What would a freely jointed chain with the same Kuhn length predict for that last force?
+2. A coarse-grained fibrin model represents an unstructured stretch of 200 amino acids (contour roughly 0.38 nm per residue, $\ell_p$ roughly 0.4 nm) by a single spring between two beads at 37 °C. What should its stiffness be at small extension, and what must happen to the spring force near 76 nm?
+
+::: {.callout-tip collapse="true"}
+## Show answers
+1. $L_c/\ell_p = 328 \gg 1$, so $\langle R^2\rangle \approx 2\ell_pL_c = 2 \times 50 \times 16\,400 = 1.64\times10^6$ nm², a root-mean-square size of 1.28 μm, less than a tenth of the contour length. The small-extension spring constant is $3k_BT/(2\ell_pL_c) = 3 \times 4.11/(1.64\times10^6) = 7.5\times10^{-6}$ pN/nm: a 1 μm extension needs only 0.008 pN. For $x/L_c = 0.9$, @eq-marko-siggia gives $f\ell_p/k_BT = 1/(4 \times 0.01) - 0.25 + 0.9 = 25.65$, so $f = 25.65 \times 4.11/50 = 2.1$ pN. A freely jointed chain with $b = 2\ell_p = 100$ nm needs $\mathcal L(u) = 0.9$, $u \approx 10$, $f \approx 10 \times 4.11/100 = 0.41$ pN: five times too small. Near full extension the choice of model matters.
+2. The contour length is $200 \times 0.38 = 76$ nm, and $L_c/\ell_p = 190$, so the segment is a flexible coil with $\langle R^2\rangle \approx 2\ell_pL_c = 61$ nm² (about 8 nm across). Its small-extension stiffness is $3k_BT/(2\ell_pL_c) = 3 \times 4.28/60.8 = 0.21$ pN/nm. The spring must not be Gaussian at large extension: its force must diverge as the bead separation approaches 76 nm (a WLC or FENE-type spring), otherwise the model can stretch the protein beyond its contour length at no extra cost.
+:::
