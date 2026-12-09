@@ -8,8 +8,8 @@ File này chỉ để bạn đọc, không được đăng lên web.
 tuanvnmebu.github.io/            ← MỘT repo, MỘT folder trên máy
 ├── index.qmd                    ← trang chủ = giới thiệu bạn (kèm 2 cuốn mới nhất)
 ├── research.qmd                 ← trang Research
-├── notes.qmd                    ← trang Notes: danh sách mọi cuốn (lấy từ books.yml)
-├── books.yml                    ← danh sách cuốn hiện ở trang Notes
+├── notes.qmd                    ← trang Courses: danh sách mọi cuốn (lấy từ books.yml)
+├── books.yml                    ← danh sách cuốn hiện ở trang Courses
 ├── _books.ejs, site.css         ← mẫu thẻ sách và giao diện 3 trang
 ├── books/
 │   ├── _template/               ← khung trống (không bị build)
@@ -22,7 +22,7 @@ tuanvnmebu.github.io/            ← MỘT repo, MỘT folder trên máy
 Địa chỉ web:
 - Trang chủ (giới thiệu): `https://tuanvnmebu.github.io/` (link cũ `/about.html` tự chuyển về đây)
 - Research: `https://tuanvnmebu.github.io/research.html`
-- Notes (danh sách sách): `https://tuanvnmebu.github.io/notes.html`
+- Courses (danh sách sách): `https://tuanvnmebu.github.io/notes.html` (giữ tên file cũ để link cũ không hỏng)
 - Mỗi cuốn: `https://tuanvnmebu.github.io/<tên-folder>/`. Tên folder chính là đường dẫn, nên đặt chữ thường, nối bằng dấu `-`, không dấu cách.
 
 ## Lần đầu: chuyển sang cấu trúc này
@@ -50,10 +50,10 @@ Muốn xem trước toàn bộ website trên máy: `bash tools/build_all.sh --ht
 | Tên website, menu, footer | `_quarto.yml` (ở thư mục gốc) |
 | Trang chủ: giới thiệu, sở thích nghiên cứu, học vấn, ảnh | `index.qmd` (gốc); ảnh đặt ở `images/profile.jpg` |
 | Trang Research | `research.qmd` |
-| Thẻ của từng cuốn ở trang Notes (mô tả, nút PDF, nhãn "In progress") | `books.yml` |
-| Màu sắc, giao diện 3 trang | `site.css` |
+| Thẻ của từng cuốn ở trang Courses (mô tả, nút PDF, nhãn "In progress") | `books.yml` |
+| Màu sắc, giao diện 3 trang; ảnh nền phần bìa | `site.css`; ảnh ở `images/campus-fall.jpg` |
 | Nội dung một cuốn | `books/<tên>/…qmd` |
-| Thanh điều hướng trong một cuốn (Anh Tuan Le › Notes › tên cuốn) | `navbar` trong `books/<tên>/_quarto.yml` |
+| Thanh điều hướng trong một cuốn (Anh Tuan Le › Courses › tên cuốn) | `navbar` trong `books/<tên>/_quarto.yml` |
 
 ---
 
