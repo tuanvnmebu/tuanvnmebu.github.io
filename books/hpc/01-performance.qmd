@@ -63,7 +63,7 @@ It belongs to the algorithm and its data layout, not to the machine. Count it fo
 - **AXPY**, $y_i \leftarrow a x_i + y_i$: 2 flops; read $x_i$ and $y_i$, write $y_i$: 24 bytes. $I = 2/24 \approx 0.08$.
 - **Dot product**, $s \leftarrow s + x_i y_i$: 2 flops, 16 bytes. $I = 0.125$.
 - **Sparse matrix–vector product (SpMV)**: about 0.16, derived below.
-- **7-point stencil** in 3D (finite differences): about 8 flops per point; with perfect reuse of neighbours from cache, one read and one write per point, 16 to 24 bytes. $I \approx 0.3$ to $0.5$.
+- **7-point stencil** in 3D (finite differences; [Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html)): about 8 flops per point; with perfect reuse of neighbours from cache, one read and one write per point, 16 to 24 bytes. $I \approx 0.3$ to $0.5$.
 - **Dense matrix–matrix product** of $n \times n$ matrices: $2n^3$ flops on $3n^2$ numbers, so $I$ grows like $n/12$. Blocked for the cache, it reaches tens of flop/byte.
 - **High-order matrix-free operator** (@sec-matrix-free): a few flop/byte, growing with the polynomial order.
 
@@ -73,7 +73,7 @@ $$
 I_{\text{SpMV}} \le \frac{2}{8 + 4} = \frac{1}{6} \approx 0.17.
 $$ {#eq-spmv-intensity}
 
-With 27 nonzeros per row (trilinear hexahedra) and the vectors counted (row pointer 4 bytes, $y_i$ 8 bytes, and $x$ read once in the best case, 8 bytes), a row costs $2 \times 27 = 54$ flops and $27 \times 12 + 20 = 344$ bytes, so $I \approx 0.16$.
+With 27 nonzeros per row (trilinear hexahedra; see [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html)) and the vectors counted (row pointer 4 bytes, $y_i$ 8 bytes, and $x$ read once in the best case, 8 bytes), a row costs $2 \times 27 = 54$ flops and $27 \times 12 + 20 = 344$ bytes, so $I \approx 0.16$.
 
 The intensity says how much computing a kernel does for each byte it brings in. Low intensity means the processor mostly waits for data.
 
@@ -123,7 +123,7 @@ The consequence is striking. With @eq-roofline, SpMV ($I \approx 0.16$) on the i
 So, for memory-bound codes:
 
 - **Measure in GB/s, not GFLOP/s.** Compare the achieved bandwidth with what STREAM gives on the same machine. Reaching 70–90% of it means the kernel is as fast as it can be.
-- **Speed up by moving fewer bytes**: store indices in 32 bits, fuse loops so a vector is read once instead of twice, use matrix-free methods that recompute instead of storing (@sec-matrix-free), or use single precision where accuracy allows.
+- **Speed up by moving fewer bytes**: store indices in 32 bits, fuse loops so a vector is read once instead of twice, use matrix-free methods that recompute instead of storing (@sec-matrix-free), or use single precision where accuracy allows ([Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html)).
 
 ## Latency versus bandwidth
 
@@ -146,7 +146,7 @@ For the CPU node: $100\ \text{ns} \times 300\ \text{GB/s} = 30$ kB, about 470 ca
 A high flop rate is not the goal; a short **time to solution** at the required accuracy is. Two examples:
 
 - **Solvers.** Conjugate gradients with a Jacobi preconditioner runs at a respectable fraction of the memory roof, because it is just SpMVs and vector updates. Algebraic multigrid has a slower, more irregular setup. Yet on a fine mesh multigrid needs 10 to 30 iterations where Jacobi needs thousands, so it wins by a large factor (@sec-solvers).
-- **Discretizations.** A high-order method does more flops per unknown but reaches a given accuracy with far fewer unknowns, and its kernels have a higher intensity (@sec-matrix-free).
+- **Discretizations.** A high-order method does more flops per unknown but reaches a given accuracy with far fewer unknowns ([Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html)), and its kernels have a higher intensity (@sec-matrix-free).
 
 Useful metrics are therefore **time per iteration**, **unknowns processed per second** (DOF/s, as used in the CEED benchmarks), **iterations to converge**, and **total time to solution**. GFLOP/s and GB/s tell you whether a kernel is near its roof; they do not tell you whether the algorithm is a good one.
 

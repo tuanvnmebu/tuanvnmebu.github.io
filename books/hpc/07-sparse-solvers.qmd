@@ -1,6 +1,6 @@
 # Sparse solvers at scale {#sec-solvers}
 
-In an implicit simulation, most of the time goes into solving sparse linear systems $A x = b$, at every time step and every Newton iteration. The key question of this chapter is: **why do sparse solvers become the bottleneck at scale, and why is multigrid the answer?** The short version: each iteration is memory-bound and needs global reductions, so the only way to win is to need few iterations, independent of the mesh, and multigrid delivers exactly that. The discretizations that produce these systems, and the basic iterative methods, are treated in [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/); here the focus is on cost and scalability.
+In an implicit simulation, most of the time goes into solving sparse linear systems $A x = b$, at every time step and every Newton iteration. The key question of this chapter is: **why do sparse solvers become the bottleneck at scale, and why is multigrid the answer?** The short version: each iteration is memory-bound and needs global reductions, so the only way to win is to need few iterations, independent of the mesh, and multigrid delivers exactly that. The discretizations that produce these systems, and the basic iterative methods, are treated in [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html); here the focus is on cost and scalability.
 
 {{< sim file="map-solvers" height="405" caption="Concept map: three families of solvers for a sparse system. Preconditioners bridge Krylov methods and multigrid; block preconditioners extend the idea to flow and FSI systems." >}}
 
@@ -11,7 +11,7 @@ All iterative solvers do the same thing: reduce the error a little at each step,
 
 ## Storing a sparse matrix: CSR
 
-A finite element matrix is **sparse**: row $i$ has nonzeros only for the unknowns that share an element with unknown $i$, typically 7 to 100 per row, out of millions of columns. The standard storage is **compressed sparse row** (CSR), three arrays:
+A finite element matrix is **sparse**: row $i$ has nonzeros only for the unknowns that share an element with unknown $i$ ([Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html)), typically 7 to 100 per row, out of millions of columns. The standard storage is **compressed sparse row** (CSR), three arrays:
 
 - `values`: the nonzeros, row by row (8 bytes each);
 - `col`: the column index of each nonzero (4 bytes each, or 8 with 64-bit indices);
@@ -108,7 +108,7 @@ $$
 W_{\text{V}} = W_0\left(1 + 2^{-d} + 2^{-2d} + \cdots\right) = \frac{W_0}{1 - 2^{-d}},
 $$ {#eq-vcycle-work}
 
-that is $2 W_0$ in 1D, $\tfrac43 W_0$ in 2D and $\tfrac87 W_0$ in 3D: a V-cycle costs only a little more than its finest level. And for elliptic problems one can prove that each V-cycle reduces the error by a factor bounded **independently of $h$** (typically about 0.1 for the Poisson equation). The number of cycles to reach a given tolerance is therefore independent of the mesh, and the total work is $O(n)$. No method can do better, since it must at least look at every unknown: multigrid is **optimal**.
+that is $2 W_0$ in 1D, $\tfrac43 W_0$ in 2D and $\tfrac87 W_0$ in 3D: a V-cycle costs only a little more than its finest level. And for elliptic problems one can prove that each V-cycle reduces the error by a factor bounded **independently of $h$** (typically about 0.1 for the Poisson equation, such as the pressure equation of [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html)). The number of cycles to reach a given tolerance is therefore independent of the mesh, and the total work is $O(n)$. No method can do better, since it must at least look at every unknown: multigrid is **optimal**.
 
 In practice one V-cycle is used as the preconditioner $M^{-1}$ inside CG or GMRES, which adds robustness at little cost.
 
@@ -125,12 +125,12 @@ This **setup** phase is expensive, often comparable to several solves, so it sho
 
 The main AMG solvers are hypre's **BoomerAMG**, PETSc's **GAMG**, Trilinos' MueLu and NVIDIA's AmgX. Two points matter for your problems:
 
-- **Elasticity** has a near-null space: the six rigid-body modes in 3D. AMG must know about it (hypre's systems/nodal options or interpolation of the rigid-body modes, exposed in MFEM as elasticity options for BoomerAMG; PETSc's `MatSetNearNullSpace` for GAMG), otherwise iteration counts are far larger and grow with refinement.
+- **Elasticity** has a near-null space: the six rigid-body modes in 3D ([Numerical Methods and Finite Elements, Linear elasticity in 2D and 3D](https://tuanvnmebu.github.io/finite-elements/08-elasticity-fem.html)). AMG must know about it (hypre's systems/nodal options or interpolation of the rigid-body modes, exposed in MFEM as elasticity options for BoomerAMG; PETSc's `MatSetNearNullSpace` for GAMG), otherwise iteration counts are far larger and grow with refinement.
 - **GPU builds** support a subset of the coarsening, interpolation and smoothing options (@sec-portability), so the AMG parameters differ between CPU and GPU runs.
 
 ## Saddle-point systems: flow and FSI
 
-Incompressible flow, and fluid–structure interaction with an incompressible fluid, lead to **saddle-point** systems:
+Incompressible flow ([Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html); [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html)), and fluid–structure interaction with an incompressible fluid, lead to **saddle-point** systems:
 
 $$
 \begin{bmatrix} A & B^{T} \\ B & 0 \end{bmatrix}
@@ -146,7 +146,7 @@ P = \begin{bmatrix} \hat A & 0 \\ 0 & \hat S \end{bmatrix}
 P = \begin{bmatrix} \hat A & B^{T} \\ 0 & -\hat S \end{bmatrix},
 $$ {#eq-block-precond}
 
-where $\hat A$ is one AMG V-cycle on the velocity block and $\hat S$ approximates the **Schur complement** $S = B A^{-1} B^{T}$. For Stokes flow, the pressure mass matrix scaled by $1/\mu$ is spectrally equivalent to $S$, and MINRES with the block-diagonal $P$ converges in a number of iterations independent of the mesh. For Navier–Stokes, better Schur approximations (pressure convection–diffusion, least-squares commutator) and GMRES with the triangular form are used. An FSI system adds solid and coupling blocks; the same strategy applies, with the best known preconditioner for each physics block. In practice: MFEM's block operators and block-diagonal preconditioners, or PETSc's `fieldsplit` preconditioner configured from the command line.
+where $\hat A$ is one AMG V-cycle on the velocity block and $\hat S$ approximates the **Schur complement** $S = B A^{-1} B^{T}$. For Stokes flow, the pressure mass matrix scaled by $1/\mu$ is spectrally equivalent to $S$, and MINRES with the block-diagonal $P$ converges in a number of iterations independent of the mesh. For Navier–Stokes, better Schur approximations (pressure convection–diffusion, least-squares commutator) and GMRES with the triangular form are used. An FSI system adds solid and coupling blocks ([Fluid–Structure Interaction, Monolithic coupling](https://tuanvnmebu.github.io/fsi/08-monolithic.html)); the same strategy applies, with the best known preconditioner for each physics block. In practice: MFEM's block operators and block-diagonal preconditioners, or PETSc's `fieldsplit` preconditioner configured from the command line.
 
 ## Direct solvers, briefly
 

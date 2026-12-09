@@ -103,11 +103,11 @@ MFEM offers data collections for ParaView (one piece per rank plus an index file
 
 ## Reproducibility: same answer, not the same bits
 
-Floating-point addition is **not associative**. In double precision, $(10^{16} + 1) - 10^{16} = 0$ while $(10^{16} - 10^{16}) + 1 = 1$: the 1 is lost when added to $10^{16}$ first, because the spacing of doubles near $10^{16}$ is 2. A parallel sum adds numbers in an order that depends on the number of ranks and threads, on the reduction algorithm, and on GPU scheduling (atomics). Consequences:
+Floating-point addition is **not associative** ([Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html)). In double precision, $(10^{16} + 1) - 10^{16} = 0$ while $(10^{16} - 10^{16}) + 1 = 1$: the 1 is lost when added to $10^{16}$ first, because the spacing of doubles near $10^{16}$ is 2. A parallel sum adds numbers in an order that depends on the number of ranks and threads, on the reduction algorithm, and on GPU scheduling (atomics). Consequences:
 
 - Results differ in the **last digits** between runs with different $N$, and sometimes between identical runs.
 - **Iterative solvers** may need one iteration more or less; Newton iterations may differ slightly.
-- **Chaotic systems** amplify these differences exponentially: two molecular dynamics runs that differ in the last bit of one force have completely different trajectories after a few thousand steps, while their averages (temperature, diffusion coefficients, stress) agree within statistical error. The same holds for turbulent flow.
+- **Chaotic systems** amplify these differences exponentially: two molecular dynamics runs that differ in the last bit of one force have completely different trajectories after a few thousand steps, while their averages (temperature, diffusion coefficients, stress) agree within statistical error ([Molecular Dynamics with LAMMPS, Measuring properties](https://tuanvnmebu.github.io/molecular-dynamics/06-measuring.html)). The same holds for turbulent flow ([Fluid Dynamics and CFD, Instability and turbulence](https://tuanvnmebu.github.io/fluid-dynamics/08-turbulence.html)).
 
 So the right test is agreement **within solver tolerance, discretization error or statistical error**, not bitwise identity. Bitwise reproducibility is possible with fixed reduction orders, at a cost, and is rarely needed.
 
@@ -183,5 +183,5 @@ A weak-scaling study of an FSI solver uses $2\times 10^5$ unknowns per rank. On 
 ## Show answer
 Compute the time per iteration: $10/12 \approx 0.83$ s on 8 ranks, $21/25 = 0.84$ s on 4096 ranks. Per iteration the code scales almost perfectly (about 99% weak efficiency); the whole loss comes from the iteration count, which doubled when the mesh was refined. That is an **algorithmic** problem: the preconditioner is not scalable (for example block Jacobi or ILU per rank, or AMG without the right options for one of the physics blocks).
 
-Use a scalable preconditioner: AMG with the proper options on each block of a block preconditioner (@sec-solvers). If the iteration count then stays near 12, the expected time on 4096 ranks is about $12 \times 0.84 \approx 10$ s per step, the same as on 8 ranks: ideal weak scaling.
+Use a scalable preconditioner: AMG with the proper options on each block of a block preconditioner (@sec-solvers; [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)). If the iteration count then stays near 12, the expected time on 4096 ranks is about $12 \times 0.84 \approx 10$ s per step, the same as on 8 ranks: ideal weak scaling.
 :::

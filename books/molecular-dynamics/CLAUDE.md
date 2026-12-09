@@ -50,7 +50,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - Long derivations go in `::: {.callout-note collapse="true"}` titled `## Derivation: ...`.
 - **Concept maps:** every chapter has at least one concept diagram (tree or side-by-side comparison) near the start or where ideas branch, showing what is shared and what differs, and how it connects to earlier chapters and other books. It is a static SVG page `sims/map-<topic>.html` built with `sims/lib/cmap.js`, embedded with the sim shortcode, caption starting "Concept map: ...", PNG by `tools/screenshots.py` (maps are shot at 1000 px). Where natural, add a one-sentence "Same or different?" callout. The overview page has `## The big picture` with `sims/map-big-picture.html`.
 - PDF safety: math only in `$...$` / `$$...$$ {#eq-...}`; `\boldsymbol` (never `\bm`), `\mathrm{d}`, `\operatorname{...}`; no custom macros; no raw HTML in `.qmd`; avoid exotic Unicode in text and in sim captions (captions become plain PDF text).
-- Links to other books of the site go to the book root only.
+- Links to other books: when a topic is explained in another book, give a short recap and link to the exact chapter page (`https://tuanvnmebu.github.io/<book>/<NN-name>.html`, link text `Book title, Chapter title`); use the book root only when the whole book is meant.
 
 ## Simulation conventions
 
