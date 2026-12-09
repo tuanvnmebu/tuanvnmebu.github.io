@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Similarity: flow past a cylinder and the numbers of blood flow</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  #cv { width: 100%; height: 250px; display: block; border-radius: 8px; background: #fff; }
+  .ctl { grid-template-columns: 12.5em minmax(0, 1fr) 6em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  th, td { padding: 4px 6px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--mut); font-weight: 600; }
+  td.hi { background: #fbe6dc; font-weight: 600; } td.lo { background: #e3f0e8; } td.mid { background: #eef1f8; }
+  h3 { font: 600 15.5px system-ui, sans-serif; margin: 14px 0 4px; }
+</style></head>
+<body>
+<div class="ctl"><label for="re">Reynolds number Re</label><input type="range" id="re" min="-1" max="5.8" step="0.01" value="2"><b id="rev"></b></div>
+<div class="row"><span class="lab">Same Re in:</span><button id="fw" class="on">water</button><button id="fa">air</button><button id="fb">blood</button><span class="lab" style="margin-left:8px">cylinder D = 1 cm</span><button id="play" style="margin-left:auto">Pause</button></div>
+<div class="reads"><div>regime<b id="r0">–</b></div><div>Strouhal St = fD/U<b id="r1">–</b></div><div>St measured at the probe<b id="r2">–</b></div><div>free-stream speed U<b id="r3">–</b></div><div>shedding frequency f<b id="r4">–</b></div></div>
+<canvas id="cv" aria-label="Tracer particles in the flow past a cylinder; the picture changes with the Reynolds number"></canvas>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:230px"><svg id="fsa" role="img" aria-label="Strouhal number against Reynolds number with the flow regimes"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:230px"><svg id="fsb" role="img" aria-label="Cross-stream velocity at a probe behind the cylinder against time"></svg></div></div>
+</div>
+<p class="note">Illustrative pictures, not a Navier–Stokes solution: potential flow around the cylinder plus prescribed vortices (an attached pair, or a street shed at the measured Strouhal number), slowed near the wall to suggest no-slip. Regime limits and the Strouhal curve are approximate fits to measurements.</p>
+<h3>The same numbers in the circulation (rough typical values for blood, ν = 3.3 × 10⁻⁶ m²/s)</h3>
+<div class="ctl"><label for="hr">Heart rate</label><input type="range" id="hr" min="40" max="180" step="1" value="70"><b id="hrv"></b></div>
+<table id="tab"></table>
+<p class="note">Re = UD/ν with the mean velocity; St = fD/U with the heart rate f; Wo = R√(ω/ν) with ω = 2πf. Shading: Re above 1000 or Wo above 10 (inertia matters strongly), between 1 and those values (both matter), below 1 (viscosity dominates, quasi-steady). In arterioles and capillaries blood is not a simple continuum (Fåhræus–Lindqvist effect), so their numbers are orders of magnitude only.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const NU = { w: 1.0e-6, a: 1.5e-5, b: 3.3e-6 }, D = 0.01;
+const S = { fl: 'w', run: true, vis: true, t: 0, vort: [], form: null, sign: 1, next: 0, parts: [], probe: [], seed: 1 };
+const rnd = () => { S.seed = (S.seed * 16807) % 2147483647; return S.seed / 2147483647; };
+const Re = () => 10 ** +$('re').value;
+/* approximate Strouhal number of a circular cylinder (Roshko 1954 fit for 47 < Re < 180, about 0.2 above) */
+function St(re) { if (re < 47) return 0; if (re < 180) return 0.212 * (1 - 21.2 / re);
+  if (re < 300) return 0.187 + (0.205 - 0.187) * Math.log(re / 180) / Math.log(300 / 180); return 0.205; }
+function regime(re) { return re < 1 ? 'creeping flow' : re < 5 ? 'attached, nearly symmetric' : re < 47 ? 'steady separated eddies' : re < 190 ? 'laminar vortex street' : re < 2e5 ? 'turbulent wake' : re < 5e5 ? 'drag crisis' : 'supercritical'; }
+/* ===== illustrative velocity field (cylinder radius 1 at the origin, free stream U = 1) ===== */
+const vortex = (x, y, xv, yv, G, rc) => { const dx = x - xv, dy = y - yv, r2 = dx * dx + dy * dy + 1e-12, f = G / (2 * Math.PI * r2) * (1 - Math.exp(-r2 / (rc * rc))); return [-f * dy, f * dx]; };
+function addV(acc, x, y, v) { const a = vortex(x, y, v.x, v.y, v.G, v.rc); acc[0] += a[0]; acc[1] += a[1];
+  const r2 = v.x * v.x + v.y * v.y; if (r2 < 64) { const b = vortex(x, y, v.x / r2, v.y / r2, -v.G, v.rc * .5); acc[0] += b[0]; acc[1] += b[1]; } }
+function vel(x, y) { const re = Re(), r2 = x * x + y * y, r = Math.sqrt(r2);
+  /* potential flow: u - i v = 1 - 1/z^2 */
+  const c2 = (x * x - y * y) / (r2 * r2), s2 = 2 * x * y / (r2 * r2); let acc = [1 - c2, -s2];
+  if (re >= 5 && re < 47 && S.pair) S.pair.forEach(v => addV(acc, x, y, v));
+  if (re >= 47) { S.vort.forEach(v => addV(acc, x, y, v)); if (S.form) addV(acc, x, y, S.form); }
+  const l = re < 5 ? 1.1 / (1 + .3 * re ** .7) : .28, g = 1 - Math.exp(-(r - 1) / l);
+  return [acc[0] * g, acc[1] * g]; }
+/* steady attached pair (Föppl-type): vortices on the curve r^2 - 1 = 2 r y, strength chosen so that each is at rest */
+function setPair() { const re = Re(); if (re < 5 || re >= 47) { S.pair = null; return; }
+  const x1 = 1.2 + .03 * re; let y1 = .5; for (let k = 0; k < 60; k++) { const r = Math.hypot(x1, y1); y1 = (r * r - 1) / (2 * r); }
+  const rc = .35 + .12 * (x1 - 1), trial = [{ x: x1, y: y1, G: -1, rc }, { x: x1, y: -y1, G: 1, rc }];
+  /* x-velocity at the upper vortex from the base flow and the other vortex and all images, linear in G */
+  const base = (() => { const r2 = x1 * x1 + y1 * y1, c2 = (x1 * x1 - y1 * y1) / (r2 * r2); return 1 - c2; })();
+  /* per unit G: lower vortex (+1) with its image (handled by addV), and the image (+1) of the upper vortex itself */
+  const acc = [0, 0]; addV(acc, x1, y1, trial[1]); const r2 = x1 * x1 + y1 * y1, im = vortex(x1, y1, x1 / r2, y1 / r2, 1, rc * .5); acc[0] += im[0];
+  const G = -base / acc[0]; S.pair = [{ x: x1, y: y1, G: -G, rc }, { x: x1, y: -y1, G: G, rc }]; }
+/* vortex street: a vortex forms behind the cylinder for half a period, then detaches and is carried downstream */
+function streetStep(dt) { const re = Re(); if (re < 47) { S.vort = []; S.form = null; return; }
+  const st = St(re), Th = 2 / st / 2, turb = re >= 190 ? Math.min(1, Math.log10(re / 190) / 2.2) : 0, crisis = re >= 2e5,
+    Gm = crisis ? 1.6 : 2.6 + .8 * Math.min(1, (re - 47) / 150), y0 = crisis ? .45 : .7, x0 = crisis ? 1.4 : 1.9;
+  if (!S.form || S.t >= S.next) { if (S.form) S.vort.push(S.form); S.sign = -S.sign; const jit = crisis ? .6 : turb * .35;
+    S.form = { x: x0, y: S.sign * y0, G: 0, Gf: -S.sign * Gm * (1 + jit * (rnd() - .5)), rc: .45, born: S.t, tturb: turb };
+    S.next = S.t + Th * (1 + (crisis ? .5 : turb * .25) * (rnd() - .5));
+    if (turb > 0 && rnd() < .8 * turb + (crisis ? .5 : 0)) S.vort.push({ x: x0 + 2 + 3 * rnd(), y: (rnd() - .5) * 2.4, G: (rnd() - .5) * 2.2, rc: .3, small: 1 }); }
+  const f = S.form, a = Math.min(1, (S.t - f.born) / Math.max(1e-6, S.next - f.born)); f.G = f.Gf * (.5 - .5 * Math.cos(Math.PI * a)); f.x = x0 + .5 * a;
+  S.vort.forEach(v => { const u = vel(v.x, v.y); v.x += (v.small ? .9 : .82) * dt + .15 * u[0] * dt * 0; v.y += .25 * u[1] * dt + (turbJ(re) * (rnd() - .5)) * dt;
+    const target = Math.sign(v.y || 1) * (crisis ? .55 : .9); if (!v.small) v.y += (target - v.y) * .02 * dt; v.rc = Math.min(1.4, v.rc + .012 * dt * (1 + 2 * (v.small ? 1 : 0))); if (v.small) v.G *= Math.exp(-.08 * dt); });
+  S.vort = S.vort.filter(v => v.x < 23 && (!v.small || Math.abs(v.G) > .05)); }
+const turbJ = re => re >= 190 ? 1.2 * Math.min(1, Math.log10(re / 190) / 2) : 0;
+/* ===== particles: background tracers, dye released at the shoulders (shedding), tracers trapped in the eddies (steady) ===== */
+const XL = -4.5, XR = 21, gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(2 * Math.PI * rnd());
+function inject(p, xs) { p.x = xs ?? XL + .3 * rnd(); p.y = (rnd() - .5) * 9; }
+for (let k = 0; k < 360; k++) { const p = {}; inject(p, XL + (XR - XL) * rnd()); S.parts.push(p); }
+S.dye = []; S.bub = []; S.sl = [];
+function seedBubble() { S.bub = []; if (!S.pair) return; const x1 = S.pair[0].x, y1 = S.pair[0].y;
+  for (let k = 0; k < 160; k++) S.bub.push({ x: 1 + (x1 - 1 + 1.6) * rnd(), y: (rnd() - .5) * 2 * (y1 + .5) }); }
+function streamlines() { S.sl = []; const re = Re(); if (re >= 47) return; const seeds = [];
+  for (let k = -9; k <= 9; k++) seeds.push([XL, k * .45 + (k === 0 ? .02 : 0)]);
+  if (S.pair) { const x1 = S.pair[0].x, y1 = S.pair[0].y; [.25, .5, .75].forEach(f => { seeds.push([x1, y1 * (1 - f) + .02, 1]); seeds.push([x1, -y1 * (1 - f) - .02, 1]); }); }
+  seeds.forEach(([x, y, closed]) => { const L = [[x, y]]; let px = x, py = y; const h = .04, n = closed ? 900 : 1100;
+    for (let i = 0; i < n; i++) { const a = vel(px, py), sp = Math.hypot(a[0], a[1]) + 1e-9, b = vel(px + .5 * h * a[0] / sp, py + .5 * h * a[1] / sp), sb = Math.hypot(b[0], b[1]) + 1e-9;
+      px += h * b[0] / sb; py += h * b[1] / sb; if (px > XR || Math.abs(py) > 5 || px * px + py * py < 1.0) break; L.push([px, py]);
+      if (closed && i > 40 && Math.hypot(px - x, py - y) < .03) break; }
+    S.sl.push(L); }); }
+function advect(dt) { const re = Re(), K = re >= 190 ? .003 + .009 * Math.min(1, Math.log10(re / 190) / 2) : 0, step = (p, k) => { const a = vel(p.x, p.y), b = vel(p.x + .5 * dt * a[0], p.y + .5 * dt * a[1]); p.x += dt * b[0]; p.y += dt * b[1];
+    if (k && p.x > 1 && Math.abs(p.y) < 3) { const s = Math.sqrt(2 * K * dt); p.x += s * gauss(); p.y += s * gauss(); } };
+  S.parts.forEach(p => { step(p, 0); if (p.x > XR || Math.abs(p.y) > 5 || p.x * p.x + p.y * p.y < 1) inject(p); });
+  if (re >= 47) { const xs = re >= 2e5 ? .55 : .15, ys = re >= 2e5 ? 1.12 : 1.13; for (let k = 0; k < 2; k++) [1, -1].forEach(sg => S.dye.push({ x: xs + .02 * rnd(), y: sg * (ys + .03 * rnd()) }));
+    S.dye.forEach(p => step(p, 1)); S.dye = S.dye.filter(p => p.x < XR && Math.abs(p.y) < 5 && p.x * p.x + p.y * p.y >= 1); if (S.dye.length > 3600) S.dye.splice(0, S.dye.length - 3600); }
+  else { S.dye = []; S.bub.forEach(p => step(p, 0)); S.bub = S.bub.filter(p => p.x < XR && Math.abs(p.y) < 5 && p.x * p.x + p.y * p.y >= 1); } }
+/* ===== drawing ===== */
+const cv = $('cv'), ctx = cv.getContext('2d');
+function draw() { const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#f7f9fd'; ctx.fillRect(0, 0, W, H);
+  const sc = W / (XR - XL), X = x => (x - XL) * sc, Y = y => H / 2 + 8 - y * sc;
+  ctx.strokeStyle = '#9aa3b2'; ctx.lineWidth = 1.1; S.sl.forEach(L => { ctx.beginPath(); L.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke(); });
+  ctx.fillStyle = '#1d4ed8'; S.parts.forEach(p => ctx.fillRect(X(p.x) - 1.3, Y(p.y) - 1.3, 2.6, 2.6));
+  ctx.fillStyle = '#d9481f'; S.bub.forEach(p => { ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), 2, 0, 2 * Math.PI); ctx.fill(); });
+  ctx.globalAlpha = .8; S.dye.forEach(p => ctx.fillRect(X(p.x) - 1.1, Y(p.y) - 1.1, 2.2, 2.2)); ctx.globalAlpha = 1;
+  ctx.fillStyle = '#5b6472'; ctx.beginPath(); ctx.arc(X(0), Y(0), sc, 0, 2 * Math.PI); ctx.fill();
+  if (Re() >= 47) { ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(X(8), Y(0), 4, 0, 2 * Math.PI); ctx.stroke(); ctx.font = '600 14px system-ui, sans-serif'; ctx.fillStyle = '#111'; ctx.fillText('probe', X(8) + 7, Y(0) - 7); }
+  ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(0, 0, W, 22); ctx.font = '600 14px system-ui, sans-serif'; ctx.fillStyle = '#111';
+  ctx.fillText('flow →    Re = ' + fmtRe(Re()) + ':  ' + regime(Re()) + (Re() < 47 ? '   (grey: streamlines)' : '   (red: dye released at the sides)'), 8, 16); }
+const fmtRe = v => v >= 1e4 ? (v / 1e3).toFixed(0) + ' 000' : v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+/* ===== charts ===== */
+legend('la', [{ c: C1, t: 'Strouhal number (approximate)' }, { dot: 1, c: C2, t: 'current Re' }]);
+const drawA = plot('fsa', () => { const xs = lsp(47, 2e5, 200), re = Re();
+  return { x: { min: .1, max: 6e5, log: true }, y: { min: 0, max: .3, ticks: [0, .1, .2, .3] }, xl: 'Reynolds number Re', yl: 'St',
+    bands: [{ x0: 5, x1: 47, c: '#2f6b4f', o: .1 }, { x0: 47, x1: 190, c: '#1d4ed8', o: .1 }, { x0: 2e5, x1: 6e5, c: '#b5531f', o: .12 }],
+    series: [{ d: [[.1, 0], [47, 0]], c: C1, w: 3 }, { d: xs.map(r => [r, St(r)]), c: C1, w: 3 }],
+    pts: [{ d: [[re, St(re)]], c: C2, r: 6.5 }],
+    notes: [{ x: 6, y: .28, t: 'eddies', cl: 'tl' }, { x: 50, y: .055, t: 'street', cl: 'tl' }, { x: 2.1e5, y: .27, t: 'crisis', cl: 'tl' }, { x: .12, y: .03, t: 'no shedding', cl: 'tk' }] }; });
+legend('lb', [{ c: C1, t: 'cross-stream velocity v / U at the probe' }]);
+const drawB = plot('fsb', () => { const P = S.probe, t1 = Math.max(80, S.t);
+  return { x: { min: t1 - 80, max: t1, fmt: v => (v / 2).toFixed(0) }, y: { min: -1, max: 1, ticks: [-1, -.5, 0, .5, 1] }, xl: 'time tU/D', yl: 'v / U', series: [{ d: P, c: C1, w: 2.2 }], hl: [{ y: 0, t: '' }] }; });
+/* ===== vessel table ===== */
+const VES = [['ascending aorta', 25e-3, .20], ['carotid artery', 6e-3, .25], ['coronary artery', 3e-3, .15], ['small artery', .5e-3, .05], ['arteriole', 30e-6, 5e-3], ['capillary', 7e-6, .7e-3]];
+const fmtL = d => d >= 1e-3 ? (d * 1e3).toFixed(d >= 1e-2 ? 0 : 1) + ' mm' : (d * 1e6).toFixed(0) + ' μm';
+const fmtU = u => u >= .01 ? (u * 100).toFixed(0) + ' cm/s' : (u * 1e3).toFixed(1) + ' mm/s';
+const f3 = v => v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(2) : v >= .01 ? v.toFixed(3) : v.toExponential(1);
+function table() { const hr = +$('hr').value, f = hr / 60, w = 2 * Math.PI * f, nu = 3.3e-6; $('hrv').textContent = hr + ' /min';
+  let h = '<tr><th>vessel</th><th>diameter D</th><th>mean U</th><th>Re</th><th>St</th><th>Wo</th></tr>';
+  VES.forEach(([n, d, u]) => { const re = u * d / nu, st = f * d / u, wo = d / 2 * Math.sqrt(w / nu);
+    const cr = re > 1000 ? 'hi' : re > 1 ? 'mid' : 'lo', cw = wo > 10 ? 'hi' : wo > 1 ? 'mid' : 'lo';
+    h += `<tr><td>${n}</td><td>${fmtL(d)}</td><td>${fmtU(u)}</td><td class="${cr}">${f3(re)}</td><td>${f3(st)}</td><td class="${cw}">${f3(wo)}</td></tr>`; });
+  $('tab').innerHTML = h; }
+/* ===== readouts ===== */
+function reads() { const re = Re(), nu = NU[S.fl], U = re * nu / D, st = St(re);
+  $('rev').textContent = fmtRe(re); $('r0').textContent = regime(re); $('r1').textContent = st ? st.toFixed(3) : 'no shedding';
+  $('r3').textContent = U >= 1 ? U.toFixed(1) + ' m/s' : U >= .01 ? (U * 100).toFixed(U >= .1 ? 0 : 1) + ' cm/s' : (U * 1e3).toFixed(U >= 1e-3 ? 2 : 3) + ' mm/s';
+  $('r4').textContent = st ? (st * U / D >= 1 ? (st * U / D).toFixed(1) : (st * U / D).toPrecision(2)) + ' Hz' : '–';
+  /* measured from upward zero crossings of the probe signal */
+  const P = S.probe.filter(p => p[0] > S.t - 70), z = []; for (let i = 1; i < P.length; i++) if (P[i - 1][1] < 0 && P[i][1] >= 0) z.push(P[i][0]);
+  $('r2').textContent = st && z.length > 2 ? (2 / ((z[z.length - 1] - z[0]) / (z.length - 1))).toFixed(3) : '–'; }
+/* ===== loop ===== */
+let fr = 0;
+function loop() { if (S.run && S.vis) { const dt = .05; for (let k = 0; k < 3; k++) { streetStep(dt); advect(dt); S.t += dt; }
+    const v = vel(8, 0)[1]; S.probe.push([S.t, Math.max(-1, Math.min(1, v))]); if (S.probe.length > 700) S.probe.shift();
+    draw(); if (++fr % 3 === 0) drawB(); if (fr % 15 === 0) reads(); }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('re').addEventListener('input', () => { setPair(); if (Re() < 47) { S.vort = []; S.form = null; } seedBubble(); streamlines(); S.probe = []; reads(); drawA(); });
+[['fw', 'w'], ['fa', 'a'], ['fb', 'b']].forEach(([id, k]) => $(id).onclick = () => { S.fl = k; ['fw', 'fa', 'fb'].forEach(i => $(i).classList.toggle('on', i === id)); reads(); });
+$('play').onclick = () => { S.run = !S.run; $('play').textContent = S.run ? 'Pause' : 'Play'; };
+$('hr').addEventListener('input', table);
+setPair(); seedBubble(); streamlines(); table(); reads(); drawA(); drawB();
+window.SHOT = [[null, 5000]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finite-difference stencil explorer</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 6.5em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; min-width: 5.2em; }
+  #st { width: 100%; height: 182px; display: block; }
+  #st text { font: 500 14px system-ui, sans-serif; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+</style></head>
+<body>
+<div class="row"><span class="lab">Derivative:</span><button id="d1" class="on">u′</button><button id="d2">u″</button>
+  <span class="lab" style="margin-left:10px;min-width:0">Stencil:</span><button id="sF">forward</button><button id="sC" class="on">central</button><button id="sU">backward</button></div>
+<div class="row"><span class="lab">Function:</span><button id="f0" class="on">sin x at x = 1</button><button id="f1">eˣ at x = 1</button><button id="f2">steep layer at x = 1.05</button></div>
+<div class="ctl"><label for="np">Number of points n</label><input type="range" id="np" min="2" max="7" step="1" value="3"><b id="npv"></b></div>
+<div class="ctl"><label for="hh">Grid step h</label><input type="range" id="hh" min="-12" max="0" step="0.05" value="-1"><b id="hhv"></b></div>
+<div class="ctl"><label for="rr">Stretch ratio r of the grid</label><input type="range" id="rr" min="1" max="1.6" step="0.02" value="1"><b id="rrv"></b></div>
+<div class="row"><span class="lab">Weights:</span><button id="wR" class="on">solved for the actual points</button><button id="wN">uniform-grid weights</button></div>
+<div class="row"><button id="sw">Sweep h from 1 to 10⁻¹²</button></div>
+<svg id="st" role="img" aria-label="The stencil: grid points and their weights"></svg>
+<div class="reads"><div>formal order and leading error<b id="r1">–</b></div><div>measured slope<b id="r2">–</b></div><div>best h (bottom of the V)<b id="r3">–</b></div><div>error there<b id="r4">–</b></div><div>sum of weights<b id="r5">–</b></div></div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:260px"><svg id="fa" role="img" aria-label="The function, the stencil points and the interpolating polynomial"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:260px"><svg id="fb" role="img" aria-label="Error against grid step on log-log axes"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const EPS = 2.220446049250313e-16, C4 = '#2f6b4f';
+const S = { m: 1, st: 'C', f: 0, naive: false, sweep: null, H: [] };
+/* ===== test functions and their exact derivatives (any order) ===== */
+const fact = k => { let r = 1; for (let i = 2; i <= k; i++) r *= i; return r; };
+/* derivatives of tanh(a(x - c)) are polynomials in T = tanh: P_{k+1}(T) = a (1 - T^2) P_k'(T) */
+const TP = (() => { const a = 20, P = [[0, 1]]; for (let k = 0; k < 12; k++) { const p = P[k], d = p.map((c, i) => c * i).slice(1), q = new Array(d.length + 2).fill(0);
+  d.forEach((c, i) => { q[i] += a * c; q[i + 2] -= a * c; }); P.push(q); } return P; })();
+const FN = [
+  { x0: 1, f: x => Math.sin(x), d: (k, x) => [Math.sin, Math.cos, x => -Math.sin(x), x => -Math.cos(x)][k % 4](x) },
+  { x0: 1, f: x => Math.exp(x), d: (k, x) => Math.exp(x) },
+  { x0: 1.05, f: x => Math.tanh(20 * (x - 1)), d: (k, x) => { const T = Math.tanh(20 * (x - 1)); return TP[k].reduce((s, c, i) => s + c * T ** i, 0); }, asym: .004 } ];
+/* ===== offsets: integer positions on a geometric grid with ratio r (spacing h r^k between node k and k+1) ===== */
+function ints() { const n = +$('np').value; if (S.st === 'F') return range(0, n - 1); if (S.st === 'C') { const k = (n - 1) / 2; return range(-k, k); } return range(-(n - 1), 0); }
+function pos(k, r) { if (r === 1) return k; let s = 0; if (k > 0) for (let i = 0; i < k; i++) s += r ** i; else for (let i = 1; i <= -k; i++) s -= r ** (-i); return s; }
+/* solve the moment (Taylor) conditions sum_j c_j s_j^k / k! = delta_km, k = 0..n-1 (Gauss with pivoting) */
+function weights(s, m) { const n = s.length, A = s.map(() => []), b = [];
+  for (let k = 0; k < n; k++) { for (let j = 0; j < n; j++) A[k][j] = s[j] ** k / fact(k); b[k] = k === m ? 1 : 0; }
+  for (let c = 0; c < n; c++) { let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r; [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = c + 1; r < n; r++) { const q = A[r][c] / A[c][c]; for (let j = c; j < n; j++) A[r][j] -= q * A[c][j]; b[r] -= q * b[c]; } }
+  const x = new Array(n); for (let r = n - 1; r >= 0; r--) { let t = b[r]; for (let j = r + 1; j < n; j++) t -= A[r][j] * x[j]; x[r] = t / A[r][r]; } return x; }
+/* leading error: first k with sum c_j s_j^k / k! different from delta_km */
+function lead(c, s, m) { for (let k = 0; k < 14; k++) { const M = c.reduce((t, cj, j) => t + cj * s[j] ** k / fact(k), 0) - (k === m ? 1 : 0); if (Math.abs(M) > 1e-9 * (1 + k)) return { q: k, K: M }; } return { q: 14, K: 0 }; }
+const frac = v => { if (Math.abs(v - Math.round(v)) < 1e-9) return String(Math.round(v)).replace('-', '−'); for (let d = 2; d <= 840; d++) { const n = Math.round(v * d); if (Math.abs(v - n / d) < 1e-9) return (n < 0 ? '−' : '') + Math.abs(n) + '/' + d; } return v.toFixed(4).replace('-', '−'); };
+function setup() { const m = S.m, ii = ints(), r = +$('rr').value, s = ii.map(k => pos(k, r)), c = S.naive ? weights(ii, m) : weights(s, m), L = lead(c, s, m), F = FN[S.f];
+  /* errors with real floating-point arithmetic */
+  const H = lin(0, -12, 144).map(e => 10 ** e).map(h => { let a = 0; s.forEach((sj, j) => a += c[j] * F.f(F.x0 + sj * h)); const est = a / h ** m, ex = F.d(m, F.x0); return [h, Math.abs(est - ex)]; });
+  const fx = Math.abs(F.f(F.x0)) + 1e-300, sc = c.reduce((t, v) => t + Math.abs(v), 0), dq = Math.abs(F.d(L.q, F.x0));
+  return { m, ii, s, c, L, H, sc, dq, fx, F, p: L.q - m }; }
+/* ===== stencil strip ===== */
+function drawStrip(P) { const svg = $('st'), W = svg.clientWidth || 700, sMin = Math.min(...P.s), sMax = Math.max(...P.s), pad = 70;
+  const X = v => pad + (v - sMin) / Math.max(1e-9, sMax - sMin) * (W - 2 * pad), cm = Math.max(...P.c.map(Math.abs)), y0 = 94;
+  let g = `<line x1="${pad - 40}" x2="${W - pad + 40}" y1="${y0}" y2="${y0}" stroke="#8b8f99" stroke-width="1.5"/>`;
+  P.s.forEach((sj, j) => { const x = X(sj), v = P.c[j], hgt = 46 * Math.abs(v) / cm, col = v >= 0 ? C1 : C2, isx = P.ii[j] === 0;
+    if (Math.abs(v) > 1e-12) g += `<rect x="${x - 9}" y="${v >= 0 ? y0 - hgt : y0}" width="18" height="${hgt}" fill="${col}" opacity=".8"/>`;
+    g += `<circle cx="${x}" cy="${y0}" r="${isx ? 7 : 5}" fill="${isx ? INK : '#fff'}" stroke="${INK}" stroke-width="2"/>`;
+    g += `<text x="${x}" y="${v >= 0 ? y0 - hgt - 7 : y0 + hgt + 17}" text-anchor="middle" fill="${col}" font-weight="700">${frac(v)}</text>`;
+    const k = P.ii[j]; g += `<text x="${x}" y="176" text-anchor="middle" fill="#2f3340">${k === 0 ? 'i' : 'i' + (k > 0 ? '+' : '−') + Math.abs(k)}</text>`; });
+  const lhs = S.m === 1 ? 'u′(xᵢ) ≈ (1/h) Σ cⱼ uⱼ' : 'u″(xᵢ) ≈ (1/h²) Σ cⱼ uⱼ';
+  g += `<text x="6" y="18" fill="${INK}" font-weight="700">${lhs}   (weights cⱼ as bars)${+$('rr').value > 1 ? '; spacing grows by r = ' + (+$('rr').value).toFixed(2) + ' per cell' : ''}</text>`;
+  svg.innerHTML = g; }
+/* ===== charts ===== */
+legend('la', [{ c: INK, w: 2, t: 'function' }, { c: C2, dash: '6 4', t: 'polynomial through the points' }, { dot: 1, c: C1, t: 'stencil points' }]);
+const drawA = plot('fa', () => { const P = S.P, h = 10 ** +$('hh').value, F = P.F, sMin = Math.min(...P.s), sMax = Math.max(...P.s);
+  const w = Math.max((sMax - sMin) * h * .75, 1e-9), xa = F.x0 + sMin * h - w, xb = F.x0 + sMax * h + w;
+  const xs = lin(xa, xb, 240), ys = xs.map(F.f), pts = P.s.map(sj => [F.x0 + sj * h, F.f(F.x0 + sj * h)]);
+  const lag = x => pts.reduce((t, p, j) => { let l = 1; pts.forEach((q, k) => { if (k !== j) l *= (x - q[0]) / (p[0] - q[0]); }); return t + p[1] * l; }, 0);
+  let lo = Math.min(...ys), hi = Math.max(...ys); const pd = (hi - lo) * .25 + 1e-12; lo -= pd; hi += pd;
+  const ser = [{ d: xs.map((x, i) => [x, ys[i]]), c: INK, w: 2 }, { d: xs.map(x => [x, lag(x)]), c: C2, w: 2.5, dash: '6 4' }];
+  if (S.m === 1) { const est = P.c.reduce((t, cj, j) => t + cj * pts[j][1], 0) / h, f0 = F.f(F.x0); ser.push({ d: [[xa, f0 + est * (xa - F.x0)], [xb, f0 + est * (xb - F.x0)]], c: C4, w: 2 }); }
+  return { x: { min: xa, max: xb, fmt: v => (+v.toPrecision(6)).toString() }, y: { min: lo, max: hi }, xl: 'x', yl: 'u(x)', series: ser, pts: [{ d: pts, c: C1, r: 5.5 }], vl: [{ x: F.x0, t: 'xᵢ', c: C3 }] }; });
+legend('lb', [{ dot: 1, c: INK, t: 'measured error' }, { c: C1, dash: '6 4', t: 'truncation model' }, { c: C2, dash: '6 4', t: 'round-off model ε Σ|cⱼ| |u| / hᵐ' }]);
+const drawB = plot('fb', () => { const P = S.P, hc = 10 ** +$('hh').value, cut = S.sweep === null ? 0 : 10 ** (-S.sweep);
+  const H = P.H.filter(e => e[0] >= cut && e[1] > 0), tr = lsp(1e-12, 1, 60).map(h => [h, Math.abs(P.L.K) * h ** P.p * P.dq]), ro = lsp(1e-12, 1, 60).map(h => [h, EPS * P.sc * P.fx / h ** P.m]);
+  const cur = P.H.reduce((b, e) => Math.abs(Math.log(e[0] / hc)) < Math.abs(Math.log(b[0] / hc)) ? e : b);
+  return { x: { min: 1e-12, max: 1, log: true }, y: { min: 1e-16, max: 1e4, log: true }, xl: 'grid step h', yl: 'error', ml: 50,
+    series: [{ d: tr, c: C1, w: 2, dash: '6 4' }, { d: ro, c: C2, w: 2, dash: '6 4' }], pts: [{ d: H, c: INK, r: 3.4 }, { d: cur[1] > 0 ? [cur] : [], c: '#f5b301', r: 7 }] }; });
+/* ===== readouts ===== */
+const sci = v => { if (!(v > 0)) return '0'; const e = Math.floor(Math.log10(v)), m = v / 10 ** e; return m.toFixed(1) + '×10' + sup(e); };
+function slope(P) { const as = P.F.asym || .1, pts = P.H.filter(e => e[0] <= as && e[1] > 0 && Math.abs(P.L.K) * e[0] ** P.p * P.dq > 30 * EPS * P.sc * P.fx / e[0] ** P.m && e[1] > 1e-13);
+  if (pts.length < 4) return NaN; let sx = 0, sy = 0, sxx = 0, sxy = 0; pts.forEach(e => { const x = Math.log10(e[0]), y = Math.log10(e[1]); sx += x; sy += y; sxx += x * x; sxy += x * y; });
+  const n = pts.length; return (n * sxy - sx * sy) / (n * sxx - sx * sx); }
+function reads() { const P = S.P, n = +$('np').value;
+  $('npv').textContent = n; $('hhv').textContent = sci(10 ** +$('hh').value); $('rrv').textContent = (+$('rr').value).toFixed(2);
+  const der = q => q === 0 ? 'u' : q <= 3 ? 'u' + '′'.repeat(q) : 'u⁽' + sup(q) + '⁾';
+  $('r1').textContent = P.p <= 0 ? (P.p === 0 ? 'inconsistent: error → const' : 'inconsistent: error grows') : 'p = ' + P.p + ',  ' + (+P.L.K.toPrecision(3)).toString().replace('-', '−') + ' h' + (P.p > 1 ? sup(P.p) : '') + ' ' + der(P.L.q);
+  const sl = slope(P); $('r2').textContent = isFinite(sl) ? sl.toFixed(2) : '–';
+  /* bottom of the V from a smoothed (geometric mean over 9 neighbours) error curve: single lucky points do not count */
+  const L = P.H.map(e => Math.log10(Math.max(e[1], 1e-300))), sm = P.H.map((e, i) => { let a = 0, n = 0; for (let k = Math.max(0, i - 4); k <= Math.min(L.length - 1, i + 4); k++) { a += L[k]; n++; } return [e[0], 10 ** (a / n)]; });
+  const best = sm.reduce((b, e) => e[1] < b[1] ? e : b, [1, Infinity]); $('r3').textContent = sci(best[0]); $('r4').textContent = sci(best[1]);
+  const sw = P.c.reduce((t, v) => t + v, 0); $('r5').textContent = Math.abs(sw) < 1e-12 ? '0' : sw.toPrecision(3);
+  $('nt').textContent = P.p > 0 ? `Truncation error falls like h${sup(P.p)} (slope ${P.p}) until round-off, which grows like 1/h${S.m > 1 ? '²' : ''}, takes over below h ≈ ${sci(best[0])}. Every value in this chart is computed in the browser's double precision.`
+    : 'With the uniform-grid weights on a stretched grid the Taylor conditions are violated: the formula no longer approximates the derivative, whatever h is. Solve the weights for the actual points.'; }
+/* ===== wiring ===== */
+function update() { S.P = setup(); drawStrip(S.P); drawA(); drawB(); reads(); }
+function npRange() { const el = $('np'), m = S.m; if (S.st === 'C') { el.min = m === 1 ? 3 : 3; el.step = 2; el.max = 7; if (+el.value % 2 === 0) el.value = +el.value + 1; } else { el.step = 1; el.min = m + 1; el.max = 7; } if (+el.value < +el.min) el.value = el.min; }
+const tog = (ids, on) => ids.forEach(i => $(i).classList.toggle('on', i === on));
+$('d1').onclick = () => { S.m = 1; tog(['d1', 'd2'], 'd1'); npRange(); update(); };
+$('d2').onclick = () => { S.m = 2; tog(['d1', 'd2'], 'd2'); npRange(); update(); };
+[['sF', 'F'], ['sC', 'C'], ['sU', 'U']].forEach(([id, k]) => $(id).onclick = () => { S.st = k; tog(['sF', 'sC', 'sU'], id); npRange(); update(); });
+[0, 1, 2].forEach(i => $('f' + i).onclick = () => { S.f = i; tog(['f0', 'f1', 'f2'], 'f' + i); update(); });
+$('wR').onclick = () => { S.naive = false; tog(['wR', 'wN'], 'wR'); update(); };
+$('wN').onclick = () => { S.naive = true; tog(['wR', 'wN'], 'wN'); update(); };
+['np', 'rr'].forEach(k => $(k).addEventListener('input', update));
+$('hh').addEventListener('input', () => { S.sweep = null; drawA(); drawB(); reads(); });
+$('sw').onclick = () => { S.sweep = 0; };
+let last = performance.now(), vis = true;
+function loop(t) { const dt = Math.min(.05, (t - last) / 1000); last = t;
+  if (vis && S.sweep !== null) { S.sweep += dt * 2; if (S.sweep >= 12) { S.sweep = null; $('hh').value = -12; } else $('hh').value = -S.sweep; drawA(); drawB(); reads(); }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+new ResizeObserver(() => drawStrip(S.P)).observe($('st'));
+npRange(); update();
+requestAnimationFrame(loop);
+}
+</script></body></html>

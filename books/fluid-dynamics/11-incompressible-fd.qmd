@@ -1,0 +1,270 @@
+# Incompressible flow on grids {#sec-projection}
+
+@sec-stability built schemes that advect and diffuse a quantity on a grid. The velocity of blood obeys the same advection and diffusion, plus one more condition: it must stay divergence-free, $\nabla\cdot\boldsymbol u = 0$, at every instant. That condition has no time derivative and the pressure that enforces it has no equation of its own. The key question of this chapter is: **how can a grid code keep the velocity divergence-free when the pressure has no evolution equation, and why does the arrangement of velocity and pressure on the grid decide whether the computed pressure means anything?**
+
+{{< sim file="map-pressure" height="495" caption="Concept map: in incompressible flow the pressure is the Lagrange multiplier of the divergence constraint and obeys a Poisson equation. Two independent choices follow: where velocity and pressure live on the grid (collocated or staggered) and how the constraint is enforced in time (projection, pressure correction, coupled solve). Every choice pays for one or more Poisson solves per step. On the website, click a box to open its chapter or the companion book." >}}
+
+::: {.callout-tip}
+## Same or different?
+Every incompressible solver, a projection code, a SIMPLE code or a coupled finite element solver, solves **the same** constrained problem: the pressure is whatever field makes the velocity divergence-free. They differ in **where** the pressure sits relative to the velocity on the grid, and **when** the constraint is enforced: exactly at every step, or only when an outer iteration has converged.
+:::
+
+## Why the pressure is hard
+
+The incompressible Navier–Stokes equations for constant density $\rho$ and viscosity $\mu$ (@sec-conservation) are
+
+$$
+\frac{\partial\boldsymbol u}{\partial t} + (\boldsymbol u\cdot\nabla)\boldsymbol u = -\frac{1}{\rho}\nabla p + \nu\nabla^2\boldsymbol u, \qquad \nabla\cdot\boldsymbol u = 0 .
+$$ {#eq-proj-ns}
+
+The momentum equation tells how the velocity changes in time; nothing tells how the pressure changes. In a compressible gas the pressure follows from the density through an equation of state, and the density has its own conservation law. In the incompressible limit the sound speed is infinite, the density is fixed, and that route is closed. The pressure becomes a **Lagrange multiplier**: the force field, at each instant, that keeps the velocity in the space of divergence-free fields. The same role is played by the pressure of an incompressible rubber ([Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html)).
+
+The multiplier does obey an equation, but not a time law. Take the divergence of the momentum equation and use $\nabla\cdot\boldsymbol u = 0$:
+
+$$
+\nabla^2 p = -\rho\,\nabla\cdot\big[(\boldsymbol u\cdot\nabla)\boldsymbol u\big] = -\rho\,\frac{\partial u_i}{\partial x_j}\frac{\partial u_j}{\partial x_i}.
+$$ {#eq-proj-ppe}
+
+This **pressure Poisson equation** is elliptic: the pressure at one point depends on the velocity everywhere at the same instant. A change at the outlet is felt at the inlet immediately, because sound is infinitely fast. Numerically this means that every time step contains a global solve, the most expensive part of an incompressible code.
+
+::: {.callout-note collapse="true"}
+## Derivation: the pressure Poisson equation
+Apply $\nabla\cdot$ to @eq-proj-ns. The time derivative gives $\partial(\nabla\cdot\boldsymbol u)/\partial t = 0$. The viscous term gives $\nu\nabla^2(\nabla\cdot\boldsymbol u) = 0$, because divergence and Laplacian commute for constant $\nu$. What remains is
+
+$$
+\nabla\cdot\big[(\boldsymbol u\cdot\nabla)\boldsymbol u\big] = -\frac{1}{\rho}\nabla^2 p .
+$$
+
+In index notation $\partial_i(u_j\partial_j u_i) = (\partial_i u_j)(\partial_j u_i) + u_j\,\partial_j(\partial_i u_i)$, and the last term vanishes, which gives @eq-proj-ppe. Two remarks. First, the derivation used $\nabla\cdot\boldsymbol u = 0$ at all times, so the Poisson equation alone is not equivalent to the constraint: a code that solves @eq-proj-ppe but lets $\nabla\cdot\boldsymbol u$ drift will not recover it. The projection method below avoids this by putting $\nabla\cdot\boldsymbol u^*$ on the right-hand side. Second, the equation needs boundary conditions that the physics does not give directly; they come from the normal component of the momentum equation at the boundary (@sec-proj-bc).
+:::
+
+## The checkerboard on a collocated grid
+
+The simplest idea is to store $u$, $v$ and $p$ at the same grid points (a **collocated** grid) and use central differences everywhere, second-order accurate as in @sec-fd. The pressure gradient at point $(i, j)$ and the divergence there become
+
+$$
+\left(\frac{\partial p}{\partial x}\right)_{i,j} \approx \frac{p_{i+1,j} - p_{i-1,j}}{2\Delta x}, \qquad
+(\nabla\cdot\boldsymbol u)_{i,j} \approx \frac{u_{i+1,j} - u_{i-1,j}}{2\Delta x} + \frac{v_{i,j+1} - v_{i,j-1}}{2\Delta y}.
+$$ {#eq-proj-central}
+
+Neither formula looks at the point itself. Now add to any pressure field the **checkerboard** $p'_{i,j} = (-1)^{i+j}$. Its central difference is zero at every point, $p'_{i+1,j} - p'_{i-1,j} = 0$, because two points apart the sign is the same. The momentum equation does not feel it, so nothing in the discrete system can remove it: the pressure is determined only up to a constant **and** an arbitrary checkerboard. The same happens to the velocity divergence, which only couples every other point.
+
+::: {.callout-note collapse="true"}
+## Derivation: four independent pressure lattices
+Combine the discrete divergence and gradient of @eq-proj-central as the projection or SIMPLE method does. The discrete Laplacian that appears is
+
+$$
+(\nabla\cdot\nabla p)_{i,j} \approx \frac{p_{i+2,j} - 2p_{i,j} + p_{i-2,j}}{4\Delta x^2} + \frac{p_{i,j+2} - 2p_{i,j} + p_{i,j-2}}{4\Delta y^2},
+$$
+
+a five-point Laplacian on a grid of spacing $2\Delta x$. It connects point $(i, j)$ only to points whose indices differ by even numbers. The grid splits into four sub-lattices (i even or odd, times j even or odd) that never talk to each other. Each one carries its own arbitrary constant, so the null space has dimension four instead of one: the true constant plus three oscillating modes, one of which is the checkerboard $(-1)^{i+j}$. Any round-off or boundary error excites them, and they grow into the familiar sawtooth pressure that sits on top of an otherwise reasonable velocity field.
+:::
+
+The symptom is a pressure field that alternates from cell to cell while the velocity looks smooth. The cures are to move the unknowns (the staggered grid, next), to change the interpolation of the face velocity (Rhie–Chow, @sec-simple), or, in finite elements, to choose velocity and pressure spaces that satisfy the inf–sup condition or to add pressure stabilization ([Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html) and [Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)). The finite element checkerboard and the finite difference checkerboard are the same disease: a discrete gradient with a null space larger than the constants.
+
+## The staggered (MAC) grid
+
+Harlow and Welch (1965) placed the unknowns where each one is needed. In their **marker-and-cell** (MAC) grid the pressure lives at the cell centres, $u$ at the centres of the vertical faces and $v$ at the centres of the horizontal faces. Each velocity component sits exactly between the two pressures that push it, and each cell is surrounded by the four velocities that carry fluid in and out of it. With $p_{i,j}$ at the centre of cell $(i, j)$, $u_{i+1/2,j}$ on its right face and $v_{i,j+1/2}$ on its top face, the discrete divergence and gradient are
+
+$$
+(D\boldsymbol u)_{i,j} = \frac{u_{i+1/2,j} - u_{i-1/2,j}}{\Delta x} + \frac{v_{i,j+1/2} - v_{i,j-1/2}}{\Delta y}, \qquad
+(G p)_{i+1/2,j} = \frac{p_{i+1,j} - p_{i,j}}{\Delta x}.
+$$ {#eq-proj-mac}
+
+Both use neighbours one half-cell apart, so both are compact and second-order accurate. Three properties follow, and together they explain why the MAC grid is still the reference arrangement for structured incompressible codes:
+
+1. **No checkerboard.** For $p = (-1)^{i+j}$ the gradient is $\pm 2/\Delta x$, as large as it can be. The momentum equation feels it, so it cannot hide.
+2. **The divergence of the gradient is the compact Laplacian.** Applying $D$ to $G p$ gives exactly the five-point Laplacian on the original grid,
+
+$$
+(D G p)_{i,j} = \frac{p_{i+1,j} - 2p_{i,j} + p_{i-1,j}}{\Delta x^2} + \frac{p_{i,j+1} - 2p_{i,j} + p_{i,j-1}}{\Delta y^2} = (L p)_{i,j},
+$$ {#eq-proj-dg}
+
+   whose only null vector (with Neumann boundaries) is the constant. This identity is what makes the projection below exact.
+3. **Mass is conserved cell by cell.** $(D\boldsymbol u)_{i,j}\,\Delta x\,\Delta y$ is the net volume flux out of cell $(i, j)$ through its four faces. The continuity equation on a MAC grid is already a finite volume balance (@sec-fv), so mass is conserved exactly in every cell and globally.
+
+The discrete gradient is also minus the transpose of the discrete divergence, $G = -D^{T}$ (up to the cell volumes), just as $\nabla$ and $-\nabla\cdot$ are adjoint under integration by parts. This mirrors the continuous structure and makes the discrete projection orthogonal. The price of staggering is bookkeeping: $u$ and $v$ live at different places, the convective term needs interpolated velocities (for example $v$ at a $u$ location is an average of four neighbours), boundary conditions on the tangential velocity need ghost values, and on curved or unstructured meshes the arrangement does not generalise easily. That is why unstructured finite volume codes went back to collocated grids with Rhie–Chow interpolation (@sec-simple).
+
+## The projection method
+
+Chorin (1968), and independently Temam (1969), split each time step into two parts: first advance the momentum equation ignoring the incompressibility constraint, then remove the part of the result that violates it. On a MAC grid with spacing $h$, from the state $\boldsymbol u^n$ at time $t^n$:
+
+1. **Predictor.** Advance velocity without the new pressure:
+$$
+\boldsymbol u^* = \boldsymbol u^n + \Delta t\,\big[-(\boldsymbol u^n\cdot\nabla)\boldsymbol u^n + \nu\nabla^2\boldsymbol u^n\big].
+$$ {#eq-proj-predict}
+   Here convection and diffusion are explicit (forward Euler); implicit diffusion or a second-order time scheme are common refinements. Boundary values of $\boldsymbol u^*$ are set to the boundary values of the velocity. The field $\boldsymbol u^*$ is in general **not** divergence-free.
+2. **Pressure Poisson equation.** Find the pressure that removes the divergence:
+$$
+L\,p^{n+1} = \frac{\rho}{\Delta t}\,D\boldsymbol u^* ,
+$$ {#eq-proj-poisson}
+   with $\partial p/\partial n = 0$ wherever the normal velocity is prescribed (walls, inlet), and $p$ fixed at one point or on an outlet.
+3. **Corrector (projection).** Subtract the pressure gradient:
+$$
+\boldsymbol u^{n+1} = \boldsymbol u^* - \frac{\Delta t}{\rho}\,G p^{n+1}.
+$$ {#eq-proj-correct}
+
+Apply $D$ to @eq-proj-correct and use @eq-proj-dg and @eq-proj-poisson:
+
+$$
+D\boldsymbol u^{n+1} = D\boldsymbol u^* - \frac{\Delta t}{\rho}\,D G p^{n+1} = D\boldsymbol u^* - \frac{\Delta t}{\rho}\,L p^{n+1} = 0 .
+$$ {#eq-proj-divfree}
+
+The new velocity is divergence-free **to the accuracy of the Poisson solve**: to round-off with a direct solver, or to the tolerance of an iterative one. This is not an approximation of the method but an algebraic identity, and it holds only because the $L$ in the Poisson equation is exactly $D G$. A code that discretises the Poisson equation with a different Laplacian (for example a wider stencil, or different boundary treatment) leaves a divergence of the size of the mismatch.
+
+::: {.callout-note collapse="true"}
+## Derivation: why it is called a projection
+Any smooth vector field in a domain can be split uniquely into a divergence-free part with the given normal velocity on the boundary and a gradient (the Helmholtz–Hodge decomposition):
+
+$$
+\boldsymbol u^* = \boldsymbol u + \nabla\phi, \qquad \nabla\cdot\boldsymbol u = 0, \qquad \boldsymbol u\cdot\boldsymbol n = \boldsymbol u^*\cdot\boldsymbol n \text{ on the boundary}.
+$$
+
+When the divergence-free part has zero normal velocity on the boundary (closed walls), the two parts are orthogonal in the $L^2$ inner product: $\int\boldsymbol u\cdot\nabla\phi\,\mathrm{d}V = \oint\phi\,\boldsymbol u\cdot\boldsymbol n\,\mathrm{d}S - \int\phi\,\nabla\cdot\boldsymbol u\,\mathrm{d}V = 0$. Taking the divergence gives $\nabla^2\phi = \nabla\cdot\boldsymbol u^*$ with $\partial\phi/\partial n = 0$, which is @eq-proj-poisson with $\phi = \Delta t\,p/\rho$. So $\boldsymbol u^{n+1}$ is the **orthogonal projection** of $\boldsymbol u^*$ onto divergence-free fields: the divergence-free field closest to $\boldsymbol u^*$. On the MAC grid the same holds discretely because $G = -D^{T}$: the correction $G p$ is orthogonal to every discretely divergence-free field.
+
+A consequence worth knowing: at a steady state $\boldsymbol u^{n+1} = \boldsymbol u^n$, the predictor and corrector combine into $(\boldsymbol u\cdot\nabla)\boldsymbol u - \nu\nabla^2\boldsymbol u + G p/\rho = 0$ with $D\boldsymbol u = 0$: the discrete steady Navier–Stokes equations, with no trace of $\Delta t$. The steady solution of this scheme does not depend on the time step.
+:::
+
+The pressure computed this way is the physical pressure to first order in $\Delta t$. Better accuracy comes from **incremental** versions, which put the old pressure gradient into the predictor and solve for a pressure increment, and from rotational corrections; Guermond, Minev and Shen (2006) review the family. Kim and Moin (1985) is the classic second-order fractional-step method on a staggered grid. A finite element version of the same three steps, with its splitting error, is summarised in [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html).
+
+## Boundary conditions for the pressure {#sec-proj-bc}
+
+The physics gives velocity boundary conditions; the pressure condition is derived. On a fixed no-slip wall, $\boldsymbol u = \boldsymbol 0$ and $\partial\boldsymbol u/\partial t = \boldsymbol 0$, so the normal component of @eq-proj-ns gives
+
+$$
+\frac{\partial p}{\partial n} = \mu\,\boldsymbol n\cdot\nabla^2\boldsymbol u \qquad \text{on the wall,}
+$$ {#eq-proj-wallp}
+
+a small viscous term, not zero. The projection method instead imposes $\partial p/\partial n = 0$, because the predictor already gave $\boldsymbol u^*\cdot\boldsymbol n$ its correct boundary value and the correction must not change it. The difference is the **splitting error**: the computed pressure has a thin numerical boundary layer, of thickness about $\sqrt{\nu\Delta t}$, in which its normal derivative is wrong. It vanishes as $\Delta t \to 0$ and does not affect the steady state (see the derivation above), but it limits the time accuracy of the basic scheme, especially of wall quantities in unsteady flow.
+
+Three practical rules follow.
+
+- **Compatibility.** With $\partial p/\partial n = 0$ on all boundaries, @eq-proj-poisson has a solution only if the sum of its right-hand side is zero, that is, if the net volume flux of $\boldsymbol u^*$ through the boundary is zero. At an outflow with a zero-gradient velocity condition, the extrapolated outflow must therefore be corrected to match the inflow exactly; otherwise the Poisson solver either fails or (iteratively) converges to something meaningless.
+- **The constant.** With Neumann conditions everywhere the pressure is defined up to a constant. Fix it at one point, or fix its mean. Fixing $p = 0$ on an outflow boundary (a Dirichlet condition) is the other common choice and removes the constant automatically.
+- **Inlet and wall.** Where the velocity is prescribed, the pressure gets a Neumann condition; never prescribe both velocity and pressure on the same boundary.
+
+## Time-step limits
+
+With explicit convection and diffusion in the predictor, the stability limits of @sec-stability apply to each velocity component:
+
+$$
+\Delta t \le C_{\max}\,\frac{h}{\lvert\boldsymbol u\rvert_{\max}}, \qquad \Delta t \le \frac{h^2}{4\nu} \quad (\text{2D}).
+$$ {#eq-proj-limits}
+
+The first is the CFL condition, the second the diffusion limit of the explicit five-point Laplacian in two dimensions. In blood flow the first usually wins: with $h = 0.5$ mm, $\lvert\boldsymbol u\rvert = 1$ m/s and $\nu = 3.3\times10^{-6}$ m²/s, the CFL limit with $C_{\max} = 0.5$ is 0.25 ms and the diffusion limit 19 ms. At small scales and low velocities (capillaries, clot pores) it is the other way round, and diffusion is treated implicitly. The projection step itself has no stability limit: it is a solve, not a time integration.
+
+Accuracy adds a third consideration, the **cell Reynolds number** $\lvert\boldsymbol u\rvert h/\nu$. Central differencing of the convective term produces node-to-node wiggles when it exceeds about 2 (the same criterion as the element Péclet number in [Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)). In the example above it is 150. Real codes therefore use upwind-biased, bounded convection schemes (@sec-convection); the simulation below uses a van Leer limited scheme.
+
+## An alternative in 2D: stream function and vorticity
+
+In two dimensions the constraint can be eliminated altogether. Every divergence-free 2D field can be written with a **stream function** $\psi$, $u = \partial\psi/\partial y$, $v = -\partial\psi/\partial x$ (@sec-kinematics), and the curl of the momentum equation removes the pressure. With the vorticity $\omega_z = \partial v/\partial x - \partial u/\partial y$:
+
+$$
+\frac{\partial\omega_z}{\partial t} + \boldsymbol u\cdot\nabla\omega_z = \nu\nabla^2\omega_z, \qquad \nabla^2\psi = -\omega_z .
+$$ {#eq-proj-psiomega}
+
+Two scalar equations replace three, the velocity is divergence-free by construction, and there is no pressure. The price is at the walls: the no-slip condition gives two conditions on $\psi$ (its value and its normal derivative) and none on $\omega_z$. The wall vorticity must be computed from the stream function, for example by Thom's formula $\omega_w = -2(\psi_1 - \psi_w)/h^2$, obtained from a Taylor expansion of $\psi$ at the wall with zero normal derivative. The method does not extend simply to 3D, handles multiply connected domains awkwardly, and gives the pressure only in a post-processing Poisson solve. For square cavities it is excellent, and it is the method behind the live cavity simulation and the comparison with the Ghia, Ghia and Shin (1982) data in [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html).
+
+## Solving the Poisson equation
+
+On a fixed grid the matrix of @eq-proj-poisson never changes; only the right-hand side does. On small 2D grids a direct solver factors it once and then costs two triangular solves per step. With the unknowns numbered column by column the matrix is banded with bandwidth $n_y$, the Cholesky factor fills the band, and each solve costs about $4Nn_y$ operations for $N$ cells; the simulation below works this way and reaches round-off divergence at every step ([Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html) discusses fill-in). Rectangular domains with simple boundaries allow fast Fourier or cosine transforms. For large 3D problems the only scalable choice is **multigrid**, either geometric or algebraic, alone or as a preconditioner for conjugate gradients, with a cost proportional to $N$ ([High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html)). In parallel, every iteration of the Poisson solver needs halo exchanges between subdomains and global reductions for the inner products ([High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html)), so the pressure solve also dominates communication.
+
+One remark connects this chapter to immersed methods. The step in the simulation below is a set of blocked cells on a Cartesian grid: a **staircase** wall. It is the crudest immersed boundary, exact for walls aligned with the grid and first-order accurate for slanted or curved ones. The immersed boundary and fictitious-domain methods of [Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html) are better ways of doing the same thing: keeping a fixed grid while representing a wall that does not follow it.
+
+## Explore: flow over a backward-facing step
+
+A channel of height $S$ opens suddenly into a channel of height $2S$: a **backward-facing step** with expansion ratio 2. The flow separates at the step corner and reattaches on the lower wall at a distance $x_r$ downstream, enclosing a recirculation bubble. Armaly et al. (1983) measured $x_r$ against the Reynolds number $\mathrm{Re} = 2SU/\nu$, built with the mean inlet velocity $U$ and the hydraulic diameter $2S$ of the inlet channel. In their experiment the flow stayed two-dimensional only up to about $\mathrm{Re} = 400$; above that, three-dimensional effects appeared and a second bubble formed on the upper wall, and two-dimensional computations predicted longer bubbles than measured. Gartling (1990) later used the case at $\mathrm{Re} = 800$ as a benchmark for outflow boundary conditions.
+
+The simulation solves the problem live with the projection method of this chapter on a MAC grid: van Leer limited convection, explicit predictor, direct Poisson solve, corrector, zero-gradient outflow 26 step heights downstream with the flux correction described above.
+
+{{< sim file="projection-step" height="890" caption="Flow over a backward-facing step solved live with the projection method on a staggered grid: colour shows vorticity or speed, lines are streamlines, shaded regions are recirculation, dots are particles. Left: reattachment length against Reynolds number, measured when the flow has become steady, on two grids. Right: the largest cell divergence before and after the projection at every step." >}}
+
+What to look for:
+
+1. **The projection works to round-off.** The right panel shows the largest cell divergence of the predicted field $\boldsymbol u^*$ (about $5\times10^{-3}$ in units of $U/h$) and of the projected field (about $10^{-15}$, a few times machine epsilon) at every step. The predictor violates mass conservation; one Poisson solve removes it exactly.
+2. **The bubble grows with Re.** At $\mathrm{Re} = 300$ on the coarse grid the flow started from rest becomes steady after a few hundred time units $S/U$, with $x_r = 5.87\,S$. Press *Sweep*: the reattachment length grows from $2.70\,S$ at $\mathrm{Re} = 100$ to $6.75\,S$ at 400 on the coarse grid ($h = S/6$), and from $2.84\,S$ to $7.89\,S$ on the fine grid ($h = S/12$).
+3. **A second bubble.** From $\mathrm{Re} = 400$ a recirculation zone appears on the upper wall (shaded), about $7\,S$ to $10\,S$ downstream on the fine grid, as in the experiments.
+4. **The grid matters more as Re grows.** The two grids differ by 5 percent at $\mathrm{Re} = 100$, 14 percent at 400 and 24 percent at 600 (7.37 against 9.64). The shear layer from the step corner thins as Re grows and the coarse grid cannot resolve it. A grid study is not optional (@sec-verification).
+5. **Poiseuille far downstream.** The readout compares the computed outlet profile with the exact Poiseuille flow. At $\mathrm{Re} = 100$ it reads 0.986 on the coarse grid and 0.997 on the fine grid. Both numbers are predicted exactly by the discrete equations: with ghost-cell no-slip walls the discrete Poiseuille profile is the exact parabola plus a constant, which at fixed flow rate lowers the pressure gradient by the factor $1/(1 + 2h^2/H^2)$ with $H = 2S$. The error falls by four when $h$ is halved: second order. At $\mathrm{Re} = 600$ the readout falls far below 1 because the flow is no longer developed at the outlet; that is a warning that the domain is too short for that Reynolds number.
+
+## How to check it
+
+**Divergence after every projection.** Report $\max\lvert D\boldsymbol u\rvert\,h/U$ over all cells. It must be at round-off with a direct solver, or at the Poisson tolerance with an iterative one. A larger value means the Laplacian of the Poisson equation is not exactly $D G$ (different stencil at boundaries, wrong treatment of blocked cells), or the Poisson problem is incompatible (outflow not balanced), or the solver has not converged.
+
+**Global mass balance.** Inflow minus outflow must vanish to round-off at every step. Over many steps, any drift of the total volume indicates a boundary flux error.
+
+**Exact solutions.** Run plane Poiseuille flow and Couette flow first; on a MAC grid with ghost-cell walls the error of the pressure gradient is $2h^2/H^2$ relative, as found above, and must fall by four per halving of $h$. Run the Taylor–Green vortex (a decaying periodic vortex array with an exact solution) to check the time accuracy and the convective term. Then the lid-driven cavity against Ghia, Ghia and Shin (1982), and the backward-facing step against Gartling (1990).
+
+**Look at the pressure, not only the velocity.** A cell-by-cell alternating pattern in $p$ on a collocated grid is the checkerboard; it can coexist with a plausible velocity field. On a MAC grid it should never appear.
+
+**Time step.** For a steady problem the converged result must not depend on $\Delta t$: with the solver of the simulation, halving the Courant number from 0.4 to 0.2 changes $x_r$ at $\mathrm{Re} = 200$ from 4.490 to 4.489, as the derivation of the projection predicts. For unsteady flow, halve $\Delta t$ and check wall shear stress and pressure, which are the quantities most affected by the splitting error.
+
+**Domain length and outflow.** Move the outflow boundary further away and check that the solution upstream does not change; the bubble length here is the same to three digits with the outlet at 26 or 30 step heights. Backflow through a zero-gradient outlet is a sign that the domain is too short or that a convective or stabilised outflow condition is needed (@sec-verification).
+
+**Compare like with like.** Check the definition of the Reynolds number (step height, inlet height or hydraulic diameter; mean or maximum velocity) before comparing with literature values: factors of 2 and 1.5 are common sources of disagreement. Two-dimensional results must not be compared with experiments in the range where those became three-dimensional.
+
+| Symptom | Likely cause |
+|---|---|
+| pressure alternates sign from cell to cell, velocity smooth | collocated grid without Rhie–Chow or stabilisation |
+| divergence after projection far above round-off | Poisson Laplacian not equal to $D G$; incompatible right-hand side; solver tolerance |
+| Poisson solver does not converge, or the pressure drifts by a constant | all-Neumann problem without a fixed reference or with net boundary flux |
+| node-to-node wiggles in the velocity near shear layers | central convection at cell Reynolds number well above 2 |
+| blow-up after a few steps | time step above the CFL or diffusion limit of @eq-proj-limits |
+| wrong wall pressure or wall shear stress in unsteady runs that improves with smaller $\Delta t$ | splitting error of the basic projection; use an incremental version |
+| recirculation length changes a lot with the grid | shear layer not resolved; refine near the step corner |
+| backflow at the outlet, instability starting there | outlet too close, or zero-gradient condition with reversed flow |
+
+: Symptoms in incompressible grid solvers {#tbl-proj-symptoms}
+
+## Summary
+
+|  | **Collocated, central** | **Staggered MAC** | **Stream function–vorticity** | **Coupled (finite elements)** |
+|---|---|---|---|---|
+| Unknowns | $u$, $v$, $p$ at the same points | $p$ at centres, $u$, $v$ on faces | $\psi$, $\omega_z$ at the nodes | velocity and pressure fields |
+| Pressure modes | constant + checkerboards | constant only | none (no pressure) | constant, if the pair is inf–sup stable |
+| Mass conservation | approximate | exact per cell | exact by construction | weak (tested), exact per element only for some pairs |
+| How $\nabla\cdot\boldsymbol u = 0$ is enforced | needs Rhie–Chow and pressure correction (@sec-simple) | projection: exact each step | built into $\psi$ | saddle-point solve |
+| Extends to 3D, complex geometry | yes (with Rhie–Chow) | 3D yes, curved walls hard | no | yes |
+| Main cost | pressure equation | one Poisson solve per step | Poisson for $\psi$ per step | indefinite linear system |
+| Main pitfall | checkerboard | boundary bookkeeping | wall vorticity condition | inf–sup choice of spaces |
+
+: Ways of handling the incompressibility constraint {#tbl-proj-summary}
+
+::: {.callout-important}
+## Remember
+1. In incompressible flow the pressure is a **Lagrange multiplier**: it obeys an elliptic **Poisson equation**, not a time law, so every step needs a global solve.
+2. On a **collocated** grid central differences cannot see the **checkerboard** pressure; the **staggered MAC grid** cures it because the divergence of the discrete gradient is exactly the compact Laplacian, $D G = L$.
+3. The **projection method**: predict $\boldsymbol u^*$ without pressure, solve $L p = (\rho/\Delta t)D\boldsymbol u^*$, correct $\boldsymbol u = \boldsymbol u^* - (\Delta t/\rho)G p$. The result is divergence-free **to round-off**; the price is a splitting error near boundaries, which vanishes at steady state.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| pressure Poisson equation | $\nabla^2 p = -\rho\,\partial_j u_i\,\partial_i u_j$; elliptic equation for the pressure |
+| Lagrange multiplier | field that enforces a constraint; here the pressure enforces $\nabla\cdot\boldsymbol u = 0$ |
+| collocated grid | all unknowns stored at the same points |
+| checkerboard mode | pressure $(-1)^{i+j}$ invisible to central differences on a collocated grid |
+| staggered (MAC) grid | pressure at cell centres, velocity components on the faces (Harlow and Welch 1965) |
+| discrete divergence $D$, gradient $G$ | difference operators of the grid; on the MAC grid $D G = L$ and $G = -D^{T}$ |
+| projection method | predictor, pressure Poisson solve, corrector (Chorin 1968) |
+| Helmholtz–Hodge decomposition | split of a vector field into a divergence-free part and a gradient |
+| splitting error | error from imposing $\partial p/\partial n = 0$ in the projection; layer of thickness about $\sqrt{\nu\Delta t}$ |
+| compatibility condition | net boundary flux must vanish for an all-Neumann Poisson problem |
+| cell Reynolds number | $\lvert\boldsymbol u\rvert h/\nu$; central convection wiggles above about 2 |
+| stream function–vorticity method | 2D formulation in $\psi$ and $\omega_z$ without pressure |
+| Thom's formula | wall vorticity from the stream function, $\omega_w = -2(\psi_1 - \psi_w)/h^2$ |
+| backward-facing step | sudden channel expansion; separation and reattachment at $x_r$ |
+
+## Check yourself
+
+A colleague's collocated finite difference code computes blood flow in a straight tube segment with $h = 0.5$ mm. The velocity profile looks like a clean parabola with a maximum of 1 m/s, but the pressure shows a pattern alternating from cell to cell, with an amplitude of about 50 Pa, on top of the expected linear pressure drop. (a) What is the pattern, and why does it not spoil the velocity? (b) Name two cures. (c) The code advances convection and diffusion explicitly. Estimate the time-step limits for blood ($\nu = 3.3\times10^{-6}$ m²/s), and the cell Reynolds number. What do they imply?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) It is the checkerboard mode $(-1)^{i+j}$. With central differences over two cells, its gradient is zero at every grid point, so the momentum equation never feels it and the velocity is unaffected. It is nonetheless wrong, and it corrupts anything computed from pressure differences between neighbouring cells, for example wall tractions passed to a structure in an FSI computation.
+
+(b) Store the velocity on the cell faces (a staggered MAC grid), so that the gradient uses neighbours one cell apart and $D G$ is the compact Laplacian; or keep the collocated grid and compute the face velocities with Rhie–Chow interpolation (@sec-simple). In a finite element setting, an inf–sup stable pair or PSPG stabilization plays the same role.
+
+(c) CFL: $\Delta t \le C h/\lvert\boldsymbol u\rvert = 0.5\times5\times10^{-4}/1 = 2.5\times10^{-4}$ s. Diffusion: $\Delta t \le h^2/(4\nu) = 2.5\times10^{-7}/(1.32\times10^{-5}) \approx 0.019$ s. Convection sets the step, at 0.25 ms, about 4000 steps per one-second cardiac cycle. The cell Reynolds number is $\lvert\boldsymbol u\rvert h/\nu = 1\times5\times10^{-4}/3.3\times10^{-6} \approx 150$, far above 2: central convection would oscillate, so a bounded upwind-biased scheme (@sec-convection) or a finer mesh is needed.
+:::

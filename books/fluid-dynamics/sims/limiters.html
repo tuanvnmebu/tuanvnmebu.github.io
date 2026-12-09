@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convection schemes and flux limiters</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 12em minmax(0, 1fr) 5em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; min-width: 4.6em; }
+  .sq { aspect-ratio: 1.1 / 1; min-height: 0; max-height: 330px; }
+</style></head>
+<body>
+<div class="row"><span class="lab">Linear:</span><button id="s_up">Upwind</button><button id="s_cd">Central</button><button id="s_quick">QUICK</button><button id="s_lud">2nd-order upwind</button></div>
+<div class="row"><span class="lab">TVD:</span><button id="s_minmod">Minmod</button><button id="s_vanleer" class="on">Van Leer</button><button id="s_mc">MC</button><button id="s_superbee">Superbee</button></div>
+<div class="ctl"><label for="nn">Cells N</label><input type="range" id="nn" min="50" max="200" step="10" value="100"><b id="nnv"></b></div>
+<div class="ctl"><label for="cc">Courant number C</label><input type="range" id="cc" min="0.1" max="0.9" step="0.05" value="0.4"><b id="ccv"></b></div>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart</button><button id="one">Run one period</button></div>
+<div class="reads"><div>time (periods)<b id="r0">–</b></div><div>max φ | min φ<b id="r1">–</b></div><div>total variation / initial<b id="r2">–</b></div><div>steps where TV grew<b id="r3">–</b></div><div>mean error |φ − exact|<b id="r4">–</b></div><div>bump peak (exact 1)<b id="r5">–</b></div></div>
+<div class="leg" id="la"></div>
+<div class="fig" style="min-height:250px"><svg id="fa" role="img" aria-label="Square wave and smooth bump of a scalar advected by the chosen scheme, with the exact solution"></svg></div>
+<div class="two">
+  <div><div class="leg" id="lb"></div><div class="fig sq"><svg id="fb" role="img" aria-label="Sweby diagram: limiter function psi against the slope ratio r with the TVD region"></svg></div></div>
+  <div><div class="leg" id="lc"></div><div class="fig" style="min-height:290px"><svg id="fc" role="img" aria-label="Total variation and bump peak against time"></svg></div></div>
+</div>
+<p class="note">Finite volumes for φ<sub>t</sub> + a φ<sub>x</sub> = 0 on a periodic grid of N cells: face value φ<sub>j+1/2</sub> = φ<sub>j</sub> + ½ψ(r<sub>j</sub>)(φ<sub>j+1</sub> − φ<sub>j</sub>) with r<sub>j</sub> = (φ<sub>j</sub> − φ<sub>j−1</sub>)/(φ<sub>j+1</sub> − φ<sub>j</sub>), time stepping by the three-stage strong-stability-preserving Runge–Kutta method (TVD guaranteed for C ≤ 0.5). Sweby diagram: light green = TVD region, dark green = second-order TVD region; dots = the (r, ψ) pairs used in the current solution.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/advect.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const KEYS = ['up', 'cd', 'quick', 'lud', 'minmod', 'vanleer', 'mc', 'superbee'];
+const NAME = { up: 'upwind', cd: 'central', quick: 'QUICK', lud: '2nd-order upwind', minmod: 'minmod', vanleer: 'van Leer', mc: 'MC', superbee: 'superbee' };
+const COL = { minmod: '#2f6b4f', vanleer: C1, mc: '#7c3aed', superbee: C2 };
+const S = { lim: 'vanleer', u: null, n: 0, acc: 0, run: true, vis: true, stopAt: null, hist: [], grew: 0 };
+const N = () => +$('nn').value, C = () => +$('cc').value;
+const tNow = () => S.n * C() / N();
+const peak = u => { const n = u.length, t = tNow(); let p = -1; for (let j = 0; j < n; j++) { const x = ADV.mod((j + .5) / n - t, 1); if (x > 0.5) p = Math.max(p, u[j]); } return p; };
+function reset() { S.u = ADV.cells('sb', N()); S.tv0 = ADV.tv(S.u); S.n = 0; S.acc = 0; S.grew = 0; S.stopAt = null; S.hist = [[0, 1, peak(S.u)]]; }
+/* ===== charts ===== */
+legend('la', [{ c: C1, t: 'numerical (cell averages)' }, { c: INK, w: 2, dash: '6 4', t: 'exact' }]);
+const drawA = plot('fa', () => { const n = N(), u = S.u, e = ADV.cells('sb', n, tNow()), xs = j => (j + .5) / n;
+  return { x: { min: 0, max: 1, ticks: [0, .2, .4, .6, .8, 1] }, y: { min: -0.45, max: 1.45, ticks: [-0.4, 0, 0.5, 1, 1.4] }, xl: 'position x', yl: 'φ',
+    series: [{ d: Array.from(e, (v, j) => [xs(j), v]), c: INK, w: 2, dash: '6 4' }, { d: Array.from(u, (v, j) => [xs(j), v]), c: C1, w: 2.6 }],
+    pts: n <= 100 ? [{ d: Array.from(u, (v, j) => [xs(j), v]), c: C1, r: 2.6 }] : [], hl: [{ y: 0, t: '' }, { y: 1, t: '' }] }; });
+legend('lb', [{ fill: 1, c: '#2f6b4f', t: 'TVD region' }, { c: INK, w: 3.5, t: 'chosen ψ(r)' }, { dot: 1, c: '#f5b301', t: 'cells now' }]);
+const drawB = plot('fb', () => { const rs = lin(-0.5, 3.5, 320), r0 = lin(0, 3.5, 200), P = ADV.psi;
+  const tvd = [[0, 0]].concat(r0.map(r => [r, Math.min(2 * r, 2)]), [[3.5, 0]]);
+  const so = r0.map(r => [r, P.minmod(r)]).concat(r0.slice().reverse().map(r => [r, P.superbee(r)]));
+  const ser = [{ d: tvd, c: '#2f6b4f', w: 0.001, fill: '#2f6b4f', fo: .13, close: true }, { d: so, c: '#2f6b4f', w: 0.001, fill: '#2f6b4f', fo: .24, close: true }, { d: r0.map(r => [r, Math.min(2 * r, 2)]), c: '#2f6b4f', w: 1.4 }];
+  KEYS.forEach(k => { const sel = k === S.lim, lin_ = ['cd', 'quick', 'lud'].includes(k); if (k === 'up') return;
+    ser.push({ d: rs.map(r => [r, P[k](r)]), c: sel ? INK : (COL[k] || '#8a8f9c'), w: sel ? 3.5 : 1.6, dash: lin_ ? '6 4' : 'none', op: sel ? 1 : .7 }); });
+  if (S.lim === 'up') ser.push({ d: rs.map(r => [r, 0]), c: INK, w: 3.5 });
+  const pts = []; const u = S.u, n = u.length;
+  for (let j = 0; j < n; j++) { const um = u[(j - 1 + n) % n], up = u[(j + 1) % n], den = up - u[j]; if (Math.abs(den) < 1e-9) continue; const r = (u[j] - um) / den; if (r > -0.5 && r < 3.5) pts.push([r, P[S.lim](r)]); }
+  return { x: { min: -0.5, max: 3.5, ticks: [0, 1, 2, 3] }, y: { min: -0.15, max: 2.4, ticks: [0, 0.5, 1, 1.5, 2] }, xl: 'slope ratio r', yl: 'limiter ψ(r)', series: ser,
+    pts: [{ d: pts, c: '#f5b301', r: 3.6 }], vl: [{ x: 1, t: 'r = 1', c: C3 }],
+    notes: [{ x: 2.4, y: 2.05, dy: -6, t: 'ψ = 2', a: 'middle' }, { x: 0.62, y: 1.7, t: 'ψ = 2r', a: 'end' }, { x: 3.4, y: 0.12, t: 'TVD', a: 'end', cl: 'tl' }] }; });
+legend('lc', [{ c: C2, t: 'total variation / initial' }, { c: C1, dash: '7 4', t: 'bump peak' }]);
+const drawC = plot('fc', () => { const h = S.hist, tm = Math.max(1, Math.ceil(h[h.length - 1][0] - 1e-6)), ym = Math.max(1.3, 1.1 * Math.max(...h.map(e => e[1])));
+  return { x: { min: 0, max: tm }, y: { min: 0, max: ym }, xl: 'time (periods)', yl: 'TV / TV₀,  peak',
+    series: [{ d: h.map(e => [e[0], e[1]]), c: C2, w: 2.8 }, { d: h.map(e => [e[0], e[2]]), c: C1, w: 2.6, dash: '7 4' }], hl: [{ y: 1, t: '' }] }; });
+/* ===== readouts ===== */
+function reads() { const u = S.u, e = ADV.cells('sb', N(), tNow()), f = v => v.toFixed(3);
+  $('nnv').textContent = N(); $('ccv').textContent = C().toFixed(2);
+  $('r0').textContent = tNow().toFixed(2);
+  const mx = Math.max(...u), mn = Math.min(...u); $('r1').textContent = f(mx) + ' | ' + f(mn);
+  $('r1').style.color = (mx > 1 + 1e-3 || mn < -1e-3) ? '#b42318' : '';
+  $('r2').textContent = (ADV.tv(u) / S.tv0).toFixed(3);
+  $('r3').textContent = S.grew + ' of ' + S.n; $('r3').style.color = S.grew ? '#b42318' : '';
+  $('r4').textContent = ADV.l1(u, e).toFixed(4); $('r5').textContent = f(peak(u)); }
+/* ===== loop: one period in about 6 s ===== */
+let last = performance.now(), fr = 0;
+function loop(t) { const dt = Math.min(.05, (t - last) / 1000); last = t;
+  if (S.run && S.vis) { const per = C() / N(); S.acc += dt / 6;
+    while (S.acc >= per) { const tb = ADV.tv(S.u); S.u = ADV.fvStep(S.u, S.lim, C()); S.n++; S.acc -= per; if (ADV.tv(S.u) > tb * (1 + 1e-12) + 1e-12) S.grew++;
+      if (S.n % 2 === 0) { S.hist.push([tNow(), ADV.tv(S.u) / S.tv0, peak(S.u)]); if (S.hist.length > 1500) S.hist.splice(0, 2); }
+      if (S.stopAt !== null && S.n >= S.stopAt) { S.run = false; $('play').textContent = 'Play'; S.acc = 0; break; } }
+    if (!S.run) all(); else { drawA(); if (++fr % 3 === 0) { drawB(); drawC(); reads(); } } }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+const all = () => { drawA(); drawB(); drawC(); reads(); };
+KEYS.forEach(k => $('s_' + k).onclick = () => { S.lim = k; KEYS.forEach(q => $('s_' + q).classList.toggle('on', q === k)); reset(); all(); });
+$('nn').addEventListener('input', () => { reset(); all(); });
+$('cc').addEventListener('input', () => { reset(); all(); });
+$('play').onclick = () => { S.run = !S.run; S.stopAt = null; $('play').textContent = S.run ? 'Pause' : 'Play'; };
+$('rst').onclick = () => { reset(); all(); };
+$('one').onclick = () => { reset(); S.stopAt = Math.round(N() / C()); S.run = true; $('play').textContent = 'Pause'; all(); };
+reset(); all();
+window.SHOT = [[null, 3200]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

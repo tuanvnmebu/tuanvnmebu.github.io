@@ -1,0 +1,282 @@
+# Instability and turbulence {#sec-turbulence}
+
+Smoke from a candle rises as a smooth thread, then suddenly breaks into swirls. Blood leaving a tight stenosis forms a jet that flaps, rolls up and breaks into eddies a few millimetres downstream, and a doctor can hear the result through a stethoscope as a murmur. Most flows of engineering are turbulent; most blood flows are not, but the exceptions are exactly where clots and damaged cells are found. The key question of this chapter is: **why does a smooth flow become turbulent, what does it mean to "model" turbulence, and what does it cost to compute it without a model?**
+
+{{< sim file="map-turbulence" height="560" caption="Concept map: DNS, LES and RANS solve the same Navier-Stokes equations for the same range of eddies. They differ only in where they cut the spectrum: below the cut the eddies are modelled. This decides their cost, and whether their error falls when the grid is refined. On the website, click a box to open the companion book." >}}
+
+::: {.callout-tip}
+## Same or different?
+Every approach to turbulence solves **the same** Navier–Stokes equations, whose solutions contain eddies from the size of the flow down to the Kolmogorov scale. They differ only in **how much of that range they resolve**: DNS all of it, LES the large eddies, RANS only the mean. Everything below the cut must be modelled, and the model is where the error that refinement cannot remove sits.
+:::
+
+## Laminar, transitional, turbulent
+
+Osborne Reynolds (1883) injected a thin filament of dye into water flowing through a glass pipe. At low speed the filament stayed a straight line all the way down the pipe: the flow was **laminar**, layers sliding over one another. Above a certain speed the filament wavered, burst, and the dye filled the whole cross-section within a short distance: the flow was **turbulent**. The parameter that decided it was the Reynolds number $\mathrm{Re} = UD/\nu$ of @sec-similarity.
+
+For ordinary pipes with ordinary disturbances, flow is laminar below $\mathrm{Re} \approx 2000$ to $2300$ and turbulent well above about $4000$; in between it is **transitional**, with turbulent patches (puffs and slugs) carried along in laminar flow. The number 2300 is a rough guide and not a law of nature. Laminar Poiseuille flow (@sec-exact) is, as far as is known, linearly stable at every Reynolds number: infinitesimal disturbances always decay. Transition needs disturbances of finite size, which is why carefully smoothed experiments have kept pipe flow laminar up to $\mathrm{Re} \approx 10^5$. This is **subcritical** transition: the threshold depends on how disturbed the inflow is.
+
+Other flows lose stability differently:
+
+| Flow | How it becomes unstable | Rough transition |
+|---|---|---|
+| pipe (Poiseuille) | finite disturbances only (subcritical) | $\mathrm{Re}_D \approx 2000$ to $2300$, depends on inflow |
+| channel between plates | linear instability at $\mathrm{Re} = 5772$ (centreline speed, half-width), but finite disturbances act earlier | about 1000 to 2000 in practice |
+| flat-plate boundary layer | Tollmien–Schlichting waves (@sec-boundary-layers) | $\mathrm{Re}_x \approx 3\times10^5$ to $3\times10^6$ |
+| jets, wakes, shear layers | inflectional (Kelvin–Helmholtz) instability, almost inviscid | tens to a few hundred |
+
+: How some basic flows become turbulent {#tbl-turb-transition}
+
+The last row matters most for blood. A velocity profile with an **inflection point**, as in a jet or a shear layer, is unstable even without viscosity (Rayleigh's criterion), and it becomes unstable at low Reynolds numbers. The jet leaving a stenosis is such a flow. It rolls up into vortices and can break down to turbulence even when the Reynolds number of the vessel is far below 2300.
+
+Turbulence is **three-dimensional and rotational**, **chaotic** (two nearly identical runs soon differ completely, yet their statistics agree), spans a **wide range of scales**, **dissipates** energy fast and **mixes** far faster than molecular diffusion. Its engine is **vortex stretching**: a vortex tube stretched by the surrounding flow becomes thinner and spins faster (@sec-inviscid), passing energy to smaller scales. Two-dimensional flows have no vortex stretching, which is one reason the 2D simulations of this book are labelled illustrative. Mixing without turbulence, at low Reynolds numbers, needs other tricks ([Heat and Mass Transfer, Mixing in microfluidics](https://tuanvnmebu.github.io/heat-mass-transfer/08-microfluidic-mixing.html)).
+
+## Reynolds decomposition and the closure problem
+
+A turbulent velocity field is unpredictable in detail but its averages are reproducible. Reynolds split every quantity into a mean and a fluctuation:
+
+$$
+\boldsymbol u = \boldsymbol U + \boldsymbol u', \qquad p = P + p', \qquad \boldsymbol U = \langle\boldsymbol u\rangle, \quad \langle\boldsymbol u'\rangle = \boldsymbol 0 .
+$$ {#eq-turb-decomp}
+
+The average $\langle\cdot\rangle$ can be a time average (for a statistically steady flow), an ensemble average over many repetitions, or, for a pulsatile flow such as blood, a **phase average**: the average over many cardiac cycles of the values at the same instant of the cycle. The rules are simple: averaging commutes with derivatives and with sums, the mean of a fluctuation is zero, but the mean of a **product** of fluctuations is not: $\langle u'v'\rangle \neq 0$ in general.
+
+Averaging the incompressible Navier–Stokes equations gives the **Reynolds-averaged Navier–Stokes (RANS)** equations:
+
+$$
+\begin{aligned}
+\nabla\cdot\boldsymbol U &= 0,\\
+\rho\Big(\frac{\partial\boldsymbol U}{\partial t} + (\boldsymbol U\cdot\nabla)\boldsymbol U\Big) &= -\nabla P + \mu\nabla^2\boldsymbol U - \nabla\cdot\big(\rho\langle\boldsymbol u'\otimes\boldsymbol u'\rangle\big).
+\end{aligned}
+$$ {#eq-turb-rans}
+
+They look like the Navier–Stokes equations for the mean flow, plus one new term. The tensor $-\rho\langle u_i'u_j'\rangle$ is the **Reynolds stress**: not a stress in the material, but the mean flux of momentum carried by the fluctuations, which acts on the mean flow as if it were a stress. Half its trace per unit mass is the **turbulent kinetic energy** $k = \tfrac12\langle\boldsymbol u'\cdot\boldsymbol u'\rangle$.
+
+::: {.callout-note collapse="true"}
+## Derivation: the Reynolds stress from the convective term
+Write the convective term in conservative form, $(\boldsymbol u\cdot\nabla)\boldsymbol u = \nabla\cdot(\boldsymbol u\otimes\boldsymbol u)$, which holds because $\nabla\cdot\boldsymbol u = 0$. Insert $\boldsymbol u = \boldsymbol U + \boldsymbol u'$:
+
+$$
+\boldsymbol u\otimes\boldsymbol u = \boldsymbol U\otimes\boldsymbol U + \boldsymbol U\otimes\boldsymbol u' + \boldsymbol u'\otimes\boldsymbol U + \boldsymbol u'\otimes\boldsymbol u' .
+$$
+
+Average. The two mixed terms contain one fluctuation each and average to zero; the last does not. So $\langle\boldsymbol u\otimes\boldsymbol u\rangle = \boldsymbol U\otimes\boldsymbol U + \langle\boldsymbol u'\otimes\boldsymbol u'\rangle$. Every other term of the Navier–Stokes equations is linear and simply becomes its mean. Averaging $\nabla\cdot\boldsymbol u = 0$ gives $\nabla\cdot\boldsymbol U = 0$, so $\nabla\cdot(\boldsymbol U\otimes\boldsymbol U) = (\boldsymbol U\cdot\nabla)\boldsymbol U$, and moving the extra term to the right-hand side gives @eq-turb-rans. The nonlinearity of convection is the only source of the new unknowns.
+:::
+
+This is the **closure problem**. The mean equations contain six new unknowns, the independent components of $\langle u_i'u_j'\rangle$, and no new equations. One can derive exact transport equations for the Reynolds stresses, but they contain triple correlations $\langle u_i'u_j'u_k'\rangle$ and pressure–velocity correlations; the equations for those contain still higher correlations, and the hierarchy never closes. Somewhere it must be cut and the missing terms expressed in terms of known ones: that is a **turbulence model**.
+
+## Eddy viscosity and two-equation models
+
+Boussinesq's idea is to treat the fluctuations like molecules: they carry momentum across the mean flow and act like an extra viscosity. The **eddy-viscosity hypothesis** sets the Reynolds stress proportional to the mean rate of deformation $\langle\boldsymbol D\rangle$:
+
+$$
+-\langle u_i'u_j'\rangle = 2\nu_t\,\langle D_{ij}\rangle - \tfrac23 k\,\delta_{ij} .
+$$ {#eq-turb-boussinesq}
+
+The second term gives the right trace and is absorbed into a modified pressure. The **eddy viscosity** $\nu_t$ is a property of the flow, not of the fluid, often hundreds of times larger than $\nu$. It is a velocity times a length, and turbulence models differ in how they find these two scales; Prandtl's **mixing length**, $\nu_t = \ell_m^2\lvert\mathrm{d}U/\mathrm{d}y\rvert$, simply prescribes the length.
+
+**Two-equation models** carry two transport equations for turbulence quantities from which both scales follow. The **k–ε model** (Launder and Spalding 1974) solves for $k$ and its dissipation rate $\varepsilon$ and sets
+
+$$
+\nu_t = C_\mu\frac{k^2}{\varepsilon}, \qquad
+\frac{\bar{\mathrm{D}}k}{\bar{\mathrm{D}}t} = \underbrace{2\nu_t\langle\boldsymbol D\rangle:\langle\boldsymbol D\rangle}_{\text{production } \mathcal P} - \varepsilon + \nabla\cdot\Big[\Big(\nu + \frac{\nu_t}{\sigma_k}\Big)\nabla k\Big],
+$$ {#eq-turb-keps}
+
+where $\bar{\mathrm{D}}/\bar{\mathrm{D}}t = \partial/\partial t + \boldsymbol U\cdot\nabla$ follows the mean flow. The $k$ equation is a budget: production by the mean shear, dissipation, and transport by diffusion. The $\varepsilon$ equation is modelled by analogy, with source $C_{\varepsilon1}\mathcal P\varepsilon/k$ and sink $C_{\varepsilon2}\varepsilon^2/k$. The standard constants are $C_\mu = 0.09$, $C_{\varepsilon1} = 1.44$, $C_{\varepsilon2} = 1.92$, $\sigma_k = 1.0$, $\sigma_\varepsilon = 1.3$, tuned on simple shear flows. Near walls the model needs either damping functions or **wall functions**, which bridge the viscous sublayer with the logarithmic law (@sec-verification discusses $y^+$).
+
+The **k–ω model** replaces $\varepsilon$ by the **specific dissipation rate** $\omega = \varepsilon/(\beta^*k)$ with $\beta^* = 0.09$ (units 1/s; this $\omega$ is neither a vorticity nor a frequency) and sets $\nu_t = k/\omega$. It behaves better near walls but depends on the free-stream value of $\omega$. Menter's **SST** model (1994) uses k–ω near walls and k–ε away from them, with a limiter on $\nu_t$ in adverse pressure gradients; it predicts separation better than k–ε and is the default of many commercial codes.
+
+All eddy-viscosity models share assumptions, and each assumption has a typical failure:
+
+| Assumption | Fails when |
+|---|---|
+| Reynolds stress aligned with the mean strain rate | strong streamline curvature, swirl, rotation; secondary flows in non-circular ducts |
+| turbulence in local equilibrium (production about equal to dissipation) | rapidly changing flows: impingement, separation and reattachment, strong pulsation |
+| one velocity and one length scale suffice | flows with several distinct eddy populations |
+| the flow is fully turbulent | **laminar and transitional flows**: the model either generates turbulence too early from the inlet values of $k$, or not at all |
+| constants from simple shear flows carry over | flows unlike the calibration cases |
+
+: Assumptions of eddy-viscosity models and when they fail {#tbl-turb-rans-limits}
+
+The fourth row is the important one for blood. Transition-sensitive RANS variants exist, but they are calibrated on aerodynamic boundary layers.
+
+## The energy cascade and the Kolmogorov scales
+
+Turbulent kinetic energy is produced at the large scales, where the mean flow shears the largest eddies, of size $L$ and velocity $u'$. Those eddies break up into smaller ones, which break up into smaller ones still, each step passing energy on, until the eddies are so small that viscosity turns their energy into heat. This picture is Richardson's **energy cascade**.
+
+The rate at which energy enters the cascade is set by the large eddies: an eddy of energy $u'^2$ loses it in about one turnover time $L/u'$, so
+
+$$
+\varepsilon \sim \frac{u'^3}{L},
+$$ {#eq-turb-eps}
+
+**independent of the viscosity**. Viscosity does not decide how much energy is dissipated; it decides only at which scale. Kolmogorov (1941) proposed that the smallest scales forget the details of the large ones and depend only on $\varepsilon$ and $\nu$. Then dimensional analysis alone gives the **Kolmogorov scales** of length, time and velocity:
+
+$$
+\eta = \Big(\frac{\nu^3}{\varepsilon}\Big)^{1/4}, \qquad \tau_\eta = \Big(\frac{\nu}{\varepsilon}\Big)^{1/2}, \qquad u_\eta = (\nu\varepsilon)^{1/4} .
+$$ {#eq-turb-kolmogorov}
+
+Their Reynolds number is $u_\eta\eta/\nu = 1$: at the Kolmogorov scale, inertia and viscosity are in balance. Between $L$ and $\eta$ lies the **inertial range**, where eddies feel neither the forcing nor the viscosity and only $\varepsilon$ matters. There the energy spectrum $E(\kappa)$, the kinetic energy per unit wavenumber $\kappa$ (with $\kappa \sim 1/\ell$ for eddies of size $\ell$, and $\int_0^\infty E\,\mathrm{d}\kappa = k$), must be
+
+$$
+E(\kappa) = C\,\varepsilon^{2/3}\kappa^{-5/3}, \qquad C \approx 1.5 ,
+$$ {#eq-turb-k41}
+
+the famous **minus five-thirds law**, confirmed by many measurements.
+
+::: {.callout-note collapse="true"}
+## Derivation: the Kolmogorov scales and the −5/3 law by dimensions
+The units are $[\varepsilon] = \text{m}^2/\text{s}^3$ and $[\nu] = \text{m}^2/\text{s}$. A length $\nu^a\varepsilon^b$ needs metres: $2a + 2b = 1$; and no seconds: $-a - 3b = 0$. So $a = -3b$, $-4b = 1$, $b = -\tfrac14$, $a = \tfrac34$: $\eta = \nu^{3/4}\varepsilon^{-1/4}$. The same steps give $\tau_\eta = (\nu/\varepsilon)^{1/2}$ and $u_\eta = (\nu\varepsilon)^{1/4}$.
+
+In the inertial range $E$ (units $\text{m}^3/\text{s}^2$) may depend only on $\varepsilon$ and $\kappa$ (units 1/m). With $E = C\varepsilon^a\kappa^b$: seconds give $-3a = -2$, so $a = \tfrac23$; metres give $2a - b = 3$, so $b = -\tfrac53$.
+
+**Ratios of scales.** With $\varepsilon \sim u'^3/L$ and $\mathrm{Re} = u'L/\nu$:
+
+$$
+\frac{L}{\eta} = L\Big(\frac{u'^3}{L\nu^3}\Big)^{1/4} = \mathrm{Re}^{3/4}, \qquad
+\frac{L/u'}{\tau_\eta} = \mathrm{Re}^{1/2}, \qquad
+\frac{u'}{u_\eta} = \mathrm{Re}^{1/4}.
+$$
+
+The range of scales widens as the Reynolds number grows. These are scalings: constants of order one are left out, and their values depend on how $L$ and $u'$ are defined.
+:::
+
+**A blood example.** Downstream of a stenosis, take eddies of size $L \approx 2$ mm with velocity fluctuations $u' \approx 0.2$ m/s, in blood with $\nu \approx 3.3\times10^{-6}$ m²/s. Then $\varepsilon \approx u'^3/L = 4$ m²/s³, $\eta \approx 55$ μm, $\tau_\eta \approx 0.9$ ms and $\mathrm{Re} = u'L/\nu \approx 120$, so $L/\eta \approx 36$. The smallest eddies are about seven red cells across: the continuum still holds, but only just. The shear rate inside them is about $1/\tau_\eta \approx 1100$ s⁻¹ and the viscous stress about $\mu/\tau_\eta \approx 4$ Pa, fluctuating every millisecond. Reynolds stresses $\rho u'^2$ of tens of pascals are often quoted as measures of blood damage, but they are momentum fluxes of the mean-flow equations, not forces acting on a cell; the viscous stress at the small scales is the physically meaningful one.
+
+## The cost of direct numerical simulation
+
+A **direct numerical simulation** (DNS) solves the Navier–Stokes equations with no turbulence model at all, on a grid fine enough for the smallest eddies. Its cost follows from the scale ratios:
+
+$$
+n \sim \frac{L}{\eta} \sim \mathrm{Re}^{3/4}\ \text{per direction}, \qquad
+N = n^3 \sim \mathrm{Re}^{9/4}, \qquad
+N_t \sim \frac{L}{\eta} \sim \mathrm{Re}^{3/4}, \qquad
+\text{work} \sim N\,N_t \sim \mathrm{Re}^{3} .
+$$ {#eq-turb-dns}
+
+The number of time steps $N_t$ per large-eddy time $L/u'$ follows from the CFL condition (@sec-stability): the time step must be smaller than $\Delta x/u'$ because the large eddies sweep the small ones across the grid. **Doubling the Reynolds number multiplies the cost by eight.** These estimates are for turbulence away from walls; near a wall the smallest eddies shrink further and the grid must be refined in wall units, which raises the exponents. Choi and Moin (2012) estimate the number of grid points for a turbulent boundary layer to grow like $\mathrm{Re}^{37/14}$ for DNS, $\mathrm{Re}^{13/7}$ for wall-resolved LES and only $\mathrm{Re}$ for LES with a wall model.
+
+The simulation below turns @eq-turb-dns into numbers. At a large-eddy Reynolds number of 1000 a box of four large eddies needs about 360 points per direction, $4.5\times10^7$ in total, and ten large-eddy times take a few minutes on one GPU. At $10^4$ it is 2000 per direction, $8\times10^9$ points, about a terabyte of memory and days on one GPU. Each further factor of ten in Reynolds number costs a factor of a thousand. Aircraft and ships, at Reynolds numbers of $10^7$ to $10^9$, are out of reach for DNS. Blood flows are not: the stenotic jet above, with $L/\eta \approx 36$, needs only about $10^5$ to $10^6$ points for its turbulent region, and DNS of stenotic flows is established research (Varghese, Frankel and Fischer 2007). Why the sustained speed of such a run is a small fraction of the machine's peak is explained in [High-Performance Computing for Simulation, How fast can it go?](https://tuanvnmebu.github.io/hpc/01-performance.html), and how to measure its parallel efficiency in [High-Performance Computing for Simulation, Measuring and scaling](https://tuanvnmebu.github.io/hpc/10-scaling.html).
+
+## Large-eddy simulation
+
+**Large-eddy simulation** (LES) resolves the large eddies, which carry most of the energy and depend on the geometry, and models the small ones, which are more universal. Formally, the velocity is filtered with a kernel of width $\Delta$, of the order of the grid spacing: $\tilde{\boldsymbol u}$ is the part of the field at scales larger than $\Delta$. The filtered Navier–Stokes equations have the same form as the original ones plus a **subgrid-scale stress** $\boldsymbol\tau^{\text{sgs}} = \widetilde{\boldsymbol u\otimes\boldsymbol u} - \tilde{\boldsymbol u}\otimes\tilde{\boldsymbol u}$, the effect of the unresolved eddies on the resolved ones, which must be modelled. The oldest model, Smagorinsky's, is an eddy viscosity built from the grid scale and the resolved shear rate:
+
+$$
+\nu_{\text{sgs}} = (C_s\Delta)^2\,\tilde{\dot\gamma}, \qquad \tilde{\dot\gamma} = \sqrt{2\tilde{\boldsymbol D}:\tilde{\boldsymbol D}} .
+$$ {#eq-turb-smag}
+
+It is a generalized Newtonian viscosity in the sense of @sec-fluid, growing with the shear rate of @eq-shear-rate, with $C_s \approx 0.17$ for isotropic turbulence and about $0.1$ in shear flows. Its weakness: it is never zero where there is shear, so it adds viscosity in laminar regions and near walls. The **dynamic procedure** of Germano et al. (1991) computes $C_s$ from the resolved field, by comparing two filter widths, and lets it fall to zero in laminar flow, which makes dynamic models the natural choice for transitional flows such as blood. Some codes use no explicit model and let the numerical dissipation of the scheme play its role (**implicit LES**); the variational multiscale method derives the subgrid term from the residual of the equations, the same idea as SUPG stabilization ([Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)).
+
+An LES should resolve about 80 percent of the turbulent kinetic energy (Pope 2000). Away from walls its cost is set by the energy-containing eddies, not by the Reynolds number; near walls those eddies are small, and the cost climbs again.
+
+## Turbulence in blood flow
+
+Blood flow is laminar in most of the circulation. Turbulence or disturbed flow appears in a few places:
+
+- **The ascending aorta.** Peak Reynolds numbers are several thousand ([Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html) lists the scales), but the acceleration phase of systole is short and stabilising. Disturbances grow in the deceleration phase and decay again in diastole (Ku 1997).
+- **Stenoses.** The jet from a narrowing is a free shear layer, unstable at low Reynolds numbers. It breaks down a few diameters downstream, and the pressure fluctuations it causes on the wall are heard as a bruit. In direct simulations of steady flow through a 75 percent (by area) stenosis at an upstream Reynolds number of 1000, Varghese, Frankel and Fischer (2007) found that the jet stayed laminar in a perfectly axisymmetric geometry but became turbulent when the stenosis was made slightly eccentric: the outcome depends on small perturbations.
+- **Valves and devices.** Mechanical and bioprosthetic heart valves, ventricular assist devices, arteriovenous fistulas and coarctations create jets and strong shear layers.
+
+Turbulence matters there because it raises the fluctuating stresses on red cells and platelets (haemolysis, platelet activation) and changes the wall shear stress pattern (@sec-blood-flow). The flow is pulsatile, transitional and far from the equilibrium for which RANS models were tuned, so **RANS is doubtful** in blood. The usual choices are a well-resolved simulation with no model, or LES with a dynamic model, both with low numerical dissipation, because a dissipative scheme can suppress the very instability that should appear (@sec-stability, @sec-convection). Results must be phase-averaged over many cardiac cycles, since the flow differs from one cycle to the next.
+
+## Explore: the spectrum and the cost of resolving it
+
+The simulation draws the model energy spectrum of Pope (2000): the $-5/3$ law of @eq-turb-k41, multiplied by a function that shapes the energy-containing range and one that cuts it off near the Kolmogorov scale. Two constants in those functions are solved live so that the spectrum has exactly the turbulent kinetic energy $k$ and the dissipation $\varepsilon$ it should. The cascade picture above the charts shows eddies on the same wavenumber axis, with energy packets entering at the large scales and turning into heat where the dissipation spectrum lies. The lower panel turns @eq-turb-dns into grid points, memory and run time.
+
+{{< sim file="turbulence-spectrum" height="1345" caption="Model energy spectrum of homogeneous turbulence (Pope 2000) against the large-eddy Reynolds number, with the energy and dissipation spectra and an illustrative cascade picture; below, a cost estimate for a DNS of the same turbulence. Machine speeds and flops per point are illustrative round numbers." >}}
+
+What to look for:
+
+1. **Two checks that the model is right.** The readouts $\int E\,\mathrm{d}\kappa/k$ and $2\nu\int\kappa^2E\,\mathrm{d}\kappa/\varepsilon$ show 1.0000 at every Reynolds number: the spectrum carries the right energy and dissipates it at the right rate. At high Reynolds number the solved constants approach Pope's values $c_L = 6.78$ and $c_\eta = 0.40$ (at $\mathrm{Re}_L = 10^6$ the solver gives 6.71 and 0.402).
+2. **The cut-off moves, the large scales do not.** Press *Sweep*. In outer units ($\kappa L$) the large eddies and the start of the $-5/3$ line stay where they are, while the dissipation cut-off, near $\kappa\eta = 1$, moves to the right as $\mathrm{Re}_L^{3/4}$. The readout $L/\eta$ grows from about 9 at $\mathrm{Re}_L = 20$ to about 30 000 at $10^6$.
+3. **Energy and dissipation live at different scales.** In the premultiplied plot the area under each curve is 1. At low Reynolds number the two humps overlap: there is no inertial range, and the $-5/3$ law does not apply. At high Reynolds number they separate by decades: energy sits in the large eddies, dissipation in the small ones, and everything between only passes energy along.
+4. **The cost explodes.** The grid-point line has slope $9/4$, the work line slope $3$. With the default settings, $\mathrm{Re}_L = 1000$ costs about $2\times10^{14}$ flops, a few minutes on one GPU; $\mathrm{Re}_L = 10^4$ costs $2\times10^{17}$, days; $10^5$ costs $2\times10^{20}$, about a week on a thousand GPUs; $10^6$ would take that machine about fifteen years. Halve $\Delta x/\eta$ and the work rises sixteenfold (eight from the points, two from the time step).
+5. **Blood scale.** The readout "η if L = 2 mm" shows that at the moderate Reynolds numbers of stenotic jets the Kolmogorov scale is tens of micrometres, a few red-cell diameters.
+
+## How to check it
+
+**Decide the regime before choosing a model.** Compute the Reynolds number at peak flow and its range over the cycle, the Womersley number (@sec-similarity), and for jets the Reynolds number of the jet itself. A laminar flow needs no turbulence model, and a RANS model applied to it will invent an eddy viscosity.
+
+**For resolved simulations (DNS, LES):**
+
+- *Resolution.* For DNS, $\Delta x$ of about $2\eta$ or finer ($\kappa_{\max}\eta \gtrsim 1.5$ for spectral methods), estimated from the computed dissipation with @eq-turb-kolmogorov. The computed spectrum must fall by several decades before the grid cut-off. Energy piling up at the smallest resolved scales is the signature of under-resolution with a low-dissipation scheme.
+- *Energy balance.* In a statistically steady state, production must equal dissipation plus transport out of the region. A large imbalance means unresolved dissipation, hidden numerical dissipation, or too short an average.
+- *LES.* Report the resolved fraction of $k$ (aim at 80 percent or more) and the ratio $\nu_{\text{sgs}}/\nu$. If the result changes a lot when $C_s$ or the filter width changes, the grid is too coarse and the model is doing the physics.
+- *Numerical dissipation.* Halve the scheme's dissipation (or refine): if transition moves or fluctuations grow, the numerics were suppressing the instability.
+- *Inflow and symmetry.* A perfectly symmetric geometry with a perfectly clean inflow can stay laminar where the real flow does not. Add small perturbations and check the sensitivity.
+- *Statistics.* Discard the start-up, then average long enough; the statistical error of a mean falls only like $1/\sqrt{N}$ with the number $N$ of independent samples. For pulsatile flow, phase-average over many cycles (fluctuation statistics typically need tens of cycles) and report how many.
+
+**For RANS:**
+
+- *Wall treatment.* Low-Reynolds-number and SST models need the first cell at $y^+ \approx 1$; wall functions need $y^+$ of roughly 30 to 300. Mixing them up gives wrong wall shear stress (@sec-verification).
+- *Inlet values.* Turbulence intensity and length scale at the inlet must be specified; vary them by a factor of two and report the effect.
+- *Laminar regions.* Plot $\nu_t/\nu$. Large values where the flow should be laminar mean the model is creating turbulence.
+- *Refinement removes only the numerical error.* The model error stays; only comparison with experiments or DNS measures it.
+
+| Symptom | Likely cause |
+|---|---|
+| RANS gives blunt profiles and high wall shear stress in a vessel that should be laminar | eddy viscosity generated from the inlet $k$; the model assumes turbulence |
+| jet behind a symmetric stenosis stays laminar at any resolution | no perturbations, perfect symmetry, or too much numerical dissipation |
+| energy accumulates at the smallest scales; grid-scale wiggles | under-resolved DNS or LES with a non-dissipative scheme |
+| mean or rms values keep changing as averaging continues | averaging too short; too few cycles |
+| wall shear stress changes strongly with the first-cell height | wall functions used at $y^+ \approx 1$, or a low-Re model on a coarse wall mesh |
+| LES results depend strongly on $C_s$ | grid too coarse; the subgrid model dominates |
+| a 2D simulation shows a turbulent-looking wake | 2D chaos without vortex stretching; not 3D turbulence |
+
+: Symptoms in turbulent and transitional flow simulations {#tbl-turb-symptoms}
+
+## Summary
+
+|  | **Laminar solve** | **DNS** | **LES** | **RANS** |
+|---|---|---|---|---|
+| Resolved | everything (nothing to model) | all eddies down to $\eta$ | eddies larger than $\Delta$ | the mean (or phase mean) |
+| Modelled | – | nothing | subgrid stress, $\nu_{\text{sgs}} = (C_s\Delta)^2\tilde{\dot\gamma}$ | all Reynolds stresses, $\nu_t$ from $k$–$\varepsilon$, $k$–$\omega$ SST |
+| Grid | resolve the laminar layers | $\Delta x \approx 2\eta$, $N \sim \mathrm{Re}^{9/4}$ | $\Delta$ in the inertial range | resolve mean-flow gradients |
+| Time | unsteady or steady | unsteady, $\Delta t$ by CFL | unsteady | often steady |
+| Cost | low | $\sim\mathrm{Re}^3$ | moderate, high near walls | low |
+| Error that refinement cannot remove | none | none | subgrid model, mixed with the numerics | model form |
+| Blood flow | most vessels | stenotic jets, valves (research) | transitional jets, devices (dynamic models) | doubtful |
+
+: Ways to compute a flow that may be turbulent {#tbl-turb-summary}
+
+::: {.callout-important}
+## Remember
+1. Transition depends on the **flow type and the disturbances**, not on one number: a pipe at $\mathrm{Re} \approx 2300$ is a rough guide, while the jet from a stenosis, a free shear layer, can become turbulent at a few hundred.
+2. Energy enters at the large scales at a rate $\varepsilon \sim u'^3/L$, cascades, and is dissipated at the **Kolmogorov scale** $\eta = (\nu^3/\varepsilon)^{1/4}$; $L/\eta \sim \mathrm{Re}^{3/4}$, so a DNS needs $\sim\mathrm{Re}^{9/4}$ points and $\sim\mathrm{Re}^3$ work.
+3. DNS, LES and RANS **cut the same spectrum at different places**; the eddies below the cut are modelled, and that model error does not fall with refinement. RANS assumes fully developed turbulence and is doubtful for transitional, pulsatile blood flow.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| laminar, transitional, turbulent | ordered layered flow; intermittent patches; chaotic three-dimensional flow over many scales |
+| subcritical transition | transition triggered by finite disturbances where the laminar flow is linearly stable |
+| inflectional instability | instability of profiles with an inflection point (jets, shear layers), nearly inviscid |
+| Reynolds decomposition | $\boldsymbol u = \boldsymbol U + \boldsymbol u'$, mean plus fluctuation |
+| phase average | average over many cycles at the same phase of a periodic flow |
+| Reynolds stress | $-\rho\langle u_i'u_j'\rangle$, mean momentum flux carried by the fluctuations |
+| turbulent kinetic energy $k$ | $\tfrac12\langle\boldsymbol u'\cdot\boldsymbol u'\rangle$ |
+| closure problem | the averaged equations contain more unknowns than equations |
+| eddy viscosity $\nu_t$ | model: Reynolds stress proportional to the mean rate of deformation |
+| k–ε, k–ω SST | two-equation RANS models giving $\nu_t$ from transported turbulence scales |
+| dissipation rate $\varepsilon$ | rate at which turbulent kinetic energy turns into heat, m²/s³ |
+| energy cascade | transfer of energy from large to small eddies |
+| Kolmogorov scales $\eta$, $\tau_\eta$, $u_\eta$ | smallest scales of turbulence, set by $\nu$ and $\varepsilon$ |
+| inertial range, $-5/3$ law | scales between $L$ and $\eta$, where $E(\kappa) = C\varepsilon^{2/3}\kappa^{-5/3}$ |
+| DNS | direct numerical simulation: all scales resolved, no model |
+| LES | large-eddy simulation: large eddies resolved, subgrid stress modelled |
+| Smagorinsky model, dynamic procedure | subgrid eddy viscosity $(C_s\Delta)^2\tilde{\dot\gamma}$; $C_s$ computed from the resolved field |
+
+## Check yourself
+
+Behind a severe carotid stenosis the eddies have a size of about $L = 3$ mm and velocity fluctuations of about $u' = 0.3$ m/s; take $\nu = 3.3\times10^{-6}$ m²/s for blood. (a) Estimate $\varepsilon$, the Kolmogorov length and time, and $L/\eta$. (b) How many grid points would a DNS of a box four eddies wide need with $\Delta x = 2\eta$, and what time step would the CFL condition $\Delta t = 0.5\,\Delta x/(3u')$ allow? (c) If the jet were twice as fast, how would the cost change?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) $\varepsilon \approx u'^3/L = 0.027/0.003 = 9$ m²/s³. Then $\eta = (\nu^3/\varepsilon)^{1/4} = (3.6\times10^{-17}/9)^{1/4} \approx 4.5\times10^{-5}$ m $= 45$ μm, $\tau_\eta = (\nu/\varepsilon)^{1/2} \approx 0.6$ ms, and $L/\eta \approx 67$, which matches $\mathrm{Re}^{3/4}$ with $\mathrm{Re} = u'L/\nu \approx 270$.
+
+(b) Points per direction $n = 4L/(2\eta) \approx 134$, so $n^3 \approx 2.4\times10^6$ points: a small DNS by today's standards. The time step is $\Delta t = 0.5\times(2\times45\ \mu\text{m})/(0.9\ \text{m/s}) \approx 50$ μs, about one tenth of $\tau_\eta$; one cardiac cycle of about 1 s needs some $2\times10^4$ steps.
+
+(c) Doubling $u'$ doubles the Reynolds number, so the work grows by $2^3 = 8$ (points by $2^{9/4} \approx 4.8$, steps by $2^{3/4} \approx 1.7$), and $\eta$ shrinks by $2^{3/4}$ to about 27 μm.
+:::

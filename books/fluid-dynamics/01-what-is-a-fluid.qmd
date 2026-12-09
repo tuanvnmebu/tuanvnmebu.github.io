@@ -1,0 +1,250 @@
+# What is a fluid? {#sec-fluid}
+
+Water, air and blood look nothing alike, yet the same equations describe them. Toothpaste stays on the brush but flows out of the tube; a blood clot holds its shape in a vessel but creeps under a steady load. The key question of this chapter is: **what makes a material a fluid, how is its resistance to flow measured and modelled, and when is the simplest model, a constant viscosity, good enough for blood?**
+
+{{< sim file="map-fluid-solid" height="535" caption="Concept map: solid, viscoelastic material and fluid share the continuum and the balance laws; they differ in what the stress depends on. Fluids in turn differ only in how the viscosity depends on the shear rate. Blood is shear-thinning with a small yield stress, and nearly Newtonian at the high shear rates of large arteries. On the website, click a box to open its chapter or the companion book." >}}
+
+::: {.callout-tip}
+## Same or different?
+A fluid and a solid obey **the same** balance laws of mass and momentum; they differ only in what their stress depends on: the **strain** for a solid, the **rate of strain** for a fluid. Every fluid model in this chapter, from water to blood, is the same law $\boldsymbol\tau = 2\mu\boldsymbol D$ with a different function $\mu(\dot\gamma)$.
+:::
+
+## The continuum hypothesis
+
+Matter is made of molecules, but fluid dynamics treats it as a **continuum**: density, velocity and pressure are smooth functions of position and time, defined at every point. The value "at a point" is really an average over a small volume that contains very many molecules, yet is small compared with the scale on which the flow changes. The hypothesis holds when the two scales are well separated.
+
+For a gas the relevant molecular scale is the **mean free path** $\lambda$, the distance a molecule travels between collisions; for air at room conditions it is about 70 nm. The ratio to the flow scale $L$ is the **Knudsen number**
+
+$$
+\mathrm{Kn} = \frac{\lambda}{L}.
+$$ {#eq-knudsen}
+
+For $\mathrm{Kn}$ below about 0.01 the continuum equations with no-slip walls are accurate; between about 0.01 and 0.1 the gas begins to slip along walls; at larger $\mathrm{Kn}$ (rarefied gas, nanochannels) the continuum picture fails and a kinetic description is needed. A liquid has no free path in this sense: its molecules are in permanent contact, about 0.3 nm apart, so the continuum holds down to a few nanometres. Molecular dynamics, which follows the molecules themselves, sits below this limit ([Molecular Dynamics with LAMMPS, What molecular dynamics does](https://tuanvnmebu.github.io/molecular-dynamics/01-what-is-md.html)), and lattice Boltzmann methods borrow the kinetic picture on purpose to compute continuum flow ([Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)).
+
+**Blood is a special case.** Its "molecules" for this purpose are red blood cells: discs about 8 μm across and 2 μm thick, filling about 40 to 45 percent of the volume (the **haematocrit**). In an aorta 25 mm wide a red cell is three thousand times smaller than the vessel, and blood is a fine continuum. In a capillary 5 to 8 μm wide the cells pass in single file and deform to fit; "the viscosity of blood" stops being a material property there (@sec-fahraeus).
+
+## Fluid versus solid: shear and time
+
+Put a block of material between two plates and pull the top plate sideways with a shear stress $\tau$ (force per area) while the bottom plate is held. Two behaviours are possible.
+
+- A **solid** deforms to a new shape and stops. For small strains the shear strain $\gamma$ is proportional to the stress, $\tau = G\gamma$, with $G$ the shear modulus. Remove the stress and it springs back.
+- A **fluid** keeps deforming for as long as the stress acts. What is proportional to the stress is not the strain but its **rate**, $\tau = \mu\dot\gamma$, with $\mu$ the viscosity. Remove the stress and it stays where it is.
+
+This is the definition: **a fluid is a material that cannot resist a shear stress at rest**. A fluid at rest can carry pressure (normal stress, the same in all directions), which is why hydrostatics exists, but any shear stress, however small, makes it flow. The shear stress itself is the off-diagonal part of the Cauchy stress, defined in [Continuum Mechanics, Stress](https://tuanvnmebu.github.io/continuum-elasticity/06-stress.html).
+
+The linear viscous law is the **dashpot** of rheology, $\sigma = \eta\dot\varepsilon$, met in [Viscoelasticity, Springs, dashpots and the relaxation time](https://tuanvnmebu.github.io/viscoelasticity/05-spring-dashpot.html); the second law of thermodynamics requires $\mu \ge 0$, so that viscous stress always dissipates energy ([Continuum Mechanics, Thermodynamics and constitutive principles](https://tuanvnmebu.github.io/continuum-elasticity/08-constitutive-principles.html)).
+
+**Time decides.** Many materials are both. A spring and a dashpot in series (a Maxwell element) behave like a solid when loaded quickly and like a fluid when loaded slowly; the crossover is set by the relaxation time $\lambda_r = \mu/G$. The **Deborah number** compares it with the time $T$ of the observation:
+
+$$
+\mathrm{De} = \frac{\lambda_r}{T}.
+$$ {#eq-deborah}
+
+For $\mathrm{De} \gg 1$ the material responds as a solid, for $\mathrm{De} \ll 1$ as a fluid. Silicone putty bounces (a fast impact, $\mathrm{De}$ large) and slowly spreads into a puddle overnight ($\mathrm{De}$ small); glacier ice is brittle under a hammer and flows down a valley over years. The full theory is in [Viscoelasticity, Elastic, viscous and viscoelastic](https://tuanvnmebu.github.io/viscoelasticity/01-elastic-viscous.html).
+
+For the owner's applications the distinction matters twice. **Blood** is a fluid whose elastic memory is weak and is usually ignored in arteries. A **blood clot** is the opposite: a fibrin network filled with cells and plasma, a soft viscoelastic and porous solid that creeps under load but does not flow indefinitely unless it breaks ([Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html)). In a clot simulation the blood and the clot therefore need different constitutive laws, even though both obey the same balance laws (@sec-conservation).
+
+## Viscosity
+
+The plate experiment defines viscosity. A fluid fills the gap $H$ between a fixed plate at $y = 0$ and a plate at $y = H$ moving at speed $U$. The fluid sticks to both plates (**no-slip**), and in steady state the velocity varies linearly across the gap,
+
+$$
+u(y) = U\,\frac{y}{H}, \qquad \dot\gamma = \frac{\mathrm{d}u}{\mathrm{d}y} = \frac{U}{H}, \qquad \tau = \mu\,\frac{\mathrm{d}u}{\mathrm{d}y} = \mu\,\frac{U}{H}.
+$$ {#eq-couette}
+
+This is plane **Couette flow**. Measuring the force per area $\tau$ needed to drive the plate at speed $U$ gives $\mu$, the **dynamic viscosity**, in Pa·s. (Older units: 1 poise = 0.1 Pa·s, so 1 centipoise = 1 mPa·s, about the viscosity of water.)
+
+::: {.callout-note collapse="true"}
+## Derivation: why the Couette profile is linear for any fluid
+Take a steady flow $u = u(y)$ between infinite plates, with no pressure gradient along $x$ and no body force. The $x$-momentum balance of a thin slab of fluid between $y$ and $y + \mathrm{d}y$ reads: shear force on its top face minus shear force on its bottom face equals mass times acceleration. The flow is steady and does not change along $x$, so nothing accelerates:
+
+$$
+\tau(y + \mathrm{d}y) - \tau(y) = 0 \quad\Longrightarrow\quad \frac{\mathrm{d}\tau}{\mathrm{d}y} = 0 \quad\Longrightarrow\quad \tau = \tau_w \text{ everywhere.}
+$$
+
+The shear stress is the same at every height and equals the wall shear stress $\tau_w$. For a Newtonian fluid $\mu\,\mathrm{d}u/\mathrm{d}y = \tau_w$, so $\mathrm{d}u/\mathrm{d}y$ is constant and with $u(0) = 0$, $u(H) = U$ the profile is @eq-couette.
+
+Now let the viscosity depend on the shear rate, $\tau = \mu(\dot\gamma)\dot\gamma$. If this function increases with $\dot\gamma$ (true for every model below), a uniform $\tau$ forces a uniform $\dot\gamma$, and the profile is **still linear**. This is why rotational and cone-and-plate rheometers, which create a nearly uniform shear rate, measure $\mu(\dot\gamma)$ one shear rate at a time. It is also a good first test of a non-Newtonian implementation (@sec-fluid-check).
+:::
+
+The ratio of viscosity to density, the **kinematic viscosity**
+
+$$
+\nu = \frac{\mu}{\rho} \quad (\text{m}^2/\text{s}),
+$$ {#eq-nu}
+
+has the units of a diffusivity, and that is what it is: the diffusivity of momentum. If the top plate is started suddenly, the motion spreads into the gap by viscous diffusion and the steady profile is reached after a time of order $H^2/\nu$. Air has a smaller $\mu$ than water but a **larger** $\nu$, because it is so light: momentum diffuses faster in air.
+
+| Fluid | $\mu$ (mPa·s) | $\rho$ (kg/m³) | $\nu$ (m²/s) |
+|---|---|---|---|
+| air, 20 °C | 0.018 | 1.2 | $1.5\times10^{-5}$ |
+| water, 20 °C | 1.0 | 998 | $1.0\times10^{-6}$ |
+| water, 37 °C | 0.69 | 993 | $7.0\times10^{-7}$ |
+| plasma, 37 °C | about 1.2 | 1025 | about $1.2\times10^{-6}$ |
+| blood, 37 °C, high shear rate | about 3.5 | about 1060 | about $3.3\times10^{-6}$ |
+| glycerol, 20 °C | about 1400 | 1260 | about $1.1\times10^{-3}$ |
+
+: Viscosity and density of common fluids (rounded) {#tbl-viscosities}
+
+The viscosity of liquids falls with temperature (water loses about 30 percent between 20 and 37 °C), while that of gases rises. A blood-flow simulation with a viscosity measured at room temperature is wrong by this much before any other error.
+
+### The general Newtonian law
+
+In a general flow the stress is a tensor and the rate of deformation is the symmetric part of the velocity gradient, $\boldsymbol D = \tfrac12(\nabla\boldsymbol u + \nabla\boldsymbol u^{T})$ (@sec-kinematics; [Continuum Mechanics, Kinematics: deformation and strain](https://tuanvnmebu.github.io/continuum-elasticity/05-kinematics.html)). A **Newtonian** incompressible fluid has a viscous stress proportional to it,
+
+$$
+\boldsymbol\sigma = -p\,\boldsymbol I + \boldsymbol\tau, \qquad \boldsymbol\tau = 2\mu\,\boldsymbol D .
+$$ {#eq-newtonian}
+
+The factor 2 makes @eq-newtonian agree with $\tau_{xy} = \mu\,\mathrm{d}u/\mathrm{d}y$ in simple shear, where $D_{xy} = \tfrac12\mathrm{d}u/\mathrm{d}y$. The compressible form, with a second (bulk) viscosity, follows in @sec-conservation.
+
+For non-Newtonian models we need a single scalar measure of how fast the fluid is being sheared at a point, whatever the flow. The standard choice is
+
+$$
+\dot\gamma = \sqrt{2\,\boldsymbol D:\boldsymbol D},
+$$ {#eq-shear-rate}
+
+which reduces to $\lvert\mathrm{d}u/\mathrm{d}y\rvert$ in simple shear: there $D_{xy} = D_{yx} = \tfrac12\mathrm{d}u/\mathrm{d}y$ and all other components vanish, so $2\boldsymbol D:\boldsymbol D = 2\cdot2\cdot\tfrac14(\mathrm{d}u/\mathrm{d}y)^2$.
+
+## Newtonian and non-Newtonian fluids
+
+A **generalized Newtonian fluid** keeps the form of @eq-newtonian but lets the viscosity depend on the local shear rate:
+
+$$
+\boldsymbol\tau = 2\mu(\dot\gamma)\,\boldsymbol D .
+$$ {#eq-gnf}
+
+The stress responds instantly to the current shear rate: there is no memory and no elasticity. Fluids whose viscosity falls with shear rate are **shear-thinning** (blood, paint, polymer solutions, ketchup); those whose viscosity rises are **shear-thickening** (dense cornstarch suspensions). The common models differ only in the function $\mu(\dot\gamma)$:
+
+| Model | Viscosity $\mu(\dot\gamma)$ | Parameters | Behaviour |
+|---|---|---|---|
+| Newtonian | $\mu$ | $\mu$ | constant |
+| power law | $K\dot\gamma^{\,n-1}$ | consistency $K$, index $n$ | thinning for $n<1$; $\mu\to\infty$ as $\dot\gamma\to0$ |
+| Carreau | $\mu_\infty + (\mu_0 - \mu_\infty)\big[1 + (\lambda\dot\gamma)^2\big]^{(n-1)/2}$ | $\mu_0$, $\mu_\infty$, $\lambda$, $n$ | plateau $\mu_0$ at low, $\mu_\infty$ at high shear rate |
+| Bingham | $\tau = \tau_y + \mu_p\dot\gamma$ for $\tau > \tau_y$ | yield stress $\tau_y$, $\mu_p$ | rigid below $\tau_y$ |
+| Casson | $\sqrt{\tau} = \sqrt{\tau_y} + \sqrt{\mu_c\dot\gamma}$ for $\tau > \tau_y$ | $\tau_y$, $\mu_c$ | rigid below $\tau_y$, smooth above |
+
+: Generalized Newtonian models {#tbl-gnf-models}
+
+The power law is simple and fits a middle range of shear rates well, but its viscosity is infinite at zero shear rate (for $n < 1$), which every flow has on a centreline or at a stagnation point; Carreau fixes this with a finite plateau $\mu_0$. **Yield-stress** fluids (Bingham, Casson) do not flow at all below $\tau_y$: toothpaste on a brush, mayonnaise on a spoon. Written as a viscosity, the Casson law is $\mu = \big(\sqrt{\tau_y/\dot\gamma} + \sqrt{\mu_c}\big)^2$, which tends to infinity as $\dot\gamma \to 0$; codes therefore **regularise** it, for example by capping the viscosity or by a smooth exponential cut-off, and the result in nearly rigid regions depends on that choice.
+
+### Blood
+
+Blood is plasma (a Newtonian liquid of about 1.2 mPa·s) carrying red cells, white cells and platelets, with red cells dominating the mechanics. Its viscosity depends on shear rate for two reasons that act at opposite ends:
+
+- At **low** shear rates, below about 10 s⁻¹, red cells stick together into stacks called rouleaux, bridged by fibrinogen and other plasma proteins. The aggregates resist flow and the viscosity rises steeply. Aggregation takes seconds to form and to break up, so blood is also slightly **thixotropic**: its viscosity depends on its recent shear history.
+- At **high** shear rates the aggregates are broken up, and single cells deform into ellipsoids, align with the flow and let their membranes rotate around their contents (tank-treading). The suspension becomes much easier to shear. The cell mechanics behind this are treated in [Soft Matter and Statistical Physics, Membranes and red blood cells](https://tuanvnmebu.github.io/soft-matter/05-membranes-rbc.html).
+
+Cho and Kensey (1991) fitted several models to measured blood viscosity. Their Carreau fit, the most widely used in blood-flow CFD, is
+
+$$
+\mu_0 = 0.056\ \text{Pa·s}, \quad \mu_\infty = 0.00345\ \text{Pa·s}, \quad \lambda = 3.313\ \text{s}, \quad n = 0.3568 .
+$$ {#eq-carreau-blood}
+
+With these values the viscosity is about 27 mPa·s at 1 s⁻¹, 9.0 mPa·s at 10 s⁻¹, 4.7 mPa·s at 100 s⁻¹, and comes within 10 percent of $\mu_\infty$ only above about 750 s⁻¹. Blood also has a small apparent **yield stress**, of order a few millipascals, which depends strongly on haematocrit and fibrinogen; its existence as a true material property is debated, and the Casson law is the usual way to model it.
+
+**When is a Newtonian model good enough?** Wall shear stresses in healthy large arteries are of order 1 Pa, so wall shear rates are a few hundred per second, where blood is nearly Newtonian with $\mu \approx 3.5$ mPa·s. Most simulations of large arteries use that value; comparisons with non-Newtonian models usually find modest differences in the wall quantities of healthy segments and larger ones in regions of low shear. The model matters where the shear rate is low: recirculation zones behind a stenosis, aneurysm sacs, the low-flow phase of the cardiac cycle, regions around a clot, and the core of slow flows. Those are exactly the regions where clots form, so for the owner's problems the choice should be tested rather than assumed (@sec-blood-flow). The blood-rheology recap in [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html) reaches the same conclusion.
+
+### Small vessels: the Fåhræus–Lindqvist effect {#sec-fahraeus}
+
+Fåhræus and Lindqvist (1931) pumped blood through glass tubes of decreasing diameter and found that its **apparent viscosity** (the viscosity a Newtonian fluid would need to give the same flow rate for the same pressure drop, by Poiseuille's law of @sec-exact) **falls** as the tube narrows below about 0.3 mm. Two effects explain it. Red cells migrate away from the wall, leaving a cell-free layer of plasma a few micrometres thick that lubricates the core; and because the cells in the fast core travel faster than the average, the haematocrit inside the tube is lower than that of the blood fed into it (the Fåhræus effect). The apparent viscosity reaches a minimum for diameters around 5 to 10 μm, close to the cell size, and rises again in narrower tubes where cells must squeeze through. In vessels only a few cells wide, blood must be modelled either with an empirical diameter-dependent viscosity or as a suspension of individual deformable cells ([Soft Matter and Statistical Physics, Mesoscale models of blood and clots](https://tuanvnmebu.github.io/soft-matter/08-mesoscale-clots.html)).
+
+## Surface tension, in one paragraph
+
+Where two immiscible fluids meet (water and air, oil and water) the interface behaves like a stretched membrane with a tension $\gamma$ per unit length, about 0.07 N/m for water against air. A curved interface then carries a pressure jump, the **Laplace pressure** $\Delta p = \gamma(1/R_1 + 1/R_2)$ with $R_1$, $R_2$ the principal radii of curvature; this is why small bubbles have high internal pressure and why water climbs in a thin tube. The ratio of viscous to capillary forces is the capillary number $\mathrm{Ca} = \mu U/\gamma$. Surface tension dominates droplets, bubbles, sprays and microfluidics. Blood in vessels is a single liquid phase, so surface tension plays no role in the flow equations of this book; it returns only for gas emboli, and the membranes of red cells are elastic shells rather than liquid interfaces.
+
+## Explore: shear flow and the viscosity of blood
+
+The simulation drives four fluids between two plates 1 mm apart, either by pulling the top plate with a wall shear stress $\tau_w$ (a stress-controlled rheometer) or by a pressure gradient between two fixed plates. It solves the unsteady momentum balance across the gap, $\rho\,\partial u/\partial t = \partial\tau/\partial y\,(+\,G)$ with $\tau = \mu(\dot\gamma)\,\partial u/\partial y$, by implicit finite differences, and compares the live profile with the exact steady one. The right panel shows $\mu(\dot\gamma)$ for all four fluids with the current wall value as a dot.
+
+{{< sim file="fluid-shear" height="980" caption="Fluid between two plates 1 mm apart, pulled by a wall shear stress or pushed by a pressure gradient. Tracer particles and a dye line move with the live velocity profile; the right panel shows viscosity against shear rate for water, blood (Carreau fit of Cho and Kensey 1991; Casson with an illustrative yield stress of 0.005 Pa) and an illustrative power-law fluid." >}}
+
+What to look for:
+
+1. **The dye line keeps tilting.** In shear mode the red dye line, initially vertical, leans further and further: the strain grows without bound while the stress is constant. That is what makes a fluid a fluid. A solid would tilt to $\gamma = \tau/G$ and stop.
+2. **The profile is linear for every fluid in shear mode**, as the derivation above predicts, and the readout $\tau_w/(\mu_w\dot\gamma_w)$ is 1.000: the solver returns exactly the imposed stress. Under $\tau_w = 0.1$ Pa water reaches a plate speed of 145 mm/s, Carreau blood only 11.9 mm/s, with a viscosity of 8.4 mPa·s at its wall shear rate of 12 s⁻¹: 2.4 times more viscous than the Newtonian value 3.5 mPa·s, because 12 s⁻¹ is a low shear rate for blood.
+3. **Yield stress.** Choose Casson blood and lower $\tau_w$ below 0.005 Pa: the plate stops (it creeps at less than 0.001 mm/s, an artefact of the regularisation). No pressure gradient or wall stress below $\tau_y$ can make a yield-stress fluid flow.
+4. **Pressure-driven flow blunts the profile.** Switch to pressure-driven flow. The shear stress now falls linearly from $\tau_w$ at the walls to zero at the centre, so every shear-thinning fluid is more viscous in the core and its profile is flatter than the Newtonian parabola. Casson blood shows a rigid **plug** in the middle, of width $\tau_y/\tau_w$ times the gap. The yellow band on the right panel marks the range of shear rates present in the gap: it always reaches down to zero.
+5. **How much it matters.** At $\tau_w = 0.1$ Pa, Carreau blood carries only 34 percent of the flow of a Newtonian fluid of 3.5 mPa·s; at $\tau_w = 1$ Pa it carries 80 percent, and Casson blood 98 percent. The higher the shear, the more Newtonian blood behaves.
+6. **Momentum diffuses.** Press *Start from rest*. The motion spreads from the moving plate into the gap; the slowest part decays with the time constant $4H^2/(\pi^2\nu)$, about 0.6 s for water and 0.12 s for blood at 3.5 mPa·s. (The playback is slowed so that each start-up lasts a few seconds; the clock shows physical time.)
+
+## How to check it {#sec-fluid-check}
+
+**Is the continuum valid?** Compute the Knudsen number for gases, and for blood compare the smallest vessel or gap with the red-cell size of about 8 μm. Below about 0.3 mm, expect Fåhræus–Lindqvist effects; below about 30 μm, a single blood viscosity is no longer meaningful.
+
+**Test a viscosity model in simple shear first.** Impose a linear velocity field $u = \dot\gamma_0 y$ on a small domain and check that the code's shear rate is $\dot\gamma_0$ and its viscosity is $\mu(\dot\gamma_0)$ from the formula, at two or three shear rates. A factor of $\sqrt2$ or 2 here means the code uses a different definition of $\dot\gamma$ (for example $\sqrt{\boldsymbol D:\boldsymbol D}$ or $\sqrt{\tfrac12\boldsymbol D:\boldsymbol D}$ instead of @eq-shear-rate). Then run plane Couette flow: the profile must be linear and the wall stress must equal $\mu(\dot\gamma)\dot\gamma$ to solver tolerance.
+
+**Test against an exact non-Newtonian solution.** Pressure-driven flow of a power-law fluid between plates or in a pipe has a closed-form profile (its exponent is $1 + 1/n$), and Bingham and Casson fluids have closed-form plug flows. These make good verification cases (@sec-verification).
+
+**Check units and temperature.** Viscosity in Pa·s, not in poise or centipoise; $\mu$ and $\nu$ not confused (they differ by $\rho \approx 1000$ for blood and water); Carreau's $\lambda$ in seconds. Use properties at 37 °C for blood flow.
+
+**Watch the low-shear regions.** With a power law, the viscosity on a centreline or at a stagnation point is infinite in theory and huge in practice, which can stall an iterative solver. With a regularised yield-stress model, report the regularisation parameter and check that the result does not depend on it.
+
+**Compare Newtonian and non-Newtonian runs.** For a blood-flow study, run both. If the quantity of interest (wall shear stress at a stenosis, residence time in an aneurysm) changes by more than the other uncertainties, the rheology matters and must be justified.
+
+| Symptom | Likely cause |
+|---|---|
+| wall shear stress off by a factor of about 1000 | $\nu$ entered where $\mu$ was expected, or the reverse |
+| viscosity off by $\sqrt2$ or 2 compared with the model | different definition of the shear rate |
+| solver stalls or diverges on the centreline or at a stagnation point | power-law viscosity unbounded at $\dot\gamma \to 0$ |
+| nearly rigid regions change size when a parameter is changed | yield-stress regularisation too weak or too strong |
+| water and blood results differ by 30 percent more than expected | properties at 20 °C used for a 37 °C flow |
+| apparent viscosity in a 20 μm channel far below the bulk value | not an error: Fåhræus–Lindqvist effect |
+
+: Symptoms in viscosity modelling {#tbl-fluid-symptoms}
+
+## Summary
+
+|  | **Elastic solid** | **Newtonian fluid** | **Shear-thinning fluid** | **Yield-stress fluid** | **Viscoelastic material** |
+|---|---|---|---|---|---|
+| Stress depends on | strain $\gamma$ | strain rate $\dot\gamma$ | strain rate, $\mu$ falls with $\dot\gamma$ | strain rate, above $\tau_y$ | strain and its history |
+| Law in simple shear | $\tau = G\gamma$ | $\tau = \mu\dot\gamma$ | $\tau = \mu(\dot\gamma)\dot\gamma$ | $\tau = \tau_y + \dots$ | spring–dashpot models |
+| Under constant stress | fixed deformation | flows steadily | flows steadily | flows only if $\tau > \tau_y$ | creeps |
+| Examples | steel, bone | water, air, plasma | blood (Carreau), polymer solutions | blood at low shear (Casson), toothpaste | clots, vessel walls, putty |
+| Plane Couette profile | – | linear | linear | linear, or none | – |
+| Pressure-driven profile | – | parabola | blunted | plug in the core | – |
+
+: Solids, fluids and their constitutive laws side by side {#tbl-fluid-summary}
+
+::: {.callout-important}
+## Remember
+1. A fluid **cannot resist shear at rest**: its stress depends on the **rate** of deformation, $\boldsymbol\tau = 2\mu\boldsymbol D$; a solid's depends on the deformation itself. Both obey the same balance laws.
+2. $\mu$ (Pa·s) sets the stress; $\nu = \mu/\rho$ (m²/s) is the **diffusivity of momentum**, and $H^2/\nu$ is the time for motion to spread across a gap $H$.
+3. Blood is **shear-thinning** with a small yield stress: nearly Newtonian ($\mu \approx 3.5$ mPa·s) at the high shear rates of large arteries, strongly non-Newtonian in recirculation, stasis and small vessels, which is where clots form.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| continuum hypothesis | fields are smooth averages over volumes small compared with the flow but large compared with molecules |
+| Knudsen number $\mathrm{Kn}$ | mean free path over flow length scale; continuum for $\mathrm{Kn} \lesssim 0.01$ |
+| fluid | material that deforms continuously under any shear stress |
+| Deborah number $\mathrm{De}$ | relaxation time over observation time; solid-like for $\mathrm{De} \gg 1$ |
+| dynamic viscosity $\mu$ | shear stress per shear rate, Pa·s |
+| kinematic viscosity $\nu$ | $\mu/\rho$, diffusivity of momentum, m²/s |
+| no-slip | the fluid velocity at a wall equals the wall velocity |
+| Couette flow | flow between plates in relative motion; linear profile |
+| rate of deformation $\boldsymbol D$ | symmetric part of the velocity gradient |
+| shear rate $\dot\gamma$ | $\sqrt{2\boldsymbol D:\boldsymbol D}$; equals $\lvert\mathrm{d}u/\mathrm{d}y\rvert$ in simple shear |
+| Newtonian fluid | $\boldsymbol\tau = 2\mu\boldsymbol D$ with constant $\mu$ |
+| generalized Newtonian fluid | $\boldsymbol\tau = 2\mu(\dot\gamma)\boldsymbol D$; no memory |
+| shear-thinning | viscosity falls as the shear rate rises |
+| yield stress $\tau_y$ | stress below which the material does not flow |
+| Carreau model | shear-thinning between two viscosity plateaus |
+| Casson model | yield-stress model used for blood at low shear |
+| haematocrit | volume fraction of red cells, about 0.40 to 0.45 |
+| Fåhræus–Lindqvist effect | apparent viscosity of blood falls in tubes narrower than about 0.3 mm |
+
+## Check yourself
+
+A cone-and-plate rheometer shears a blood sample at a uniform $\dot\gamma = 10$ s⁻¹. (a) Using the Carreau fit @eq-carreau-blood, what viscosity and shear stress do you expect? (b) How much larger is the stress than a Newtonian model with $\mu = 3.5$ mPa·s would predict? (c) The same blood fills a 0.5 mm gap between parallel plates and the top plate is started suddenly. Roughly how long until the profile is steady?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) $\lambda\dot\gamma = 33.1$, so $[1 + 33.1^2]^{(0.3568 - 1)/2} = 1098^{-0.322} \approx 0.105$, and $\mu = 0.00345 + 0.0526 \times 0.105 \approx 0.0090$ Pa·s = 9.0 mPa·s. The shear stress is $\tau = \mu\dot\gamma \approx 0.090$ Pa.
+
+(b) The Newtonian model gives $0.0035 \times 10 = 0.035$ Pa, so the Carreau stress is about 2.6 times larger. At 10 s⁻¹ blood is far from Newtonian.
+
+(c) The time scale is $H^2/\nu$ with $\nu = \mu/\rho = 0.0090/1060 \approx 8.5\times10^{-6}$ m²/s: $(5\times10^{-4})^2/8.5\times10^{-6} \approx 0.03$ s. With both plate velocities prescribed, the slowest transient decays like $e^{-\pi^2\nu t/H^2}$, with time constant $H^2/(\pi^2\nu) \approx 3$ ms, so the flow is steady within about 0.02 s. (The viscosity changes during the start-up, so this is an estimate, not an exact value.)
+:::

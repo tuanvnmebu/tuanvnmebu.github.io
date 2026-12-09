@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulsatile flow through a stenosis: wall shear stress and the oscillatory shear index</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  #cv { width: 100%; display: block; border-radius: 6px; background: #fff; }
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 6.5em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+</style></head>
+<body>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart from rest</button><span class="lab" style="margin-left:6px">Colour:</span><button id="cw" class="on">vorticity</button><button id="cs">speed</button></div>
+<div class="ctl"><label for="sv">Stenosis (width reduction)</label><input type="range" id="sv" min="0" max="12" step="1" value="8"><b id="svv"></b></div>
+<div class="ctl"><label for="re">Mean Reynolds number</label><input type="range" id="re" min="50" max="300" step="10" value="200"><b id="rev"></b></div>
+<div class="ctl"><label for="am">Pulsation amplitude A</label><input type="range" id="am" min="0" max="0.9" step="0.05" value="0.6"><b id="amv"></b></div>
+<div class="reads"><div>cycle | phase<b id="r0">–</b></div><div>Womersley Wo<b id="r1">–</b></div><div>TAWSS at x = 10 W / τ<sub>P</sub><b id="r2">–</b></div><div>max OSI, lower wall (at x/W)<b id="r3">–</b></div><div>TAWSS at throat / τ<sub>P</sub><b id="r4">–</b></div><div>TAWSS change from last cycle<b id="r5">–</b></div><div>max |∇·u| h/U<b id="r6">–</b></div></div>
+<canvas id="cv" aria-label="Pulsatile flow through a one-sided stenosis: colour field, streamlines, recirculation and particles coloured by residence time"></canvas>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:250px"><svg id="fa" role="img" aria-label="Wall shear stress along the walls"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:250px"><svg id="fb" role="img" aria-label="Oscillatory shear index along the walls"></svg></div></div>
+</div>
+<p class="note">2D illustrative model: a channel of width W with a plaque on the lower wall (cosine shape, length 2W, staircase on a 16-cell grid), inflow Q(t) = Q̄ (1 + A sin 2πt/T) with a parabolic profile, period T = 16 W/Ū, zero-gradient outflow 12 W from the inlet. Same solver as Chapter 11. Wall shear stress is scaled by τ<sub>P</sub> = 6μŪ/W, its Poiseuille value without stenosis. Particles turn from blue to red as their residence time grows (red: older than one period).</p>
+<script src="lib/plot.js"></script>
+<script src="lib/ns2d.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const NW = 16, H = 1 / NW, NY = NW, LX = 12, NX = LX * NW, XC = 3, LS = 2, T = 16;
+const S0 = { run: true, vis: true, col: 'w', parts: [], sol: null, j0: null, cyc: 0, discard: true,
+  acc: null, last: null, prevTAW: null, dTAW: NaN };
+const prof = j => { const e0 = j / NY, e1 = (j + 1) / NY; return 6 * ((e1 * e1 - e0 * e0) / 2 - (e1 ** 3 - e0 ** 3) / 3) / (e1 - e0); };
+const A = () => +$('am').value, Q = t => 1 + A() * Math.sin(2 * Math.PI * t / T);
+const sev = () => +$('sv').value / NW;
+const del = (x, s) => Math.abs(x - XC) < LS / 2 ? s * 0.5 * (1 + Math.cos(2 * Math.PI * (x - XC) / LS)) : 0;
+function build() { const s = sev();
+  S0.sol = NS2D({ nx: NX, ny: NY, h: H, nu: 1 / +$('re').value, cfl: 0.4, fluid: (i, j) => (j + .5) * H > del((i + .5) * H, s),
+    inlet: (j, t) => prof(j) * Q(t) * Math.min(1, t / 1) });
+  S0.j0 = new Int32Array(NX); for (let i = 0; i < NX; i++) { let j = 0; while (j < NY && !S0.sol.F[i * NY + j]) j++; S0.j0[i] = j; }
+  S0.parts = []; S0.cyc = 0; S0.discard = true; S0.last = null; S0.prevTAW = null; S0.dTAW = NaN; resetAcc(); }
+function resetAcc() { S0.acc = { b1: new Float64Array(NX), b2: new Float64Array(NX), t1: new Float64Array(NX), t2: new Float64Array(NX), tt: 0 }; }
+/* wall shear stress over tau_P = 6 mu U / W, from the velocity at the first cell centre (half a cell from the wall) */
+const tauB = i => S0.sol.uc(i, S0.j0[i]) / (3 * H), tauT = i => S0.sol.uc(i, NY - 1) / (3 * H);
+const osi = (a1, a2) => Array.from(a1, (v, i) => a2[i] > 0 ? 0.5 * (1 - Math.abs(v) / a2[i]) : 0);
+function endCycle() { const a = S0.acc, taw = Array.from(a.b2, v => v / a.tt);
+  if (!S0.discard) { S0.last = { ob: osi(a.b1, a.b2), ot: osi(a.t1, a.t2), tb: taw, tt: Array.from(a.t2, v => v / a.tt) };
+    if (S0.prevTAW) { let m = 0, r = 1e-12; taw.forEach((v, i) => { m = Math.max(m, Math.abs(v - S0.prevTAW[i])); r = Math.max(r, v); }); S0.dTAW = m / r; }
+    S0.prevTAW = taw; }
+  S0.discard = false; resetAcc(); }
+/* ===== stepping ===== */
+function seed() { if (S0.parts.length < 380) for (let k = 0; k < 2; k++) { const y = 0.03 + 0.94 * Math.random(); S0.parts.push({ x: 0.02, y, ox: 0.02, oy: y, age: 0 }); } }
+function advance() { const s = S0.sol, t0 = performance.now(); let n = 0, uref = 1.5 * (1 + A()) / Math.max(0.25, 1 - sev());
+  S0.parts.forEach(p => { p.ox = p.x; p.oy = p.y; });
+  while (performance.now() - t0 < 10 && n < 30) { const dt = s.dtStable(uref), tn = s.t; s.step(dt); n++;
+    ns2dAdvect(s, S0.parts, dt, LX);
+    const a = S0.acc; for (let i = 0; i < NX; i++) { const b = tauB(i), t = tauT(i); a.b1[i] += b * dt; a.b2[i] += Math.abs(b) * dt; a.t1[i] += t * dt; a.t2[i] += Math.abs(t) * dt; } a.tt += dt;
+    if (Math.floor(s.t / T) > Math.floor(tn / T)) { S0.cyc = Math.floor(s.t / T); endCycle(); } }
+  S0.parts = S0.parts.filter(p => p.age < 3 * T); seed(); }
+/* ===== drawing ===== */
+const cv = $('cv'), ctx = cv.getContext('2d'), off = document.createElement('canvas');
+const pcol = p => mix('#1d4ed8', '#d9481f', Math.min(1, p.age / T));
+function draw() { const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, Hc = Math.round(W * 2.5 / LX); cv.style.height = Hc + 'px';
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(Hc * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); const s = S0.sol, q = Q(s.t);
+  ns2dDraw(ctx, s, { W, H: Hc, x0: 0, x1: LX, field: S0.col === 'w' ? s.vort() : s.speed(), scale: S0.col === 'w' ? 14 : 2.5 * (1 + A()) / Math.max(.3, 1 - sev()),
+    pal: S0.col === 'w' ? PAL_DIV : PAL_SEQ, off, psi: s.psi(), levels: [-0.01, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85].map(v => v < 0 ? v : v * q), lo: 0, hi: s.flux(0), parts: S0.parts, pcol });
+  /* inflow waveform inset */
+  const bx = 8, by = 6, bw = 128, bh = 44; ctx.fillStyle = 'rgba(255,255,255,.88)'; ctx.fillRect(bx, by, bw, bh); ctx.strokeStyle = '#4b5260'; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bh);
+  ctx.beginPath(); for (let k = 0; k <= 60; k++) { const ph = k / 60, y = by + bh - 8 - (bh - 16) * (1 + A() * Math.sin(2 * Math.PI * ph)) / 2; k ? ctx.lineTo(bx + 6 + ph * (bw - 12), y) : ctx.moveTo(bx + 6, y); }
+  ctx.strokeStyle = C1; ctx.lineWidth = 2; ctx.stroke(); const ph = (s.t / T) % 1; ctx.fillStyle = C2; ctx.beginPath(); ctx.arc(bx + 6 + ph * (bw - 12), by + bh - 8 - (bh - 16) * (1 + A() * Math.sin(2 * Math.PI * ph)) / 2, 4.5, 0, 2 * Math.PI); ctx.fill();
+  ctx.font = '600 14px system-ui, sans-serif'; ctx.fillStyle = '#111'; ctx.fillText('inflow Q(t)', bx + bw + 8, by + 16); }
+/* ===== charts ===== */
+const xs = Array.from({ length: NX }, (_, i) => (i + .5) * H);
+legend('la', [{ c: C1, t: 'lower wall, now' }, { c: C3, w: 2, t: 'upper wall, now' }, { c: INK, dash: '6 4', w: 2, t: 'TAWSS lower, last cycle' }]);
+const drawA = plot('fa', () => { const s = S0.sol, b = xs.map((x, i) => [x, tauB(i)]), t = xs.map((x, i) => [x, tauT(i)]);
+  const ser = [{ d: t, c: C3, w: 2 }, { d: b, c: C1, w: 2.5 }]; if (S0.last) ser.push({ d: xs.map((x, i) => [x, S0.last.tb[i]]), c: INK, w: 2, dash: '6 4' });
+  const all = b.concat(t).map(p => p[1]).concat(S0.last ? S0.last.tb : []), ym = Math.max(3, ...all) * 1.08, yn = Math.min(-1, ...all) * 1.08;
+  return { x: { min: 0, max: LX }, y: { min: Math.floor(yn), max: Math.ceil(ym) }, xl: 'distance from inlet x / W', yl: 'wall shear stress τw / τP',
+    bands: sev() > 0 ? [{ x0: XC - LS / 2, x1: XC + LS / 2, c: '#4b5260', o: .1, t: 'plaque' }] : [], hl: [{ y: 0, t: '' }], series: ser }; });
+legend('lb', [{ c: C2, t: 'OSI lower wall' }, { c: C3, w: 2, t: 'OSI upper wall' }, { c: C2, dash: '2 4', w: 2, t: 'running cycle' }]);
+const drawB = plot('fb', () => { const ser = [], a = S0.acc;
+  if (a.tt > 0) ser.push({ d: xs.map((x, i) => [x, a.b2[i] > 0 ? 0.5 * (1 - Math.abs(a.b1[i]) / a.b2[i]) : 0]), c: C2, w: 2, dash: '2 4', op: .8 });
+  if (S0.last) { ser.push({ d: xs.map((x, i) => [x, S0.last.ot[i]]), c: C3, w: 2 }); ser.push({ d: xs.map((x, i) => [x, S0.last.ob[i]]), c: C2, w: 3 }); }
+  return { x: { min: 0, max: LX }, y: { min: 0, max: 0.52, ticks: [0, .1, .2, .3, .4, .5] }, xl: 'distance from inlet x / W', yl: 'oscillatory shear index',
+    bands: sev() > 0 ? [{ x0: XC - LS / 2, x1: XC + LS / 2, c: '#4b5260', o: .1, t: 'plaque' }] : [], series: ser,
+    notes: S0.last ? [] : [{ x: 6, y: 0.3, t: 'first full cycle still running…', a: 'middle', cl: 'tl' }] }; });
+function reads() { const s = S0.sol, Re = +$('re').value; $('svv').textContent = Math.round(100 * sev()) + ' %'; $('rev').textContent = Re; $('amv').textContent = A().toFixed(2);
+  $('r0').textContent = (S0.cyc + 1) + ' | ' + Math.round(100 * ((s.t / T) % 1)) + ' %'; $('r1').textContent = Math.sqrt(Math.PI * Re / (2 * T)).toFixed(1);
+  if (S0.last) { let m = 0, at = 0; S0.last.ob.forEach((v, i) => { if (v > m) { m = v; at = xs[i]; } }); $('r3').textContent = m.toFixed(2) + ' (' + at.toFixed(1) + ')';
+    $('r4').textContent = S0.last.tb[Math.floor(XC / H)].toFixed(2); $('r2').textContent = S0.last.tb[Math.round(10 / H)].toFixed(3); } else { $('r3').textContent = '…'; $('r4').textContent = '…'; $('r2').textContent = '…'; }
+  $('r5').textContent = isFinite(S0.dTAW) ? (100 * S0.dTAW).toFixed(2) + ' %' : '…'; $('r6').textContent = s.divAfter.toExponential(1); }
+/* ===== loop and wiring ===== */
+let fr = 0;
+function loop() { if (S0.run && S0.vis) { advance(); draw(); if (++fr % 4 === 0) { drawA(); drawB(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S0.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S0.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+const setOn = (ids, on) => ids.forEach(i => $(i).classList.toggle('on', i === on));
+$('play').onclick = () => { S0.run = !S0.run; $('play').textContent = S0.run ? 'Pause' : 'Play'; };
+$('rst').onclick = () => { build(); draw(); };
+$('cw').onclick = () => { S0.col = 'w'; setOn(['cw', 'cs'], 'cw'); };
+$('cs').onclick = () => { S0.col = 's'; setOn(['cw', 'cs'], 'cs'); };
+$('sv').addEventListener('input', () => { build(); reads(); });
+$('re').addEventListener('input', () => { S0.sol.nu = 1 / +$('re').value; S0.discard = true; S0.prevTAW = null; S0.dTAW = NaN; reads(); });
+$('am').addEventListener('input', () => { S0.discard = true; S0.prevTAW = null; S0.dTAW = NaN; reads(); });
+build(); draw(); drawA(); drawB(); reads();
+window.SHOT = [[null, 16000]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

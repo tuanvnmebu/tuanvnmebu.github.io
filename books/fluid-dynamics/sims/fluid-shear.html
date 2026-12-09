@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shear flow between plates and the viscosity of blood</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  #cv { width: 100%; height: 200px; display: block; border-radius: 8px; background: #fff; }
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 6.5em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+</style></head>
+<body>
+<div class="row"><span class="lab">Flow:</span><button id="mS" class="on">Shear: plate pulled by τ<sub>w</sub></button><button id="mP">Pressure-driven</button><button id="go">Start from rest</button><button id="dye">New dye line</button></div>
+<div class="row"><span class="lab">Fluid:</span><button id="f0">Water, 37 °C</button><button id="f1" class="on">Blood, Carreau</button><button id="f2">Blood, Casson</button><button id="f3">Power law, n = 0.6</button></div>
+<div class="ctl"><label for="tw">Wall shear stress τ<sub>w</sub></label><input type="range" id="tw" min="-3" max="0.5" step="0.01" value="-1"><b id="twv"></b></div>
+<div class="reads"><div>time since start<b id="r0">–</b></div><div>wall shear rate γ̇<sub>w</sub><b id="r1">–</b></div><div>viscosity at the wall μ<sub>w</sub><b id="r2">–</b></div><div id="r3l">plate speed U<b id="r3">–</b></div><div id="r4l">flow per unit width q<b id="r4">–</b></div><div>gap from exact steady profile<b id="r5">–</b></div></div>
+<canvas id="cv" aria-label="Fluid between two plates with tracer particles, a dye line and the velocity profile"></canvas>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:260px"><svg id="fa" role="img" aria-label="Velocity profile across the gap"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:260px"><svg id="fb" role="img" aria-label="Viscosity against shear rate for four fluids"></svg></div></div>
+</div>
+<p class="note">Gap H = 1 mm. The profile is computed live: implicit finite differences across the gap (80 cells) with the viscosity taken from the previous step. Dashed: exact steady profile. Playback is slowed down differently for each fluid so that every start-up takes a few seconds; the clock shows physical time. Particle speeds are to scale between fluids. Casson yield stress 0.005 Pa and power-law parameters are illustrative; Carreau parameters are the blood fit of Cho and Kensey (1991).</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+/* ===== Fluids: viscosity mu(gd) in Pa s, density in kg/m3 ===== */
+const C3P = '#2f6b4f', C4P = '#7c3aed';
+const FL = [
+  { n: 'water, 37 °C', rho: 993, c: '#0e7490', mu: g => 6.9e-4 },
+  { n: 'blood, Carreau', rho: 1060, c: C2, mu: g => 0.00345 + (0.056 - 0.00345) * Math.pow(1 + (3.313 * g) ** 2, (0.3568 - 1) / 2) },
+  { n: 'blood, Casson', rho: 1060, c: C3P, ty: 0.005, mc: 0.003, mu: g => { g = Math.max(g, 1e-3); return (Math.sqrt(0.005 / g) + Math.sqrt(0.003)) ** 2; } },
+  { n: 'power law, n = 0.6', rho: 1060, c: C4P, mu: g => 0.0221 * Math.pow(Math.max(g, 1e-6), -0.4) } ];
+const H = 1e-3, N = 80, dy = H / N, MUREF = 0.0035;
+const S = { mode: 'S', f: 1, u: new Float64Array(N + 1), t: 0, ph: 0, parts: [], dye: [], exact: null, run: true, vis: true };
+/* invert tau = mu(g) g for g >= 0 (monotone); Casson exactly */
+function gdot(F, tau) { tau = Math.abs(tau); if (tau <= 0) return 0;
+  if (F.ty !== undefined) return tau <= F.ty ? 0 : ((Math.sqrt(tau) - Math.sqrt(F.ty)) / Math.sqrt(F.mc)) ** 2;
+  let a = -9, b = 8; for (let k = 0; k < 80; k++) { const m = (a + b) / 2, g = 10 ** m; if (F.mu(g) * g > tau) b = m; else a = m; } return 10 ** ((a + b) / 2); }
+const tw = () => 10 ** +$('tw').value;
+/* exact steady profile on the nodes (fine sub-integration for the pressure-driven case) */
+function exact() { const F = FL[S.f], T = tw(), u = new Float64Array(N + 1);
+  if (S.mode === 'S') { const g = gdot(F, T); for (let j = 0; j <= N; j++) u[j] = g * j * dy; }
+  else { const G = 2 * T / H, M = 20; let acc = 0; u[0] = 0;
+    for (let j = 1; j <= N; j++) { for (let k = 0; k < M; k++) { const y = (j - 1 + (k + .5) / M) * dy, tau = G * (H / 2 - y); acc += Math.sign(tau) * gdot(F, tau) * dy / M; } u[j] = acc; } u[N] = 0; }
+  return u; }
+/* one implicit (backward Euler) step, viscosity lagged; Thomas algorithm */
+function step(dt) { const F = FL[S.f], u = S.u, T = tw(), G = S.mode === 'P' ? 2 * T / H : 0, mf = new Float64Array(N);
+  for (let j = 0; j < N; j++) mf[j] = F.mu(Math.abs(u[j + 1] - u[j]) / dy);
+  const n = N, A = new Float64Array(n + 1), B = new Float64Array(n + 1), Cc = new Float64Array(n + 1), D = new Float64Array(n + 1), r = F.rho / dt;
+  for (let j = 1; j < N; j++) { const a = mf[j - 1] / (dy * dy), c = mf[j] / (dy * dy); A[j] = -a; Cc[j] = -c; B[j] = r + a + c; D[j] = r * u[j] + G; }
+  if (S.mode === 'S') { const a = mf[N - 1] / dy; A[N] = -a; B[N] = r * dy / 2 + a; D[N] = r * dy / 2 * u[N] + T; } /* half cell at the plate: rho dy/2 du/dt = tau_w - tau */
+  else { A[N] = 0; B[N] = 1; D[N] = 0; }
+  for (let j = 2; j <= N; j++) { const m = A[j] / B[j - 1]; B[j] -= m * Cc[j - 1]; D[j] -= m * D[j - 1]; }
+  u[N] = D[N] / B[N]; for (let j = N - 1; j >= 1; j--) u[j] = (D[j] - Cc[j] * u[j + 1]) / B[j]; u[0] = 0; S.t += dt; }
+function restart() { S.u.fill(0); S.t = 0; newDye(); }
+function newDye() { S.dye = Array.from({ length: 41 }, (_, k) => ({ y: k / 40, x: .18 })); }
+for (let k = 0; k < 170; k++) S.parts.push({ x: Math.random(), y: .02 + .96 * Math.random() });
+/* velocity at fractional height s in [0, 1] */
+const uat = s => { const q = s * N, j = Math.min(N - 1, Math.floor(q)), w = q - j; return S.u[j] * (1 - w) + S.u[j + 1] * w; };
+/* visual speed: a reference Newtonian fluid (3.5 mPa s) under the same stress moves at a fixed screen speed */
+const uref = () => S.mode === 'S' ? tw() * H / MUREF : tw() * H / (4 * MUREF);
+/* ===== drawing of the gap ===== */
+const cv = $('cv'), ctx = cv.getContext('2d');
+function drawGap(dtv) { const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, Hc = cv.clientHeight; if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, Hc);
+  const x0 = 110, x1 = W - 10, y0 = 34, y1 = Hc - 34, Y = s => y1 - s * (y1 - y0), ur = uref(), F = FL[S.f];
+  const vsc = 0.11 * (x1 - x0) / ur; /* px per second per (m/s) */
+  /* fluid */
+  ctx.fillStyle = '#eef4fb'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  /* plates */
+  ctx.fillStyle = '#5b6472'; ctx.fillRect(x0 - 4, y1, x1 - x0 + 8, 10); ctx.fillRect(x0 - 4, y0 - 10, x1 - x0 + 8, 10);
+  if (S.mode === 'S') { S.ph = (S.ph + S.u[N] * vsc * dtv) % 24; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); for (let x = x0 - 4 + S.ph % 24; x < x1; x += 24) { ctx.moveTo(x, y0 - 9); ctx.lineTo(x + 6, y0 - 1); } ctx.stroke(); }
+  /* particles */
+  ctx.fillStyle = '#1d4ed8';
+  S.parts.forEach(p => { p.x += uat(p.y) * vsc * dtv / (x1 - x0); p.x -= Math.floor(p.x); ctx.beginPath(); ctx.arc(x0 + p.x * (x1 - x0), Y(p.y), 2.6, 0, 2 * Math.PI); ctx.fill(); });
+  /* dye line */
+  S.dye.forEach(d => d.x += uat(d.y) * vsc * dtv / (x1 - x0));
+  if (S.dye[S.dye.length - 1].x > 1.02 || S.dye[Math.floor(S.dye.length / 2)].x > 1.02) newDye();
+  ctx.strokeStyle = C2; ctx.lineWidth = 3; ctx.beginPath(); S.dye.forEach((d, k) => { const X = x0 + Math.min(d.x, 1.05) * (x1 - x0); k ? ctx.lineTo(X, Y(d.y)) : ctx.moveTo(X, Y(d.y)); }); ctx.stroke();
+  /* profile arrows on the left */
+  const umax = Math.max(1e-30, ...S.u), L = 86, s0 = 12;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, y0 - 12, x0 - 6, y1 - y0 + 24);
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(s0, y0); ctx.lineTo(s0, y1); ctx.stroke();
+  const full = Math.max(umax, S.mode === 'S' ? S.exact[N] : Math.max(...S.exact));
+  ctx.strokeStyle = '#111'; ctx.fillStyle = '#111';
+  for (let k = 1; k < 12; k++) { const s = k / 12, l = L * uat(s) / full; if (l < 2) continue; const yy = Y(s); ctx.beginPath(); ctx.moveTo(s0, yy); ctx.lineTo(s0 + l, yy); ctx.stroke(); ctx.beginPath(); ctx.moveTo(s0 + l, yy); ctx.lineTo(s0 + l - 6, yy - 3.5); ctx.lineTo(s0 + l - 6, yy + 3.5); ctx.fill(); }
+  ctx.beginPath(); for (let k = 0; k <= 40; k++) { const s = k / 40, X = s0 + L * uat(s) / full; k ? ctx.lineTo(X, Y(s)) : ctx.moveTo(X, Y(s)); } ctx.strokeStyle = C1; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.font = '600 14px system-ui, sans-serif'; ctx.fillStyle = '#111';
+  ctx.fillText(S.mode === 'S' ? 'plate pulled by τw →' : 'pressure gradient pushes →', x0 + 8, 17);
+  ctx.fillText(S.mode === 'S' ? 'fixed wall' : 'fixed wall', x0 + 8, Hc - 6);
+  ctx.fillText(F.n, x1 - ctx.measureText(F.n).width - 6, 17); }
+/* ===== charts ===== */
+const fmtU = v => { const a = Math.abs(v); if (a === 0) return '0'; return a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : a >= 1 ? v.toFixed(2) : a >= .01 ? v.toFixed(3) : v.toExponential(1); };
+legend('la', [{ c: C1, t: 'live profile' }, { c: INK, dash: '6 4', w: 2, t: 'exact steady' }, { c: C3, dash: '2 4', w: 2, t: 'Newtonian 3.5 mPa·s, same τw' }]);
+const drawA = plot('fa', () => { const ex = S.exact, um = Math.max(1e-30, ...ex, ...S.u) * 1e3, ys = lin(0, 1, N), ur = uref();
+  const newt = ys.map(s => [S.mode === 'S' ? ur * s * 1e3 : tw() * H / MUREF * s * (1 - s) * 1e3, s]);
+  const xm = Math.max(um, S.f === 0 ? 0 : Math.max(...newt.map(p => p[0]))) * 1.08;
+  return { x: { min: 0, max: xm, fmt: fmtU }, y: { min: 0, max: 1, ticks: [0, .25, .5, .75, 1] }, xl: 'velocity u (mm/s)', yl: 'height y / H',
+    series: [{ d: newt, c: C3, w: 2, dash: '2 4' }, { d: Array.from(ex, (u, j) => [u * 1e3, j / N]), c: INK, w: 2, dash: '6 4' }, { d: Array.from(S.u, (u, j) => [u * 1e3, j / N]), c: C1, w: 3 }] }; });
+legend('lb', FL.map((F, i) => ({ c: F.c, w: i === S.f ? 3.5 : 2, t: F.n })).concat([{ dot: 1, c: INK, t: 'wall' }]));
+const drawB = plot('fb', () => { const gs = lsp(1e-2, 1e4, 200), F = FL[S.f], gw = gdot(F, tw());
+  const ser = FL.map((G, i) => ({ d: gs.map(g => [g, G.mu(g)]), c: G.c, w: i === S.f ? 4 : 1.8, op: i === S.f ? 1 : .75 }));
+  const pts = gw > 1e-2 ? [{ d: [[gw, F.mu(gw)]], c: INK, r: 6 }] : [];
+  if (S.mode === 'P' && gw > 1e-2) ser.push({ d: gs.filter(g => g <= gw).map(g => [g, F.mu(g)]), c: '#f5b301', w: 9, op: .45 });
+  return { x: { min: 1e-2, max: 1e4, log: true }, y: { min: 3e-4, max: 1, log: true, ticks: [1e-3, 1e-2, 1e-1, 1] }, xl: 'shear rate γ̇ (1/s)', yl: 'viscosity μ (Pa·s)',
+    bands: [{ x0: 100, x1: 3000, c: '#2f6b4f', o: .1, t: 'large arteries' }, { x0: 0.01, x1: 10, c: '#b5531f', o: .07, t: 'recirculation, stasis' }], series: ser, pts }; });
+/* ===== readouts ===== */
+function reads() { const F = FL[S.f], T = tw(), gw = Math.abs(S.u[N] - S.u[N - 1]) / dy, gb = Math.abs(S.u[1] - S.u[0]) / dy, g = S.mode === 'S' ? gw : gb;
+  $('twv').textContent = (T >= .1 ? T.toFixed(2) : T >= .01 ? T.toFixed(3) : T.toFixed(4)) + ' Pa';
+  $('r0').textContent = (S.t * 1e3).toFixed(S.t < .1 ? 1 : 0) + ' ms';
+  $('r1').textContent = (g >= 1 ? g.toFixed(g >= 100 ? 0 : 1) : g.toPrecision(2)) + ' 1/s';
+  $('r2').textContent = (F.mu(Math.max(g, 1e-12)) * 1e3).toFixed(2) + ' mPa·s';
+  const ex = S.exact; let e = 0, m = 1e-30; for (let j = 0; j <= N; j++) { e = Math.max(e, Math.abs(S.u[j] - ex[j])); m = Math.max(m, Math.abs(ex[j])); }
+  if (S.mode === 'S') { $('r3l').firstChild.textContent = 'plate speed U'; $('r3').textContent = fmtU(S.u[N] * 1e3) + ' mm/s'; $('r4l').firstChild.textContent = 'stress check τw / (μw γ̇w)'; $('r4').textContent = gw > 1e-6 ? (T / (F.mu(gw) * gw)).toFixed(3) : 'no flow'; }
+  else { let q = 0; for (let j = 0; j < N; j++) q += (S.u[j] + S.u[j + 1]) / 2 * dy; const qN = T * H * H / (6 * MUREF);
+    $('r3l').firstChild.textContent = 'centre speed'; $('r3').textContent = fmtU(S.u[N / 2] * 1e3) + ' mm/s';
+    $('r4l').firstChild.textContent = 'flow q / q of Newtonian 3.5 mPa·s'; $('r4').textContent = (q / qN).toFixed(2); }
+  $('r5').textContent = m < 1e-12 ? 'at rest' : (100 * e / m).toFixed(1) + ' %'; }
+/* ===== loop ===== */
+let last = performance.now(), fr = 0;
+function tscale() { const F = FL[S.f], gw = Math.max(gdot(F, tw()), 1e-3); return 0.012 * H * H / (F.mu(gw) / F.rho); }
+function loop(t) { const dtv = Math.min(.05, (t - last) / 1000); last = t;
+  if (S.run && S.vis) { const ts = tscale(); for (let k = 0; k < 3; k++) step(ts / 3); drawGap(dtv); if (++fr % 3 === 0) { drawA(); reads(); } }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+function changed() { S.exact = exact(); drawA(); drawB(); reads(); }
+const setOn = (ids, on) => ids.forEach(i => $(i).classList.toggle('on', i === on));
+$('mS').onclick = () => { S.mode = 'S'; setOn(['mS', 'mP'], 'mS'); restart(); changed(); };
+$('mP').onclick = () => { S.mode = 'P'; setOn(['mS', 'mP'], 'mP'); restart(); changed(); };
+FL.forEach((F, i) => $('f' + i).onclick = () => { S.f = i; setOn(['f0', 'f1', 'f2', 'f3'], 'f' + i); S.t = 0;
+  legend('lb', FL.map((G, k) => ({ c: G.c, w: k === S.f ? 3.5 : 2, t: G.n })).concat([{ dot: 1, c: INK, t: 'wall' }])); changed(); });
+$('go').onclick = () => { restart(); changed(); };
+$('dye').onclick = newDye;
+$('tw').addEventListener('input', () => { S.t = 0; changed(); });
+restart(); changed();
+window.SHOT = [[null, 2500]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

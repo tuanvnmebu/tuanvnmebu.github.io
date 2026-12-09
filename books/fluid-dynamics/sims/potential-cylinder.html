@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Potential flow past a cylinder with circulation</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  #cv { width: 100%; display: block; border-radius: 8px; background: #fff; }
+  .ctl { grid-template-columns: 12em minmax(0, 1fr) 5em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+</style></head>
+<body>
+<div class="ctl"><label for="gs">Circulation Γ / (4π U a)</label><input type="range" id="gs" min="-1.25" max="1.25" step="0.01" value="0.5"><b id="gv"></b></div>
+<div class="row"><span class="lab">Set:</span><button id="g0">Γ = 0</button><button id="g1">Γ = 4πUa (stagnation points meet)</button><button id="pc" class="on">Pressure colours</button><button id="pp">Pause</button></div>
+<div class="reads"><div>stagnation points<b id="r1">–</b></div><div>lift C<sub>L</sub>, surface integral<b id="r2">–</b></div><div>Kutta–Joukowski Γ/(Ua)<b id="r3">–</b></div><div>drag C<sub>D</sub>, surface integral<b id="r4">–</b></div><div>lowest C<sub>p</sub><b id="r5">–</b></div></div>
+<canvas id="cv" aria-label="Streamlines, tracer particles and pressure around a cylinder in a uniform stream with circulation"></canvas>
+<div class="leg" id="lc"></div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:260px"><svg id="fa" role="img" aria-label="Pressure coefficient on the cylinder surface against angle"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:260px"><svg id="fb" role="img" aria-label="Lift and drag coefficients against circulation"></svg></div></div>
+</div>
+<p class="note">Exact potential flow, ψ = U(r − a²/r) sin θ + (Γ/2π) ln(r/a), with Γ &gt; 0 clockwise. Streamlines are contours of ψ; particles are advected with the exact velocity (second-order Runge–Kutta). Forces come from integrating the surface pressure numerically (trapezoidal rule, 720 points), not from the formula. Angle θ is measured counter-clockwise from the downstream direction: 0° rear, 90° top, 180° front, 270° bottom.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const S = { s: 0.5, col: true, run: true, vis: true, parts: [] };
+/* ===== exact flow, a = U = 1; s = Gamma / (4 pi U a), so Gamma / (2 pi) = 2 s ===== */
+const psi = (x, y, s) => { const r2 = x * x + y * y, r = Math.sqrt(r2); return y * (1 - 1 / r2) + 2 * s * Math.log(r); };
+function vel(x, y, s) { const r2 = x * x + y * y, r = Math.sqrt(r2), c = x / r, sn = y / r;
+  const ur = (1 - 1 / r2) * c, ut = -(1 + 1 / r2) * sn - 2 * s / r; return [ur * c - ut * sn, ur * sn + ut * c]; }
+const cpS = (th, s) => 1 - 4 * (Math.sin(th) + s) ** 2;          /* surface pressure coefficient */
+function forces(s) { const N = 720; let cx = 0, cy = 0; for (let k = 0; k < N; k++) { const th = 2 * Math.PI * k / N, cp = cpS(th, s); cx += cp * Math.cos(th); cy += cp * Math.sin(th); }
+  const d = 2 * Math.PI / N; return { cd: -0.5 * cx * d, cl: -0.5 * cy * d }; }      /* C = F / (1/2 rho U^2 2a), F = -oint (p - p_inf) n a dtheta */
+function stag(s) { if (Math.abs(s) <= 1) { const t = Math.asin(-s); return { on: true, a: [t, Math.PI - t] }; }
+  const r = Math.abs(s) + Math.sqrt(s * s - 1); return { on: false, r, y: s > 0 ? -r : r }; }
+/* ===== canvas ===== */
+const cv = $('cv'), ctx = cv.getContext('2d'), XR = 3.2;
+let W = 0, H = 0, sc = 1, YR = 1.6, field = null, segs = [];
+const off = document.createElement('canvas'), octx = off.getContext('2d');
+const cmap = cp => { const t = Math.max(-3, Math.min(1, cp)); if (t >= 0) return [255, 255 - 120 * t, 255 - 175 * t]; const q = -t / 3; return [255 - 200 * q ** .7, 255 - 140 * q ** .7, 255]; };
+function geom() { const dpr = window.devicePixelRatio || 1; W = cv.clientWidth; H = Math.max(260, Math.round(W * 0.62)); cv.style.height = H + 'px';
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); sc = W / (2 * XR); YR = H / 2 / sc; build(); }
+const X = x => (x + XR) * sc, Y = y => H / 2 - y * sc;
+/* contour lines of psi by marching squares; background pressure image */
+function build() { const s = S.s, NX = 200, NY = Math.round(NX * YR / XR), dx = 2 * XR / NX, dy = 2 * YR / NY, P = [];
+  off.width = NX + 1; off.height = NY + 1; const img = octx.createImageData(NX + 1, NY + 1);
+  for (let j = 0; j <= NY; j++) { const y = YR - j * dy, row = []; for (let i = 0; i <= NX; i++) { const x = -XR + i * dx, r2 = x * x + y * y;
+      row.push(r2 < 1 ? NaN : psi(x, y, s)); const p = (j * (NX + 1) + i) * 4;
+      if (r2 < 1) { img.data[p] = img.data[p + 1] = img.data[p + 2] = 255; } else { const [u, v] = vel(x, y, s), c = cmap(1 - u * u - v * v); img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; } img.data[p + 3] = 255; }
+    P.push(row); }
+  octx.putImageData(img, 0, 0);
+  const st = stag(s), levels = []; for (let k = -16; k <= 16; k++) levels.push({ v: 0.25 * k + 1e-7, w: 1.3, c: '#1f2937' });
+  levels.push({ v: 1e-9, w: 2.6, c: '#111' }); if (!st.on) levels.push({ v: psi(0, st.y, s), w: 2.6, c: '#111' });
+  segs = [];
+  levels.forEach(L => { const seg = [];
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const q = [P[j][i], P[j][i + 1], P[j + 1][i + 1], P[j + 1][i]]; if (q.some(isNaN)) continue;
+      const xs = [-XR + i * dx, -XR + (i + 1) * dx, -XR + (i + 1) * dx, -XR + i * dx], ys = [YR - j * dy, YR - j * dy, YR - (j + 1) * dy, YR - (j + 1) * dy], pts = [];
+      for (let e = 0; e < 4; e++) { const a = q[e] - L.v, b = q[(e + 1) % 4] - L.v; if ((a < 0) !== (b < 0)) { const t = a / (a - b), f = (e + 1) % 4; pts.push([xs[e] + t * (xs[f] - xs[e]), ys[e] + t * (ys[f] - ys[e])]); } }
+      if (pts.length === 2) seg.push(pts[0], pts[1]); else if (pts.length === 4) seg.push(pts[0], pts[1], pts[2], pts[3]); }
+    segs.push({ L, seg }); }); }
+function seed(p, anyX) { p.x = anyX ? -XR + 2 * XR * Math.random() : -XR - 0.05 * Math.random(); p.y = (2 * Math.random() - 1) * YR; if (p.x * p.x + p.y * p.y < 1.05) seed(p, anyX); }
+for (let k = 0; k < 320; k++) { const p = {}; seed(p, true); S.parts.push(p); }
+function advance(dt) { const s = S.s; S.parts.forEach(p => { const [u1, v1] = vel(p.x, p.y, s), xm = p.x + .5 * dt * u1, ym = p.y + .5 * dt * v1, [u2, v2] = vel(xm, ym, s); p.x += dt * u2; p.y += dt * v2;
+  if (p.x > XR || Math.abs(p.y) > YR + .05 || p.x < -XR - .2 || p.x * p.x + p.y * p.y < 1.0 || !isFinite(p.x)) seed(p, false); }); }
+function draw() { ctx.clearRect(0, 0, W, H);
+  if (S.col) { ctx.imageSmoothingEnabled = true; ctx.drawImage(off, 0, 0, W, H); } else { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); }
+  segs.forEach(({ L, seg }) => { ctx.strokeStyle = L.c; ctx.lineWidth = L.w; ctx.globalAlpha = L.w > 2 ? 1 : .55; ctx.beginPath(); for (let k = 0; k < seg.length; k += 2) { ctx.moveTo(X(seg[k][0]), Y(seg[k][1])); ctx.lineTo(X(seg[k + 1][0]), Y(seg[k + 1][1])); } ctx.stroke(); });
+  ctx.globalAlpha = 1;
+  /* cylinder and circulation arrow */
+  ctx.fillStyle = '#9aa3b0'; ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(0), Y(0), sc, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+  if (Math.abs(S.s) > .02) { const cw = S.s > 0, r = sc * .55, cx = X(0), cy = Y(0);
+    /* canvas angles grow clockwise on screen; the counter-clockwise arrow is the mirror image */
+    const a0 = cw ? -2.6 : Math.PI + 2.6, a1 = cw ? 0.6 : Math.PI - 0.6;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, r, a0, a1, !cw); ctx.stroke();
+    const ex = cx + r * Math.cos(a1), ey = cy + r * Math.sin(a1), tx = cw ? -Math.sin(a1) : Math.sin(a1), ty = cw ? Math.cos(a1) : -Math.cos(a1);
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(ex + 9 * tx, ey + 9 * ty); ctx.lineTo(ex - 6 * ty, ey + 6 * tx); ctx.lineTo(ex + 6 * ty, ey - 6 * tx); ctx.fill();
+    ctx.font = '600 16px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Γ', cx, cy + 6); ctx.textAlign = 'left'; }
+  /* particles */
+  ctx.fillStyle = '#111'; S.parts.forEach(p => { ctx.beginPath(); ctx.arc(X(p.x), Y(p.y), 2.1, 0, 2 * Math.PI); ctx.fill(); });
+  /* stagnation points */
+  const st = stag(S.s), sp = st.on ? st.a.map(t => [Math.cos(t), Math.sin(t)]) : [[0, st.y]];
+  sp.forEach(([x, y]) => { ctx.fillStyle = C2; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(x), Y(y), 6.5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke(); });
+  ctx.font = '600 15px system-ui, sans-serif'; ctx.fillStyle = '#111'; ctx.lineWidth = 4; ctx.strokeStyle = '#fff';
+  const lab = (t, x, y) => { ctx.strokeText(t, x, y); ctx.fillText(t, x, y); };
+  lab('U →', 10, 22); if (Math.abs(S.s) > .02) lab(S.s > 0 ? 'lift ↑' : 'lift ↓', W - 70, 22); }
+legend('lc', [{ c: '#111', w: 2.6, t: 'dividing streamline ψ = 0' }, { dot: 1, c: C2, t: 'stagnation points' }, { fill: 1, c: '#d9481f', t: 'high pressure' }, { fill: 1, c: '#1d4ed8', t: 'low pressure' }]);
+/* ===== charts ===== */
+legend('la', [{ c: C1, t: 'Cp on the surface' }, { c: INK, dash: '6 4', w: 2, t: '1 − 4 sin²θ  (Γ = 0)' }]);
+const drawA = plot('fa', () => { const ths = lin(0, 360, 360), s = S.s, cpmin = 1 - 4 * (1 + Math.abs(s)) ** 2;
+  return { x: { min: 0, max: 360, ticks: [0, 90, 180, 270, 360] }, y: { min: Math.min(-3.3, cpmin - .3), max: 1.4 }, xl: 'angle θ (degrees): 0 rear, 90 top, 180 front, 270 bottom', yl: 'pressure coefficient Cp',
+    series: [{ d: ths.map(t => [t, 1 - 4 * Math.sin(t * Math.PI / 180) ** 2]), c: INK, w: 2, dash: '6 4' }, { d: ths.map(t => [t, cpS(t * Math.PI / 180, s)]), c: C1, w: 3 }],
+    hl: [{ y: 0, t: '' }], vl: stag(s).on ? stag(s).a.map(t => ({ x: ((t * 180 / Math.PI) + 360) % 360, t: '', c: C2 })) : [] }; });
+legend('lb', [{ c: C1, t: 'lift: Γ/(Ua) (Kutta–Joukowski)' }, { dot: 1, c: C1, t: 'lift, integrated' }, { dot: 1, c: C2, t: 'drag, integrated' }]);
+const SAMP = lin(-1.25, 1.25, 10).map(s => [s, forces(s)]);
+const drawB = plot('fb', () => { const f = forces(S.s);
+  return { x: { min: -1.25, max: 1.25 }, y: { min: -17, max: 17 }, xl: 'circulation Γ / (4π U a)', yl: 'force coefficient',
+    series: [{ d: [[-1.25, -5 * Math.PI], [1.25, 5 * Math.PI]], c: C1, w: 2.5 }],
+    pts: [{ d: SAMP.map(([s, F]) => [s, F.cl]), c: C1, r: 4 }, { d: SAMP.map(([s, F]) => [s, F.cd]), c: C2, r: 4 }, { d: [[S.s, f.cl]], c: INK, r: 7 }],
+    hl: [{ y: 0, t: '' }], vl: [{ x: 1, t: '', c: C3 }, { x: -1, t: '', c: C3 }], notes: [{ x: 1, y: -14, dx: -6, a: 'end', t: 'points merge' }] }; });
+/* ===== readouts ===== */
+const sci = v => { const a = Math.abs(v); if (a === 0) return '0'; if (a >= 1e-3) return v.toFixed(3); const e = Math.floor(Math.log10(a)); return (v / 10 ** e).toFixed(1) + '×10' + sup(e); };
+function reads() { const s = S.s, f = forces(s), st = stag(s);
+  $('gv').textContent = s.toFixed(2);
+  $('r1').textContent = st.on ? st.a.map(t => (((t * 180 / Math.PI) + 360) % 360).toFixed(1) + '°').join(' and ') : 'off the body, r = ' + st.r.toFixed(2) + ' a';
+  $('r2').textContent = f.cl.toFixed(4); $('r3').textContent = (4 * Math.PI * s).toFixed(4); $('r4').innerHTML = sci(f.cd); $('r5').textContent = (1 - 4 * (1 + Math.abs(s)) ** 2).toFixed(2); }
+/* ===== loop ===== */
+let last = performance.now(), fr = 0;
+function loop(t) { const dt = Math.min(.05, (t - last) / 1000); last = t;
+  if (S.run && S.vis) { for (let k = 0; k < 2; k++) advance(dt * 0.35); draw(); }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+function changed() { S.s = +$('gs').value; build(); draw(); drawA(); drawB(); reads(); }
+$('gs').addEventListener('input', changed);
+$('g0').onclick = () => { $('gs').value = 0; changed(); };
+$('g1').onclick = () => { $('gs').value = 1; changed(); };
+$('pc').onclick = () => { S.col = !S.col; $('pc').classList.toggle('on', S.col); draw(); };
+$('pp').onclick = () => { S.run = !S.run; $('pp').textContent = S.run ? 'Pause' : 'Play'; };
+new ResizeObserver(() => { geom(); draw(); }).observe(cv);
+geom(); changed();
+window.SHOT = [[null, 1500]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

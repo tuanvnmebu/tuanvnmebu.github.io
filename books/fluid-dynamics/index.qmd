@@ -1,0 +1,145 @@
+# Overview {.unnumbered}
+
+**Fluid dynamics** is the mechanics of materials that flow: they keep deforming as long as a shear stress acts on them. Blood is pushed through the aorta at about a metre per second in systole and creeps through capillaries at a millimetre per second; the same equations describe both, but different terms win. Behind a narrowing (a stenosis) the jet can separate from the wall, form a recirculation zone where slow blood lingers and clots grow, and break down into turbulence. Air over a wing, water in a pipe and plasma seeping through a clot are other examples. **Computational fluid dynamics** (CFD) replaces the continuous flow by finitely many numbers on a grid and solves for them; the art is to do this so that the numbers keep the physics, above all the conservation of mass and momentum, and to know how wrong they are.
+
+These notes are for a reader who directs a CFD code rather than writes one: someone who must understand the physics and the mathematics well enough to set up a blood-flow simulation, ask a coding assistant for the right method, and judge whether the result is right. Part A derives the equations of fluid motion and studies them in the limits where they can be solved by hand; Parts B and C build the two classical discretisations, finite differences and finite volumes, up to a working incompressible solver and its verification. Every chapter ends with a section **How to check it**. The book is part of a small library and links to it rather than repeating it: the balance laws and stress are derived in [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/), viscosity as a dashpot in [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/), finite elements for flow, inf–sup stability and SUPG in [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/), moving walls, lattice Boltzmann and cardiovascular boundary conditions in [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/), and fast Poisson solvers and parallel scaling in [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/).
+
+## Map of the notes
+
+{{< sim file="overview-map" height="540" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+
+**Part A. Physics of fluids.** What makes a material a fluid and how viscosity is measured and modelled, including the shear-thinning of blood; how flow is described (Eulerian and Lagrangian views, streamlines, vorticity); the conservation laws and the Navier–Stokes equations; the dimensionless numbers that decide which terms matter; the exact viscous solutions (Poiseuille, Womersley) that every code must reproduce; inviscid flow and vorticity; boundary layers and separation; and turbulence, with what it costs to simulate.
+
+**Part B. Finite differences.** Derivatives replaced by differences on a grid and the error that this makes; the model equations of advection and diffusion, with stability, the CFL condition and the numerical diffusion and dispersion that every scheme adds; and the first incompressible solver: the staggered grid and the projection method.
+
+**Part C. Finite volumes and application.** The integral form of the conservation laws on cells, which conserves mass exactly; convection schemes that stay bounded (TVD limiters); the pressure–velocity coupling of industrial codes (Rhie–Chow, SIMPLE, PISO); boundary conditions, mesh quality and grid-convergence studies; and the whole workflow of a blood-flow simulation, from the medical image to wall shear stress.
+
+## The big picture
+
+{{< sim file="map-big-picture" height="690" caption="Concept map: the whole subject in one tree. Fluid and solid share the balance laws and differ in the constitutive law; the Navier-Stokes equations are understood through physical limits and solved by four families of methods, which differ in what they conserve exactly and where their error sits. On the website, click a box to open its chapter or the companion book." >}}
+
+Every continuum, fluid or solid, obeys **the same balance laws**: mass is conserved, and the rate of change of momentum of any piece of material equals the forces on it, $\rho\,\mathrm{D}\boldsymbol u/\mathrm{D}t = \nabla\cdot\boldsymbol\sigma + \rho\boldsymbol b$. A fluid differs from a solid only in its **constitutive law**: its stress depends on how fast it deforms, not on how far. Put the Newtonian law $\boldsymbol\sigma = -p\boldsymbol I + 2\mu\boldsymbol D$ into the momentum balance and the result is the Navier–Stokes equations, the subject of this book.
+
+Part A studies these equations by their limits: very viscous (exact solutions, Stokes flow), very little viscosity (inviscid and potential flow), the thin layer where both matter (boundary layers), and the state where nothing is steady (turbulence). Parts B and C solve them numerically. Here the book has one message: **every method discretises the same conservation laws**. Finite differences approximate derivatives at grid points; finite volumes balance the fluxes through the faces of cells, so whatever leaves one cell enters its neighbour and mass is conserved exactly; finite elements project the equations onto a space of functions (the [finite element book](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html)); lattice Boltzmann methods go down to the kinetic level of particle populations and recover Navier–Stokes as a limit (the [FSI book, chapter 10](https://tuanvnmebu.github.io/fsi/10-immersed.html)). They differ in **what is conserved exactly and where the error sits**, and those differences are what you must know to judge a result.
+
+## How to use these notes
+
+::: {.callout-note}
+## Website and PDF
+- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action. Concept maps link to the chapters.
+- **PDF** (download button in the sidebar): each simulation is replaced by a screenshot, for printing.
+:::
+
+Each chapter opens with its key question, a concept map and a one-sentence **Same or different?** note that names what its ideas share. It derives the main equations (long derivations are folded; click to open), runs one simulation, and then lists **how to check** a computation on that topic: limits to recover, balances to close, rates to measure, and the symptoms of typical mistakes. It ends with a summary table, three ideas to **remember**, a table of **key terms** and a **check yourself** question with a hidden answer. No code is given: the aim is to understand the physics and the mathematics well enough to direct a coding assistant and to judge its results. When a topic is already treated in another book of the library, the chapter gives a short recap and links to it.
+
+## Notation
+
+Vectors and tensors are bold italic ($\boldsymbol u$, $\boldsymbol\sigma$), scalars italic; dimensionless numbers are upright ($\mathrm{Re}$). The velocity is $\boldsymbol u$, as in the [FSI book](https://tuanvnmebu.github.io/fsi/); the Continuum Mechanics and finite element books write $\boldsymbol v$ for it. SI units throughout.
+
+| Symbol | Meaning | Units |
+|:---:|---|---|
+| $\boldsymbol u = (u, v, w)$ | fluid velocity and its Cartesian components | m/s |
+| $p$, $\rho$ | pressure, density | Pa, kg/m³ |
+| $\mu$, $\nu = \mu/\rho$ | dynamic and kinematic viscosity; in the model equations of Parts B and C, $\nu$ is any diffusivity | Pa·s, m²/s |
+| $\boldsymbol\sigma = -p\boldsymbol I + \boldsymbol\tau$ | Cauchy stress, viscous stress | Pa |
+| $\tau_w$ | wall shear stress | Pa |
+| $\boldsymbol L = \nabla\boldsymbol u$, $\boldsymbol D$, $\boldsymbol W$ | velocity gradient, rate of deformation (strain rate) $\tfrac12(\boldsymbol L + \boldsymbol L^{T})$, spin $\tfrac12(\boldsymbol L - \boldsymbol L^{T})$ | 1/s |
+| $\dot\gamma$ | shear rate; in general $\dot\gamma = \sqrt{2\boldsymbol D:\boldsymbol D}$ | 1/s |
+| $\boldsymbol\omega = \nabla\times\boldsymbol u$, $\omega_z$ | vorticity, its component normal to a 2D flow | 1/s |
+| $\omega$, $f$, $T$ | angular frequency, frequency, period | rad/s, Hz, s |
+| $\psi$, $\phi$, $\Gamma$ | stream function, velocity potential, circulation (in Chapters 12–13, $\phi$ is a transported scalar) | m²/s |
+| $\mathrm{Re}$, $\mathrm{St}$, $\mathrm{Wo}$, $\mathrm{Ma}$, $\mathrm{Fr}$, $\mathrm{Pe}$ | Reynolds, Strouhal, Womersley, Mach, Froude, Péclet numbers ($\mathrm{Wo}$ is written $\alpha$ in the FSI and finite element books) | – |
+| $\delta$, $\delta^*$, $\theta$ | boundary-layer thickness, displacement thickness, momentum thickness (in Chapter 10, $\theta = \kappa\Delta x$ is a phase angle) | m |
+| $k$, $\varepsilon$, $\nu_t$ | turbulent kinetic energy, its dissipation rate, eddy viscosity | m²/s², m²/s³, m²/s |
+| $\eta$, $\kappa$, $E(\kappa)$ | Kolmogorov length, wavenumber, energy spectrum | m, 1/m, m³/s² |
+| $u_\tau$, $y^+$ | friction velocity, wall distance in viscous units | m/s, – |
+| $h$, $\Delta x$, $\Delta t$ | mesh size, grid spacing, time step | m, m, s |
+| $a$, $C$, $d$, $G$ | advection speed, Courant number $a\Delta t/\Delta x$, diffusion number $\nu\Delta t/\Delta x^2$, amplification factor | m/s, –, –, – |
+| $\alpha_u$, $\alpha_p$, $p'$ | under-relaxation factors, pressure correction | –, –, Pa |
+| $R$, $D$, $L$, $U$, $Q$ | radius, diameter, length, velocity scale, volume flow rate | m, m, m, m/s, m³/s |
+
+: Main symbols {#tbl-notation}
+
+## Sources and further reading
+
+The notes are written in the author's own words from standard texts and papers. The main ones are:
+
+**Fluid mechanics.**
+
+- P. K. Kundu, I. M. Cohen and D. R. Dowling, *Fluid Mechanics*, 6th ed., Academic Press, 2016.
+- G. K. Batchelor, *An Introduction to Fluid Dynamics*, Cambridge University Press, 1967.
+- F. M. White, *Viscous Fluid Flow*, 3rd ed., McGraw-Hill, 2006.
+- H. Schlichting and K. Gersten, *Boundary-Layer Theory*, 9th ed., Springer, 2017.
+- S. B. Pope, *Turbulent Flows*, Cambridge University Press, 2000.
+- H. Tennekes and J. L. Lumley, *A First Course in Turbulence*, MIT Press, 1972.
+
+**Computational fluid dynamics.**
+
+- J. H. Ferziger, M. Perić and R. L. Street, *Computational Methods for Fluid Dynamics*, 4th ed., Springer, 2020.
+- H. K. Versteeg and W. Malalasekera, *An Introduction to Computational Fluid Dynamics: The Finite Volume Method*, 2nd ed., Pearson, 2007.
+- S. V. Patankar, *Numerical Heat Transfer and Fluid Flow*, Hemisphere, 1980.
+- F. Moukalled, L. Mangani and M. Darwish, *The Finite Volume Method in Computational Fluid Dynamics*, Springer, 2016.
+- R. J. LeVeque, *Finite Difference Methods for Ordinary and Partial Differential Equations*, SIAM, 2007.
+- R. J. LeVeque, *Finite Volume Methods for Hyperbolic Problems*, Cambridge University Press, 2002.
+- P. J. Roache, *Verification and Validation in Computational Science and Engineering*, Hermosa, 1998.
+
+**Papers.**
+
+- F. H. Harlow and J. E. Welch, Numerical calculation of time-dependent viscous incompressible flow of fluid with free surface, *Physics of Fluids* 8 (1965) 2182–2189.
+- A. J. Chorin, Numerical solution of the Navier–Stokes equations, *Mathematics of Computation* 22 (1968) 745–762.
+- C. M. Rhie and W. L. Chow, Numerical study of the turbulent flow past an airfoil with trailing edge separation, *AIAA Journal* 21 (1983) 1525–1532.
+- R. I. Issa, Solution of the implicitly discretised fluid flow equations by operator-splitting, *Journal of Computational Physics* 62 (1986) 40–65.
+- B. P. Leonard, A stable and accurate convective modelling procedure based on quadratic upstream interpolation, *Computer Methods in Applied Mechanics and Engineering* 19 (1979) 59–98.
+- B. van Leer, Towards the ultimate conservative difference scheme. V. A second-order sequel to Godunov's method, *Journal of Computational Physics* 32 (1979) 101–136.
+- P. K. Sweby, High resolution schemes using flux limiters for hyperbolic conservation laws, *SIAM Journal on Numerical Analysis* 21 (1984) 995–1011.
+- B. F. Armaly, F. Durst, J. C. F. Pereira and B. Schönung, Experimental and theoretical investigation of backward-facing step flow, *Journal of Fluid Mechanics* 127 (1983) 473–496.
+- I. B. Celik, U. Ghia, P. J. Roache, C. J. Freitas, H. Coleman and P. E. Raad, Procedure for estimation and reporting of uncertainty due to discretization in CFD applications, *Journal of Fluids Engineering* 130 (2008) 078001.
+- J. R. Womersley, Method for the calculation of velocity, rate of flow and viscous drag in arteries when the pressure gradient is known, *Journal of Physiology* 127 (1955) 553–563.
+- Y. I. Cho and K. R. Kensey, Effects of the non-Newtonian viscosity of blood on flows in a diseased arterial vessel. Part 1: Steady flows, *Biorheology* 28 (1991) 241–262.
+- D. N. Ku, Blood flow in arteries, *Annual Review of Fluid Mechanics* 29 (1997) 399–434.
+
+**Further works cited in the chapters.**
+
+- ASME V&V 20-2009, *Standard for Verification and Validation in Computational Fluid Dynamics and Heat Transfer*, American Society of Mechanical Engineers, 2009.
+- H. Blasius, Grenzschichten in Flüssigkeiten mit kleiner Reibung, *Zeitschrift für Mathematik und Physik* 56 (1908) 1–37.
+- E. Buckingham, On physically similar systems; illustrations of the use of dimensional equations, *Physical Review* 4 (1914) 345–376.
+- L. D. C. Casa and D. N. Ku, Thrombus formation at high shear rates, *Annual Review of Biomedical Engineering* 19 (2017) 415–433.
+- H. Choi and P. Moin, Grid-point requirements for large eddy simulation: Chapman's estimates revisited, *Physics of Fluids* 24 (2012) 011702.
+- R. Courant, K. Friedrichs and H. Lewy, Über die partiellen Differenzengleichungen der mathematischen Physik, *Mathematische Annalen* 100 (1928) 32–74.
+- M. Esmaily Moghadam, Y. Bazilevs, T.-Y. Hsia, I. E. Vignon-Clementel and A. L. Marsden, A comparison of outlet boundary treatments for prevention of backflow divergence with relevance to blood flow simulations, *Computational Mechanics* 48 (2011) 277–291.
+- R. Fåhræus and T. Lindqvist, The viscosity of the blood in narrow capillary tubes, *American Journal of Physiology* 96 (1931) 562–568.
+- V. M. Falkner and S. W. Skan, Some approximate solutions of the boundary layer equations, *Philosophical Magazine* 12 (1931) 865–896.
+- B. Fornberg, Generation of finite difference formulas on arbitrarily spaced grids, *Mathematics of Computation* 51 (1988) 699–706.
+- D. K. Gartling, A test problem for outflow boundary conditions—flow over a backward-facing step, *International Journal for Numerical Methods in Fluids* 11 (1990) 953–967.
+- M. Germano, U. Piomelli, P. Moin and W. H. Cabot, A dynamic subgrid-scale eddy viscosity model, *Physics of Fluids A* 3 (1991) 1760–1765.
+- U. Ghia, K. N. Ghia and C. T. Shin, High-Re solutions for incompressible flow using the Navier–Stokes equations and a multigrid method, *Journal of Computational Physics* 48 (1982) 387–411.
+- S. K. Godunov, A difference method for numerical calculation of discontinuous solutions of the equations of hydrodynamics, *Matematicheskii Sbornik* 47(89) (1959) 271–306.
+- J. L. Guermond, P. Minev and J. Shen, An overview of projection methods for incompressible flows, *Computer Methods in Applied Mechanics and Engineering* 195 (2006) 6011–6045.
+- A. Harten, High resolution schemes for hyperbolic conservation laws, *Journal of Computational Physics* 49 (1983) 357–393.
+- X. He and D. N. Ku, Pulsatile flow in the human left coronary artery bifurcation: average conditions, *Journal of Biomechanical Engineering* 118 (1996) 74–82.
+- H. A. Himburg, D. M. Grzybowski, A. L. Hazel, J. A. LaMack, X.-M. Li and M. H. Friedman, Spatial comparison between wall shear stress measures and porcine arterial endothelial permeability, *American Journal of Physiology: Heart and Circulatory Physiology* 286 (2004) H1916–H1922.
+- T. Y. Hou and P. G. LeFloch, Why nonconservative schemes converge to wrong solutions: error analysis, *Mathematics of Computation* 62 (1994) 497–530.
+- H. Jasak, *Error Analysis and Estimation for the Finite Volume Method with Applications to Fluid Flows*, PhD thesis, Imperial College London, 1996.
+- J. Kim and P. Moin, Application of a fractional-step method to incompressible Navier–Stokes equations, *Journal of Computational Physics* 59 (1985) 308–323.
+- A. N. Kolmogorov, The local structure of turbulence in incompressible viscous fluid for very large Reynolds numbers, *Doklady Akademii Nauk SSSR* 30 (1941) 301–305.
+- D. N. Ku, D. P. Giddens, C. K. Zarins and S. Glagov, Pulsatile flow and atherosclerosis in the human carotid bifurcation: positive correlation between plaque location and low oscillating shear stress, *Arteriosclerosis* 5 (1985) 293–302.
+- B. E. Launder and D. B. Spalding, The numerical computation of turbulent flows, *Computer Methods in Applied Mechanics and Engineering* 3 (1974) 269–289.
+- P. D. Lax and R. D. Richtmyer, Survey of the stability of linear finite difference equations, *Communications on Pure and Applied Mathematics* 9 (1956) 267–293.
+- P. D. Lax and B. Wendroff, Systems of conservation laws, *Communications on Pure and Applied Mathematics* 13 (1960) 217–237.
+- S. Majumdar, Role of underrelaxation in momentum interpolation for calculation of flow with nonstaggered grids, *Numerical Heat Transfer* 13 (1988) 125–132.
+- A. M. Malek, S. L. Alper and S. Izumo, Hemodynamic shear stress and its role in atherosclerosis, *JAMA* 282 (1999) 2035–2042.
+- F. R. Menter, Two-equation eddy-viscosity turbulence models for engineering applications, *AIAA Journal* 32 (1994) 1598–1605.
+- C. D. Murray, The physiological principle of minimum work. I. The vascular system and the cost of blood volume, *Proceedings of the National Academy of Sciences* 12 (1926) 207–214.
+- S. V. Patankar and D. B. Spalding, A calculation procedure for heat, mass and momentum transfer in three-dimensional parabolic flows, *International Journal of Heat and Mass Transfer* 15 (1972) 1787–1806.
+- L. Prandtl, Über Flüssigkeitsbewegung bei sehr kleiner Reibung, *Verhandlungen des III. Internationalen Mathematiker-Kongresses*, Heidelberg, 1904.
+- O. Reynolds, An experimental investigation of the circumstances which determine whether the motion of water shall be direct or sinuous, and of the law of resistance in parallel channels, *Philosophical Transactions of the Royal Society of London* 174 (1883) 935–982.
+- A. Roshko, On the development of turbulent wakes from vortex streets, NACA Report 1191, 1954.
+- C.-W. Shu and S. Osher, Efficient implementation of essentially non-oscillatory shock-capturing schemes, *Journal of Computational Physics* 77 (1988) 439–471.
+- G. G. Stokes, On the effect of the internal friction of fluids on the motion of pendulums, *Transactions of the Cambridge Philosophical Society* 9 (1851).
+- C. A. Taylor and D. A. Steinman, Image-based modeling of blood flow and vessel wall dynamics: applications, methods and future directions, *Annals of Biomedical Engineering* 38 (2010) 1188–1203.
+- R. Temam, Sur l'approximation de la solution des équations de Navier–Stokes par la méthode des pas fractionnaires (II), *Archive for Rational Mechanics and Analysis* 33 (1969).
+- J. P. Van Doormaal and G. D. Raithby, Enhancements of the SIMPLE method for predicting incompressible fluid flows, *Numerical Heat Transfer* 7 (1984) 147–163.
+- S. S. Varghese, S. H. Frankel and P. F. Fischer, Direct numerical simulation of stenotic flows. Part 1. Steady flow, *Journal of Fluid Mechanics* 582 (2007) 253–280.
+- R. F. Warming and B. J. Hyett, The modified equation approach to the stability and accuracy analysis of finite-difference methods, *Journal of Computational Physics* 14 (1974) 159–179.
+
+© 2026 Anh Tuan Le. All rights reserved.

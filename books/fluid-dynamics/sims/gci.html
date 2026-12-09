@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grid convergence index: a three-grid study</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 5em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+  .inp { display: grid; grid-template-columns: 7.5em repeat(3, minmax(0, 1fr)); gap: 6px 10px; align-items: center; font-size: 15px; color: var(--mut); margin: 4px 0 8px; }
+  .inp input { font: 600 15px system-ui, sans-serif; color: var(--ink); width: 100%; padding: 5px 7px; border: 1.5px solid #9aa0ab; border-radius: 7px; }
+  .inp b { color: var(--ink); }
+  .ok { color: #2f6b4f !important; } .bad { color: #b42318 !important; }
+</style></head>
+<body>
+<div class="row"><span class="lab">Data:</span><button id="mL" class="on">Live grid study</button><button id="mO">Your own three grids</button></div>
+<div id="live">
+  <div class="ctl"><label for="pe">Péclet number Pe</label><input type="range" id="pe" min="0.5" max="2.3" step="0.01" value="1.3"><b id="pev"></b></div>
+  <div class="ctl"><label for="n3">Coarsest grid N₃ (cells)</label><input type="range" id="n3" min="4" max="64" step="1" value="8"><b id="n3v"></b></div>
+  <div class="row"><span class="lab">Ratio r:</span><button id="r15">1.5</button><button id="r2" class="on">2</button><span class="lab" style="margin-left:10px">Convection:</span><button id="sC" class="on">central (2nd order)</button><button id="sU">upwind (1st order)</button><button id="sw">▶ Refine sweep</button></div>
+</div>
+<div id="own" style="display:none">
+  <div class="row"><span class="lab">Dimension:</span><button id="d1">1D</button><button id="d2">2D</button><button id="d3" class="on">3D</button><span class="note" style="margin-left:8px">h = N<sup>−1/d</sup> (Celik et al. 2008)</span></div>
+  <div class="inp"><span></span><b>fine (1)</b><b>medium (2)</b><b>coarse (3)</b>
+    <span>cells N</span><input id="N1" type="number" value="8000000"><input id="N2" type="number" value="2700000"><input id="N3" type="number" value="1000000">
+    <span>value φ</span><input id="F1" type="number" step="any" value="12.40"><input id="F2" type="number" step="any" value="12.10"><input id="F3" type="number" step="any" value="11.55"></div>
+</div>
+<div class="reads"><div>ratios r₂₁ | r₃₂<b id="q0">–</b></div><div>convergence<b id="q1">–</b></div><div>observed order p<b id="q2">–</b></div><div>extrapolated φ<sub>ext</sub><b id="q3">–</b></div><div>GCI<sub>fine</sub><b id="q4">–</b></div><div>asymptotic check GCI₃₂/(rᵖ GCI₂₁)<b id="q5">–</b></div><div id="tl">true error of φ₁<b id="q6">–</b></div></div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:250px"><svg id="fa" role="img" aria-label="Quantity of interest against grid size with Richardson extrapolation and the GCI band"></svg></div></div>
+  <div id="pb"><div class="leg" id="lb"></div><div class="fig" style="min-height:250px"><svg id="fb" role="img" aria-label="Solution profiles on the three grids and the exact profile"></svg></div></div>
+</div>
+<div id="pc"><div class="leg" id="lc"></div><div class="fig" style="min-height:230px"><svg id="fc" role="img" aria-label="True error and GCI against the fine-grid size for all coarse grids from 4 to 64 cells"></svg></div></div>
+<p class="note" id="nt"></p>
+<p class="note">Live problem: steady advection–diffusion u c′ = ν c″ on 0 ≤ x ≤ 1 with c(0) = 0, c(1) = 1, u = 1, ν = 1/Pe: a concentration boundary layer at the wall x = 1. Cell-centred finite volumes, second-order wall gradients; quantity of interest φ = mean concentration, exact value 1/Pe − 1/(e<sup>Pe</sup> − 1). The GCI follows the five steps of Celik et al. (2008) with safety factor 1.25.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const S = { mode: 'L', r: 2, cen: true, dim: 3, sweep: null };
+/* ===== live problem: finite volumes, tridiagonal system (Thomas) ===== */
+function solve(N, Pe, cen) { const a = 1, nu = 1 / Pe, dx = 1 / N, A = new Float64Array(N), B = new Float64Array(N), C = new Float64Array(N), D = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    /* east face: F = a c_f - nu dc/dx */
+    if (i < N - 1) { if (cen) { B[i] += a / 2; C[i] += a / 2; } else B[i] += a; B[i] += nu / dx; C[i] -= nu / dx; }
+    else { D[i] -= a * 1; D[i] += nu * 8 / (3 * dx); B[i] += nu * 3 / dx; A[i] -= nu / (3 * dx); }   /* wall: dc/dx = (8 c_w - 9 c_N + c_N-1)/(3 dx) */
+    /* west face, subtracted */
+    if (i > 0) { if (cen) { A[i] -= a / 2; B[i] -= a / 2; } else A[i] -= a; B[i] += nu / dx; A[i] -= nu / dx; }
+    else { B[i] += nu * 3 / dx; C[i] -= nu / (3 * dx); } }   /* wall c = 0: dc/dx = (9 c_1 - c_2)/(3 dx) */
+  for (let i = 1; i < N; i++) { const m = A[i] / B[i - 1]; B[i] -= m * C[i - 1]; D[i] -= m * D[i - 1]; }
+  const c = new Float64Array(N); c[N - 1] = D[N - 1] / B[N - 1]; for (let i = N - 2; i >= 0; i--) c[i] = (D[i] - C[i] * c[i + 1]) / B[i]; return c; }
+const mean = c => { let s = 0; for (let i = 0; i < c.length; i++) s += c[i]; return s / c.length; };
+const exactQ = Pe => 1 / Pe - 1 / Math.expm1(Pe);
+const exactC = (x, Pe) => (Math.exp(Pe * (x - 1)) - Math.exp(-Pe)) / (1 - Math.exp(-Pe));
+const grids = (N3, r) => [Math.round(r * r * N3), Math.round(r * N3), N3];
+/* ===== Celik et al. (2008), steps 3 to 5 ===== */
+function gci(h, f) { const [h1, h2, h3] = h, [f1, f2, f3] = f, r21 = h2 / h1, r32 = h3 / h2, e21 = f2 - f1, e32 = f3 - f2, o = { r21, r32 };
+  if (!(e21 !== 0 && e32 !== 0 && isFinite(e21 / e32))) { o.type = 'no change between grids'; return o; }
+  const R = e21 / e32; o.R = R; o.type = R > 0 && R < 1 ? 'monotone' : R < 0 && R > -1 ? 'oscillatory' : 'diverging';
+  const s = Math.sign(e32 / e21); let p = 1, q = 0;
+  for (let k = 0; k < 200; k++) { const pn = Math.abs(Math.log(Math.abs(e32 / e21)) + q) / Math.log(r21); q = Math.log((r21 ** pn - s) / (r32 ** pn - s)); if (!isFinite(pn) || !isFinite(q)) { p = NaN; break; } if (Math.abs(pn - p) < 1e-12) { p = pn; break; } p = pn; }
+  o.p = p; if (!isFinite(p) || p <= 0) return o;
+  const k21 = r21 ** p; o.ext = (k21 * f1 - f2) / (k21 - 1); o.ea = Math.abs((f1 - f2) / f1); o.eext = Math.abs((o.ext - f1) / o.ext);
+  o.g21 = 1.25 * o.ea / (k21 - 1); o.g32 = 1.25 * Math.abs((f2 - f3) / f2) / (r32 ** p - 1); o.asym = o.g32 / (k21 * o.g21); return o; }
+/* ===== state of the current study ===== */
+function study() {
+  if (S.mode === 'L') { const Pe = 10 ** +$('pe').value, N = grids(+$('n3').value, S.r), sol = N.map(n => solve(n, Pe, S.cen));
+    return { N, h: N.map(n => 1 / n), f: sol.map(mean), sol, Pe, ex: exactQ(Pe) }; }
+  const N = ['N1', 'N2', 'N3'].map(k => Math.max(1, +$(k).value)), f = ['F1', 'F2', 'F3'].map(k => +$(k).value);
+  return { N, h: N.map(n => n ** (-1 / S.dim)), f }; }
+/* ===== charts ===== */
+const CG = ['#1d4ed8', '#0e7490', '#d9481f'], fmt = v => { const a = Math.abs(v); return !isFinite(v) ? '–' : a >= 100 ? v.toFixed(1) : a >= 1 ? v.toFixed(3) : a >= 1e-3 ? v.toPrecision(4) : v.toExponential(2); };
+const pct = v => !isFinite(v) ? '–' : v >= 10 ? '> 1000 %' : v >= .1 ? (100 * v).toFixed(0) + ' %' : v >= .001 ? (100 * v).toFixed(2) + ' %' : (100 * v).toExponential(1) + ' %';
+legend('la', [{ dot: 1, c: INK, t: 'three grids' }, { c: C1, dash: '6 4', t: 'Richardson fit φext + C hᵖ' }, { c: C2, w: 5, t: 'GCI band at the fine grid' }, { c: '#2f6b4f', dash: '3 4', t: 'exact (live)' }]);
+const drawA = plot('fa', () => { const st = study(), g = gci(st.h, st.f), hm = st.h[2] * 1.1, ser = [], pts = [{ d: st.h.map((h, i) => [h, st.f[i]]), c: INK, r: 6 }];
+  let ys = [...st.f]; if (st.ex !== undefined) ys.push(st.ex);
+  if (isFinite(g.ext)) { ys.push(g.ext); const C = (st.f[0] - g.ext) / st.h[0] ** g.p; ser.push({ d: lin(0, hm, 120).map(h => [h, g.ext + C * h ** g.p]), c: C1, w: 2.5, dash: '6 4' });
+    const b = g.g21 * Math.abs(st.f[0]); ser.push({ d: [[st.h[0], st.f[0] - b], [st.h[0], st.f[0] + b]], c: C2, w: 6, op: .7 }); ys.push(st.f[0] - b, st.f[0] + b); }
+  let lo = Math.min(...ys), hi = Math.max(...ys), pad = (hi - lo) * .12 || Math.abs(hi) * .05 || 1;
+  return { x: { min: 0, max: hm }, y: { min: lo - pad, max: hi + pad }, xl: 'grid size h', yl: 'quantity φ', ml: 64,
+    series: ser, pts, hl: st.ex !== undefined ? [{ y: st.ex, c: '#2f6b4f', t: 'exact' }] : [] }; });
+legend('lb', [{ c: '#2f6b4f', w: 2, t: 'exact c(x)' }].concat(['fine', 'medium', 'coarse'].map((t, i) => ({ c: CG[i], t }))));
+const drawB = plot('fb', () => { const st = study(); if (S.mode !== 'L') return { x: { min: 0, max: 1 }, y: { min: 0, max: 1 } };
+  const ser = [{ d: lin(0, 1, 300).map(x => [x, exactC(x, st.Pe)]), c: '#2f6b4f', w: 2 }], pts = [];
+  st.sol.forEach((c, k) => { const N = c.length, d = [[0, 0]].concat(Array.from(c, (v, i) => [(i + .5) / N, v]), [[1, 1]]); ser.push({ d, c: CG[k], w: 1.8 }); if (N <= 80) pts.push({ d: d.slice(1, -1), c: CG[k], r: 3 }); });
+  return { x: { min: 0, max: 1 }, y: { min: -.4, max: 1.4, ticks: [0, .5, 1] }, xl: 'position x (wall at x = 1)', yl: 'concentration c', series: ser.reverse(), pts }; });
+legend('lc', [{ c: C1, t: 'true relative error of φ₁' }, { c: C2, t: 'GCI estimate' }, { dot: 1, c: INK, t: 'current study' }]);
+let SW = null;
+function sweepData() { const Pe = 10 ** +$('pe').value, ex = exactQ(Pe), T = [], G = [];
+  for (let n3 = 4; n3 <= 64; n3++) { const N = grids(n3, S.r), f = N.map(n => mean(solve(n, Pe, S.cen))), g = gci(N.map(n => 1 / n), f), h1 = 1 / N[0];
+    T.push([h1, Math.abs(f[0] - ex) / Math.abs(ex)]); G.push([h1, isFinite(g.g21) ? g.g21 : NaN]); }
+  SW = { T, G }; }
+const drawC = plot('fc', () => { if (!SW) sweepData(); const st = study(), h1 = st.h[0], cur = SW.T.find(p => Math.abs(p[0] - h1) < 1e-12);
+  return { x: { min: 1 / (64 * S.r * S.r * 1.15), max: 1 / (4 * S.r * S.r) * 1.15, log: true, ticks: [0.003, 0.005, 0.01, 0.02, 0.05, 0.1].filter(v => v >= 1 / (64 * S.r * S.r * 1.15) && v <= 1 / (4 * S.r * S.r) * 1.15), fmt: v => String(v) }, y: { min: 1e-6, max: 10, log: true }, xl: 'fine-grid size h₁ = 1/N₁', yl: 'relative error',
+    series: [{ d: SW.T, c: C1, w: 2.5 }, { d: SW.G.filter(p => isFinite(p[1]) && p[1] > 0), c: C2, w: 2.5 }],
+    pts: cur ? [{ d: [cur], c: INK, r: 6 }] : [], notes: [] }; });
+/* ===== readouts ===== */
+function reads() { const st = study(), g = gci(st.h, st.f);
+  $('pev').textContent = (10 ** +$('pe').value).toFixed((10 ** +$('pe').value) < 10 ? 1 : 0); $('n3v').textContent = $('n3').value;
+  $('q0').textContent = g.r21.toFixed(3) + ' | ' + g.r32.toFixed(3);
+  $('q1').textContent = g.type + (g.R !== undefined ? ' (R = ' + g.R.toFixed(2) + ')' : ''); $('q1').className = g.type === 'monotone' ? 'ok' : 'bad';
+  $('q2').textContent = isFinite(g.p) ? g.p.toFixed(2) + (S.mode === 'L' ? ' (formal ' + (S.cen ? 2 : 1) + ')' : '') : '–';
+  $('q2').className = S.mode === 'L' && isFinite(g.p) ? (Math.abs(g.p / (S.cen ? 2 : 1) - 1) < .15 ? 'ok' : 'bad') : ''; $('q3').textContent = fmt(g.ext); $('q4').textContent = pct(g.g21);
+  $('q5').textContent = isFinite(g.asym) ? g.asym.toFixed(3) : '–'; $('q5').className = isFinite(g.asym) && Math.abs(g.asym - 1) < .05 ? 'ok' : 'bad';
+  if (S.mode === 'L') { const te = Math.abs(st.f[0] - st.ex) / Math.abs(st.ex), cov = isFinite(g.g21) && g.g21 >= te;
+    $('q6').textContent = pct(te) + (isFinite(g.g21) ? (cov ? '  covered' : '  NOT covered') : ''); $('q6').className = cov ? 'ok' : 'bad';
+    const peh = (10 ** +$('pe').value) / st.N[2];
+    $('nt').textContent = `Grids ${st.N[0]}, ${st.N[1]}, ${st.N[2]} cells. Cell Péclet number on the coarse grid u h/ν = ${peh.toFixed(1)}` + (peh > 2 ? (S.cen ? ': above 2, so central differencing can wiggle on the coarse grid; the layer is barely resolved there.' : ': above 2, so the layer is barely resolved on the coarse grid.') : ': the layer is resolved on all three grids.') + ' Green readouts: the study behaves as theory predicts; red: be careful.'; }
+  else $('nt').textContent = 'Enter cell counts and values, finest first. With h = N^(−1/d) the grid sizes are relative; their ratios are what matter.'; }
+function all() { drawA(); drawB(); if (S.mode === 'L') drawC(); reads(); }
+/* ===== wiring ===== */
+const setOn = (ids, on) => ids.forEach(i => $(i).classList.toggle('on', i === on));
+$('mL').onclick = () => { S.mode = 'L'; setOn(['mL', 'mO'], 'mL'); $('live').style.display = $('pb').style.display = $('pc').style.display = $('tl').style.display = ''; $('own').style.display = 'none'; all(); };
+$('mO').onclick = () => { S.mode = 'O'; setOn(['mL', 'mO'], 'mO'); $('live').style.display = $('pb').style.display = $('pc').style.display = $('tl').style.display = 'none'; $('own').style.display = ''; stop(); all(); };
+$('r15').onclick = () => { S.r = 1.5; setOn(['r15', 'r2'], 'r15'); SW = null; all(); };
+$('r2').onclick = () => { S.r = 2; setOn(['r15', 'r2'], 'r2'); SW = null; all(); };
+$('sC').onclick = () => { S.cen = true; setOn(['sC', 'sU'], 'sC'); SW = null; all(); };
+$('sU').onclick = () => { S.cen = false; setOn(['sC', 'sU'], 'sU'); SW = null; all(); };
+[1, 2, 3].forEach(d => $('d' + d).onclick = () => { S.dim = d; setOn(['d1', 'd2', 'd3'], 'd' + d); all(); });
+['N1', 'N2', 'N3', 'F1', 'F2', 'F3'].forEach(k => $(k).addEventListener('input', all));
+$('pe').addEventListener('input', () => { SW = null; all(); }); $('n3').addEventListener('input', all);
+/* sweep: raise the coarsest grid from 4 to 64 cells, one step every 140 ms (paused when hidden) */
+let vis = true, lastT = 0;
+document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+function stop() { S.sweep = null; $('sw').textContent = '▶ Refine sweep'; }
+function tick(t) { if (S.sweep && vis && t - lastT > 140) { lastT = t; const n = +$('n3').value; if (n >= 64) stop(); else { $('n3').value = n + 1; all(); } } requestAnimationFrame(tick); }
+$('sw').onclick = () => { if (S.sweep) { stop(); return; } if (+$('n3').value >= 64) $('n3').value = 4; S.sweep = true; $('sw').textContent = '■ Stop'; };
+all(); requestAnimationFrame(tick);
+}
+</script></body></html>

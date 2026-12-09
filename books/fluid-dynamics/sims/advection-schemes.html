@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Advection schemes, the CFL condition and the amplification factor</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  .ctl { grid-template-columns: 12.5em minmax(0, 1fr) 5.5em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+  #msg { font-weight: 600; color: #b42318; min-height: 1.4em; margin: 2px 0; font-size: 15px; }
+  .sq { aspect-ratio: 1 / 1; min-height: 0; max-height: 340px; }
+</style></head>
+<body>
+<div class="row"><span class="lab">Scheme:</span><button id="s_ftcs">FTCS</button><button id="s_up" class="on">Upwind</button><button id="s_lf">Lax–Friedrichs</button><button id="s_lw">Lax–Wendroff</button></div>
+<div class="ctl"><label for="cc">Courant number C</label><input type="range" id="cc" min="0.05" max="1.2" step="0.01" value="0.5"><b id="ccv"></b></div>
+<div class="ctl"><label for="nn">Grid points N</label><input type="range" id="nn" min="50" max="200" step="10" value="100"><b id="nnv"></b></div>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart</button><button id="one">Run one period</button></div>
+<div class="reads"><div>time (periods) | steps<b id="r0">–</b></div><div>max |G| over all θ<b id="r1">–</b></div><div>mass / initial mass<b id="r2">–</b></div><div>max u | min u<b id="r3">–</b></div><div>Gaussian peak<b id="r4">–</b></div><div>10-cell wave after one period<b id="r5">–</b></div></div>
+<div id="msg"></div>
+<div class="leg" id="la"></div>
+<div class="fig" style="min-height:250px"><svg id="fa" role="img" aria-label="Advected profile against position, numerical and exact"></svg></div>
+<div class="two">
+  <div><div class="leg" id="lb"></div><div class="fig sq"><svg id="fb" role="img" aria-label="Amplification factor in the complex plane"></svg></div></div>
+  <div><div class="leg" id="lc"></div><div class="fig" style="min-height:300px"><svg id="fc" role="img" aria-label="Amplitude and phase speed of the amplification factor against wavenumber"></svg></div></div>
+</div>
+<p class="note">Linear advection u<sub>t</sub> + a u<sub>x</sub> = 0 on a periodic grid; the profile is a Gaussian and a square pulse, and the exact solution (dashed) returns to its start after each period. Left below: the amplification factor G(θ) of the scheme for all phase angles θ = κΔx from 0 to 2π (curve), the unit circle, and the exact value e<sup>−iCθ</sup> (open circles) for θ = π/4, π/2, 3π/4 and π (dots). Right below: per-step amplitude |G| and phase speed relative to a.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/advect.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const NAME = { ftcs: 'FTCS', up: 'upwind', lf: 'Lax–Friedrichs', lw: 'Lax–Wendroff' };
+const S = { sch: 'up', u: null, n: 0, acc: 0, run: true, vis: true, stopAt: null, dead: false };
+const C = () => +$('cc').value, N = () => +$('nn').value;
+function reset() { S.u = ADV.points('gs', N()); S.m0 = ADV.sum(S.u); S.n = 0; S.acc = 0; S.dead = false; S.stopAt = null; $('msg').textContent = ''; }
+const tNow = () => S.n * C() / N();
+/* ===== charts ===== */
+legend('la', [{ c: C1, t: 'numerical' }, { c: INK, w: 2, dash: '6 4', t: 'exact' }]);
+const drawA = plot('fa', () => { const n = N(), u = S.u, e = ADV.points('gs', n, tNow());
+  return { x: { min: 0, max: 1, ticks: [0, .2, .4, .6, .8, 1] }, y: { min: -0.5, max: 1.5, ticks: [-0.5, 0, 0.5, 1, 1.5] }, xl: 'position x (one period = domain length)', yl: 'u',
+    series: [{ d: Array.from(e, (v, j) => [j / n, v]), c: INK, w: 2, dash: '6 4' }, { d: Array.from(u, (v, j) => [j / n, v]), c: C1, w: 2.6 }],
+    pts: n <= 100 ? [{ d: Array.from(u, (v, j) => [j / n, v]), c: C1, r: 2.6 }] : [], hl: [{ y: 0, t: '' }, { y: 1, t: '' }] }; });
+legend('lb', [{ c: C2, t: 'G(θ) of the scheme' }, { c: C3, w: 2, t: 'unit circle |G| = 1' }, { dot: 1, c: C2, t: 'θ = π/4 … π' }]);
+const TH = [Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4, Math.PI];
+const drawB = plot('fb', () => { const s = $('fb'), W = s.clientWidth || 300, H = s.clientHeight || 300, ml = W < 420 ? 44 : 56, mb = 44, mt = 14, mr = 14;
+  const xs = [-1.7, 1.7], ppu = (W - ml - mr) / (xs[1] - xs[0]), half = (H - mt - mb) / ppu / 2;
+  const th = lin(0, 2 * Math.PI, 360), c = C();
+  const curve = th.map(t => ADV.G(S.sch, c, t)), circ = th.map(t => [Math.cos(t), Math.sin(t)]);
+  const pts = TH.map(t => ADV.G(S.sch, c, t)), ex = TH.map(t => [Math.cos(c * t), -Math.sin(c * t)]);
+  return { x: { min: xs[0], max: xs[1], ticks: [-1, 0, 1] }, y: { min: -half, max: half, ticks: [-1, 0, 1] }, xl: 'Re G', yl: 'Im G',
+    series: [{ d: circ, c: C3, w: 2 }, { d: [[xs[0], 0], [xs[1], 0]], c: '#c9ccd3', w: 1 }, { d: [[0, -half], [0, half]], c: '#c9ccd3', w: 1 }, { d: curve, c: C2, w: 3 }].concat(pts.map((p, i) => ({ d: [p, ex[i]], c: '#6b6f7b', w: 1.2, dash: '3 3' }))),
+    pts: [{ d: pts, c: C2, r: 5 }],
+    extra: (X, Y) => ex.map(p => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="5.5" fill="#fff" stroke="${INK}" stroke-width="1.8"/>`).join('') + `<text x="${X(1.02)}" y="${Y(0) - 6}" class="tk">1</text>` }; });
+legend('lc', [{ c: C2, t: 'amplitude |G| per step' }, { c: C1, dash: '7 4', t: 'phase speed / a' }]);
+const drawC = plot('fc', () => { const th = lin(0.001, Math.PI, 240), c = C();
+  const amp = th.map(t => { const g = ADV.G(S.sch, c, t); return [t / Math.PI, Math.hypot(g[0], g[1])]; });
+  const ph = th.map(t => { const g = ADV.G(S.sch, c, t); return [t / Math.PI, -Math.atan2(g[1], g[0]) / (c * t)]; });
+  return { x: { min: 0, max: 1, ticks: [0, .25, .5, .75, 1], fmt: v => v === 0 ? '0' : v === 1 ? 'π' : v + 'π' }, y: { min: 0, max: 1.6, ticks: [0, .5, 1, 1.5] }, xl: 'phase angle θ = κΔx', yl: '|G|,  phase speed / a',
+    series: [{ d: amp, c: C2, w: 3 }, { d: ph, c: C1, w: 2.6, dash: '7 4' }], hl: [{ y: 1, t: 'exact: 1' }],
+    vl: [{ x: 0.2, t: '10 cells/λ', c: C3 }] }; });
+/* ===== readouts ===== */
+function reads() { const c = C(), n = N(), u = S.u; let m = 0; for (let k = 0; k <= 720; k++) { const g = ADV.G(S.sch, c, k * Math.PI / 360); m = Math.max(m, Math.hypot(g[0], g[1])); }
+  $('ccv').textContent = c.toFixed(2); $('nnv').textContent = n;
+  $('r0').textContent = tNow().toFixed(2) + ' | ' + S.n;
+  $('r1').textContent = m.toFixed(3) + (m > 1 + 1e-9 ? '  unstable' : '');
+  $('r1').style.color = m > 1 + 1e-9 ? '#b42318' : '';
+  $('r2').textContent = (ADV.sum(u) / S.m0).toFixed(10);
+  const mx = Math.max(...u), mn = Math.min(...u), f = v => Math.abs(v) >= 1e3 ? v.toExponential(1) : v.toFixed(3);
+  $('r3').textContent = f(mx) + ' | ' + f(mn);
+  let gp = -Infinity; for (let j = 0; j < n; j++) { const x = ADV.mod(j / n - tNow(), 1); if (x < 0.45) gp = Math.max(gp, u[j]); } $('r4').textContent = f(gp);
+  const th = 2 * Math.PI / 10, g = ADV.G(S.sch, c, th), A = Math.pow(Math.hypot(g[0], g[1]), n / c), sp = -Math.atan2(g[1], g[0]) / (c * th);
+  $('r5').textContent = 'amp ' + (A >= 1e3 || A < 1e-3 ? A.toExponential(1) : A.toFixed(3)) + ', speed ' + sp.toFixed(3) + ' a'; }
+/* ===== loop: one period in about 5 s of wall time ===== */
+let last = performance.now(), fr = 0;
+function loop(t) { const dt = Math.min(.05, (t - last) / 1000); last = t;
+  if (S.run && S.vis && !S.dead) { const per = C() / N(); S.acc += dt / 5;
+    while (S.acc >= per) { S.u = ADV.fdStep(S.u, S.sch, C()); S.n++; S.acc -= per;
+      if (S.stopAt !== null && S.n >= S.stopAt) { S.run = false; $('play').textContent = 'Play'; S.acc = 0; break; }
+      if (Math.max(...S.u.map(Math.abs)) > 1e6) { S.dead = true; $('msg').textContent = 'Blown up: |u| exceeded 10⁶ after ' + S.n + ' steps (t = ' + tNow().toFixed(2) + ' periods). Mass is still conserved: conservation does not imply stability.'; break; } }
+    drawA(); if (++fr % 3 === 0 || !S.run || S.dead) reads(); }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+const all = () => { drawA(); drawB(); drawC(); reads(); };
+['ftcs', 'up', 'lf', 'lw'].forEach(k => $('s_' + k).onclick = () => { S.sch = k; ['ftcs', 'up', 'lf', 'lw'].forEach(q => $('s_' + q).classList.toggle('on', q === k)); reset(); all(); });
+$('cc').addEventListener('input', () => { reset(); all(); });
+$('nn').addEventListener('input', () => { reset(); all(); });
+$('play').onclick = () => { S.run = !S.run; S.stopAt = null; $('play').textContent = S.run ? 'Pause' : 'Play'; };
+$('rst').onclick = () => { reset(); all(); };
+$('one').onclick = () => { reset(); S.stopAt = Math.round(N() / C()); S.run = true; $('play').textContent = 'Pause'; all(); };
+reset(); all();
+window.SHOT = [[null, 2600]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

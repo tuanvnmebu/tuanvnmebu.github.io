@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momentum budget of a control volume</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  #cv { width: 100%; height: 300px; display: block; border-radius: 8px; background: #fff; border: 1px solid var(--line); }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+  .ctl { grid-template-columns: 14em minmax(0, 1fr) 5.5em; }
+</style></head>
+<body>
+<div class="row"><span class="lab">Flow:</span><button id="fC" class="on">Pulsatile channel</button><button id="fV">Drifting vortices</button><button id="play">Pause</button></div>
+<div class="row"><span class="lab">Integrals:</span><button id="qE" class="on">Exact quadrature</button><button id="qG">Grid of N cells, finite differences</button></div>
+<div class="ctl" id="c1"><label for="s1" id="l1"></label><input type="range" id="s1"><b id="v1"></b></div>
+<div class="ctl" id="c2"><label for="s2" id="l2"></label><input type="range" id="s2"><b id="v2"></b></div>
+<div class="ctl" id="c3"><label for="s3" id="l3"></label><input type="range" id="s3"><b id="v3"></b></div>
+<div class="ctl"><label for="sn">Grid cells per side N</label><input type="range" id="sn" min="2" max="6" step="1" value="3"><b id="vn"></b></div>
+<div class="reads"><div>rate of change A<b id="rA">–</b></div><div>net outflow B<b id="rB">–</b></div><div>pressure force C<b id="rC">–</b></div><div>viscous force D<b id="rD">–</b></div><div>imbalance |A+B−C−D| / largest term<b id="rR">–</b></div><div>net mass outflow<b id="rM">–</b></div></div>
+<canvas id="cv" aria-label="The flow, the control volume and the four terms of its x-momentum budget as arrows"></canvas>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:240px"><svg id="fa" role="img" aria-label="The four budget terms against time"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:240px"><svg id="fb" role="img" aria-label="Relative imbalance of the budget against time, log scale"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const CA = '#1d4ed8', CB = '#7c3aed', CC = '#d9481f', CD = '#2f6b4f';
+/* ===== complex numbers [re, im] ===== */
+const cm = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]], cd = (a, b) => { const q = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / q, (a[1] * b[0] - a[0] * b[1]) / q]; };
+const cch = z => [Math.cosh(z[0]) * Math.cos(z[1]), Math.sinh(z[0]) * Math.sin(z[1])], csh = z => [Math.sinh(z[0]) * Math.cos(z[1]), Math.cosh(z[0]) * Math.sin(z[1])];
+const cexp = th => [Math.cos(th), Math.sin(th)];
+/* ===== Gauss-Legendre, 8 points, composite ===== */
+const GX = [-0.9602898564975363, -0.7966664774136267, -0.5255324099163290, -0.1834346424956498, 0.1834346424956498, 0.5255324099163290, 0.7966664774136267, 0.9602898564975363];
+const GW = [0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.3626837833783620, 0.3626837833783620, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763];
+function gauss(a, b, m) { const P = [], h = (b - a) / m; for (let k = 0; k < m; k++) { const c = a + (k + .5) * h; GX.forEach((x, i) => P.push([c + x * h / 2, GW[i] * h / 2])); } return P; }
+function trap(a, b, n) { const P = [], h = (b - a) / n; for (let k = 0; k <= n; k++) P.push([a + k * h, (k === 0 || k === n ? .5 : 1) * h]); return P; }
+const S = { f: 'C', exact: true, t: 0, hist: [], run: true, vis: true, parts: [], scale: 1 };
+const N = () => 2 ** +$('sn').value;
+/* ===== Flow 1: plane pulsatile channel, half-width 1, rho = mu = 1, -dp/dx = G0 + G1 cos(wt) ===== */
+const C = { G0: 2 };
+function chanPar() { const Wo = +$('s1').value, A = +$('s2').value, w = Wo * Wo, lam = [Wo / Math.SQRT2, Wo / Math.SQRT2]; return { Wo, w, G1: A * C.G0, lam, chl: cch(lam) }; }
+function chan(y, t, P) { /* returns [u, du/dt, du/dy] */
+  const e = cexp(P.w * t), r = cd(cch([P.lam[0] * y, P.lam[1] * y]), P.chl), s = cd(csh([P.lam[0] * y, P.lam[1] * y]), P.chl);
+  const c = [0, -P.G1 / P.w];                       /* G1 / (i w) */
+  const shape = [1 - r[0], -r[1]];
+  const u = C.G0 * (1 - y * y) / 2 + cm(cm(c, shape), e)[0];
+  const ut = cm([P.G1 * shape[0], P.G1 * shape[1]], e)[0];
+  const uy = -C.G0 * y + cm(cm(c, cm([-P.lam[0], -P.lam[1]], s)), e)[0];
+  return [u, ut, uy]; }
+function chanBudget(t) { const P = chanPar(), G = C.G0 + P.G1 * Math.cos(P.w * t);
+  let A = 0, Bin = 0, Bout = 0, Min = 0, Mout = 0, Dv;
+  if (S.exact) { gauss(-1, 1, 8).forEach(([y, w]) => { const q = chan(y, t, P); A += w * q[1]; Bin += w * q[0] * q[0]; Bout += w * q[0] * q[0]; Min += w * q[0]; Mout += w * q[0]; }); Dv = chan(1, t, P)[2] - chan(-1, t, P)[2]; }
+  else { const n = N(), h = 2 / n, U = []; trap(-1, 1, n).forEach(([y, w]) => { const q = chan(y, t, P); U.push(q[0]); A += w * q[1]; Bin += w * q[0] * q[0]; Bout += w * q[0] * q[0]; Min += w * q[0]; Mout += w * q[0]; });
+    Dv = (3 * U[n] - 4 * U[n - 1] + U[n - 2]) / (2 * h) - (-3 * U[0] + 4 * U[1] - U[2]) / (2 * h); }
+  return { A, B: Bout - Bin, C: 2 * G, D: Dv, M: Mout - Min, G, norm: 2 * C.G0 }; }
+/* ===== Flow 2: decaying Taylor-Green vortices drifting with speed U0 (exact Navier-Stokes solution, rho = 1, period 2 pi) ===== */
+function tgPar() { return { U0: +$('s1').value, nu: +$('s2').value, a: +$('s3').value, xc: Math.PI, yc: Math.PI / 2 + 0.35 }; }
+function tg(x, y, t, P) { const xi = x - P.U0 * t, F = Math.exp(-2 * P.nu * t), sx = Math.sin(xi), cx = Math.cos(xi), sy = Math.sin(y), cy = Math.cos(y);
+  return { u: P.U0 + sx * cy * F, v: -cx * sy * F, p: 0.25 * (Math.cos(2 * xi) + Math.cos(2 * y)) * F * F,
+    ut: -P.U0 * cx * cy * F - 2 * P.nu * sx * cy * F, ux: cx * cy * F, uy: -sx * sy * F, vx: sx * sy * F, w: 2 * sx * sy * F }; }
+function tgBudget(t) { const P = tgPar(), x0 = P.xc - P.a, x1 = P.xc + P.a, y0 = P.yc - P.a, y1 = P.yc + P.a;
+  let A = 0, B = 0, Cp = 0, Dv = 0, M = 0;
+  const Q = S.exact ? (a, b) => gauss(a, b, 2) : (a, b) => trap(a, b, N()), h = 2 * P.a / N();
+  const f = (x, y) => tg(x, y, t, P);
+  /* viscous stresses: exact derivatives, or central differences with the grid spacing */
+  const txx = (x, y) => S.exact ? 2 * P.nu * f(x, y).ux : 2 * P.nu * (f(x + h, y).u - f(x - h, y).u) / (2 * h);
+  const txy = (x, y) => S.exact ? P.nu * (f(x, y).uy + f(x, y).vx) : P.nu * ((f(x, y + h).u - f(x, y - h).u) + (f(x + h, y).v - f(x - h, y).v)) / (2 * h);
+  Q(y0, y1).forEach(([y, wy]) => { Q(x0, x1).forEach(([x, wx]) => { A += wx * wy * f(x, y).ut; }); });
+  Q(y0, y1).forEach(([y, w]) => { const R = f(x1, y), L = f(x0, y); B += w * (R.u * R.u - L.u * L.u); Cp += w * (L.p - R.p); Dv += w * (txx(x1, y) - txx(x0, y)); M += w * (R.u - L.u); });
+  Q(x0, x1).forEach(([x, w]) => { const T = f(x, y1), Bo = f(x, y0); B += w * (T.u * T.v - Bo.u * Bo.v); Dv += w * (txy(x, y1) - txy(x, y0)); M += w * (T.v - Bo.v); });
+  return { A, B, C: Cp, D: Dv, M, norm: 2 * P.a }; }
+const budget = t => S.f === 'C' ? chanBudget(t) : tgBudget(t);
+/* ===== time stepping and particles ===== */
+function period() { return S.f === 'C' ? 2 * Math.PI / chanPar().w : 20; }
+function reset() { S.t = 0; S.hist = []; S.scale = 1e-9; S.parts = Array.from({ length: S.f === 'C' ? 140 : 260 }, () => ({ x: Math.random(), y: Math.random() })); }
+function advance() { const dt = S.f === 'C' ? period() / 200 : 0.04; S.t += dt;
+  if (S.f === 'V') { const P = tgPar(); if (Math.exp(-2 * P.nu * S.t) < 0.12) reset();
+    S.parts.forEach(q => { const X = q.x * 2 * Math.PI, Y = q.y * 2 * Math.PI, a = tg(X, Y, S.t, P), b = tg(X + dt / 2 * a.u, Y + dt / 2 * a.v, S.t, P);
+      q.x = ((X + dt * b.u) / (2 * Math.PI) % 1 + 1) % 1; q.y = ((Y + dt * b.v) / (2 * Math.PI) % 1 + 1) % 1; }); }
+  else { const P = chanPar(); S.parts.forEach(q => { q.x = (q.x + 0.0035 * chan(2 * q.y - 1, S.t, P)[0]) % 1; if (q.x < 0) q.x += 1; }); }
+  const b = budget(S.t), mx = Math.max(Math.abs(b.A), Math.abs(b.B), Math.abs(b.C), Math.abs(b.D), 1e-300);
+  S.cur = b; S.scale = Math.max(S.scale * 0.999, mx / b.norm); const rel = Math.abs(b.A + b.B - b.C - b.D) / b.norm / S.scale; S.rel = rel;
+  S.hist.push([S.t, b.A / b.norm, b.B / b.norm, b.C / b.norm, b.D / b.norm, Math.max(rel, 1e-17)]); if (S.hist.length > 600) S.hist.shift(); }
+/* ===== drawing ===== */
+const cv = $('cv'), ctx = cv.getContext('2d');
+function arrow(x, y, L, c) { ctx.strokeStyle = c; ctx.fillStyle = c; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + L, y); ctx.stroke();
+  if (Math.abs(L) > 4) { const s = Math.sign(L); ctx.beginPath(); ctx.moveTo(x + L + s * 2, y); ctx.lineTo(x + L - s * 9, y - 6); ctx.lineTo(x + L - s * 9, y + 6); ctx.fill(); } }
+function draw() { const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const PW = Math.min(250, W * 0.36), FW = W - PW - 16, b = S.cur || budget(0);
+  ctx.font = '600 14px system-ui, sans-serif';
+  if (S.f === 'C') { const P = chanPar(), y0 = 60, y1 = H - 60, Y = y => (y0 + y1) / 2 - y * (y1 - y0) / 2, x1 = FW * 0.3, x2 = FW * 0.72;
+    ctx.fillStyle = '#eef4fb'; ctx.fillRect(8, y0, FW - 8, y1 - y0); ctx.fillStyle = '#5b6472'; ctx.fillRect(8, y0 - 9, FW - 8, 9); ctx.fillRect(8, y1, FW - 8, 9);
+    ctx.fillStyle = '#1d4ed8'; S.parts.forEach(q => { ctx.beginPath(); ctx.arc(8 + q.x * (FW - 8), Y(2 * q.y - 1), 2.4, 0, 2 * Math.PI); ctx.fill(); });
+    const um = Math.max(1, (1 + P.G1 / 2)), sc = 0.14 * FW / um;
+    [x1, x2].forEach(xf => { ctx.strokeStyle = INK; ctx.lineWidth = 1.3; ctx.beginPath(); for (let k = 0; k <= 40; k++) { const y = -1 + k / 20, X = xf + sc * chan(y, S.t, P)[0]; k ? ctx.lineTo(X, Y(y)) : ctx.moveTo(X, Y(y)); } ctx.strokeStyle = CA; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.strokeStyle = '#333'; ctx.lineWidth = 1.2; for (let k = 1; k < 10; k++) { const y = -1 + k / 5, L = sc * chan(y, S.t, P)[0]; ctx.beginPath(); ctx.moveTo(xf, Y(y)); ctx.lineTo(xf + L, Y(y)); ctx.stroke(); } });
+    ctx.setLineDash([7, 5]); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.strokeRect(x1, y0 + 2, x2 - x1, y1 - y0 - 4); ctx.setLineDash([]);
+    ctx.fillStyle = INK; ctx.fillText('control volume', (x1 + x2) / 2 - 52, y0 - 16); ctx.fillText('inlet face', x1 - 30, H - 12); ctx.fillText('outlet face', x2 - 34, H - 12);
+    const G = b.G, gL = 70 * G / (C.G0 * (1 + +$('s2').value)); arrow(FW * 0.5 - gL / 2, 22, gL, '#555'); ctx.fillStyle = INK; ctx.fillText('pressure gradient −∂p/∂x', FW * 0.5 + 44, 27); }
+  else { const P = tgPar(), L = Math.min(FW, H - 8), ox = (FW - L) / 2 + 4, oy = 4, s = L / (2 * Math.PI), n = 64, img = ctx.createImageData(n, n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const q = tg((i + .5) / n * 2 * Math.PI, (n - j - .5) / n * 2 * Math.PI, S.t, P), F = Math.exp(-2 * P.nu * S.t), w = Math.max(-1, Math.min(1, q.w / 2 / Math.max(F, 0.3))), a = Math.abs(w) ** .8, k = (j * n + i) * 4;
+      if (w > 0) { img.data[k] = 255; img.data[k + 1] = 255 * (1 - .55 * a); img.data[k + 2] = 255 * (1 - .65 * a); } else { img.data[k] = 255 * (1 - .65 * a); img.data[k + 1] = 255 * (1 - .45 * a); img.data[k + 2] = 255; } img.data[k + 3] = 255; }
+    const off = document.createElement('canvas'); off.width = n; off.height = n; off.getContext('2d').putImageData(img, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(off, ox, oy, L, L);
+    ctx.fillStyle = '#1e293b'; S.parts.forEach(q => { ctx.beginPath(); ctx.arc(ox + q.x * L, oy + L - q.y * L, 2.2, 0, 2 * Math.PI); ctx.fill(); });
+    ctx.setLineDash([7, 5]); ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.strokeRect(ox + (P.xc - P.a) * s, oy + L - (P.yc + P.a) * s, 2 * P.a * s, 2 * P.a * s); ctx.setLineDash([]);
+    ctx.fillStyle = INK; ctx.fillText('control volume', ox + (P.xc - P.a) * s, oy + L - (P.yc + P.a) * s - 6); ctx.fillText('drift U₀ →', ox + 6, oy + 18); }
+  /* budget panel: the four terms as arrows on one scale */
+  const x0 = FW + 16, px = x0 + PW / 2, sc = (PW / 2 - 12) / Math.max(S.scale, 1e-12) / 1.05, fm = v => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(3);
+  ctx.fillStyle = INK; ctx.font = '600 14px system-ui, sans-serif'; ctx.fillText('x-momentum budget', x0, 18);
+  const top = 30, bot = H - 30, dy = (bot - top) / 4;
+  ctx.strokeStyle = '#999'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, bot); ctx.stroke();
+  [[b.A, CA, 'A  rate of change'], [b.B, CB, 'B  net outflow'], [b.C, CC, 'C  pressure force'], [b.D, CD, 'D  viscous force']].forEach((r, i) => {
+    const y = top + i * dy; ctx.fillStyle = INK; ctx.font = '600 14px system-ui, sans-serif'; ctx.fillText(r[2], x0, y + 16);
+    ctx.font = '500 14px system-ui, sans-serif'; const v = fm(r[0] / b.norm); ctx.fillText(v, x0 + PW - ctx.measureText(v).width, y + 16); arrow(px, y + 32, r[0] / b.norm * sc, r[1]); });
+  ctx.fillStyle = INK; ctx.font = '600 14px system-ui, sans-serif'; ctx.fillText('A + B = C + D', x0, H - 9); }
+/* ===== charts ===== */
+legend('la', [{ c: CA, t: 'A rate of change' }, { c: CB, t: 'B net outflow' }, { c: CC, t: 'C pressure' }, { c: CD, t: 'D viscous' }]);
+legend('lb', [{ c: INK, t: '|A + B − C − D| / largest term so far' }]);
+const drawA = plot('fa', () => { const T = S.f === 'C' ? 2 * period() : 14, t1 = Math.max(T, S.t), H = S.hist.filter(h => h[0] >= t1 - T), m = Math.max(0.2, ...H.map(h => Math.max(...h.slice(1, 5).map(Math.abs)))) * 1.1;
+  return { x: { min: t1 - T, max: t1, fmt: v => S.f === 'C' ? (v / period()).toFixed(1) : fn(v) }, y: { min: -m, max: m }, xl: S.f === 'C' ? 'time / period' : 'time', yl: 'term / reference',
+    series: [1, 2, 3, 4].map((k, i) => ({ d: H.map(h => [h[0], h[k]]), c: [CA, CB, CC, CD][i], w: 2.4 })) }; });
+const drawB = plot('fb', () => { const T = S.f === 'C' ? 2 * period() : 14, t1 = Math.max(T, S.t), H = S.hist.filter(h => h[0] >= t1 - T);
+  return { x: { min: t1 - T, max: t1, fmt: v => S.f === 'C' ? (v / period()).toFixed(1) : fn(v) }, y: { min: 1e-17, max: 1, log: true, ticks: [1e-16, 1e-12, 1e-8, 1e-4, 1] }, xl: S.f === 'C' ? 'time / period' : 'time', yl: 'relative imbalance',
+    series: [{ d: H.map(h => [h[0], h[5]]), c: INK, w: 2.2 }], hl: [{ y: 2.2e-16, t: 'machine epsilon' }] }; });
+/* ===== readouts ===== */
+function reads() { const b = S.cur; if (!b) return; const f = v => (v / b.norm).toFixed(4), mx = Math.max(Math.abs(b.A), Math.abs(b.B), Math.abs(b.C), Math.abs(b.D));
+  $('rA').textContent = f(b.A); $('rB').textContent = f(b.B); $('rC').textContent = f(b.C); $('rD').textContent = f(b.D);
+  $('rR').textContent = (S.rel || 0).toExponential(1); $('rM').textContent = Math.abs(b.M) < 1e-300 ? '0' : b.M.toExponential(1);
+  $('v1').textContent = (+$('s1').value).toFixed(S.f === 'C' ? 1 : 2); $('v2').textContent = (+$('s2').value).toFixed(S.f === 'C' ? 1 : 3); $('v3').textContent = (+$('s3').value).toFixed(2); $('vn').textContent = S.exact ? 'off' : N(); }
+/* ===== loop and wiring ===== */
+let fr = 0;
+function loop() { if (S.run && S.vis) { advance(); draw(); if (++fr % 3 === 0) { drawA(); drawB(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+function setSl(i, lab, min, max, step, val) { $('l' + i).textContent = lab; const s = $('s' + i); s.min = min; s.max = max; s.step = step; s.value = val; $('c' + i).style.display = lab ? '' : 'none'; }
+function setFlow(f) { S.f = f; $('fC').classList.toggle('on', f === 'C'); $('fV').classList.toggle('on', f === 'V');
+  if (f === 'C') { setSl(1, 'Womersley number Wo', 0.5, 15, 0.5, 5); setSl(2, 'Pulse amplitude G₁/G₀', 0, 3, 0.1, 1.5); setSl(3, '', 0, 1, 1, 0); }
+  else { setSl(1, 'Drift speed U₀', 0, 1, 0.05, 0.5); setSl(2, 'Kinematic viscosity ν', 0.01, 0.2, 0.005, 0.05); setSl(3, 'Control volume half-size', 0.3, 1.5, 0.05, 0.9); }
+  $('nt').textContent = f === 'C' ? 'Plane channel of half-width 1 between rigid walls, driven by the pressure gradient −∂p/∂x = G₀ + G₁ cos ωt (ρ = μ = 1, so Wo = √ω). Exact solution (plane Womersley flow). The control volume spans the channel from wall to wall; its x-momentum budget per unit length is shown in units of the steady wall friction 2G₀h.'
+    : 'Decaying Taylor–Green vortices drifting with speed U₀: an exact solution of the incompressible Navier–Stokes equations in a periodic box of side 2π (ρ = 1; colour: vorticity, red counter-clockwise). The square control volume is fixed; terms per unit depth divided by its side. The run restarts when the vortices have decayed.';
+  reset(); S.cur = budget(0); draw(); drawA(); drawB(); reads(); }
+$('fC').onclick = () => setFlow('C'); $('fV').onclick = () => setFlow('V');
+$('qE').onclick = () => { S.exact = true; $('qE').classList.add('on'); $('qG').classList.remove('on'); S.hist = []; reads(); };
+$('qG').onclick = () => { S.exact = false; $('qG').classList.add('on'); $('qE').classList.remove('on'); S.hist = []; reads(); };
+$('play').onclick = () => { S.run = !S.run; $('play').textContent = S.run ? 'Pause' : 'Play'; };
+['s1', 's2', 's3'].forEach(k => $(k).addEventListener('input', () => { S.hist = []; S.scale = 1e-9; reads(); }));
+$('sn').addEventListener('input', () => { S.hist = []; reads(); });
+setFlow('C');
+window.SHOT = [[null, 4500]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

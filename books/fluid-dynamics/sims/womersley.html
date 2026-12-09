@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Womersley flow: pulsatile flow in a rigid pipe</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  #cv { width: 100%; height: 190px; display: block; border-radius: 8px; background: #fff; }
+  .ctl { grid-template-columns: 13em minmax(0, 1fr) 4.5em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+</style></head>
+<body>
+<div class="row"><span class="lab">Drive:</span><button id="mC" class="on">Cardiac-like flow waveform</button><button id="mH">Single harmonic: oscillating pressure gradient</button></div>
+<div class="row"><button id="play">Pause</button><button id="fdr">Restart finite differences from rest</button><span class="lab" style="margin-left:6px">Speed:</span><input type="range" id="sp" min="0.3" max="3" step="0.1" value="1" style="width:120px"></div>
+<div class="ctl"><label for="wo">Womersley number Wo</label><input type="range" id="wo" min="0.5" max="25" step="0.1" value="12"><b id="wov"></b></div>
+<div class="reads">
+  <div>Stokes layer δ/R = √2/Wo<b id="r0">–</b></div>
+  <div id="l1">–<b id="r1">–</b></div>
+  <div id="l2">–<b id="r2">–</b></div>
+  <div id="l3">–<b id="r3">–</b></div>
+  <div>finite differences vs exact<b id="r4">–</b></div>
+</div>
+<canvas id="cv" aria-label="Side view of the pipe with the velocity profile, tracer particles and the pressure-gradient arrow"></canvas>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:270px"><svg id="fa" role="img" aria-label="Velocity profile across the pipe"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:270px"><svg id="fb" role="img" aria-label="Flow rate, pressure gradient and wall shear stress over one cycle"></svg></div></div>
+</div>
+<p class="note" id="nt"></p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+/* ===== complex arithmetic and Bessel functions of complex argument (power series, exact to round-off here) ===== */
+const Cx = (re, im = 0) => ({ re, im }), add = (a, b) => Cx(a.re + b.re, a.im + b.im), sub = (a, b) => Cx(a.re - b.re, a.im - b.im),
+  mul = (a, b) => Cx(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re), sc = (a, s) => Cx(a.re * s, a.im * s),
+  div = (a, b) => { const d = b.re * b.re + b.im * b.im; return Cx((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d); },
+  ab = a => Math.hypot(a.re, a.im), arg = a => Math.atan2(a.im, a.re);
+function J0(z) { const q = sc(mul(z, z), -0.25); let t = Cx(1), s = Cx(1); for (let k = 1; k < 260; k++) { t = sc(mul(t, q), 1 / (k * k)); s = add(s, t); if (ab(t) < 1e-17 * ab(s)) break; } return s; }
+function J1(z) { const q = sc(mul(z, z), -0.25); let t = sc(z, .5), s = t; for (let k = 1; k < 260; k++) { t = sc(mul(t, q), 1 / (k * (k + 1))); s = add(s, t); if (ab(t) < 1e-17 * ab(s)) break; } return s; }
+const I32 = Cx(Math.cos(3 * Math.PI / 4), Math.sin(3 * Math.PI / 4));
+/* Dimensionless: R = 1, mu = 1, rho = 1, so nu = 1 and omega = Wo^2. One harmonic driven by a unit pressure gradient G e^{i w t}:
+   u(r) = G/(i w) [1 - J0(L r)/J0(L)],  L = i^{3/2} Wo;  Q = pi G/(i w) [1 - 2 J1(L)/(L J0(L))];  tau_w = -du/dr(1) = -G/(i w) L J1(L)/J0(L) */
+function unitHarmonic(Wo) { const w = Wo * Wo, L = sc(I32, Wo), J0L = J0(L), J1L = J1(L), pre = div(Cx(1), Cx(0, w));
+  return { w, L, J0L, pre, Q: sc(mul(pre, sub(Cx(1), div(sc(J1L, 2), mul(L, J0L)))), Math.PI), tw: sc(mul(pre, div(mul(L, J1L), J0L)), -1) }; }
+/* ===== cardiac-like flow waveform (illustrative, aortic-like): Fourier coefficients of Q(t)/Qmean ===== */
+const NH = 8;
+const shape = s => s < .3 ? Math.sin(Math.PI * s / .3) : s < .45 ? -.15 * Math.sin(Math.PI * (s - .3) / .15) : s < .6 ? .08 * Math.sin(Math.PI * (s - .45) / .15) : 0;
+const CQ = (() => { const M = 2048, c = []; let m = 0; for (let k = 0; k < M; k++) m += shape(k / M) / M;
+  for (let n = 0; n <= NH; n++) { let re = 0, im = 0; for (let k = 0; k < M; k++) { const s = k / M, f = shape(s) / m; re += f * Math.cos(2 * Math.PI * n * s) / M; im -= f * Math.sin(2 * Math.PI * n * s) / M; }
+    c.push(n === 0 ? Cx(re) : Cx(2 * re, 2 * im)); } return c; })();   /* Q(t)/Qmean = Re sum c_n e^{i n w t} */
+/* ===== state ===== */
+const NR = 101, rs = lin(0, 1, NR - 1), NF = 160, drf = 1 / NF, SPP = 800;
+const S = { mode: 'C', Wo: 12, harm: [], ph: 0, run: true, vis: true, u: new Float64Array(NF + 1), parts: [], hist: null, fdErr: 0 };
+for (let k = 0; k < 140; k++) S.parts.push({ x: Math.random(), y: -0.98 + 1.96 * Math.random() });
+/* build the harmonics for the current Wo and mode: each has G_n (complex), profile arrays on the plot grid and on the FD grid */
+function build() { const Wo = S.Wo; S.harm = [];
+  if (S.mode === 'H') { const h = unitHarmonic(Wo); S.harm.push({ n: 1, G: Cx(1), h }); S.G0 = 0; }
+  else { S.G0 = 8;   /* mean: Poiseuille with mean velocity 1: G0 = 8 mu Ubar / R^2 */
+    for (let n = 1; n <= NH; n++) { const h = unitHarmonic(Wo * Math.sqrt(n)); S.harm.push({ n, G: div(sc(CQ[n], Math.PI), h.Q), h }); } }
+  S.harm.forEach(H => { const pre = mul(H.G, H.h.pre), prof = r => mul(pre, sub(Cx(1), div(J0(sc(H.h.L, r)), H.h.J0L)));
+    H.up = rs.map(prof); H.uf = Array.from({ length: NF + 1 }, (_, j) => prof(j * drf)); H.Q = mul(H.G, H.h.Q); H.tw = mul(H.G, H.h.tw); });
+  /* one cycle of Q, G, tau_w, and the profile scale */
+  const M = 240; S.hist = { t: [], Q: [], G: [], tw: [] }; let umax = 0;
+  for (let k = 0; k <= M; k++) { const ph = k / M; S.hist.t.push(ph); S.hist.Q.push(Qat(ph)); S.hist.G.push(Gat(ph)); S.hist.tw.push(TWat(ph)); }
+  for (let k = 0; k < 48; k++) { const p = profile(k / 48); p.forEach(v => umax = Math.max(umax, Math.abs(v))); }
+  S.umax = umax; S.Qmax = Math.max(...S.hist.Q.map(Math.abs)); S.Gmax = Math.max(...S.hist.G.map(Math.abs)); S.TWmax = Math.max(...S.hist.tw.map(Math.abs)); }
+const ei = (n, ph) => Cx(Math.cos(2 * Math.PI * n * ph), Math.sin(2 * Math.PI * n * ph));
+const Gat = ph => S.G0 + S.harm.reduce((s, H) => s + mul(H.G, ei(H.n, ph)).re, 0);
+const Qat = ph => (S.mode === 'C' ? Math.PI : 0) + S.harm.reduce((s, H) => s + mul(H.Q, ei(H.n, ph)).re, 0);
+const TWat = ph => (S.mode === 'C' ? 4 : 0) + S.harm.reduce((s, H) => s + mul(H.tw, ei(H.n, ph)).re, 0);
+function profile(ph, fd) { const N = fd ? NF + 1 : NR, out = new Float64Array(N), rr = j => fd ? j * drf : rs[j];
+  for (let j = 0; j < N; j++) { const r = rr(j); let v = S.mode === 'C' ? S.G0 / 4 * (1 - r * r) : 0; S.harm.forEach(H => { v += mul(fd ? H.uf[j] : H.up[j], ei(H.n, ph)).re; }); out[j] = v; } return out; }
+/* ===== Crank–Nicolson finite differences in r, driven by the same G(t) ===== */
+const A = new Float64Array(NF + 1), B = new Float64Array(NF + 1), Cc = new Float64Array(NF + 1), D = new Float64Array(NF + 1);
+const Lu = (u, j) => j === 0 ? 4 * (u[1] - u[0]) / (drf * drf) : (u[j + 1] - 2 * u[j] + u[j - 1]) / (drf * drf) + (u[j + 1] - u[j - 1]) / (2 * j * drf * drf);
+function fdStep() { const w = S.Wo * S.Wo, T = 2 * Math.PI / w, dt = T / SPP, ph0 = S.ph, ph1 = S.ph + 1 / SPP, u = S.u, h2 = 1 / (drf * drf), G0 = Gat(ph0), G1 = Gat(ph1);
+  for (let j = 0; j < NF; j++) { if (j === 0) { A[0] = 0; B[0] = 1 + dt / 2 * 4 * h2; Cc[0] = -dt / 2 * 4 * h2; }
+    else { const al = h2 - 1 / (2 * j * drf * drf), ga = h2 + 1 / (2 * j * drf * drf); A[j] = -dt / 2 * al; B[j] = 1 + dt * h2; Cc[j] = -dt / 2 * ga; }
+    D[j] = u[j] + dt / 2 * Lu(u, j) + dt / 2 * (G0 + G1); }
+  A[NF] = 0; B[NF] = 1; Cc[NF] = 0; D[NF] = 0;
+  for (let j = 1; j <= NF; j++) { const m = A[j] / B[j - 1]; B[j] -= m * Cc[j - 1]; D[j] -= m * D[j - 1]; }
+  u[NF] = D[NF] / B[NF]; for (let j = NF - 1; j >= 0; j--) u[j] = (D[j] - Cc[j] * u[j + 1]) / B[j];
+  S.ph = ph1 >= 1 ? ph1 - 1 : ph1; }
+function fdFromExact() { S.u.set(profile(S.ph, true)); }
+function fdErr() { const ex = profile(S.ph, true); let e = 0, m = 1e-30; for (let j = 0; j <= NF; j++) { e = Math.max(e, Math.abs(S.u[j] - ex[j])); m = Math.max(m, Math.abs(ex[j])); } return e / Math.max(m, .05 * S.umax); }
+/* ===== drawing: side view of the pipe ===== */
+const cv = $('cv'), ctx = cv.getContext('2d');
+function drawPipe(dtv, cur) { const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, Hc = cv.clientHeight; if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, Hc);
+  const x0 = 10, x1 = W - 10, yc = Hc / 2 + 12, Rp = (Hc - 60) / 2, Y = r => yc - r * Rp, uat = y => { const q = Math.abs(y) * (NR - 1), j = Math.min(NR - 2, Math.floor(q)), w = q - j; return cur[j] * (1 - w) + cur[j + 1] * w; };
+  ctx.fillStyle = '#eef4fb'; ctx.fillRect(x0, Y(1), x1 - x0, 2 * Rp);
+  ctx.fillStyle = '#5b6472'; ctx.fillRect(x0, Y(1) - 7, x1 - x0, 7); ctx.fillRect(x0, Y(-1), x1 - x0, 7);
+  /* particles: speed to scale with the profile, normalised by the cycle maximum */
+  const vs = 0.09 * (x1 - x0) / S.umax;
+  S.parts.forEach(p => { const u = uat(p.y); p.x += u * vs * dtv / (x1 - x0); p.x -= Math.floor(p.x);
+    ctx.fillStyle = u < 0 ? C2 : C1; ctx.beginPath(); ctx.arc(x0 + p.x * (x1 - x0), Y(p.y), 2.5, 0, 2 * Math.PI); ctx.fill(); });
+  /* profile with arrows at three stations */
+  [.18, .5, .82].forEach(f => { const xs = x0 + f * (x1 - x0), L = .13 * (x1 - x0) / S.umax * 1;
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(xs, Y(1)); ctx.lineTo(xs, Y(-1)); ctx.stroke();
+    for (let k = -8; k <= 8; k++) { const y = k / 9, l = uat(y) * L, yy = Y(y); if (Math.abs(l) < 2) continue; ctx.strokeStyle = l < 0 ? C2 : '#111'; ctx.fillStyle = ctx.strokeStyle;
+      ctx.beginPath(); ctx.moveTo(xs, yy); ctx.lineTo(xs + l, yy); ctx.stroke(); const s = Math.sign(l); ctx.beginPath(); ctx.moveTo(xs + l, yy); ctx.lineTo(xs + l - 6 * s, yy - 3.2); ctx.lineTo(xs + l - 6 * s, yy + 3.2); ctx.fill(); }
+    ctx.beginPath(); for (let k = 0; k <= 60; k++) { const y = -1 + 2 * k / 60, X = xs + uat(y) * L; k ? ctx.lineTo(X, Y(y)) : ctx.moveTo(X, Y(y)); } ctx.strokeStyle = C1; ctx.lineWidth = 2.5; ctx.stroke(); });
+  /* pressure-gradient arrow */
+  const g = Gat(S.ph) / S.Gmax, gx = W / 2, gl = 90 * g;
+  ctx.font = '600 14px system-ui, sans-serif'; ctx.fillStyle = '#111'; ctx.fillText('pressure gradient −∂p/∂x', 14, 16);
+  ctx.strokeStyle = '#7c3aed'; ctx.fillStyle = '#7c3aed'; ctx.lineWidth = 4; if (Math.abs(gl) > 3) { ctx.beginPath(); ctx.moveTo(gx, 12); ctx.lineTo(gx + gl, 12); ctx.stroke(); const s = Math.sign(gl); ctx.beginPath(); ctx.moveTo(gx + gl + 4 * s, 12); ctx.lineTo(gx + gl - 8 * s, 5); ctx.lineTo(gx + gl - 8 * s, 19); ctx.fill(); }
+  ctx.fillStyle = '#111'; const tt = 'phase t/T = ' + S.ph.toFixed(2); ctx.fillText(tt, W - ctx.measureText(tt).width - 14, 16); }
+/* ===== charts ===== */
+legend('la', [{ c: C1, t: 'Womersley (exact)' }, { dot: 1, c: C2, t: 'finite differences' }, { c: C3, dash: '6 4', w: 2, t: 'Poiseuille, same flow now' }]);
+const drawA = plot('fa', () => { const cur = S.cur, sc0 = S.mode === 'C' ? 1 : S.umax, Q = Qat(S.ph), up = [], qs = [], fd = [];
+  for (let j = NR - 1; j >= 0; j--) up.push([cur[j] / sc0, -rs[j]]); for (let j = 0; j < NR; j++) up.push([cur[j] / sc0, rs[j]]);
+  const pq = r => 2 * Q / Math.PI * (1 - r * r) / sc0; for (let j = NR - 1; j >= 0; j--) qs.push([pq(rs[j]), -rs[j]]); for (let j = 0; j < NR; j++) qs.push([pq(rs[j]), rs[j]]);
+  for (let j = 0; j <= NF; j += 16) { fd.push([S.u[j] / sc0, j * drf]); if (j) fd.push([S.u[j] / sc0, -j * drf]); }
+  const m = S.mode === 'C' ? S.umax * 1.05 : 1.05, lo = S.mode === 'C' ? -Math.max(.6, -Math.min(...S.hist.Q) / Math.PI * 2.2) : -1.05;
+  return { x: { min: lo, max: m }, y: { min: -1, max: 1, ticks: [-1, -.5, 0, .5, 1] }, xl: S.mode === 'C' ? 'u / mean velocity' : 'u / largest u in the cycle', yl: 'r / R',
+    series: [{ d: qs, c: C3, w: 2, dash: '6 4' }, { d: up, c: C1, w: 3 }], pts: [{ d: fd, c: C2, r: 3.6 }], vl: [{ x: 0, t: '' }] }; });
+legend('lb', [{ c: C1, t: 'flow rate Q' }, { c: '#7c3aed', t: 'pressure gradient' }, { c: C2, t: 'wall shear stress' }]);
+const drawB = plot('fb', () => { const H = S.hist; let sQ, sG, sT;
+  if (S.mode === 'C') { sQ = 1 / Math.PI; sT = 1 / 4; sG = S.Qmax / Math.PI / S.Gmax; } else { sQ = 1 / S.Qmax; sG = 1 / S.Gmax; sT = 1 / S.TWmax; }
+  const q = H.t.map((t, k) => [t, H.Q[k] * sQ]), g = H.t.map((t, k) => [t, H.G[k] * sG]), w = H.t.map((t, k) => [t, H.tw[k] * sT]);
+  const all = q.concat(g, w).map(p => p[1]), lo = Math.min(...all), hi = Math.max(...all), pad = .06 * (hi - lo);
+  return { x: { min: 0, max: 1, ticks: [0, .25, .5, .75, 1] }, y: { min: lo - pad, max: hi + pad }, xl: 'phase t / T', yl: S.mode === 'C' ? 'Q/mean, τw/mean, gradient (scaled)' : 'each / its amplitude',
+    series: [{ d: g, c: '#7c3aed', w: 2.2 }, { d: q, c: C1, w: 3 }, { d: w, c: C2, w: 2.6 }], hl: [{ y: 0, t: '' }], vl: [{ x: S.ph, t: '' }] }; });
+/* ===== readouts ===== */
+const deg = v => (v * 180 / Math.PI).toFixed(1) + '°';
+function staticReads() { $('wov').textContent = S.Wo.toFixed(1); $('r0').textContent = (Math.SQRT2 / S.Wo).toFixed(3);
+  if (S.mode === 'H') { const H = S.harm[0], lagQ = -arg(H.Q), lead = arg(H.tw) - arg(H.Q);
+    $('l1').firstChild.textContent = 'flow lags the pressure gradient by'; $('r1').textContent = deg(lagQ);
+    $('l2').firstChild.textContent = 'flow amplitude / quasi-steady Poiseuille'; $('r2').textContent = (ab(H.Q) / (Math.PI / 8)).toFixed(3);
+    $('l3').firstChild.textContent = 'wall shear stress leads the flow by'; $('r3').textContent = deg(((lead + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+    $('nt').textContent = 'Single harmonic: −∂p/∂x = G cos ωt. Exact solution with Bessel functions of complex argument; red dots: Crank–Nicolson finite differences (160 radial cells, 800 steps per cycle) driven by the same gradient. Dimensionless: R = μ = ρ = 1.'; }
+  else { const H = S.hist, k = H.Q.indexOf(Math.max(...H.Q)), twq = 4 * H.Q[k] / Math.PI;
+    $('l1').firstChild.textContent = 'peak wall shear stress / mean'; $('r1').textContent = (Math.max(...H.tw) / 4).toFixed(2);
+    $('l2').firstChild.textContent = 'WSS at peak flow / Poiseuille value'; $('r2').textContent = (H.tw[k] / twq).toFixed(2);
+    $('l3').firstChild.textContent = 'most negative wall shear stress / mean'; $('r3').textContent = (Math.min(...H.tw) / 4).toFixed(2);
+    $('nt').textContent = 'The same illustrative aortic-like flow waveform (mean plus 8 harmonics, peak about 5.4 times the mean) is imposed at every Wo, as an inflow condition from measured flow would be. Exact Womersley solution per harmonic; red dots: Crank–Nicolson finite differences driven by the same pressure gradient. Dimensionless: R = μ = ρ = 1.'; } }
+/* ===== loop ===== */
+let last = performance.now(), fr = 0;
+function loop(t) { const dtv = Math.min(.05, (t - last) / 1000); last = t;
+  if (S.run && S.vis) { const nst = Math.max(1, Math.round(SPP / 3.2 * +$('sp').value * dtv)); for (let k = 0; k < nst; k++) fdStep();
+    S.cur = profile(S.ph); drawPipe(dtv * +$('sp').value, S.cur); drawA(); if (++fr % 4 === 0) { drawB(); S.fdErr = fdErr(); $('r4').textContent = (100 * S.fdErr).toFixed(2) + ' %'; } }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+function rebuild(keepFD) { build(); if (!keepFD) fdFromExact(); S.cur = profile(S.ph); staticReads(); drawA(); drawB(); }
+$('wo').addEventListener('input', () => { S.Wo = +$('wo').value; rebuild(); });
+$('mC').onclick = () => { S.mode = 'C'; $('mC').classList.add('on'); $('mH').classList.remove('on'); rebuild(); };
+$('mH').onclick = () => { S.mode = 'H'; $('mH').classList.add('on'); $('mC').classList.remove('on'); rebuild(); };
+$('play').onclick = () => { S.run = !S.run; $('play').textContent = S.run ? 'Pause' : 'Play'; };
+$('fdr').onclick = () => { S.u.fill(0); };
+S.Wo = +$('wo').value; S.ph = 0.85; rebuild();
+window.SHOT = [[null, 300], ['#play', 50]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

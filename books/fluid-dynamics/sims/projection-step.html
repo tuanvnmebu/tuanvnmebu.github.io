@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projection method on a staggered grid: flow over a backward-facing step</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  #cv { width: 100%; display: block; border-radius: 6px; background: #fff; }
+  .ctl { grid-template-columns: 12em minmax(0, 1fr) 5em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+</style></head>
+<body>
+<div class="row"><button id="play">Pause</button><button id="rst">Restart from rest</button><button id="sw">Sweep Re = 100 to 600</button><span class="lab" style="margin-left:6px">Grid:</span><button id="g6" class="on">h = S/6</button><button id="g12">h = S/12</button></div>
+<div class="row"><span class="lab">Colour:</span><button id="cw" class="on">vorticity</button><button id="cs">speed</button><span class="lab" style="margin-left:8px">shaded: recirculation · lines: streamlines · dots: particles</span></div>
+<div class="ctl"><label for="re">Re = 2SU/ν</label><input type="range" id="re" min="50" max="600" step="10" value="300"><b id="rev"></b></div>
+<div class="reads"><div>time t U/S<b id="r0">–</b></div><div>reattachment x<sub>r</sub>/S<b id="r1">–</b></div><div>upper-wall bubble x/S<b id="r2">–</b></div><div>max |∇·u*| h/U (before)<b id="r3">–</b></div><div>max |∇·u| h/U (after)<b id="r4">–</b></div><div>outlet: u<sub>max</sub> and dp/dx vs Poiseuille<b id="r5">–</b></div></div>
+<canvas id="cv" aria-label="Flow over a backward-facing step: colour field, streamlines, recirculation and particles"></canvas>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:250px"><svg id="fa" role="img" aria-label="Reattachment length against Reynolds number"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:250px"><svg id="fb" role="img" aria-label="Divergence before and after the projection"></svg></div></div>
+</div>
+<p class="note">Live 2D solver: staggered (MAC) grid, explicit predictor with van Leer limited convection, pressure Poisson equation solved directly (banded Cholesky, factored once), projection. Step height S, inlet channel height S, outlet channel 2S (expansion ratio 2), parabolic inflow with mean speed U, zero-gradient outflow 26 S downstream of the step. Picture: first 18 S, vertical scale ×2.</p>
+<script src="lib/plot.js"></script>
+<script src="lib/ns2d.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const XS = 2, LD = 26, LX = XS + LD, XVIEW = XS + 18;
+const S0 = { run: true, vis: true, nS: 6, col: 'w', parts: [], dh: [], res: { 6: [], 12: [] }, xh: [], steady: false, sweep: null, sol: null };
+/* cell average of the parabolic inflow profile, so that the discrete inflow is exactly U·S */
+function prof(j, h) { const e0 = (j * h - 1), e1 = ((j + 1) * h - 1); if (e0 < -1e-12) return 0; return 6 * ((e1 * e1 - e0 * e0) / 2 - (e1 ** 3 - e0 ** 3) / 3) / (e1 - e0); }
+function build() { const nS = S0.nS, h = 1 / nS, ny = 2 * nS, nx = LX * nS;
+  S0.sol = NS2D({ nx, ny, h, nu: 2 / +$('re').value, cfl: 0.4, fluid: (i, j) => !((i + .5) * h < XS && (j + .5) * h < 1),
+    inlet: (j, t) => prof(j, h) * Math.min(1, t / 2) });
+  S0.parts = []; S0.dh = []; S0.xh = []; S0.steady = false; }
+/* reattachment: last point along the lower wall where the near-wall velocity is negative */
+function xr() { const s = S0.sol, ny = s.ny, i0 = Math.round(XS / s.h); let last = -1; for (let i = i0 + 1; i < s.nx; i++) if (s.u[i * ny] < 0) last = i;
+  if (last < 0) return 0; const a = s.u[last * ny], b = s.u[(last + 1) * ny]; return (last + a / (a - b)) * s.h - XS; }
+function upper() { const s = S0.sol, ny = s.ny; let a = -1, b = -1; for (let i = Math.round(XS / s.h); i < s.nx; i++) if (s.u[i * ny + ny - 1] < 0) { if (a < 0) a = i; b = i; }
+  return a < 0 ? null : [a * s.h - XS, b * s.h - XS]; }
+function outlet() { const s = S0.sol, ny = s.ny, i = s.nx - 3 * S0.nS; let um = 0; for (let j = 0; j < ny; j++) um = Math.max(um, s.u[i * ny + j]);
+  const jm = ny / 2, dpdx = (s.p[(i + 1) * ny + jm] - s.p[(i - 1) * ny + jm]) / (2 * s.h); return [um / 0.75, dpdx / (-12 * s.nu * 0.5 / 4)]; }
+/* ===== stepping ===== */
+function seed() { if (S0.parts.length < 320) for (let k = 0; k < 2; k++) { const y = 1 + 0.04 + 0.92 * Math.random(); S0.parts.push({ x: 0.02, y, ox: 0.02, oy: y, age: 0 }); } }
+function advance(budget) { const s = S0.sol, t0 = performance.now(); let n = 0;
+  S0.parts.forEach(p => { p.ox = p.x; p.oy = p.y; });
+  while (performance.now() - t0 < budget && n < (S0.sweep ? 400 : 22)) { const dt = s.dtStable(1.5); s.step(dt); n++;
+    ns2dAdvect(s, S0.parts, dt, LX); S0.parts = S0.parts.filter(p => p.age < 150);
+    S0.dh.push([s.nstep, Math.max(1e-17, s.divBefore), Math.max(1e-17, s.divAfter)]); if (S0.dh.length > 600) S0.dh.shift();
+    if (s.nstep % 100 === 0) { S0.xh.push(xr()); if (S0.xh.length > 30) S0.xh.shift(); const L = S0.xh.length;
+      if (!S0.steady && L > 11 && s.t > 30 && Math.abs(S0.xh[L - 1] - S0.xh[L - 11]) < 0.003) { S0.steady = true; record(); } } }
+  seed(); }
+function record() { const Re = +$('re').value, r = S0.res[S0.nS].filter(p => p[0] !== Re); r.push([Re, xr()]); r.sort((a, b) => a[0] - b[0]); S0.res[S0.nS] = r;
+  if (S0.sweep) { S0.sweep.k++; if (S0.sweep.k < S0.sweep.list.length) setRe(S0.sweep.list[S0.sweep.k]); else { S0.sweep = null; $('sw').textContent = 'Sweep Re = 100 to 600'; $('sw').classList.remove('on'); } } }
+function setRe(Re) { $('re').value = Re; S0.sol.nu = 2 / Re; S0.steady = false; S0.xh = []; reads(); }
+/* ===== drawing ===== */
+const cv = $('cv'), ctx = cv.getContext('2d'), off = document.createElement('canvas');
+function draw() { const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = Math.round(W * 2 * 2 / XVIEW); cv.style.height = H + 'px';
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); const s = S0.sol;
+  const field = S0.col === 'w' ? s.vort() : s.speed();
+  ns2dDraw(ctx, s, { W, H, x0: 0, x1: XVIEW, field, scale: S0.col === 'w' ? 7 : 1.5, pal: S0.col === 'w' ? PAL_DIV : PAL_SEQ, off,
+    psi: s.psi(), levels: [-0.02, -0.005, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9], lo: 0, hi: s.flux(0), parts: S0.parts, pcol: () => '#111' });
+  const X = x => (x + XS) * W / XVIEW, r = xr();
+  ctx.font = '600 14px system-ui, sans-serif'; ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#111';
+  const lab = (t, x, y, al) => { ctx.textAlign = al || 'left'; ctx.strokeText(t, x, y); ctx.fillText(t, x, y); };
+  lab('flow →', 6, 18);
+  if (r > 0.05) { const x = X(r); ctx.fillStyle = C2; ctx.beginPath(); ctx.moveTo(x, H - 4); ctx.lineTo(x - 7, H - 16); ctx.lineTo(x + 7, H - 16); ctx.fill(); ctx.fillStyle = '#111'; lab('xr = ' + r.toFixed(2) + ' S', Math.min(x, W - 100), H - 22, 'center'); }
+  for (let k = 4; k <= 16; k += 4) { ctx.fillStyle = '#111'; lab(k + 'S', X(k), 18, 'center'); }
+  ctx.textAlign = 'left'; }
+/* ===== charts ===== */
+legend('la', [{ dot: 1, c: C1, t: 'h = S/6' }, { dot: 1, c: C2, t: 'h = S/12' }, { dot: 1, c: INK, t: 'now (live)' }]);
+const drawA = plot('fa', () => { const R = S0.res;
+  return { x: { min: 0, max: 620, ticks: [0, 100, 200, 300, 400, 500, 600] }, y: { min: 0, max: 12 }, xl: 'Reynolds number Re', yl: 'reattachment xr / S',
+    bands: [{ x0: 400, x1: 620, c: '#b5531f', o: .08, t: 'experiments 3D' }],
+    series: [{ d: R[6], c: C1, w: 2 }, { d: R[12], c: C2, w: 2 }],
+    pts: [{ d: R[6], c: C1, r: 5 }, { d: R[12], c: C2, r: 5 }, { d: [[+$('re').value, xr()]], c: INK, r: 6 }] }; });
+legend('lb', [{ c: C2, t: 'before projection: ∇·u*' }, { c: C1, t: 'after projection: ∇·u' }]);
+const drawB = plot('fb', () => { const d = S0.dh, n1 = d.length ? d[d.length - 1][0] : 1, n0 = Math.max(0, n1 - 600);
+  return { x: { min: n0, max: Math.max(n0 + 10, n1), fmt: v => v >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : String(Math.round(v)) }, y: { min: 1e-17, max: 1, log: true, ticks: [1e-16, 1e-12, 1e-8, 1e-4, 1] }, xl: 'time step', yl: 'max |div| h / U',
+    series: [{ d: d.map(e => [e[0], e[1]]), c: C2, w: 2 }, { d: d.map(e => [e[0], e[2]]), c: C1, w: 2 }], hl: [{ y: 2.2e-16, t: 'machine epsilon' }] }; });
+function reads() { const s = S0.sol, Re = +$('re').value; $('rev').textContent = Re; $('r0').textContent = s.t.toFixed(0);
+  $('r1').textContent = xr().toFixed(2) + (S0.steady ? ' (steady)' : ''); const up = upper(); $('r2').textContent = up ? up[0].toFixed(1) + ' to ' + up[1].toFixed(1) : 'none';
+  const e = v => v.toExponential(1); $('r3').textContent = e(s.divBefore); $('r4').textContent = e(s.divAfter);
+  const o = outlet(); $('r5').textContent = o[0].toFixed(3) + ' | ' + o[1].toFixed(3); }
+/* ===== loop and wiring ===== */
+let fr = 0;
+function loop() { if (S0.run && S0.vis) { advance(S0.sweep ? 13 : 9); draw(); if (++fr % 4 === 0) { drawA(); drawB(); reads(); } } requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S0.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S0.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+const setOn = (ids, on) => ids.forEach(i => $(i).classList.toggle('on', i === on));
+$('play').onclick = () => { S0.run = !S0.run; $('play').textContent = S0.run ? 'Pause' : 'Play'; };
+$('rst').onclick = () => { build(); draw(); };
+$('g6').onclick = () => { S0.nS = 6; setOn(['g6', 'g12'], 'g6'); build(); };
+$('g12').onclick = () => { S0.nS = 12; setOn(['g6', 'g12'], 'g12'); build(); };
+$('cw').onclick = () => { S0.col = 'w'; setOn(['cw', 'cs'], 'cw'); };
+$('cs').onclick = () => { S0.col = 's'; setOn(['cw', 'cs'], 'cs'); };
+$('re').addEventListener('input', () => setRe(+$('re').value));
+$('sw').onclick = () => { if (S0.sweep) { S0.sweep = null; $('sw').textContent = 'Sweep Re = 100 to 600'; $('sw').classList.remove('on'); return; }
+  S0.sweep = { list: [100, 200, 300, 400, 500, 600], k: 0 }; $('sw').textContent = 'Stop sweep'; $('sw').classList.add('on'); setRe(100); };
+build(); draw(); drawA(); drawB(); reads();
+window.SHOT = [['#sw', 15000]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

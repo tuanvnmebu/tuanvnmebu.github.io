@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIMPLE iterations in a channel: relaxation, Rhie–Chow and the checkerboard</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  #cv { width: 100%; height: 232px; display: block; border-radius: 8px; background: #fff; }
+  .ctl { grid-template-columns: 15em minmax(0, 1fr) 4em; }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+  .row .gap { width: 10px; }
+  #st.ok { color: #2f6b4f; } #st.bad { color: #b42318; } #st.slow { color: #b5531f; }
+</style></head>
+<body>
+<div class="row"><span class="lab">Algorithm:</span><button id="aS" class="on">SIMPLE</button><button id="aC">SIMPLEC</button><span class="gap"></span><span class="lab">Face velocity:</span><button id="rc1" class="on">Rhie–Chow</button><button id="rc0">Linear interpolation</button></div>
+<div class="ctl"><label for="au">Momentum relaxation α<sub>u</sub></label><input type="range" id="au" min="0.1" max="1" step="0.05" value="0.7"><b id="auv"></b></div>
+<div class="ctl"><label for="ap">Pressure relaxation α<sub>p</sub></label><input type="range" id="ap" min="0.05" max="1" step="0.05" value="0.3"><b id="apv"></b></div>
+<div class="row"><button id="rst">Restart from uniform flow</button><button id="pau">Pause</button><button id="cb">Add a checkerboard to p</button></div>
+<div class="reads"><div>outer iteration<b id="r0">0</b></div><div>status<b id="st">running</b></div><div>mass residual<b id="r1">–</b></div><div>developed dp/dx (exact −0.600)<b id="r2">–</b></div><div>centre speed, x = 3.5H<b id="r3">–</b></div><div>odd–even pressure wiggle<b id="r4">–</b></div></div>
+<canvas id="cv" aria-label="Channel with speed (top) and pressure (bottom) cell by cell, with moving tracer particles"></canvas>
+<div class="leg" id="l1"></div>
+<div class="fig" style="min-height:190px"><svg id="f1" role="img" aria-label="Residual history on a logarithmic axis"></svg></div>
+<div class="two">
+  <div><div class="leg" id="l2"></div><div class="fig" style="min-height:215px"><svg id="f2" role="img" aria-label="Pressure along the channel"></svg></div></div>
+  <div><div class="leg" id="l3"></div><div class="fig" style="min-height:215px"><svg id="f3" role="img" aria-label="Velocity profile near the outlet against Poiseuille"></svg></div></div>
+</div>
+<p class="note">Re = UH/ν = 20, channel 4H long, uniform inflow, p = 0 at the outlet. Collocated finite volumes, 48 × 12 cells, upwind convection; momentum and pressure-correction equations solved exactly each outer iteration, so only the coupling decides convergence. Rhie–Chow includes Majumdar's relaxation correction. Converged: all residuals below 10⁻¹⁰ (scaled by the inflow).</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+/* ===== Grid and fluid (nondimensional: H = 1, U = 1, rho = 1) ===== */
+const nx = 48, ny = 12, L = 4, H = 1, dx = L / nx, dy = H / ny, n = nx * ny, b = ny, W = 2 * b + 1, Re = 20, mu = 1 / Re, V = dx * dy, TOL = 1e-10;
+const K = (i, j) => i * ny + j;
+const S = { alg: 'S', rc: true, run: true, vis: true, status: 'run' };
+let u, v, p, fx, fy, hist, it;
+const M = new Float64Array(n * W), r1 = new Float64Array(n), r2 = new Float64Array(n), D = new Float64Array(n), DC = new Float64Array(n);
+const gx = new Float64Array(n), gy = new Float64Array(n), us = new Float64Array(n), vs = new Float64Array(n), pc = new Float64Array(n), A = new Float64Array(n * W), Y = new Float64Array(n);
+function reset() { u = new Float64Array(n).fill(1); v = new Float64Array(n); p = new Float64Array(n); fx = new Float64Array((nx + 1) * ny).fill(dy); fy = new Float64Array(nx * (ny + 1)); hist = []; it = 0; S.status = 'run'; }
+/* banded LU without pivoting (the matrices are diagonally dominant or SPD) */
+function solve(rhs, x) { A.set(M); Y.set(rhs);
+  for (let k = 0; k < n; k++) { const pv = A[k * W + b], iE = Math.min(n - 1, k + b);
+    for (let i = k + 1; i <= iE; i++) { const q = i * W + (k - i + b), lik = A[q]; if (lik === 0) continue; const l = lik / pv; A[q] = 0;
+      for (let j = k + 1; j <= iE; j++) A[i * W + (j - i + b)] -= l * A[k * W + (j - k + b)]; Y[i] -= l * Y[k]; } }
+  for (let k = n - 1; k >= 0; k--) { let s = Y[k]; const jE = Math.min(n - 1, k + b); for (let j = k + 1; j <= jE; j++) s -= A[k * W + (j - k + b)] * x[j]; x[k] = s / A[k * W + b]; } }
+const add = (r, c, a) => { M[r * W + (c - r + b)] += a; };
+/* cell gradient from face values: linear interpolation inside, zero gradient at inlet and walls, p = 0 at the outlet face */
+function grad(q, ox, oy) { for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const k = K(i, j), c = q[k];
+  const w = i === 0 ? c : (c + q[k - ny]) / 2, e = i === nx - 1 ? 0 : (c + q[k + ny]) / 2, s = j === 0 ? c : (c + q[k - 1]) / 2, nn = j === ny - 1 ? c : (c + q[k + 1]) / 2;
+  ox[k] = (e - w) / dx; oy[k] = (nn - s) / dy; } }
+/* ===== one outer iteration of SIMPLE / SIMPLEC ===== */
+function iterate() {
+  const au = +$('au').value, ap = +$('ap').value, Dx = mu * dy / dx, Dy = mu * dx / dy;
+  grad(p, gx, gy); M.fill(0); let ru = 0, rv = 0;
+  /* 1. momentum: upwind convection with the current face fluxes, central diffusion, implicit relaxation */
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const k = K(i, j); let aP = 0, as = 0, su = 0; const nbk = [], nba = [];
+    const face = (Fo, Dd, kk) => { aP += Dd + Math.max(Fo, 0); const a = Dd + Math.max(-Fo, 0); nbk.push(kk); nba.push(a); as += a; };
+    const Fw = fx[i * ny + j], Fe = fx[(i + 1) * ny + j], Fs = fy[i * (ny + 1) + j], Fn = fy[i * (ny + 1) + j + 1];
+    if (i === 0) { aP += 2 * Dx + Math.max(-Fw, 0); su += (2 * Dx + Math.max(Fw, 0)) * 1; } else face(-Fw, Dx, k - ny);
+    if (i === nx - 1) aP += Fe; else face(Fe, Dx, k + ny);
+    if (j === 0) aP += 2 * Dy; else face(-Fs, Dy, k - 1);
+    if (j === ny - 1) aP += 2 * Dy; else face(Fn, Dy, k + 1);
+    const bu = su - gx[k] * V, bv = -gy[k] * V; let eu = aP * u[k] - bu, ev = aP * v[k] - bv;
+    for (let m = 0; m < nbk.length; m++) { eu -= nba[m] * u[nbk[m]]; ev -= nba[m] * v[nbk[m]]; add(k, nbk[m], -nba[m]); }
+    ru += Math.abs(eu); rv += Math.abs(ev); add(k, k, aP / au);
+    r1[k] = bu + (1 - au) * aP / au * u[k]; r2[k] = bv + (1 - au) * aP / au * v[k];
+    D[k] = au * V / aP; DC[k] = S.alg === 'C' ? V / Math.max(aP / au - as, 1e-3 * aP / au) : D[k]; }
+  solve(r1, us); solve(r2, vs);
+  /* 2. face fluxes from the new cell velocities: Rhie–Chow (with Majumdar's relaxation term) or plain linear interpolation */
+  for (let i = 1; i < nx; i++) for (let j = 0; j < ny; j++) { const P = K(i - 1, j), E = K(i, j), f = i * ny + j; let ue = (us[P] + us[E]) / 2;
+    if (S.rc) ue += -(D[P] + D[E]) / 2 * ((p[E] - p[P]) / dx - (gx[P] + gx[E]) / 2) + (1 - au) * (fx[f] / dy - (u[P] + u[E]) / 2);
+    fx[f] = dy * ue; }
+  for (let j = 0; j < ny; j++) { const P = K(nx - 1, j), f = nx * ny + j; let ue = us[P];
+    if (S.rc) ue += -D[P] * ((0 - p[P]) / (dx / 2) - gx[P]) + (1 - au) * (fx[f] / dy - u[P]);
+    fx[f] = dy * ue; }
+  for (let i = 0; i < nx; i++) for (let j = 1; j < ny; j++) { const P = K(i, j - 1), N = K(i, j), f = i * (ny + 1) + j; let vn = (vs[P] + vs[N]) / 2;
+    if (S.rc) vn += -(D[P] + D[N]) / 2 * ((p[N] - p[P]) / dy - (gy[P] + gy[N]) / 2) + (1 - au) * (fy[f] / dx - (v[P] + v[N]) / 2);
+    fy[f] = dx * vn; }
+  /* 3. pressure-correction equation: compact 5-point Laplacian weighted by D, source = mass imbalance */
+  M.fill(0); let rm = 0;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const k = K(i, j);
+    const net = fx[(i + 1) * ny + j] - fx[i * ny + j] + fy[i * (ny + 1) + j + 1] - fy[i * (ny + 1) + j]; r1[k] = -net; rm += Math.abs(net); let aP = 0;
+    if (i > 0) { const a = dy * (DC[k] + DC[k - ny]) / 2 / dx; aP += a; add(k, k - ny, -a); }
+    if (i < nx - 1) { const a = dy * (DC[k] + DC[k + ny]) / 2 / dx; aP += a; add(k, k + ny, -a); } else aP += dy * DC[k] / (dx / 2);
+    if (j > 0) { const a = dx * (DC[k] + DC[k - 1]) / 2 / dy; aP += a; add(k, k - 1, -a); }
+    if (j < ny - 1) { const a = dx * (DC[k] + DC[k + 1]) / 2 / dy; aP += a; add(k, k + 1, -a); }
+    add(k, k, aP); }
+  solve(r1, pc);
+  /* 4. corrections: cell velocities with the cell gradient of p', face fluxes with the compact face difference, pressure relaxed */
+  grad(pc, gx, gy);
+  for (let k = 0; k < n; k++) { u[k] = us[k] - DC[k] * gx[k]; v[k] = vs[k] - DC[k] * gy[k]; p[k] += ap * pc[k]; }
+  for (let i = 1; i < nx; i++) for (let j = 0; j < ny; j++) { const P = K(i - 1, j), E = K(i, j); fx[i * ny + j] -= dy * (DC[P] + DC[E]) / 2 * (pc[E] - pc[P]) / dx; }
+  for (let j = 0; j < ny; j++) { const P = K(nx - 1, j); fx[nx * ny + j] += dy * DC[P] * pc[P] / (dx / 2); }
+  for (let i = 0; i < nx; i++) for (let j = 1; j < ny; j++) { const P = K(i, j - 1), N = K(i, j); fy[i * (ny + 1) + j] -= dx * (DC[P] + DC[N]) / 2 * (pc[N] - pc[P]) / dy; }
+  it++; const h = { it, m: rm, u: ru, v: rv }; hist.push(h); if (hist.length > 3000) hist.shift(); return h; }
+/* ===== diagnostics ===== */
+const colAvg = i => { let a = 0; for (let j = 0; j < ny; j++) a += p[K(i, j)]; return a / ny; };
+const dpdx = () => { const i1 = Math.round(2.5 / dx), i2 = Math.round(3.5 / dx); return (colAvg(i2) - colAvg(i1)) / ((i2 - i1) * dx); };
+const uc = () => { const i = Math.round(3.5 / dx) - 1; return (u[K(i, ny / 2 - 1)] + u[K(i, ny / 2)]) / 2; };
+function wiggle() { let w = 0; for (let i = 4; i < nx - 3; i++) for (let j = 0; j < ny; j++) { const d = p[K(i - 1, j)] - 3 * p[K(i, j)] + 3 * p[K(i + 1, j)] - p[K(i + 2, j)]; w = Math.max(w, Math.abs(d) / 8); } return w; }
+/* ===== drawing: two panels, cell by cell (no smoothing) ===== */
+const cv = $('cv'), ctx = cv.getContext('2d'), off = document.createElement('canvas'); off.width = nx; off.height = ny; const octx = off.getContext('2d'), img = octx.createImageData(nx, ny);
+const parts = Array.from({ length: 110 }, () => ({ x: 4 * Math.random(), y: .03 + .94 * Math.random() }));
+const cmapB = t => { t = Math.max(0, Math.min(1, t)); return [255 * (1 - .88 * t), 255 * (1 - .69 * t), 255 * (1 - .15 * t)]; };
+const cmapP = t => { t = Math.max(0, Math.min(1, t)); return t < .5 ? [255, 255 - 60 * t, 255 - 330 * t] : [255 - 140 * (t - .5), 225 - 330 * (t - .5), 90 - 120 * (t - .5)]; };
+function field(f, cm) { for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) { const c = cm(f(K(i, j))), q = ((ny - 1 - j) * nx + i) * 4; img.data[q] = c[0]; img.data[q + 1] = c[1]; img.data[q + 2] = c[2]; img.data[q + 3] = 255; } octx.putImageData(img, 0, 0); }
+function vel(x, y) { /* bilinear from cell centres, zero at walls */
+  const fi = Math.max(0, Math.min(nx - 1.0001, x / dx - .5)), i = Math.floor(fi), a = fi - i; let fj = y / dy - .5, j, c, wlo = 1, whi = 1;
+  if (fj < 0) { j = 0; c = 0; wlo = Math.max(0, y / (dy / 2)); } else if (fj > ny - 1) { j = ny - 1; c = 0; whi = Math.max(0, (H - y) / (dy / 2)); } else { j = Math.floor(fj); c = fj - j; if (j > ny - 2) { j = ny - 2; c = 1; } }
+  const g = (q, ii, jj) => q[K(Math.min(nx - 1, ii), Math.min(ny - 1, jj))];
+  const jj2 = Math.min(ny - 1, j + 1), bil = q => (1 - a) * ((1 - c) * g(q, i, j) + c * g(q, i, jj2)) + a * ((1 - c) * g(q, i + 1, j) + c * g(q, i + 1, jj2));
+  const s = Math.min(wlo, whi); return [bil(u) * s, bil(v) * s]; }
+function draw(dt) { const dpr = window.devicePixelRatio || 1, Wc = cv.clientWidth, Hc = cv.clientHeight; if (cv.width !== Math.round(Wc * dpr)) { cv.width = Math.round(Wc * dpr); cv.height = Math.round(Hc * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, Wc, Hc); ctx.imageSmoothingEnabled = false;
+  const x0 = 8, x1 = Wc - 8, ph = (Hc - 78) / 2, yA = 22, yB = yA + ph + 30, sx = (x1 - x0) / L, sy = ph / H;
+  ctx.font = '600 14px system-ui, sans-serif'; ctx.fillStyle = '#111';
+  /* speed panel */
+  field(k => Math.hypot(u[k], v[k]) / 1.6, cmapB); ctx.drawImage(off, x0, yA, x1 - x0, ph);
+  ctx.fillText('speed |u| (white 0, blue 1.6U) with tracer particles', x0, yA - 6);
+  ctx.fillStyle = '#1a1a1a'; if (S.status !== 'div') parts.forEach(q => { const w = vel(q.x, q.y); q.x += Math.max(-.05, Math.min(.05, w[0] * dt * 1.2)); q.y += Math.max(-.05, Math.min(.05, w[1] * dt * 1.2));
+    if (q.x > L || q.x < 0 || q.y < .01 || q.y > .99) { q.x = 0.02 * Math.random(); q.y = .03 + .94 * Math.random(); } });
+  parts.forEach(q => { ctx.beginPath(); ctx.arc(x0 + q.x * sx, yA + (H - q.y) * sy, 2.2, 0, 2 * Math.PI); ctx.fill(); });
+  /* pressure panel */
+  field(k => p[k] / 3.2, cmapP); ctx.drawImage(off, x0, yB, x1 - x0, ph);
+  ctx.fillStyle = '#111'; ctx.fillText('pressure p, cell by cell (white 0, dark red ≥ 3.2 ρU²)', x0, yB - 6);
+  ctx.strokeStyle = '#5b6472'; ctx.lineWidth = 3; [yA, yA + ph, yB, yB + ph].forEach(y => { ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke(); });
+  ctx.fillText('inflow U →', x0 + 4, Hc - 6); const t2 = 'outlet p = 0'; ctx.fillText(t2, x1 - ctx.measureText(t2).width - 4, Hc - 6); }
+/* ===== charts ===== */
+legend('l1', [{ c: C1, t: 'mass residual' }, { c: C2, t: 'x-momentum residual' }, { c: C3, t: 'y-momentum residual' }]);
+const d1 = plot('f1', () => { const xm = Math.max(150, it * 1.05), pick = k => hist.filter(h => h[k] > 1e-13).map(h => [h.it, h[k]]);
+  return { x: { min: 0, max: xm }, y: { min: 1e-12, max: 1e3, log: true, ticks: [1e-12, 1e-9, 1e-6, 1e-3, 1] }, xl: 'outer iteration', yl: 'residual',
+    series: [{ d: pick('v'), c: C3, w: 2 }, { d: pick('u'), c: C2, w: 2.2 }, { d: pick('m'), c: C1, w: 3 }], hl: [{ y: TOL, t: 'tolerance' }] }; });
+legend('l2', [{ c: C1, t: 'cells next to the centreline' }, { c: INK, dash: '6 4', w: 2, t: 'developed: slope 12μU/H²' }]);
+const d2 = plot('f2', () => { const row = Array.from({ length: nx }, (_, i) => [(i + .5) * dx, p[K(i, ny / 2 - 1)]]);
+  return { x: { min: 0, max: L, ticks: [0, 1, 2, 3, 4] }, y: { min: -0.5, max: 4.2 }, xl: 'position x / H', yl: 'pressure p / ρU²',
+    series: [{ d: S.status === 'div' ? [] : row, c: C1, w: 2 }, { d: [[1, 1.8], [L, 0]], c: INK, w: 2.5, dash: '6 4' }], pts: [{ d: S.status === 'div' ? [] : row, c: C1, r: 2.4 }] }; });
+legend('l3', [{ c: C2, t: 'computed, x = 3.5H' }, { c: INK, dash: '6 4', w: 2, t: 'Poiseuille 6U y(H−y)/H²' }]);
+const d3 = plot('f3', () => { const i = Math.round(3.5 / dx) - 1, col = Array.from({ length: ny }, (_, j) => [u[K(i, j)], (j + .5) * dy]);
+  return { x: { min: 0, max: 1.8, ticks: [0, .5, 1, 1.5] }, y: { min: 0, max: 1, ticks: [0, .25, .5, .75, 1] }, xl: 'u / U', yl: 'y / H',
+    series: [{ d: lin(0, 1, 60).map(y => [6 * y * (1 - y), y]), c: INK, w: 2, dash: '6 4' }, { d: S.status === 'div' ? [] : [[0, 0], ...col, [0, 1]], c: C2, w: 2 }], pts: [{ d: S.status === 'div' ? [] : col, c: C2, r: 3.5 }] }; });
+/* ===== readouts ===== */
+const sci = x => !isFinite(x) ? '∞' : x === 0 ? '0' : x.toExponential(1).replace(/e([+-])(\d+)/, (m, s, e) => ' × 10' + sup((s === '-' ? '-' : '') + e));
+function reads() { const h = hist[hist.length - 1];
+  $('auv').textContent = (+$('au').value).toFixed(2); $('apv').textContent = (+$('ap').value).toFixed(2);
+  $('r0').textContent = it; $('r1').textContent = h ? sci(h.m) : '–';
+  const ok = S.status !== 'div'; $('r2').textContent = ok ? dpdx().toFixed(3) : '–'; $('r3').textContent = ok ? uc().toFixed(3) : '–'; $('r4').textContent = ok ? sci(wiggle()) : '–';
+  const st = $('st'); st.className = '';
+  if (S.status === 'conv') { st.textContent = 'converged'; st.className = 'ok'; } else if (S.status === 'div') { st.textContent = 'diverged'; st.className = 'bad'; }
+  else if (S.status === 'stall') { st.textContent = 'not converging'; st.className = 'slow'; } else { st.textContent = S.run ? 'iterating' : 'paused'; } }
+/* ===== loop ===== */
+let last = performance.now(), fr = 0;
+function loop(t) { const dt = Math.min(.05, (t - last) / 1000); last = t;
+  if (S.vis) { if (S.run && (S.status === 'run' || S.status === 'stall')) { const h = iterate();
+      if (!isFinite(h.m) || h.m > 1e3 || h.u > 1e5) S.status = 'div'; else if (h.m < TOL && h.u < TOL && h.v < TOL) S.status = 'conv'; else if (it > 600 && h.m > 1e-6) S.status = 'stall';
+      if (it >= 3000) S.run = false; d1(); if (++fr % 2 === 0) { d2(); d3(); } reads(); }
+    draw(dt); }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+const restart = () => { reset(); S.run = true; $('pau').textContent = 'Pause'; d1(); d2(); d3(); reads(); };
+const setOn = (ids, on) => ids.forEach(i => $(i).classList.toggle('on', i === on));
+$('aS').onclick = () => { S.alg = 'S'; setOn(['aS', 'aC'], 'aS'); restart(); };
+$('aC').onclick = () => { S.alg = 'C'; setOn(['aS', 'aC'], 'aC'); restart(); };
+$('rc1').onclick = () => { S.rc = true; setOn(['rc1', 'rc0'], 'rc1'); restart(); };
+$('rc0').onclick = () => { S.rc = false; setOn(['rc1', 'rc0'], 'rc0'); restart(); };
+['au', 'ap'].forEach(id => $(id).addEventListener('input', restart));
+$('rst').onclick = restart;
+$('pau').onclick = () => { S.run = !S.run; $('pau').textContent = S.run ? 'Pause' : 'Play'; reads(); };
+$('cb').onclick = () => { if (S.status === 'div') return; for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) p[K(i, j)] += 0.2 * ((i + j) % 2 ? -1 : 1); if (S.status === 'conv') S.status = 'run'; S.run = true; $('pau').textContent = 'Pause'; d2(); reads(); };
+restart();
+window.SHOT = [[null, 3500]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

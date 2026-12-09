@@ -1,0 +1,289 @@
+# Finite volume fundamentals {#sec-fv}
+
+Finite differences (@sec-fd) replace derivatives by differences and ask nothing about what is conserved. For many flows that is enough. But a blood-flow code that loses one part in a thousand of the blood entering an artery each cardiac cycle, or a transport code that makes a drug disappear at a sharp front, is wrong in a way that no refinement of a smooth test reveals. The finite volume method starts from the conservation law itself, written for a small box, and keeps it exactly. The key question of this chapter is: **how do we discretise a conservation law so that what leaves one cell enters its neighbour exactly, and why does this matter most when the solution has sharp fronts?**
+
+{{< sim file="map-fd-fv-fe" height="545" caption="Concept map: four discretisations of the same conservation law side by side. They differ in their unknowns, in what they conserve exactly and in where their error sits. On the website, click a column heading to open its chapter or the companion book." >}}
+
+::: {.callout-tip}
+## Same or different?
+Finite differences, finite volumes, finite elements and lattice Boltzmann all discretise **the same** conservation laws. The finite volume method is the one that discretises their **integral form** directly, so its unknowns are cell averages, its basic operation is a flux through a face, and the total amount of the conserved quantity changes only through the boundary, exactly.
+:::
+
+## The integral form
+
+Every balance law of @sec-conservation has the form "rate of change inside a volume = what flows in through its surface + what is produced inside". For a conserved quantity with density $q$ per unit volume (mass $\rho$, momentum $\rho\boldsymbol u$, a concentration $c$), flux vector $\boldsymbol F$ and source $s$, for any fixed volume $V$ with outward unit normal $\boldsymbol n$:
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\int_V q\,\mathrm{d}V + \oint_{\partial V}\boldsymbol F\cdot\boldsymbol n\,\mathrm{d}A = \int_V s\,\mathrm{d}V .
+$$ {#eq-fv-integral}
+
+If $q$ and $\boldsymbol F$ are smooth, the divergence theorem ([Continuum Mechanics, Vector calculus and integral theorems](https://tuanvnmebu.github.io/continuum-elasticity/02-vector-calculus.html)) turns the surface integral into $\int_V\nabla\cdot\boldsymbol F\,\mathrm{d}V$, and since $V$ is arbitrary the local form follows:
+
+$$
+\frac{\partial q}{\partial t} + \nabla\cdot\boldsymbol F = s .
+$$ {#eq-fv-local}
+
+The two are not equivalent. @eq-fv-local needs derivatives; @eq-fv-integral does not, and stays valid across a discontinuity (a shock, a contact surface, the edge of a dye front). The integral form is the more fundamental statement, and it is the one the finite volume method discretises. For the incompressible Navier–Stokes equations, $q$ is $\rho\boldsymbol u$ and $\boldsymbol F$ contains the convective flux $\rho\boldsymbol u\otimes\boldsymbol u$, the pressure $p\boldsymbol I$ and the viscous stress $-\boldsymbol\tau$; for a dissolved species it is the concentration with flux $c\boldsymbol u - \nu\nabla c$, the transport problem of [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
+
+## Cells, faces and fluxes
+
+Cover the domain with non-overlapping **cells** (control volumes) $V_i$. Neighbouring cells share **faces**; each face $f$ has an area $A_f$ and a unit normal $\boldsymbol n_f$. The unknown of cell $i$ is its **cell average**
+
+$$
+\bar q_i(t) = \frac{1}{\lvert V_i\rvert}\int_{V_i} q\,\mathrm{d}V .
+$$ {#eq-fv-average}
+
+Apply @eq-fv-integral to each cell and split its surface into faces. This is still exact:
+
+$$
+\lvert V_i\rvert\,\frac{\mathrm{d}\bar q_i}{\mathrm{d}t} = -\sum_{f\in\partial V_i}\int_f \boldsymbol F\cdot\boldsymbol n_f\,\mathrm{d}A + \lvert V_i\rvert\,\bar s_i .
+$$ {#eq-fv-semidiscrete}
+
+The only approximation of the method is the face flux. It must be computed from the cell averages, which say nothing directly about values on a face. The **numerical flux** $\hat F_f$ approximates the integral over face $f$, usually as the flux at the face centre times the area (the midpoint rule):
+
+$$
+\int_f \boldsymbol F\cdot\boldsymbol n_f\,\mathrm{d}A \approx \hat F_f = \boldsymbol F(q_f)\cdot\boldsymbol n_f\,A_f ,
+$$ {#eq-fv-midpoint}
+
+with $q_f$ a value reconstructed at the face centre from the neighbouring cell averages. The midpoint rule is second-order accurate, which is why standard finite volume codes are at most second order. In one dimension, with cells of width $\Delta x$ and faces at $x_{i\pm1/2}$, @eq-fv-semidiscrete becomes
+
+$$
+\frac{\mathrm{d}\bar q_i}{\mathrm{d}t} = -\frac{\hat F_{i+1/2} - \hat F_{i-1/2}}{\Delta x} + \bar s_i ,
+$$ {#eq-fv-1d}
+
+which looks like a finite difference of $F$ but means something different: the change of the amount in a cell equals the flux in minus the flux out. A numerical flux must be **consistent**: if both neighbours hold the same state $q$, it returns the exact flux, $\hat F(q, q) = F(q)$.
+
+## Conservation by construction
+
+The decisive property of @eq-fv-1d is that the flux through a face is computed **once** and used twice: it leaves one cell and enters its neighbour. Summing over all cells makes every interior flux cancel.
+
+::: {.callout-note collapse="true"}
+## Derivation: the telescoping sum
+Multiply @eq-fv-1d by $\Delta x$ and sum over the cells $i = 1, \dots, N$ (without source):
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\sum_{i=1}^{N}\bar q_i\,\Delta x = -\sum_{i=1}^{N}\big(\hat F_{i+1/2} - \hat F_{i-1/2}\big) = -\big(\hat F_{3/2} - \hat F_{1/2}\big) - \big(\hat F_{5/2} - \hat F_{3/2}\big) - \dots - \big(\hat F_{N+1/2} - \hat F_{N-1/2}\big).
+$$
+
+Each interior flux appears once with a plus and once with a minus sign, so the sum collapses ("telescopes") to the two boundary fluxes:
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\sum_{i=1}^{N}\bar q_i\,\Delta x = \hat F_{1/2} - \hat F_{N+1/2} .
+$$
+
+The same holds on any unstructured mesh in 3D: each interior face belongs to exactly two cells, with opposite normals, so its flux enters the sum twice with opposite signs. Nothing was assumed about how accurate $\hat F$ is. **Whatever the flux formula, however coarse the mesh, the total changes only through the boundary.** After time stepping, the same holds at the discrete level: $\sum_i\lvert V_i\rvert(\bar q_i^{n+1} - \bar q_i^n)$ equals $\Delta t$ times the net boundary flux, to round-off.
+:::
+
+So a finite volume method conserves the total amount **exactly**, to round-off, on every mesh, at every step. A finite difference scheme written for $\partial q/\partial t + \nabla\cdot\boldsymbol F = s$ in a form that is not a difference of face fluxes has no such property: its total drifts by an amount that shrinks with the mesh only if the solution is smooth. (A finite difference scheme written as a difference of face fluxes *is* a finite volume scheme.) The finite element method conserves the total in a weaker, tested sense, as discussed in [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html); its local conservation depends on the element pair, which is one reason for the grad–div and discontinuous-pressure choices in [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html). Lattice Boltzmann conserves mass and momentum exactly in each collision ([Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)).
+
+Why does an incompressible blood-flow code care, when it has no shocks? Three reasons. First, a solver that leaks a little mass per step accumulates the leak over thousands of steps and several cardiac cycles; a flow split between two outlets that does not add up to the inflow is a red flag. Second, transported species (oxygen, drugs, clotting factors) have sharp fronts that behave numerically like the discontinuities below. Third, the convective term of the momentum equation can be written in the conservative form $\nabla\cdot(\boldsymbol u\otimes\boldsymbol u)$ or in the advective form $(\boldsymbol u\cdot\nabla)\boldsymbol u$; the two agree only if $\nabla\cdot\boldsymbol u = 0$ holds exactly, which on a grid it never does, so only the first conserves momentum exactly.
+
+## Cell-centred and vertex-centred
+
+Two arrangements are common.
+
+| | **Cell-centred** | **Vertex-centred** |
+|---|---|---|
+| unknowns stored at | cell centroids | mesh vertices |
+| control volume | the mesh cell itself | a dual cell around each vertex (for example the median dual: join edge midpoints and cell centroids) |
+| boundary conditions | through the flux on boundary faces | Dirichlet values directly at boundary vertices |
+| unknowns on a tetrahedral mesh | one per tetrahedron, about 5 to 6 times the number of vertices | one per vertex |
+| relation to finite elements | none in particular | on triangles, the median-dual diffusion matrix equals that of linear finite elements |
+| examples | OpenFOAM, ANSYS Fluent, STAR-CCM+ | ANSYS CFX and many aerodynamics codes |
+
+: Cell-centred and vertex-centred finite volumes {#tbl-fv-arrangements}
+
+Both conserve exactly; they differ in where the values sit and therefore in how faces see them. The rest of this chapter uses the cell-centred view, which dominates general-purpose CFD.
+
+## Face interpolation
+
+On a face between cell $P$ and its neighbour $N$, with centroids $\boldsymbol x_P$, $\boldsymbol x_N$ and the vector $\boldsymbol d = \boldsymbol x_N - \boldsymbol x_P$, a face value and a face gradient are needed.
+
+**Value.** Linear interpolation along $\boldsymbol d$ gives
+
+$$
+q_f = f_x\,q_P + (1 - f_x)\,q_N, \qquad f_x = \frac{\lvert\boldsymbol x_N - \boldsymbol x_f\rvert}{\lvert\boldsymbol d\rvert},
+$$ {#eq-fv-interp}
+
+which is $\tfrac12(q_P + q_N)$ on a uniform grid and second-order accurate. For the convective flux this "central" choice is accurate but can oscillate; upwind choices take the value from the side the flow comes from. Choosing $q_f$ for convection is the subject of @sec-convection.
+
+**Gradient for the diffusive flux.** If $\boldsymbol d$ is parallel to the face normal (an **orthogonal** mesh), the normal gradient is simply
+
+$$
+(\nabla q)_f\cdot\boldsymbol n_f \approx \frac{q_N - q_P}{\lvert\boldsymbol d\rvert}.
+$$ {#eq-fv-normal-grad}
+
+On real meshes $\boldsymbol d$ and $\boldsymbol n_f$ are not parallel (**non-orthogonality**), and the centre of the face does not lie on the line from $P$ to $N$ (**skewness**). Both spoil the second-order accuracy of @eq-fv-interp and @eq-fv-normal-grad unless corrected with cell gradients; the non-orthogonal correction is treated in @sec-simple, and the mesh metrics in @sec-verification.
+
+## Gradient reconstruction
+
+Cell gradients are needed for the corrections above, for second-order upwind values ($q_f = q_P + \nabla q_P\cdot(\boldsymbol x_f - \boldsymbol x_P)$), and for output such as wall shear stress. Two methods dominate.
+
+**Green–Gauss.** The divergence theorem applied to the gradient gives $\int_V\nabla q\,\mathrm{d}V = \oint q\,\boldsymbol n\,\mathrm{d}A$, hence
+
+$$
+\nabla q_P \approx \frac{1}{\lvert V_P\rvert}\sum_f q_f\,\boldsymbol n_f\,A_f .
+$$ {#eq-fv-gg}
+
+It is exact for a linear field **if** the face values $q_f$ are exact at the face centres and the cell is closed ($\sum_f\boldsymbol n_f A_f = \boldsymbol 0$). With face values from @eq-fv-interp on a skewed mesh, $q_f$ is the value at the point where $\boldsymbol d$ crosses the face, not at its centre, and the gradient error does not vanish under refinement: the method becomes inconsistent on distorted meshes. Codes fix this by iterating (correcting $q_f$ with the gradient just computed) or by interpolating face values from vertices.
+
+**Least squares.** Choose $\nabla q_P$ so that a linear field through $P$ best fits all neighbour values:
+
+$$
+\min_{\boldsymbol g}\ \sum_{N} w_N\big(q_N - q_P - \boldsymbol g\cdot\boldsymbol d_N\big)^2
+\quad\Longrightarrow\quad
+\Big(\sum_N w_N\,\boldsymbol d_N\otimes\boldsymbol d_N\Big)\,\boldsymbol g = \sum_N w_N\,\boldsymbol d_N\,(q_N - q_P),
+$$ {#eq-fv-lsq}
+
+with $\boldsymbol d_N = \boldsymbol x_N - \boldsymbol x_P$ and weights often $w_N = 1/\lvert\boldsymbol d_N\rvert^2$. If $q$ is exactly linear, every residual can be made zero, so least squares returns the exact gradient on **any** mesh with non-degenerate neighbours. Its weakness is the opposite situation: in very thin boundary-layer cells along a curved wall, the far neighbours dominate the fit and the gradient across the layer can be poor. Many codes therefore offer both, and some blend them.
+
+::: {.callout-note collapse="true"}
+## Derivation: least squares is exact for linear fields
+The objective in @eq-fv-lsq is a sum of squares, a quadratic function of $\boldsymbol g$. Setting its derivative to zero:
+
+$$
+\frac{\partial}{\partial\boldsymbol g}\sum_N w_N\big(\Delta q_N - \boldsymbol g\cdot\boldsymbol d_N\big)^2 = -2\sum_N w_N\big(\Delta q_N - \boldsymbol g\cdot\boldsymbol d_N\big)\,\boldsymbol d_N = \boldsymbol 0,
+$$
+
+with $\Delta q_N = q_N - q_P$, which is the linear system in @eq-fv-lsq. Its matrix $\sum_N w_N\boldsymbol d_N\otimes\boldsymbol d_N$ is symmetric and positive definite if the vectors $\boldsymbol d_N$ span space (at least three non-coplanar neighbours in 3D). If $q = q_P + \boldsymbol a\cdot(\boldsymbol x - \boldsymbol x_P)$ exactly, then $\Delta q_N = \boldsymbol a\cdot\boldsymbol d_N$, the right-hand side equals the matrix times $\boldsymbol a$, and the unique solution is $\boldsymbol g = \boldsymbol a$. No assumption about the shape of the cells was needed.
+:::
+
+## Conservative and non-conservative form, and shocks
+
+The inviscid **Burgers equation** is the simplest model of a nonlinear conservation law. It is the convective part of the momentum equation in one dimension:
+
+$$
+\frac{\partial u}{\partial t} + \frac{\partial}{\partial x}\Big(\frac{u^2}{2}\Big) = 0 .
+$$ {#eq-fv-burgers}
+
+For smooth solutions it can equally be written $\partial u/\partial t + u\,\partial u/\partial x = 0$: each value of $u$ travels at speed $u$. Fast parts catch up with slow parts, the profile steepens, and in finite time it develops a **shock**: a jump across which the derivative form is meaningless. The integral form still holds and fixes the speed $s$ of the jump.
+
+::: {.callout-note collapse="true"}
+## Derivation: the Rankine–Hugoniot shock speed
+Let a jump from $u_L$ (left) to $u_R$ (right) sit at $x_s(t)$ inside an interval $[x_1, x_2]$, with $u$ smooth on each side. The integral form @eq-fv-integral on the interval reads
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\Big(\int_{x_1}^{x_s(t)} u\,\mathrm{d}x + \int_{x_s(t)}^{x_2} u\,\mathrm{d}x\Big) = F(u(x_1)) - F(u(x_2)), \qquad F(u) = \frac{u^2}{2}.
+$$
+
+Differentiate each integral, including its moving limit (Leibniz rule), and shrink the interval onto the shock. The integrals of $\partial u/\partial t$ vanish and only the terms from the moving limit survive:
+
+$$
+u_L\,\dot x_s - u_R\,\dot x_s = F(u_L) - F(u_R)
+\quad\Longrightarrow\quad
+s = \dot x_s = \frac{F(u_L) - F(u_R)}{u_L - u_R} = \frac{u_L + u_R}{2}.
+$$
+
+This is the **Rankine–Hugoniot** condition, $s\,[u] = [F]$. Note what it depends on: the conserved quantity $u$ and its flux. Multiply Burgers' equation by $u$ and it becomes $\partial_t(u^2/2) + \partial_x(u^3/3) = 0$, with the same smooth solutions but a different conserved quantity and the shock speed $s = \tfrac23(u_L^3 - u_R^3)/(u_L^2 - u_R^2)$: for $u_L = 1$, $u_R = 0$ that is $2/3$ instead of $1/2$. **The differential equation alone does not determine the shock speed; the choice of conserved quantity does.** Among the weak solutions, the physical one is selected by an entropy condition (for Burgers, $u_L > u_R$ at a shock); when $u_L < u_R$ the solution is a smooth rarefaction fan instead.
+:::
+
+A finite volume scheme for @eq-fv-burgers needs a numerical flux at each face. **Godunov's** flux solves the Riemann problem (a single jump between the two cell averages) exactly at each face and takes its flux; for Burgers it reduces to
+
+$$
+\hat F(u_P, u_N) =
+\begin{cases}
+\max\big(F(u_P), F(u_N)\big) & \text{if } u_P > u_N,\\
+0 & \text{if } u_P < 0 < u_N,\\
+\min\big(F(u_P), F(u_N)\big) & \text{otherwise},
+\end{cases}
+$$ {#eq-fv-godunov}
+
+the upwind flux generalised to a speed that may change sign. The **Lax–Wendroff theorem** (LeVeque 2002) explains why conservation form is enough to get shocks right: if a consistent scheme in conservation form converges as $\Delta x, \Delta t \to 0$, its limit is a weak solution of the conservation law, and so its shocks move at the Rankine–Hugoniot speed. Nothing like this holds for a scheme that discretises $u\,\partial u/\partial x$ directly: such schemes converge, as the grid is refined, to a solution with a **wrong** shock speed, set by their own numerical diffusion (Hou and LeFloch 1994). (The theorem does not guarantee the physical, entropy-satisfying solution; Godunov's flux gives it, some cheaper fluxes need an "entropy fix".)
+
+## Explore: a shock with and without conservation form
+
+The simulation solves @eq-fv-burgers on $0 \le x \le 2$ with two first-order schemes side by side: the finite volume Godunov scheme and an upwind difference of $u\,\partial u/\partial x$. It starts from a step at $x = 0.5$ (a Riemann problem) or from a smooth sine wave on a periodic domain. The lower panel is a space–time diagram of the conservative solution (blue = high $u$) with the exact shock path (black dashed) and the non-conservative one (red).
+
+{{< sim file="burgers-conservative" height="990" caption="Inviscid Burgers equation solved live by a conservative finite volume scheme (Godunov flux) and by a non-conservative upwind scheme, against the exact solution. Change the left and right states, the number of cells and the initial data; the space-time diagram traces the shock paths and the readouts give the shock positions and the mass balance error." >}}
+
+What to look for:
+
+1. **Wrong speed, right shape.** With $u_L = 1$, $u_R = 0.25$ the Rankine–Hugoniot speed is $0.625$, so at $t = 1$ the shock is at $x = 1.125$. With 200 cells the conservative front is at 1.125; the non-conservative front is at 0.986. Both look like sharp, clean shocks. Nothing in the picture of one solution alone says which is wrong.
+2. **Refinement does not help.** Step through 50, 100, 200, 400 cells. The conservative position goes 1.106, 1.124, 1.125, 1.125. The non-conservative one goes 0.954, 0.982, 0.986, 0.989: it converges, but to a front moving at about 0.49 instead of 0.625. A grid-convergence study would certify the wrong answer.
+3. **The mass balance tells.** The conservative mass balance error (change of total mass minus net boundary flux) is of order $10^{-15}$: round-off. The non-conservative one is about $-0.10$ at $t = 1$ and does not shrink with refinement; it equals the speed error times the jump, $(0.625 - 0.49)\times0.75 \approx 0.10$. Mass is lost exactly where the shock is late.
+4. **An extreme case.** Set $u_R = 0$. The non-conservative front does not move at all: in the first cell ahead of it $u = 0$, so the update $u_i - (\Delta t/\Delta x)\,u_i(u_i - u_{i-1})$ leaves it at zero forever. All the mass flowing in from the left vanishes (mass error $-0.5$ at $t = 1$).
+5. **Smooth solutions are fine.** Set $u_L < u_R$: the exact solution is a rarefaction fan, both schemes follow it, and the non-conservative mass error shrinks with refinement ($-0.015$ with 50 cells, $-0.005$ with 400).
+6. **A shock that forms by itself.** Choose the smooth wave $u_0 = 0.5 + 0.5\sin\pi x$. The steepest part, at $x = 1$ where $u = 0.5$, breaks at $t = 2/\pi \approx 0.64$ near $x = 1.32$, and the shock then travels at the mean speed 0.5. At $t = 2.5$ it has wrapped around to $x = 0.25$: the conservative scheme (400 cells) puts it at 0.250, the non-conservative one at 1.59, having lost 41 percent of the total mass of 1.0.
+
+## How to check it
+
+**Global conservation every step.** Sum $\lvert V_i\rvert\bar q_i$ over all cells before and after a step and compare with $\Delta t$ times the net boundary flux plus the sources. The difference must be round-off, about $10^{-14}$ relative, on any mesh and any time step. If it is larger, fluxes are being computed per cell instead of per face (so the two sides of a face see different values), a boundary flux is mishandled, or a non-conservative term has crept in.
+
+**Conservation across processors.** In a parallel run each face on a partition boundary is seen by two processes. Both must use identical data and the identical formula, or one owner must compute the flux and send it; otherwise conservation fails exactly at partition boundaries and the error changes with the number of processes ([High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html)).
+
+**Free-stream preservation.** A uniform flow on a distorted mesh must stay uniform to round-off. This tests that every cell is closed, $\sum_f\boldsymbol n_f A_f = \boldsymbol 0$, and that the flux formulas are consistent. On moving meshes the same test is the geometric conservation law ([Fluid–Structure Interaction, ALE kinematics](https://tuanvnmebu.github.io/fsi/03-ale.html)).
+
+**Linear-field gradient test.** Impose $q = a + \boldsymbol b\cdot\boldsymbol x$ on a deliberately skewed mesh and compare the reconstructed gradients with $\boldsymbol b$. Least squares must be exact to round-off; Green–Gauss with simple face averages will show errors of order one in the skewed cells. This test predicts where wall shear stress will be noisy.
+
+**Shock-speed test.** For any scalar conservation law in the code, run a Riemann problem and check the front against the Rankine–Hugoniot speed as the mesh is refined. A front that converges to the wrong place means a non-conservative discretisation somewhere.
+
+**Order of accuracy.** With a smooth manufactured solution, a standard finite volume code on smooth meshes converges at second order; on skewed or non-orthogonal meshes without corrections it drops toward first order (@sec-verification).
+
+**Momentum and energy in a periodic box.** For the Navier–Stokes momentum equation, total momentum in a periodic box must stay constant to round-off, and kinetic energy may only decrease, by viscous dissipation. Growth of kinetic energy points to an advective-form convective term or inconsistent face velocities.
+
+| Symptom | Likely cause |
+|---|---|
+| total mass drifts slowly over many steps | fluxes computed per cell, not per face; boundary flux missing; non-conservative term |
+| mass error changes with the number of MPI processes | partition-boundary faces computed differently on the two sides |
+| sharp front converges to the wrong position | non-conservative form of a nonlinear flux |
+| uniform flow develops spurious velocities on a distorted mesh | cells not closed, or inconsistent geometric data |
+| noisy wall shear stress on a good-looking mesh | gradient reconstruction (Green–Gauss with face averages) on skewed cells |
+| kinetic energy grows without forcing | convective term in advective form with imperfect discrete divergence |
+| second-order code converges at first order | skewness or non-orthogonality without correction |
+
+: Symptoms of conservation and reconstruction errors {#tbl-fv-symptoms}
+
+## Summary
+
+|  | **Finite difference (point values)** | **Cell-centred finite volume** | **Vertex-centred finite volume** | **Finite element (Galerkin)** |
+|---|---|---|---|---|
+| Discretises | the local form @eq-fv-local | the integral form @eq-fv-integral on cells | the integral form on dual cells | the weak form |
+| Unknown | value at a grid point | cell average | value at a vertex | shape-function coefficient |
+| Approximation sits in | derivatives (Taylor) | face fluxes: interpolation and gradients | face fluxes on dual faces | choice of function space |
+| Conservation | not in general | exact, per cell and in total | exact, per dual cell | global, tested sense |
+| Shock speed | wrong if non-conservative | right (Lax–Wendroff theorem) | right | right if conservative in weak form; needs stabilisation |
+| Meshes | structured | any polyhedra | any, with dual construction | any elements |
+| Typical order | 2 or higher on uniform grids | 2 (midpoint rule) | 2 | $p+1$ in $L^2$ for degree $p$ |
+
+: Discretisations of a conservation law side by side {#tbl-fv-summary}
+
+::: {.callout-important}
+## Remember
+1. Finite volumes discretise the **integral form**: cell averages change only by **face fluxes**, each computed once and shared by two cells, so the total is conserved to round-off whatever the flux formula.
+2. All the approximation sits in the **face values and gradients**: interpolation (@eq-fv-interp), the normal gradient on orthogonal or corrected meshes, and gradient reconstruction (Green–Gauss or least squares, the latter exact for linear fields on any mesh).
+3. For nonlinear fluxes only the **conservation form** gives the right shock speed (Rankine–Hugoniot, Lax–Wendroff theorem); a non-conservative scheme converges, under refinement, to a wrong answer. The mass balance exposes it.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| integral form | balance of a conserved quantity over a finite volume; valid across discontinuities |
+| control volume, cell | a piece of the domain over which the balance is written |
+| cell average | integral of $q$ over a cell divided by its volume |
+| face flux | rate at which the quantity crosses a face |
+| numerical flux | approximation of the face flux from neighbouring cell values |
+| consistent flux | $\hat F(q, q) = F(q)$ |
+| telescoping sum | cancellation of interior fluxes when all cells are summed |
+| cell-centred, vertex-centred | unknowns at cell centroids, or at vertices with dual cells |
+| non-orthogonality | angle between the face normal and the line joining the cell centres |
+| skewness | offset of the face centre from that line |
+| Green–Gauss gradient | gradient from face values via the divergence theorem |
+| least-squares gradient | gradient that best fits the neighbour values; exact for linear fields |
+| Burgers equation | $u_t + (u^2/2)_x = 0$, the simplest nonlinear conservation law |
+| Rankine–Hugoniot condition | $s\,[q] = [F]$: shock speed from the jump in flux and in the conserved quantity |
+| Godunov flux | numerical flux from the exact solution of the Riemann problem at each face |
+| Lax–Wendroff theorem | a convergent conservative scheme converges to a weak solution |
+
+## Check yourself
+
+A colleague's transport code solves Burgers' equation for a Riemann problem with $u_L = 1.2$, $u_R = 0.4$, the jump starting at $x = 0.5$. At $t = 1$ the code shows a sharp front at $x = 1.17$, unchanged when the mesh is refined, and its total mass falls by about 0.10 per unit time although the boundary fluxes are constant. (a) Where should the front be? (b) Is the mass loss consistent with the position error? (c) What is wrong with the code, and how do you fix it?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) The Rankine–Hugoniot speed is $s = (1.2 + 0.4)/2 = 0.8$, so the front should be at $0.5 + 0.8 = 1.3$.
+
+(b) The code's front moves at about $0.67$ instead of $0.8$. Behind a late shock, the region between the computed and the true shock position holds $u_R$ instead of $u_L$, so the missing mass grows at the rate $(s - s_{\text{code}})(u_L - u_R) \approx 0.13\times0.8 \approx 0.10$ per unit time. The two observations agree: the code loses exactly the mass that the true shock would have swept up.
+
+(c) The code discretises the non-conservative form $u\,\partial u/\partial x$ (or computes face fluxes inconsistently, cell by cell). A non-conservative scheme converges to a wrong weak solution, so refinement cannot fix it. Rewrite the update as a difference of face fluxes, $u_i^{n+1} = u_i^n - (\Delta t/\Delta x)(\hat F_{i+1/2} - \hat F_{i-1/2})$, with each face flux computed once from a consistent numerical flux such as Godunov's @eq-fv-godunov; then the total mass changes only through the boundaries and the front moves at the right speed. The simulation reproduces these numbers: with 100 cells the non-conservative front is at 1.164 and the mass error is $-0.108$ at $t = 1$.
+:::

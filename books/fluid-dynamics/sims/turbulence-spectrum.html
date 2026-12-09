@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energy spectrum, Kolmogorov scale and the cost of DNS</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  #cv { width: 100%; height: 142px; display: block; border-radius: 8px; background: #fff; }
+  .ctl { grid-template-columns: 14em minmax(0, 1fr) 6.5em; }
+  h3 { font: 700 16px system-ui, sans-serif; margin: 14px 0 6px; color: var(--ink); }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+</style></head>
+<body>
+<div class="ctl"><label for="re">Large-eddy Reynolds number Re<sub>L</sub></label><input type="range" id="re" min="1.3" max="6" step="0.01" value="3"><b id="rev"></b></div>
+<div class="row"><button id="play">Pause</button><button id="sw">Sweep Re<sub>L</sub> from 20 to 10⁶</button></div>
+<div class="reads"><div>Taylor-scale R<sub>λ</sub><b id="r1">–</b></div><div>scale ratio L/η<b id="r2">–</b></div><div>check ∫E dκ / k<b id="r3">–</b></div><div>check 2ν∫κ²E dκ / ε<b id="r4">–</b></div><div>model constants c<sub>L</sub>, c<sub>η</sub><b id="r5">–</b></div><div>η if L = 2 mm (blood jet)<b id="r6">–</b></div></div>
+<canvas id="cv" aria-label="Cascade picture: eddies from large to small scales on the same wavenumber axis as the spectrum, with energy packets flowing to small scales and dissipating near the Kolmogorov scale"></canvas>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:270px"><svg id="fa" role="img" aria-label="Energy spectrum on log-log axes"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:270px"><svg id="fb" role="img" aria-label="Premultiplied energy and dissipation spectra"></svg></div></div>
+</div>
+<h3>What would a DNS cost?</h3>
+<div class="ctl"><label for="dx">Grid spacing Δx / η</label><input type="range" id="dx" min="0.5" max="4" step="0.1" value="2"><b id="dxv"></b></div>
+<div class="ctl"><label for="bx">Box side / L</label><input type="range" id="bx" min="1" max="8" step="0.5" value="4"><b id="bxv"></b></div>
+<div class="ctl"><label for="nt">Large-eddy times simulated</label><input type="range" id="nt" min="1" max="50" step="1" value="10"><b id="ntv"></b></div>
+<div class="row"><span class="lab">Sustained speed:</span><button id="m0">workstation, 50 GFLOP/s</button><button id="m1" class="on">one GPU, 1 TFLOP/s</button><button id="m2">1000 GPUs, 0.5 PFLOP/s</button></div>
+<div class="reads"><div>points per direction n<b id="d1">–</b></div><div>grid points n³<b id="d2">–</b></div><div>memory<b id="d3">–</b></div><div>time steps<b id="d4">–</b></div><div>total work<b id="d5">–</b></div><div>run time<b id="d6">–</b></div></div>
+<div class="leg" id="lc"></div>
+<div class="fig" style="min-height:230px"><svg id="fc" role="img" aria-label="Grid points and work against Reynolds number"></svg></div>
+<p class="note">Model spectrum of Pope (2000): E = C ε<sup>2/3</sup> κ<sup>−5/3</sup> f<sub>L</sub>(κL) f<sub>η</sub>(κη) with C = 1.5, p<sub>0</sub> = 2, β = 5.2, L = k<sup>3/2</sup>/ε, η = (ν³/ε)<sup>1/4</sup>, Re<sub>L</sub> = k<sup>1/2</sup>L/ν; c<sub>L</sub> and c<sub>η</sub> are solved live so that the spectrum has energy k and dissipation ε. The cascade picture is illustrative: eddy sizes and spin rates are compressed. Cost model: Δt = 0.5 Δx / (3u′), about 1000 flops and 160 bytes per grid point per step; machine speeds are illustrative sustained (not peak) rates.</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const C = 1.5, P0 = 2, BETA = 5.2, NX = 1400;
+const S = { re: 1000, cL: 4.83, ce: 0.414, run: true, vis: true, sweep: null, m: 1, packets: [], t: 0 };
+/* phi(x) = E / (eps nu^5)^(1/4) with x = kappa eta;  kappa L = x Re^(3/4) */
+const phi = (x, R34, cL, ce) => { const kL = x * R34, fL = Math.pow(kL / Math.sqrt(kL * kL + cL), 5 / 3 + P0), fe = Math.exp(-BETA * (Math.pow(x ** 4 + ce ** 4, .25) - ce)); return C * Math.pow(x, -5 / 3) * fL * fe; };
+let XS = [];
+function grid(R34) { const a = Math.log(1e-3 / R34), b = Math.log(40); XS = Array.from({ length: NX + 1 }, (_, i) => Math.exp(a + (b - a) * i / NX)); return (b - a) / NX; }
+/* integrals in ln x by the trapezoidal rule: I0 = int phi dx = Re^(1/2), I2 = 2 int x^2 phi dx = 1 */
+function ints(R34, cL, ce, dl) { let i0 = 0, i2 = 0; XS.forEach((x, i) => { const w = (i === 0 || i === NX) ? .5 : 1, p = phi(x, R34, cL, ce) * x; i0 += w * p; i2 += w * p * x * x; }); return [i0 * dl, 2 * i2 * dl]; }
+function secant(f, a, b) { let fa = f(a), fb = f(b); for (let k = 0; k < 40 && Math.abs(fb) > 1e-12; k++) { const c = b - fb * (b - a) / (fb - fa); a = b; fa = fb; b = c; fb = f(b); } return b; }
+function solve(R) { const R34 = Math.pow(R, .75), dl = grid(R34); let cL = S.cL, ce = S.ce;
+  for (let it = 0; it < 30; it++) { const ce0 = ce, cL0 = cL;
+    ce = secant(c => ints(R34, cL, c, dl)[1] - 1, ce, ce + .01);
+    const lc = secant(l => ints(R34, Math.exp(l), ce, dl)[0] / Math.sqrt(R) - 1, Math.log(cL), Math.log(cL) + .02); cL = Math.exp(lc);
+    if (Math.abs(ce - ce0) < 1e-10 && Math.abs(cL - cL0) < 1e-9) break; }
+  S.cL = cL; S.ce = ce; S.R34 = R34; S.dl = dl; S.I = ints(R34, cL, ce, dl);
+  /* premultiplied curves in outer units: x-axis kappa L; kE/k and kD/eps */
+  S.kL = XS.map(x => x * R34); S.E = XS.map(x => phi(x, R34, cL, ce)); /* E/(eps nu^5)^(1/4) */
+  /* E/(kL) = phi * (eps nu^5)^(1/4) / (k L) = phi * Re^(-5/4) */
+  const s54 = Math.pow(R, -1.25); S.Eo = S.E.map(e => e * s54);
+  S.pk = XS.map((x, i) => x * S.E[i] / Math.sqrt(R)); S.pd = XS.map((x, i) => 2 * x ** 3 * S.E[i]);
+  /* CDF of dissipation in ln kappa, for the packets */
+  let c = 0; S.cdf = S.pd.map((p, i) => (c += p * dl)); }
+/* ===== charts ===== */
+legend('la', [{ c: C1, t: 'E(κ) / (kL)' }, { c: C3, dash: '6 4', w: 2, t: 'inertial range C(κL)^(−5/3)' }]);
+const drawA = plot('fa', () => { const R34 = S.R34, sel = S.kL.map((k, i) => [k, S.Eo[i]]).filter((p, i) => i % 3 === 0);
+  return { x: { min: .1, max: 1e6, log: true }, y: { min: 1e-12, max: 10, log: true }, xl: 'wavenumber κL', yl: 'E / (kL)',
+    series: [{ d: lsp(.3, 1e6, 60).map(k => [k, C * Math.pow(k, -5 / 3)]), c: C3, w: 2, dash: '6 4' }, { d: sel, c: C1, w: 3 }],
+    vl: [{ x: 1, t: 'large eddies', c: C3 }, { x: R34, t: 'κη = 1', c: C2, left: R34 > 1e4 }] }; });
+legend('lb', [{ c: C1, t: 'energy κE / k' }, { c: C2, t: 'dissipation 2νκ³E / ε' }]);
+const drawB = plot('fb', () => { const ser = [{ d: S.kL.map((k, i) => [k, S.pk[i]]).filter((p, i) => i % 3 === 0), c: C1, w: 3, fill: C1, fo: .12, close: false },
+    { d: S.kL.map((k, i) => [k, S.pd[i]]).filter((p, i) => i % 3 === 0), c: C2, w: 3 }];
+  const ym = Math.max(1, ...S.pd) * 1.1;
+  return { x: { min: .1, max: 1e6, log: true }, y: { min: 0, max: ym }, xl: 'wavenumber κL', yl: 'premultiplied spectra', series: ser,
+    notes: [{ x: .15, y: ym * .9, t: 'area under each curve = 1' }] }; });
+/* DNS cost */
+const MACH = [5e10, 1e12, 5e14];
+function cost(R) { const r = +$('dx').value, bx = +$('bx').value, nt = +$('nt').value, Lη = Math.pow(R, .75), n = bx * Lη / r, N = n ** 3, nT = 6 * Lη / r, steps = nT * nt, W = N * steps * 1000; return { n, N, steps, W, mem: N * 160, T: W / MACH[S.m] }; }
+legend('lc', [{ c: C1, t: 'grid points n³ ∝ Re^(9/4)' }, { c: C2, t: 'work in flops ∝ Re³' }, { dot: 1, c: INK, t: 'current' }]);
+const drawC = plot('fc', () => { const rs = lsp(20, 1e6, 80), c = cost(S.re);
+  return { x: { min: 10, max: 1e6, log: true }, y: { min: 1e2, max: 1e30, log: true, ticks: [1e3, 1e6, 1e9, 1e12, 1e15, 1e18, 1e21, 1e24, 1e27, 1e30] }, xl: 'large-eddy Reynolds number Re_L', yl: 'count',
+    series: [{ d: rs.map(R => [R, cost(R).N]), c: C1, w: 3 }, { d: rs.map(R => [R, cost(R).W]), c: C2, w: 3 }],
+    pts: [{ d: [[S.re, c.N], [S.re, c.W]], c: INK, r: 6 }], hl: [{ y: MACH[S.m] * 86400 * 30, t: 'one month on this machine' }] }; });
+/* ===== readouts ===== */
+const sci = v => { if (!isFinite(v)) return '–'; const e = Math.floor(Math.log10(v)), m = v / 10 ** e; return e < 4 && e > -3 ? (+v.toPrecision(3)).toString() : m.toFixed(1) + '×10' + sup(e); };
+const tim = s => s < 120 ? s.toFixed(0) + ' s' : s < 7200 ? (s / 60).toFixed(0) + ' min' : s < 172800 ? (s / 3600).toFixed(1) + ' h' : s < 3.15e7 * 2 ? (s / 86400).toFixed(0) + ' days' : sci(s / 3.15e7) + ' years';
+const byt = b => b < 1e9 ? (b / 1e6).toFixed(0) + ' MB' : b < 1e12 ? (b / 1e9).toFixed(1) + ' GB' : b < 1e15 ? (b / 1e12).toFixed(1) + ' TB' : sci(b / 1e15) + ' PB';
+function reads() { const R = S.re; $('rev').textContent = sci(R);
+  $('r1').textContent = Math.sqrt(20 / 3 * R).toFixed(0); $('r2').textContent = sci(S.R34);
+  $('r3').textContent = (S.I[0] / Math.sqrt(R)).toFixed(4); $('r4').textContent = S.I[1].toFixed(4);
+  $('r5').textContent = S.cL.toFixed(2) + ', ' + S.ce.toFixed(3);
+  const eta = 2e-3 / S.R34; $('r6').textContent = eta > 1e-3 ? (eta * 1e3).toFixed(2) + ' mm' : (eta * 1e6).toFixed(eta < 1e-5 ? 1 : 0) + ' μm';
+  $('dxv').textContent = (+$('dx').value).toFixed(1); $('bxv').textContent = (+$('bx').value).toFixed(1); $('ntv').textContent = $('nt').value;
+  const c = cost(R); $('d1').textContent = sci(Math.round(c.n)); $('d2').textContent = sci(c.N); $('d3').textContent = byt(c.mem);
+  $('d4').textContent = sci(Math.round(c.steps)); $('d5').textContent = sci(c.W) + ' flop'; $('d6').textContent = tim(c.T); }
+/* ===== cascade picture on the same kappa axis as the charts ===== */
+const cv = $('cv'), ctx = cv.getContext('2d');
+function xpix(kL, W) { const ml = W < 420 ? 44 : 56, mr = 14; return ml + (Math.log10(kL) + 1) / 7 * (W - ml - mr); }
+function interp(arrX, arrY, x) { let i = 0; while (i < arrX.length - 2 && arrX[i + 1] < x) i++; const w = (x - arrX[i]) / (arrX[i + 1] - arrX[i]); return arrY[i] * (1 - w) + arrY[i + 1] * w; }
+function drawCascade(dt) { const dpr = window.devicePixelRatio || 1, Wc = cv.clientWidth, Hc = cv.clientHeight;
+  if (cv.width !== Math.round(Wc * dpr)) { cv.width = Math.round(Wc * dpr); cv.height = Math.round(Hc * dpr); }
+  /* the left chart column is about half the width; map the cascade over the whole width instead */
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, Wc, Hc); S.t += dt;
+  const yc = 70, pkmax = Math.max(...S.pk), pdmax = Math.max(...S.pd);
+  ctx.strokeStyle = '#8b8f99'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(xpix(.1, Wc), yc + 46); ctx.lineTo(xpix(1e6, Wc), yc + 46); ctx.stroke();
+  ctx.font = '500 14px system-ui, sans-serif'; ctx.fillStyle = '#2f3340';
+  for (let e = -1; e <= 6; e++) { const x = xpix(10 ** e, Wc); ctx.fillRect(x - .7, yc + 46, 1.4, 5); const t = e === 0 ? '1' : '10' + sup(e); ctx.fillText(t, x - ctx.measureText(t).width / 2, yc + 66); }
+  ctx.fillText('κL', xpix(1e6, Wc) - 18, yc + 40);
+  /* eddies, 2 per decade */
+  for (let e = -0.5; e <= 6; e += .5) { const k = 10 ** e, x = xpix(k, Wc), pk = interp(S.kL, S.pk, k) / pkmax, pd = interp(S.kL, S.pd, k) / pdmax;
+    if (pk < .004 && pd < .004) continue;
+    const r = Math.max(4, Math.min(38, 34 * Math.pow(k / 0.5, -0.32))), a = Math.min(1, Math.max(pk, pd) * 1.4 + .08), spin = 0.8 * Math.pow(Math.max(k, .3), .25);
+    const col = pd > pk ? '#d9481f' : '#1d4ed8';
+    ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, yc, r, 0, 2 * Math.PI); ctx.stroke();
+    const th = S.t * spin * (e % 1 === 0 ? 1 : -1); ctx.beginPath();
+    for (let q = 0; q < 3; q++) { const t0 = th + q * 2 * Math.PI / 3; ctx.moveTo(x, yc); for (let s = 0; s <= 10; s++) { const rr = r * s / 10, tt = t0 + s * .22; ctx.lineTo(x + rr * Math.cos(tt), yc + rr * Math.sin(tt)); } }
+    ctx.stroke(); ctx.globalAlpha = 1; }
+  /* energy packets: injected at large scales, travel to smaller scales, end where the dissipation CDF says */
+  if (S.run && Math.random() < dt * 9) { const u = Math.random(), tot = S.cdf[S.cdf.length - 1]; let i = 0; while (i < S.cdf.length - 1 && S.cdf[i] < u * tot) i++; S.packets.push({ l: -0.3 + .4 * Math.random(), end: Math.log10(S.kL[i]), y: yc + (Math.random() - .5) * 30, f: 0 }); }
+  S.packets.forEach(p => { if (p.f) { p.f += dt; return; } p.l += dt * 1.6; if (p.l >= p.end) { p.f = 1e-3; p.l = p.end; } });
+  S.packets = S.packets.filter(p => p.f < .6 && p.l < 6.5);
+  S.packets.forEach(p => { const x = xpix(10 ** p.l, Wc); if (p.f) { ctx.globalAlpha = 1 - p.f / .6; ctx.fillStyle = '#d9481f'; ctx.beginPath(); ctx.arc(x, p.y, 3 + 10 * p.f, 0, 2 * Math.PI); ctx.fill(); ctx.globalAlpha = 1; }
+    else { ctx.fillStyle = '#f5b301'; ctx.beginPath(); ctx.arc(x, p.y, 3.5, 0, 2 * Math.PI); ctx.fill(); } });
+  ctx.fillStyle = '#111'; ctx.font = '600 14px system-ui, sans-serif';
+  ctx.fillText('energy in →', 4, 18); const xd = xpix(S.R34, Wc); const lab = '→ heat (dissipation)'; ctx.fillText(lab, Math.min(Wc - ctx.measureText(lab).width - 4, xd - 40), 18); }
+/* ===== wiring ===== */
+function update() { S.re = Math.pow(10, +$('re').value); solve(S.re); drawA(); drawB(); drawC(); reads(); }
+let last = performance.now(), fr = 0;
+function loop(t) { const dt = Math.min(.05, (t - last) / 1000); last = t;
+  if (S.vis) { if (S.sweep !== null && S.run) { S.sweep += dt * .7; const v = 1.3 + S.sweep; if (v >= 6) { S.sweep = null; $('re').value = 6; } else $('re').value = v; update(); }
+    drawCascade(S.run ? dt : 0); }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('re').addEventListener('input', () => { S.sweep = null; update(); });
+['dx', 'bx', 'nt'].forEach(k => $(k).addEventListener('input', () => { drawC(); reads(); }));
+[0, 1, 2].forEach(i => $('m' + i).onclick = () => { S.m = i; [0, 1, 2].forEach(j => $('m' + j).classList.toggle('on', j === i)); drawC(); reads(); });
+$('play').onclick = () => { S.run = !S.run; $('play').textContent = S.run ? 'Pause' : 'Play'; };
+$('sw').onclick = () => { S.sweep = 0; S.run = true; $('play').textContent = 'Pause'; };
+update();
+window.SHOT = [[null, 2500]];
+requestAnimationFrame(loop);
+}
+</script></body></html>

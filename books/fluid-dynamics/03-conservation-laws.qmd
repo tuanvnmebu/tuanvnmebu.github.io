@@ -1,0 +1,250 @@
+# Conservation laws and the Navier–Stokes equations {#sec-conservation}
+
+The force that may tear a clot off a vessel wall, the pressure drop across a stenosis and the velocity field a CFD code prints all come from the same few laws: mass is conserved, and momentum changes only under forces. For a fluid, one more ingredient turns these laws into a closed set of equations: the Newtonian constitutive law of @sec-fluid. The key question of this chapter is: **what equations govern a viscous fluid, where does each term come from, and what changes when the fluid is incompressible and the pressure loses its own equation?**
+
+{{< sim file="map-ns-assembly" height="570" caption="Concept map: the balance laws are shared with every solid; the constitutive law is the only fluid-specific input; with boundary conditions they give the compressible Navier-Stokes equations. At low Mach number the density is constant, and the pressure becomes the Lagrange multiplier of the divergence constraint, which every incompressible solver must handle. On the website, click a box to open its chapter or the companion book." >}}
+
+::: {.callout-tip}
+## Same or different?
+Blood and the vessel wall obey **the same** balance laws of mass and momentum. The Navier–Stokes equations are nothing more than the momentum balance with the Newtonian law inserted. What is special to an **incompressible** fluid is that its pressure is no longer a material property but a constraint force, whatever it takes to keep the volume fixed.
+:::
+
+## Mass and momentum: a short recap {#sec-cons-balance}
+
+The balance laws are derived for any continuum in [Continuum Mechanics, Balance laws and virtual work](https://tuanvnmebu.github.io/continuum-elasticity/07-balance-laws.html), and written for blood next to a moving wall in [Fluid–Structure Interaction, Fluid, solid and the interface](https://tuanvnmebu.github.io/fsi/02-fluid-solid-interface.html). Here is the short version, in the form a fluid dynamicist uses.
+
+Take a **control volume** $\mathcal V$ fixed in space, with outward normal $\boldsymbol n$ on its surface. The Reynolds transport theorem of @sec-kinematics converts "the mass of a piece of fluid is constant" and "its momentum changes at the rate of the force on it" into statements about $\mathcal V$:
+
+$$
+\begin{aligned}
+\frac{\mathrm{d}}{\mathrm{d}t}\int_{\mathcal V}\rho\,\mathrm{d}V + \oint_{\partial\mathcal V}\rho\,\boldsymbol u\cdot\boldsymbol n\,\mathrm{d}A &= 0,\\
+\underbrace{\frac{\mathrm{d}}{\mathrm{d}t}\int_{\mathcal V}\rho\boldsymbol u\,\mathrm{d}V}_{\text{rate of change inside}} + \underbrace{\oint_{\partial\mathcal V}\rho\boldsymbol u\,(\boldsymbol u\cdot\boldsymbol n)\,\mathrm{d}A}_{\text{net outflow of momentum}} &= \underbrace{\oint_{\partial\mathcal V}\boldsymbol\sigma\boldsymbol n\,\mathrm{d}A}_{\text{surface forces}} + \underbrace{\int_{\mathcal V}\rho\boldsymbol b\,\mathrm{d}V}_{\text{body forces}} .
+\end{aligned}
+$$ {#eq-cons-integral}
+
+In words: **what accumulates inside plus what flows out equals what is supplied.** The surface force per unit area is the traction $\boldsymbol\sigma\boldsymbol n$, with $\boldsymbol\sigma$ the Cauchy stress (Cauchy's theorem); the body force $\rho\boldsymbol b$ is gravity or, inside a porous clot, the drag of the fibrin network on the plasma. This integral form is exactly what a finite volume method discretises, cell by cell (@sec-fv), and it is what the simulation at the end of this chapter checks.
+
+Shrinking $\mathcal V$ to a point, with the divergence theorem, gives the local forms
+
+$$
+\frac{\partial\rho}{\partial t} + \nabla\cdot(\rho\boldsymbol u) = 0, \qquad
+\rho\,\frac{\mathrm{D}\boldsymbol u}{\mathrm{D}t} = \rho\Big(\frac{\partial\boldsymbol u}{\partial t} + (\boldsymbol u\cdot\nabla)\boldsymbol u\Big) = \nabla\cdot\boldsymbol\sigma + \rho\boldsymbol b .
+$$ {#eq-cons-local}
+
+The balance of angular momentum adds one more fact: $\boldsymbol\sigma$ is symmetric (in the absence of body couples), also shown in the Continuum Mechanics chapter. Nothing in @eq-cons-local says "fluid": these are the same equations that govern the vessel wall.
+
+::: {.callout-note collapse="true"}
+## Derivation: conservative and non-conservative forms of momentum
+The local momentum equation can be written in two equivalent ways. Expand the conservative form and use continuity:
+
+$$
+\frac{\partial(\rho\boldsymbol u)}{\partial t} + \nabla\cdot(\rho\boldsymbol u\otimes\boldsymbol u)
+= \rho\frac{\partial\boldsymbol u}{\partial t} + \rho(\boldsymbol u\cdot\nabla)\boldsymbol u + \boldsymbol u\underbrace{\Big(\frac{\partial\rho}{\partial t} + \nabla\cdot(\rho\boldsymbol u)\Big)}_{=0}
+= \rho\frac{\mathrm{D}\boldsymbol u}{\mathrm{D}t}.
+$$
+
+So $\partial(\rho\boldsymbol u)/\partial t + \nabla\cdot(\rho\boldsymbol u\otimes\boldsymbol u) = \nabla\cdot\boldsymbol\sigma + \rho\boldsymbol b$ is the **conservative** (divergence) form and @eq-cons-local the **non-conservative** (convective) form. For smooth solutions they are identical. For a discretisation they are not: only a scheme built on the divergence form makes the fluxes between neighbouring cells cancel exactly, so that momentum is conserved to round-off and discontinuities move at the right speed (@sec-fv).
+:::
+
+## The Newtonian fluid {#sec-cons-newtonian}
+
+Four requirements fix the stress of a simple viscous fluid.
+
+1. **At rest, only pressure.** A fluid at rest cannot carry shear (@sec-fluid), so its stress is $-p\boldsymbol I$.
+2. **Linear in the velocity gradient.** The extra, viscous stress is proportional to $\nabla\boldsymbol u$: this is what "Newtonian" means.
+3. **Objective.** A rigid rotation must not produce stress, so only the rate of deformation $\boldsymbol D$ enters, not the spin $\boldsymbol W$ (@sec-kinematics).
+4. **Isotropic.** The fluid has no preferred direction, so a linear isotropic function of the symmetric tensor $\boldsymbol D$ has only two coefficients.
+
+The result is
+
+$$
+\boldsymbol\sigma = -p\,\boldsymbol I + 2\mu\,\boldsymbol D + \lambda\,(\nabla\cdot\boldsymbol u)\,\boldsymbol I ,
+$$ {#eq-cons-newtonian}
+
+with the shear viscosity $\mu$ and a second coefficient $\lambda$. The mean normal stress is $\tfrac13\operatorname{tr}\boldsymbol\sigma = -p + \kappa\,\nabla\cdot\boldsymbol u$, with the **bulk viscosity** $\kappa = \lambda + \tfrac23\mu$: a fluid that is expanding or being compressed feels an extra viscous resistance to the change of volume. **Stokes' hypothesis** sets $\kappa = 0$, that is $\lambda = -\tfrac23\mu$, so that the mean normal stress equals $-p$. It is exact for dilute monatomic gases and an approximation otherwise; for many liquids $\kappa$ is of the same order as $\mu$ or larger, and it matters for sound absorption and shock structure. In incompressible flow $\nabla\cdot\boldsymbol u = 0$ and the question disappears: $\boldsymbol\sigma = -p\boldsymbol I + 2\mu\boldsymbol D$, as in @eq-newtonian.
+
+The second law of thermodynamics requires $\mu \ge 0$ and $\kappa \ge 0$, so that viscous stresses always dissipate mechanical energy into heat; this is the dashpot that falls out of the Coleman–Noll procedure in [Continuum Mechanics, Thermodynamics and constitutive principles](https://tuanvnmebu.github.io/continuum-elasticity/08-constitutive-principles.html).
+
+## The Navier–Stokes equations {#sec-cons-ns}
+
+Insert @eq-cons-newtonian into the momentum balance @eq-cons-local:
+
+$$
+\rho\Big(\frac{\partial\boldsymbol u}{\partial t} + (\boldsymbol u\cdot\nabla)\boldsymbol u\Big) = -\nabla p + \nabla\cdot\big[\mu\big(\nabla\boldsymbol u + \nabla\boldsymbol u^{T}\big)\big] + \nabla\big(\lambda\,\nabla\cdot\boldsymbol u\big) + \rho\boldsymbol b .
+$$ {#eq-cons-ns-comp}
+
+Together with continuity, an equation of state such as $p = p(\rho, T)$ and an energy equation for $T$, these are the **compressible Navier–Stokes equations**. Term by term:
+
+- $\rho\,\partial\boldsymbol u/\partial t$: local acceleration, the unsteadiness of the heartbeat.
+- $\rho(\boldsymbol u\cdot\nabla)\boldsymbol u$: convective acceleration (@sec-kinematics), nonlinear, the source of instability and turbulence (@sec-turbulence).
+- $-\nabla p$: fluid is pushed from high to low pressure.
+- the viscous terms: momentum diffuses from fast to slow fluid with diffusivity $\nu = \mu/\rho$.
+- $\rho\boldsymbol b$: body force.
+
+For constant $\mu$ and $\lambda$ the viscous terms simplify to $\mu\nabla^2\boldsymbol u + (\mu + \lambda)\nabla(\nabla\cdot\boldsymbol u)$, because $\nabla\cdot(\nabla\boldsymbol u^{T}) = \nabla(\nabla\cdot\boldsymbol u)$. **This simplification is only valid for constant viscosity.** For blood with a shear-dependent viscosity $\mu(\dot\gamma)$ (@eq-gnf), or with a temperature-dependent one, the stress form $\nabla\cdot[2\mu\boldsymbol D]$ must be kept.
+
+## The incompressible limit and the role of pressure {#sec-cons-incomp}
+
+Liquids barely change volume under pressure. The bulk modulus of water is about 2.2 GPa, so the 16 kPa of systolic blood pressure compresses blood by less than one part in $10^5$. More to the point, the pressure changes that a flow itself creates are of order $\rho U^2$, and they change the density by $\Delta\rho/\rho \approx \rho U^2/(\rho c^2) = \mathrm{Ma}^2$, with $c$ the speed of sound and $\mathrm{Ma} = U/c$ the Mach number. For blood at 1 m/s with $c \approx 1570$ m/s, $\mathrm{Ma} \approx 6\times10^{-4}$ and $\Delta\rho/\rho \approx 4\times10^{-7}$. The density is constant to excellent accuracy (@sec-similarity discusses when it is not). Continuity then reduces to a **constraint** on the velocity, and the momentum equation to its constant-property form:
+
+$$
+\begin{aligned}
+\rho\Big(\frac{\partial\boldsymbol u}{\partial t} + (\boldsymbol u\cdot\nabla)\boldsymbol u\Big) &= -\nabla p + \mu\nabla^2\boldsymbol u + \rho\boldsymbol b,\\
+\nabla\cdot\boldsymbol u &= 0 .
+\end{aligned}
+$$ {#eq-cons-ns}
+
+These are the **incompressible Navier–Stokes equations**, the subject of the rest of this book. Four unknowns ($\boldsymbol u$ and $p$), four equations. But look at which equation contains what. The momentum equation has a time derivative of $\boldsymbol u$; the continuity equation has no time derivative at all and **no pressure**. There is no equation of state either: the pressure is not a function of density, because density does not change.
+
+So what determines $p$? The answer: **the pressure is whatever it must be to keep $\nabla\cdot\boldsymbol u = 0$ at every instant.** Mathematically it is the Lagrange multiplier of the incompressibility constraint, exactly as the pressure of an incompressible rubber ([Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html) shows this for a functional with a constraint). Taking the divergence of the momentum equation makes this concrete.
+
+::: {.callout-note collapse="true"}
+## Derivation: the pressure Poisson equation
+Take the divergence of the momentum equation in @eq-cons-ns, with constant $\rho$ and $\mu$:
+
+$$
+\rho\,\frac{\partial(\nabla\cdot\boldsymbol u)}{\partial t} + \rho\,\nabla\cdot\big((\boldsymbol u\cdot\nabla)\boldsymbol u\big) = -\nabla^2 p + \mu\nabla^2(\nabla\cdot\boldsymbol u) + \rho\,\nabla\cdot\boldsymbol b .
+$$
+
+The constraint makes the first and the viscous terms vanish. In index notation, $\nabla\cdot\big((\boldsymbol u\cdot\nabla)\boldsymbol u\big) = \partial_i(u_j\partial_j u_i) = (\partial_i u_j)(\partial_j u_i) + u_j\,\partial_j(\partial_i u_i)$, and the last term vanishes too. Hence
+
+$$
+\nabla^2 p = -\rho\,\frac{\partial u_i}{\partial x_j}\frac{\partial u_j}{\partial x_i} + \rho\,\nabla\cdot\boldsymbol b = \rho\,\big(\boldsymbol W:\boldsymbol W - \boldsymbol D:\boldsymbol D\big) + \rho\,\nabla\cdot\boldsymbol b ,
+$$
+
+using $\boldsymbol L = \boldsymbol D + \boldsymbol W$ and $\operatorname{tr}(\boldsymbol L\boldsymbol L) = \boldsymbol D:\boldsymbol D - \boldsymbol W:\boldsymbol W$ for a symmetric $\boldsymbol D$ and a skew $\boldsymbol W$. Where rotation dominates (a vortex core), $\nabla^2 p > 0$ and the pressure has a minimum; where strain dominates (in front of an obstacle), it has a maximum. The quantity $Q = \tfrac12(\boldsymbol W:\boldsymbol W - \boldsymbol D:\boldsymbol D)$, so that $\nabla^2 p = 2\rho Q$, is the "Q-criterion" used to find vortices in CFD results.
+:::
+
+The resulting **pressure Poisson equation**
+
+$$
+\nabla^2 p = -\rho\,\nabla\cdot\big((\boldsymbol u\cdot\nabla)\boldsymbol u\big) + \rho\,\nabla\cdot\boldsymbol b
+$$ {#eq-cons-ppe}
+
+has three consequences that shape every incompressible solver.
+
+1. **The pressure is global.** A Poisson equation is elliptic: a change anywhere is felt everywhere at once. Incompressible flow has an infinite speed of sound. A pressure pulse at the inlet of a rigid 3D artery model appears instantly at the outlet; real pulse waves travel at a finite speed only because the vessel wall is elastic ([Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)).
+2. **The pressure has no time derivative.** The equations are a differential–algebraic system: velocity evolves, pressure is slaved to it. Numerical methods either solve for velocity and pressure together (a saddle-point system, [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html)) or split the step and solve a pressure Poisson equation each time (projection, @sec-projection; SIMPLE, @sec-simple). Solving that Poisson equation fast is usually the most expensive part of an incompressible code.
+3. **Only pressure differences matter.** Adding a constant to $p$ changes nothing in @eq-cons-ns. If velocities are prescribed on the whole boundary, the pressure level must be fixed by hand (one value, or zero mean).
+
+## Energy, briefly {#sec-cons-energy}
+
+Dotting the momentum equation with $\boldsymbol u$ gives the balance of kinetic energy. For an incompressible Newtonian fluid,
+
+$$
+\frac{\mathrm{D}}{\mathrm{D}t}\Big(\tfrac12\rho\lvert\boldsymbol u\rvert^2\Big) = \nabla\cdot(\boldsymbol\sigma\boldsymbol u) - \Phi + \rho\boldsymbol b\cdot\boldsymbol u, \qquad \Phi = 2\mu\,\boldsymbol D:\boldsymbol D \ge 0 .
+$$ {#eq-cons-ke}
+
+The first term moves energy around by the work of the stresses; $\Phi$ is the **viscous dissipation**, the rate at which kinetic energy is turned into heat. The full energy equation adds the internal energy and the heat flux $\boldsymbol q = -k\nabla T$ (Fourier); for an incompressible liquid with constant properties it reads $\rho c_p\,\mathrm{D}T/\mathrm{D}t = k\nabla^2 T + \Phi$. With constant properties the temperature does not feed back into the flow: it is a passive scalar, computed after the velocity. Heat transport in flowing blood is treated in [Heat and Mass Transfer, Convection](https://tuanvnmebu.github.io/heat-mass-transfer/04-convection.html), and the laws of energy and entropy behind it in [Heat and Mass Transfer, Energy, entropy and the laws](https://tuanvnmebu.github.io/heat-mass-transfer/01-energy-entropy.html).
+
+Viscous heating in blood is negligible. At a high wall shear rate of 1000 s⁻¹, $\Phi = \mu\dot\gamma^2 \approx 0.0035\times10^6 = 3500$ W/m³, which warms blood with $\rho c_p \approx 1060\times3600$ J/(m³ K) by about $10^{-3}$ K per second of exposure. The **global** kinetic-energy balance, on the other hand, is an excellent check of a flow solver: the power fed in at the boundaries must equal the rate of change of kinetic energy plus the total dissipation.
+
+## Boundary conditions {#sec-cons-bc}
+
+The equations hold inside the fluid; at its boundary something must be prescribed.
+
+- **Wall: no-slip.** The fluid velocity equals the wall velocity, $\boldsymbol u = \boldsymbol u_{\text{wall}}$: no flow through the wall and no slip along it. For a moving vessel wall this is the kinematic interface condition of FSI. (Slip appears only for rarefied gases, @sec-fluid, and some special surfaces.)
+- **Inflow: a velocity profile.** A measured or assumed profile: plug, parabola, or Womersley for pulsatile flow (@sec-exact). Alternatively a pressure with a prescribed flow direction.
+- **Outflow: a traction.** Prescribing $\boldsymbol\sigma\boldsymbol n$ is the natural (Neumann) condition of the momentum equation. Two versions are common and they are not the same. The full-stress condition $(-p\boldsymbol I + 2\mu\boldsymbol D)\boldsymbol n = -p_{\text{out}}\boldsymbol n$ demands zero shear stress across the outlet, which a developed parabolic profile does not have, so streamlines bend near the outlet. The **do-nothing** condition $\mu\,\partial\boldsymbol u/\partial n - p\,\boldsymbol n = -p_{\text{out}}\boldsymbol n$ is satisfied by Poiseuille flow and lets it leave undisturbed. Outlets with reversed flow and outlets coupled to a downstream circulation model (Windkessel) are discussed in @sec-verification and @sec-blood-flow.
+- **Symmetry.** No flow across the plane and no shear stress along it: $\boldsymbol u\cdot\boldsymbol n = 0$, tangential traction zero. Valid only if the flow really is symmetric, which unsteady and turbulent flows often are not.
+- **Periodic.** Values on one face equal those on the opposite face, for idealised repeating geometries and for test cases such as the Taylor–Green vortices of the simulation below.
+- **Initial condition.** For incompressible flow the initial velocity must itself be divergence-free and compatible with the boundary data; the initial pressure is not needed, since it follows from the velocity.
+
+Pressure gets no boundary condition of its own in the continuous problem; it is fixed by the outlet traction, or up to a constant if velocity is prescribed everywhere. If velocity is prescribed on the whole boundary, the data must also satisfy $\oint\boldsymbol u\cdot\boldsymbol n\,\mathrm{d}A = 0$: whatever enters must leave, or no incompressible solution exists.
+
+## Explore: a control-volume budget
+
+The simulation checks the integral momentum balance @eq-cons-integral on a control volume, in the $x$ direction, for two **exact** solutions of the incompressible Navier–Stokes equations. It computes the four terms by quadrature from the exact fields: (A) the rate of change of the momentum inside, (B) the net outflow of momentum through the faces, (C) the pressure force on the faces and (D) the viscous force on the faces. If the equations are right and the integrals are exact, $A + B = C + D$ to round-off. The first flow is a plane channel driven by an oscillating pressure gradient (the plane version of the Womersley flow of @sec-exact); the second is an array of decaying Taylor–Green vortices drifting past a fixed square.
+
+{{< sim file="control-volume" height="1005" caption="Momentum budget of a control volume for two exact Navier-Stokes solutions: pulsatile flow in a plane channel, and decaying Taylor-Green vortices drifting through a fixed square. The four terms are drawn as arrows on one scale and traced in time; the right chart shows the relative imbalance on a log scale, at round-off with exact quadrature and at the discretisation error with a grid of N cells." >}}
+
+What to look for:
+
+1. **The budget closes to round-off.** With exact quadrature the relative imbalance stays near $10^{-16}$, machine precision, in both flows; the net mass outflow is zero (channel) or about $10^{-17}$ (vortices). This is the signature of a correct set of equations evaluated exactly.
+2. **Fully developed flow has no net momentum flux.** In the channel the profile entering the control volume equals the profile leaving it, so B is exactly zero: momentum flows through but does not accumulate. The pressure force C is balanced by wall friction D and by the acceleration A of the fluid.
+3. **Who balances the pressure depends on the Womersley number.** Set Wo = 1: the oscillating pressure force is balanced mostly by wall friction (the oscillating part of D has 0.93 of the amplitude of that of C, A only 0.31; they add with phase shifts, not as plain numbers), the quasi-steady Poiseuille regime. Set Wo = 15: now the pressure mostly accelerates the core (A is 0.95 of C, D only 0.07), and the flow lags the pressure by nearly a quarter period. Chapter 5 derives this.
+4. **All four terms in a vortex flow.** With drifting vortices every term is non-zero and changes sign as vortices pass the square; at ν = 0.05 the viscous force is the smallest. The budget still closes to $10^{-16}$.
+5. **A computed budget closes only to the discretisation error.** Switch to *Grid of N cells*: the integrals become trapezoidal sums and the wall stress a second-order one-sided difference. In the channel at Wo = 5 the worst imbalance over a period is 0.12 for $N = 4$, 0.046 for 8, 0.015 for 16, 0.0043 for 32 and 0.0011 for 64: a factor close to 4 per halving of the spacing, the second order of the post-processing formulas. A finite volume code that evaluates the budget with its **own** discrete fluxes closes it to round-off (@sec-fv); a budget recomputed afterwards with different formulas closes only to this level.
+
+## How to check it {#sec-cons-check}
+
+**Mass first.** For an incompressible run, the net flow through all boundaries must vanish at every time step to the solver tolerance, and in a branched geometry the outlet flows must add up to the inlet flow. In a compressible run the total mass changes only by the net boundary flux. A mass imbalance that grows with time points to a boundary condition or a pressure solver that is not converged.
+
+**Momentum on a control volume.** Choose a box around a region of interest and evaluate @eq-cons-integral from the solution. Two independent estimates of a force, for example the drag on a clot from integrating the wall traction and from the momentum budget of a box around it, must agree to discretisation accuracy. A large disagreement points to a wrong traction computation (sign of the normal, missing pressure or viscous part).
+
+**Energy.** In steady flow the power delivered by the boundary pressures must equal the total dissipation $\int\Phi\,\mathrm{d}V$ (plus any kinetic-energy flux difference). For Poiseuille flow, $\Delta p\,Q = \int\Phi\,\mathrm{d}V$ exactly. A solver that creates energy is unstable or inconsistent.
+
+**Exact solutions with all terms.** Couette and Poiseuille flows (@sec-exact) test viscosity and pressure but have no convective term. The Taylor–Green vortex, whose velocity amplitude decays as $e^{-2\nu t}$ and kinetic energy as $e^{-4\nu t}$ in a periodic box of side $2\pi$, tests the convective, pressure and viscous terms together and is a standard first check of an unsteady solver.
+
+**Viscous term with variable viscosity.** For blood with $\mu(\dot\gamma)$, the code must discretise $\nabla\cdot(2\mu\boldsymbol D)$, not $\mu\nabla^2\boldsymbol u$. Test: a non-Newtonian Poiseuille flow (@sec-fluid) must give the exact blunted profile and a wall stress that matches the pressure drop through the control-volume balance.
+
+**Outlet behaviour.** Run a straight channel with a developed inflow. With a do-nothing outlet the profile must stay parabolic up to the outlet; streamlines that bend in the last few cells reveal a full-stress traction-free condition.
+
+**Pressure level.** If velocity is prescribed on the whole boundary, fix the pressure somewhere and check that results do not depend on the choice. Report pressure differences; the absolute level of an incompressible pressure has no meaning.
+
+**Magnitudes for blood.** $\rho \approx 1060$ kg/m³, $\mu \approx 3.5$ mPa·s; arterial pressures 10 to 16 kPa, but pressure **differences** along a healthy arterial segment only tens of pascals, a few hundred across a stenosis; wall shear stress of order 1 Pa. A pressure drop of several kPa along a straight segment means a wrong viscosity or wrong units.
+
+| Symptom | Likely cause |
+|---|---|
+| net mass flux through the boundary not zero, drifting | pressure solver not converged; incompatible velocity boundary data |
+| drag on an object disagrees with a control-volume budget | traction computed with the wrong normal, or pressure or viscous part missing |
+| kinetic energy grows without forcing | unstable time step or inconsistent discretisation of the convective term |
+| non-Newtonian results look Newtonian, or wall stress inconsistent | viscous term written as $\mu\nabla^2\boldsymbol u$ with variable $\mu$ |
+| profile bends near the outlet of a straight channel | full-stress traction-free outlet instead of do-nothing |
+| pressure drifts by a constant from step to step | pressure level not fixed in a closed domain |
+| pressure drop of kPa along a straight artery | viscosity or units wrong by orders of magnitude |
+
+: Symptoms in conservation and boundary conditions {#tbl-cons-symptoms}
+
+## Summary
+
+|  | **Compressible Newtonian** | **Incompressible Newtonian** | **Generalized Newtonian (blood)** | **Linear elastic solid** |
+|---|---|---|---|---|
+| Unknowns | $\rho$, $\boldsymbol u$, $p$, $T$ | $\boldsymbol u$, $p$ | $\boldsymbol u$, $p$ | displacement |
+| Mass | $\partial_t\rho + \nabla\cdot(\rho\boldsymbol u) = 0$ | $\nabla\cdot\boldsymbol u = 0$ | $\nabla\cdot\boldsymbol u = 0$ | $\rho J = \rho_0$ |
+| Momentum | $\rho\,\mathrm{D}\boldsymbol u/\mathrm{D}t = \nabla\cdot\boldsymbol\sigma + \rho\boldsymbol b$ | same | same | same |
+| Stress | $-p\boldsymbol I + 2\mu\boldsymbol D + \lambda(\nabla\cdot\boldsymbol u)\boldsymbol I$ | $-p\boldsymbol I + 2\mu\boldsymbol D$ | $-p\boldsymbol I + 2\mu(\dot\gamma)\boldsymbol D$ | $\mathbb C:\boldsymbol\varepsilon$ |
+| Pressure from | equation of state $p(\rho, T)$ | the constraint (Poisson) | the constraint (Poisson) | the strain |
+| Viscous term | $\nabla\cdot(2\mu\boldsymbol D) + \nabla(\lambda\nabla\cdot\boldsymbol u)$ | $\mu\nabla^2\boldsymbol u$ | $\nabla\cdot(2\mu(\dot\gamma)\boldsymbol D)$, never $\mu\nabla^2\boldsymbol u$ | – |
+| Signal speed | speed of sound | infinite | infinite | elastic wave speeds |
+
+: The governing equations side by side {#tbl-cons-summary}
+
+::: {.callout-important}
+## Remember
+1. Every continuum obeys **the same** mass and momentum balances; **accumulation + net outflow = supply**, @eq-cons-integral, is the form to check budgets with and the form finite volumes discretise. The Navier–Stokes equations are this balance with $\boldsymbol\sigma = -p\boldsymbol I + 2\mu\boldsymbol D$ inserted.
+2. In **incompressible** flow the pressure has no equation of state and no time derivative: it is the **Lagrange multiplier** of $\nabla\cdot\boldsymbol u = 0$, found from a Poisson equation, global and defined up to a constant.
+3. Boundary conditions complete the problem: **no-slip** at walls, a profile at the inlet, a **traction** at the outlet (do-nothing keeps a developed profile), a divergence-free initial field, and inflow equal to outflow.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| control volume | a region fixed in space through which fluid flows |
+| conservative form | equations written as $\partial_t(\cdot) + \nabla\cdot(\text{flux}) = \text{source}$ |
+| Newtonian fluid | viscous stress linear in the rate of deformation |
+| second viscosity $\lambda$, bulk viscosity $\kappa$ | resistance to volume change; $\kappa = \lambda + \tfrac23\mu$ |
+| Stokes' hypothesis | $\kappa = 0$, so $\lambda = -\tfrac23\mu$ |
+| Navier–Stokes equations | momentum balance with the Newtonian stress |
+| incompressible flow | constant density, $\nabla\cdot\boldsymbol u = 0$ |
+| Mach number $\mathrm{Ma}$ | $U/c$; density changes scale as $\mathrm{Ma}^2$ |
+| pressure Poisson equation | $\nabla^2 p = -\rho\nabla\cdot((\boldsymbol u\cdot\nabla)\boldsymbol u)$, from the divergence of momentum |
+| Lagrange multiplier | the force that enforces a constraint; here the pressure |
+| viscous dissipation $\Phi$ | $2\mu\boldsymbol D:\boldsymbol D$, kinetic energy turned into heat per unit volume |
+| no-slip condition | fluid velocity equals wall velocity |
+| do-nothing outlet | $\mu\,\partial\boldsymbol u/\partial n - p\boldsymbol n = -p_{\text{out}}\boldsymbol n$; lets a developed profile leave |
+| Taylor–Green vortex | exact decaying vortex array, a standard test with all terms |
+
+## Check yourself
+
+A straight artery segment of length $L = 5$ cm and radius $R = 3$ mm carries steady Poiseuille flow with mean velocity $\bar u = 0.2$ m/s; take $\mu = 3.5$ mPa·s. For pipe Poiseuille flow the wall shear stress is $\tau_w = 4\mu\bar u/R$ (derived in @sec-exact). (a) What is $\tau_w$? (b) Use the momentum budget of a control volume filling the segment to find the pressure drop. (c) How much power is dissipated, and by how much does it warm the blood ($c_p \approx 3600$ J/(kg K))?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) $\tau_w = 4\times0.0035\times0.2/0.003 \approx 0.93$ Pa.
+
+(b) The flow is steady and fully developed, so the rate of change and the net momentum outflow are both zero (the profile entering equals the profile leaving). The $x$-momentum budget reduces to pressure force = wall friction: $\Delta p\,\pi R^2 = \tau_w\,2\pi R L$, so $\Delta p = 2\tau_w L/R = 2\times0.93\times0.05/0.003 \approx 31$ Pa, about 0.23 mmHg. Pressure differences along healthy arteries are small compared with the pressure itself.
+
+(c) The flow rate is $Q = \pi R^2\bar u \approx 5.7\times10^{-6}$ m³/s (about 340 ml/min), so the power is $\Delta p\,Q \approx 1.8\times10^{-4}$ W, all dissipated by viscosity. It raises the temperature of the blood passing through by $\Delta T = \Delta p/(\rho c_p) \approx 31/(1060\times3600) \approx 8\times10^{-6}$ K: negligible, as expected.
+:::

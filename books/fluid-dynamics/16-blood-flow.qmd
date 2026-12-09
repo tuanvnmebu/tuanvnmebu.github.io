@@ -1,0 +1,230 @@
+# Blood flow CFD {#sec-blood-flow}
+
+Every chapter so far has prepared one task: computing the flow of blood in a real vessel and reading from it what matters to a clinician or a biologist, above all the shear stress that the blood exerts on the vessel wall. Low and oscillating wall shear stress marks where atherosclerotic plaque grows; very high shear in a narrowing activates platelets; slow, recirculating blood is where clots form. The key question of this chapter is: **how does one go from a medical image to a credible map of wall shear stress, which modelling choices matter most, and how can the result be checked?**
+
+{{< sim file="map-workflow" height="605" caption="Concept map: the workflow of a patient-specific blood-flow simulation, from image to validated wall shear stress indices, with the check or the uncertainty that matters most at each step. On the website, click a box to open its chapter or the companion book." >}}
+
+::: {.callout-tip}
+## Same or different?
+A patient-specific simulation solves **the same** incompressible Navier–Stokes equations as every earlier chapter, with the same discretisations and the same checks. What is **different** is that every input (geometry, inflow, outflow, viscosity, wall) is uncertain, and in a good simulation the uncertainty of the inputs, not the discretisation error, is usually the largest.
+:::
+
+## The workflow
+
+A typical study follows six steps. Each has its own decisions and its own dominant error.
+
+1. **Image and segmentation.** Computed tomography angiography (CTA) or magnetic resonance angiography gives a three-dimensional image of the vessel lumen, with voxels of about 0.3 to 1 mm. Phase-contrast MRI (PC-MRI) or Doppler ultrasound gives velocities or flow rates. Segmentation turns the image into a surface: thresholds, level sets or active contours find the lumen boundary, usually with manual correction.
+2. **Geometry and mesh.** The surface is smoothed (staircase artefacts of the voxels removed), small branches are clipped, and the inlets and outlets are cut perpendicular to the vessel axis and extended by straight **flow extensions** of several diameters, so that the imposed profiles have room to adapt. The volume is meshed, typically with tetrahedra or polyhedra in the core and several layers of thin prismatic cells along the wall, because the wall shear stress is a velocity gradient at the wall (@sec-verification).
+3. **Boundary conditions and material.** An inflow waveform $Q(t)$ and its velocity profile; outflow conditions that represent the vessels downstream; a rigid or a deformable wall; a viscosity model for blood.
+4. **Solve.** The incompressible Navier–Stokes equations, with a projection or pressure-correction scheme (@sec-projection, @sec-simple) or a coupled finite element solver, for several cardiac cycles until the solution repeats from cycle to cycle.
+5. **Post-process.** Wall shear stress and its time-averaged indices, pressure drops, flow splits, particle residence times, vortex structures.
+6. **Verify and validate.** Mesh, time-step and cycle convergence of the reported quantities (@sec-verification), sensitivity to the uncertain inputs, and comparison with independent measurements (PC-MRI velocities, in vitro particle image velocimetry).
+
+Taylor and Steinman (2010) review this pipeline and its applications.
+
+**Why the geometry dominates.** The segmentation error is typically of the order of one voxel, often 10 percent of the radius of a coronary or carotid artery. Its effect on the wall shear stress depends on what is held fixed.
+
+::: {.callout-note collapse="true"}
+## Derivation: sensitivity of wall shear stress to the radius
+For Poiseuille flow in a tube of radius $R$ (@sec-exact), the wall shear stress is
+
+$$
+\tau_w = \frac{4\mu Q}{\pi R^3} = \frac{R}{2}\,\frac{\Delta p}{L}.
+$$
+
+If the **flow rate** $Q$ is prescribed (a measured inflow, the usual case), $\tau_w \propto R^{-3}$ and a relative radius error $\epsilon$ gives $\delta\tau_w/\tau_w \approx -3\epsilon$: a radius 10 percent too small gives $1/0.9^3 - 1 \approx 37$ percent too much wall shear stress, 10 percent too large gives $1/1.1^3 - 1 \approx -25$ percent. If instead the **pressure drop** is prescribed, $\tau_w \propto R$ and the error is only $\epsilon$, but the flow rate is then wrong by $4\epsilon$, since $Q \propto R^4$. Either way the segmentation error enters at least as strongly as any reasonable discretisation error, which is why a geometric sensitivity study (segment twice, or perturb the radius) belongs in every serious study.
+:::
+
+## Blood as a fluid
+
+@sec-fluid showed that blood is shear-thinning: about 3.5 mPa·s at the high shear rates of large arteries, several times more at low shear rates, with a small yield stress. The practical rule is to run both a Newtonian model ($\mu \approx 3.5$ mPa·s) and a shear-thinning one (the Carreau fit of Cho and Kensey, @eq-carreau-blood) and compare the reported quantities. In healthy large arteries the differences in time-averaged wall shear stress are usually modest. They grow where the shear rate is low: recirculation behind a stenosis, aneurysm sacs, diastole, regions around a clot, small vessels. Those are also where clots form, so for clot studies the non-Newtonian model is the safer default and its effect should be reported. In vessels a few cell diameters wide the continuum viscosity loses its meaning altogether (@sec-fluid; [Soft Matter and Statistical Physics, Mesoscale models of blood and clots](https://tuanvnmebu.github.io/soft-matter/08-mesoscale-clots.html)).
+
+## Inflow
+
+The inflow is usually a measured flow-rate waveform $Q(t)$, periodic with the heartbeat. Its velocity profile must be chosen. @sec-exact derived the options for a straight rigid tube:
+
+- a **parabola** scaled with $Q(t)$: the quasi-steady Poiseuille profile, right only for small Womersley numbers;
+- a **Womersley profile**: the exact pulsatile solution for the measured waveform, decomposed into harmonics; flat in the core with thin oscillating boundary layers when $\mathrm{Wo}$ is large (about 4 in the carotid, 15 in the aorta);
+- a **plug** (uniform) profile: crude, but closer to reality than a parabola in the aorta;
+- a **measured profile** from PC-MRI, mapped onto the inlet.
+
+The profile matters mainly near the inlet. A flow extension lets it adapt before the region of interest; for steady laminar flow in a pipe the entrance length is about $0.06\,\mathrm{Re}\,D$, which for $\mathrm{Re} = 300$ is 18 diameters, so short extensions do not give a developed profile and the imposed shape should be reasonable from the start. Pulsatile boundary layers grow only over a distance of order $D\,\mathrm{Re}/\mathrm{Wo}^2$, so at high $\mathrm{Wo}$ the inlet shape persists less far than this steady estimate suggests.
+
+## Outflow and the wall
+
+An outlet of a 3D model is a cut through a vessel that continues. Its condition must stand in for the whole tree downstream. @sec-verification lists the options; in short:
+
+- a **zero-pressure** or fixed-pressure outlet gives the wrong pressure level and, with several outlets, a flow split decided by the 3D geometry alone, which is wrong;
+- a **resistance** $p = R_{\text{out}}Q$ per outlet sets a physiological pressure level and flow split;
+- a three-element **Windkessel** (RCR) adds the compliance of the downstream tree and gives realistic pressure waveforms. Its equations and the choice of parameters are recapped in [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html), with the link between the proximal resistance and the characteristic impedance that controls wave reflection.
+
+When no flow split is measured, the resistances are often chosen so that the flow divides with the cube of the outlet radius (Murray's law). During diastole or behind a stenosis blood may flow back into the domain through an outlet; the convective term then brings energy in, and the computation can diverge. **Backflow stabilisation** terms at outlets are the standard remedy.
+
+**Rigid wall or FSI?** Most CFD studies treat the wall as rigid. That is reasonable for time-averaged wall shear stress in stiff, diseased vessels and in many stenosis studies. It is not adequate when the wall moves by 5 to 10 percent of its diameter at each beat (the aorta, the carotid of a young person), when pressure waves and their reflections matter, when valves open and close, or when a soft clot deforms in the flow. Compliance lowers and delays the peak wall shear stress; how much depends on the vessel. These cases need fluid–structure interaction: ALE for moderate wall motion and immersed methods for leaflets and clots ([Fluid–Structure Interaction, ALE kinematics](https://tuanvnmebu.github.io/fsi/03-ale.html) and [Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)), with wall models such as the fibre-reinforced arterial wall of [Hyperelasticity, Arterial walls: fibres and the HGO model](https://tuanvnmebu.github.io/hyperelasticity/06-arteries-hgo.html).
+
+## Wall shear stress and its indices
+
+The **wall shear stress** (WSS) vector is the tangential part of the viscous traction on the wall. With the outward unit normal $\boldsymbol n$ of the fluid domain and the viscous stress $\boldsymbol\tau = 2\mu\boldsymbol D$ (@sec-conservation),
+
+$$
+\boldsymbol\tau_w = -\big[\boldsymbol\tau\boldsymbol n - (\boldsymbol n\cdot\boldsymbol\tau\boldsymbol n)\,\boldsymbol n\big],
+$$ {#eq-bf-wss}
+
+the sign chosen so that $\boldsymbol\tau_w$ points along the near-wall flow: it is the force per area that the blood exerts on the wall. For a Newtonian fluid at a no-slip wall it reduces to $\mu$ times the wall-normal derivative of the tangential velocity; for a generalized Newtonian fluid, $\mu$ is evaluated at the wall shear rate. Over a cardiac cycle of period $T$ three indices are standard:
+
+$$
+\begin{aligned}
+\mathrm{TAWSS} &= \frac{1}{T}\int_0^T \lvert\boldsymbol\tau_w\rvert\,\mathrm{d}t, \\
+\mathrm{OSI} &= \frac12\left(1 - \frac{\big\lvert\int_0^T \boldsymbol\tau_w\,\mathrm{d}t\big\rvert}{\int_0^T \lvert\boldsymbol\tau_w\rvert\,\mathrm{d}t}\right), \\
+\mathrm{RRT} &= \frac{1}{(1 - 2\,\mathrm{OSI})\,\mathrm{TAWSS}}.
+\end{aligned}
+$$ {#eq-bf-indices}
+
+- **TAWSS**, the time-averaged magnitude, measures how strongly the wall is sheared on average.
+- **OSI**, the oscillatory shear index, measures how much the direction of the shear changes during the cycle: 0 when the WSS vector keeps one direction (its magnitude may vary), 0.5 when it spends equal shear in opposite directions so that its time integral vanishes. It was introduced by Ku et al. (1985) and is used in the form above since He and Ku (1996).
+- **RRT**, the relative residence time (Himburg et al. 2004), is large where the shear is both low and oscillating, a proxy for how long particles stay near the wall.
+
+::: {.callout-note collapse="true"}
+## Derivation: what RRT really is
+From the definition of OSI,
+
+$$
+1 - 2\,\mathrm{OSI} = \frac{\big\lvert\int_0^T\boldsymbol\tau_w\,\mathrm{d}t\big\rvert}{\int_0^T\lvert\boldsymbol\tau_w\rvert\,\mathrm{d}t} = \frac{\big\lvert\int_0^T\boldsymbol\tau_w\,\mathrm{d}t\big\rvert}{T\,\mathrm{TAWSS}} .
+$$
+
+Multiplying by TAWSS gives $(1 - 2\,\mathrm{OSI})\,\mathrm{TAWSS} = \big\lvert\frac1T\int_0^T\boldsymbol\tau_w\,\mathrm{d}t\big\rvert$, the magnitude of the **time-averaged WSS vector**. So RRT is simply the reciprocal of the mean WSS vector's magnitude. Near the wall the velocity grows linearly with distance with slope $\boldsymbol\tau_w/\mu$, so the mean near-wall drift is proportional to that magnitude, and the time a particle stays in a near-wall layer is inversely proportional to it. RRT is large where the mean vector is small, whether because the shear is weak (low TAWSS) or because it keeps reversing (high OSI). Two consequences: RRT is a relative measure (its units are those of 1/Pa unless normalised), and it is unbounded where the mean vector vanishes, so its colour scale must be clipped.
+:::
+
+**Magnitudes.** Time-averaged wall shear stress in healthy large arteries is of order 1 to 2 Pa; regions with TAWSS below about 0.4 Pa and high OSI coincide with sites prone to atherosclerosis, such as the outer wall of the carotid bifurcation (Ku et al. 1985; Malek, Alper and Izumo 1999). These thresholds are statistical associations, not sharp limits, and depend on how the indices were computed. Two caveats for interpretation: OSI is a ratio, so where TAWSS is close to zero (exactly at a separation or reattachment point) small fluctuations make it jump; read it together with TAWSS, which RRT does automatically. And all three indices are wall gradients: they converge more slowly under mesh refinement than velocities and must be part of the mesh study.
+
+## Stenosis: jet, recirculation, transition
+
+A **stenosis** narrows the lumen, usually by an atherosclerotic plaque. Its severity is quoted as a reduction of diameter or of area, which differ: a 50 percent diameter reduction is a 75 percent area reduction. Ku (1997) reviews the flow physics, which follows from the earlier chapters.
+
+- **Acceleration.** By mass conservation the mean velocity in the throat is $\bar u_t = \bar u\,A/A_t$: four times the upstream value for a 50 percent diameter stenosis. The Reynolds number in the throat, $\bar u_t D_t/\nu$, doubles.
+- **Pressure drop.** The pressure falls as the flow accelerates (Bernoulli, @sec-inviscid) and is only partly recovered downstream, because the jet does not decelerate smoothly: it separates and mixes. The irreversible loss of a sudden expansion is $\Delta p = \tfrac12\rho(\bar u_t - \bar u)^2$ (Borda–Carnot), the main part of the pressure drop across a severe stenosis. Clinical pressure-ratio measurements across coronary stenoses rest on this physics.
+- **High wall shear stress in the throat.** The thin boundary layers of the accelerating flow give a wall shear stress far above normal at the throat: by the Poiseuille estimate $\tau_w \propto Q/R^3$, eight times the upstream value for a 50 percent diameter stenosis in a tube, and more while the flow is still developing.
+- **Separation and recirculation.** Downstream of the throat the area grows, the pressure rises (an adverse pressure gradient), and the boundary layer separates (@sec-boundary-layers). A recirculation zone forms where the wall shear stress is low, reverses during the cycle, and the blood stays long: high OSI and high RRT.
+- **Transition.** The post-stenotic jet is an unstable shear layer. In severe stenoses it can become turbulent during systole even when the upstream Reynolds number is far below the pipe value of about 2300 (@sec-turbulence), and the turbulence then decays downstream. Such flows need fine meshes, small time steps and low-dissipation schemes; a code with strong numerical diffusion will show a laminar jet that is not there.
+
+::: {.callout-note collapse="true"}
+## Derivation: the Borda–Carnot loss of a sudden expansion
+Take a jet of area $A_t$ and velocity $u_t$ entering a tube of area $A$, and a control volume from the expansion plane (pressure $p_1$ acting on the whole area $A$, because the fluid around the jet is nearly at rest and at the jet pressure) to a section downstream where the flow is uniform again with velocity $u_2 = u_t A_t/A$ and pressure $p_2$. Neglect wall friction over this short length. The momentum balance (@sec-conservation) reads
+
+$$
+(p_1 - p_2)A = \rho u_2^2 A - \rho u_t^2 A_t = \rho A u_2(u_2 - u_t).
+$$
+
+Bernoulli without losses would give a recovery $p_2 - p_1 = \tfrac12\rho(u_t^2 - u_2^2)$. The actual recovery is $p_2 - p_1 = \rho u_2(u_t - u_2)$. The difference is the loss,
+
+$$
+\Delta p_{\text{loss}} = \tfrac12\rho(u_t^2 - u_2^2) - \rho u_2(u_t - u_2) = \tfrac12\rho(u_t - u_2)^2 .
+$$
+
+The kinetic energy of the velocity difference between jet and surroundings is dissipated in the mixing region. For a real stenosis with a gradual divergence the loss is somewhat smaller, and viscous losses in the throat add to it at low Reynolds numbers; the formula gives the right order of magnitude for severe stenoses.
+:::
+
+## Where clots form
+
+Flow decides where and what kind of clot forms; the details belong to other books of the library, so here is only the connection.
+
+- **Low shear and stasis.** In recirculation zones, aneurysm sacs, the left atrial appendage and veins, blood stays long near the wall. Activated coagulation factors are not washed away, thrombin accumulates and fibrin forms: the resulting clots are rich in fibrin and trapped red cells ("red" clots). The flow quantities that flag these sites are low TAWSS, high OSI, high RRT and long particle residence times. The transport of the chemical species involved, advected by the flow and reacting at the wall, is an advection–diffusion–reaction problem at very high Péclet number ([Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html)).
+- **High shear.** In the throat of a tight stenosis the shear rate reaches thousands per second and more. There the plasma protein von Willebrand factor unfolds and captures platelets very fast, and platelet-rich ("white") thrombus can grow quickly enough to occlude the vessel (Casa and Ku 2017). The flow quantity that flags it is the peak shear rate, not a low-shear index.
+- **Embolisation.** A clot is a soft, viscoelastic, porous solid: a fibrin network filled with cells and plasma, through which plasma can seep ([Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html); [Viscoelasticity, Elastic, viscous and viscoelastic](https://tuanvnmebu.github.io/viscoelasticity/01-elastic-viscous.html)). The flow loads it with pressure and shear; when the stress in the clot exceeds its strength, pieces tear off and travel downstream. Computing this needs the clot as a deforming solid coupled to the flow (FSI), or as a porous region with a Darcy or Brinkman drag in the fluid. Mesoscale models resolve the cells and fibres themselves ([Soft Matter and Statistical Physics, Mesoscale models of blood and clots](https://tuanvnmebu.github.io/soft-matter/08-mesoscale-clots.html)), and lattice Boltzmann methods with immersed boundaries are a common way to couple them to the flow ([Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)).
+
+## Explore: pulsatile flow through a stenosis
+
+The simulation reuses the projection solver of @sec-projection on a 2D channel of width $W$ with a plaque on the lower wall, and drives it with a pulsating flow rate $Q(t) = \bar Q\,[1 + A\sin(2\pi t/T)]$ with period $T = 16\,W/\bar U$. It accumulates the wall shear stress over each cycle and plots TAWSS and OSI along both walls. Wall shear stress is scaled by $\tau_P = 6\mu\bar U/W$, its Poiseuille value in the channel without a plaque. Particles enter at the inlet and turn from blue to red as they age: red particles have stayed longer than one period.
+
+{{< sim file="stenosis" height="850" caption="Pulsatile flow through a one-sided stenosis in a 2D channel, solved live with the projection solver of Chapter 11 on a 16-cell staircase grid. Colour shows vorticity or speed, shaded regions recirculate, particles turn red with residence time. Lower panels: instantaneous wall shear stress and last-cycle time average, and the oscillatory shear index along both walls. A 2D illustrative model, not a patient geometry." >}}
+
+What to look for:
+
+1. **The Poiseuille check.** Set the stenosis to 0 percent and the amplitude to 0. Far downstream the time-averaged wall shear stress settles at $0.99\,\tau_P$, the Poiseuille value to within one percent, and the OSI is zero everywhere. With amplitude 0.6 and no plaque the OSI stays below 0.01: the flow rate never reverses and neither does the wall shear stress.
+2. **A periodic state.** With the default settings (50 percent width reduction, mean Reynolds number 200, $A = 0.6$, so $\mathrm{Wo} \approx 4.4$), the readout of the cycle-to-cycle change of TAWSS falls to below 0.1 percent within a few cycles. The first cycle is start-up and is discarded.
+3. **High shear at the throat.** TAWSS at the throat is $4.9\,\tau_P$; at 75 percent it is $15.7\,\tau_P$. A fully developed Poiseuille flow in the narrowed gap would give $(W/W_t)^2 = 4$ and 16 times $\tau_P$; the short throat of the 50 percent case keeps thinner boundary layers and a higher shear than this estimate.
+4. **Oscillating shear behind the plaque.** The lower-wall OSI peaks at about 0.45 near $x = 6.2\,W$, about two widths behind the plaque, where the reattachment point moves back and forth during the cycle and the shear changes direction. On the upper wall, where the deflected jet separates, the OSI reaches almost 0.5 around $x = 7.6\,W$.
+5. **Residence time.** Red particles collect in the recirculation zone behind the plaque, while blue ones pass through the jet in less than a period. This is the stasis that favours coagulation.
+6. **Staircase artefacts.** The narrow spikes of wall shear stress and OSI at the edges of the plaque come from the staircase wall of the grid, not from the physics: a reminder that wall gradients need a body-fitted or well-resolved immersed wall, and that indices must be checked under mesh refinement.
+
+This is a two-dimensional channel, not a vessel: the flow cannot form the helical and three-dimensional structures of a real stenosis, and the numbers are illustrations of the mechanisms, not predictions.
+
+## How to check it
+
+A checklist for a blood-flow study, in the order in which the checks are cheapest:
+
+1. **Straight-tube tests.** Before the patient geometry, run Poiseuille flow (wall shear stress $4\mu Q/(\pi R^3)$) and Womersley flow with the same code, mesh density and time step (@sec-exact). They catch unit errors, wrong viscosity definitions and inlet profile mistakes.
+2. **Reynolds and Womersley numbers.** Compute them from the inflow data and the vessel diameter, and compare with expectations (aorta: Re of order thousands, Wo about 15; carotid: Re a few hundred, Wo about 4; coronary: Re about 100 to 300, Wo about 2 to 3). A number off by a factor of 1000 means $\mu$ and $\nu$ were confused.
+3. **Mass conservation.** The sum of outflows equals the inflow at every time step; the flow split matches the target or the measurement.
+4. **Pressure level.** The computed pressure lies in the physiological range (about 80 to 120 mmHg, 10 to 16 kPa, in a systemic artery); a zero-pressure outlet gives pressures near zero and is a sign that outlet conditions were not set.
+5. **Periodicity.** Report the change of TAWSS, pressure and flow between the last two cycles; discard start-up cycles.
+6. **Convergence.** Mesh and time-step studies of the reported indices, not just of the velocity, with an observed order or GCI estimate (@sec-verification). The wall shear stress needs the finest wall resolution.
+7. **Sensitivity.** Newtonian against shear-thinning viscosity; parabolic against Womersley or measured inflow profile; two outflow models; two segmentations. Report how much each changes the conclusion.
+8. **Validation.** Compare velocities with PC-MRI or with in vitro measurements in a replica of the geometry; compare pressure drops with catheter data when available.
+
+| Symptom | Likely cause |
+|---|---|
+| WSS a thousand times too large or too small | $\mu$ and $\nu$ confused, or mm and m mixed in the geometry |
+| pressures near zero, unphysiological flow split | zero-pressure outlets instead of resistance or Windkessel conditions |
+| divergence that starts at an outlet in diastole | backflow without stabilisation |
+| indices change between cycles 2 and 5 | start-up not finished; run more cycles |
+| WSS changes by 30 percent between two segmentations | geometric sensitivity, the dominant uncertainty; report it |
+| a laminar post-stenotic jet that never breaks up, even at high Re | numerical diffusion from a coarse mesh or an upwind convection scheme |
+| OSI near 0.5 in isolated spots where TAWSS is almost zero | OSI ill-defined at stagnation, separation and reattachment points; read with TAWSS or use RRT |
+| WSS spikes at sharp edges of the geometry | staircase or poorly resolved wall; smooth the surface and refine the boundary layer mesh |
+
+: Symptoms in blood-flow simulations {#tbl-bf-symptoms}
+
+## Summary
+
+| Region | **Upstream, healthy** | **Stenosis throat** | **Recirculation behind it** | **Reattachment zone** | **Far downstream** |
+|---|---|---|---|---|---|
+| Velocity | Poiseuille or Womersley | jet, several times faster | slow, reversed near the wall | moves back and forth in the cycle | recovering profile |
+| TAWSS | about 1 to 2 Pa | many times normal | low | low | near normal |
+| OSI | near 0 | near 0 | moderate | high, up to 0.5 | low |
+| RRT | low | low | high | very high | low |
+| Clot type favoured | none | platelet-rich, high shear | fibrin-rich, stasis | fibrin-rich, stasis | none |
+| Most sensitive to | inflow profile | geometry, mesh | rheology, mesh | rheology, time step, cycles | outflow condition |
+
+: Regions of a stenosed artery side by side {#tbl-bf-summary}
+
+::: {.callout-important}
+## Remember
+1. A blood-flow simulation is the **same Navier–Stokes problem** as before; its **inputs** (segmented geometry, inflow profile, outflow model, rheology, rigid or moving wall) are uncertain, and a one-voxel radius error alone changes the wall shear stress by about **30 percent** at a given flow rate.
+2. **TAWSS**, **OSI** and **RRT** summarise the wall shear stress over a cycle; RRT is the reciprocal of the mean WSS vector's magnitude. Low, oscillating shear (behind a stenosis, at reattachment) marks stasis and fibrin-rich clotting; very high shear (in the throat) marks platelet-rich thrombus.
+3. Check in order: straight-tube exact solutions, dimensionless numbers, mass balance, pressure level, **periodicity**, **mesh and time-step convergence of the wall indices**, input sensitivity, and only then validation against measurements.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| segmentation | extraction of the lumen surface from a medical image |
+| flow extension | straight tube added at an inlet or outlet so imposed profiles can adapt |
+| PC-MRI | phase-contrast magnetic resonance imaging; measures blood velocity |
+| Windkessel (RCR) | lumped resistance–compliance–resistance model of the downstream tree |
+| backflow stabilisation | outlet term that prevents energy entering through reversed flow |
+| wall shear stress $\boldsymbol\tau_w$ | tangential viscous force per area of the blood on the wall |
+| TAWSS | time average of the WSS magnitude over a cycle |
+| OSI | oscillatory shear index, 0 (one direction) to 0.5 (fully reversing) |
+| RRT | relative residence time, $1/[(1 - 2\,\mathrm{OSI})\,\mathrm{TAWSS}]$ |
+| stenosis severity | reduction of diameter or of area (50 percent diameter = 75 percent area) |
+| Borda–Carnot loss | pressure lost in a sudden expansion, $\tfrac12\rho(u_t - u_2)^2$ |
+| recirculation zone | separated region with reversed near-wall flow |
+| residence time | time fluid stays in a region; long in recirculation |
+| Murray's law | flow divides in proportion to the cube of the branch radius |
+
+## Check yourself
+
+A carotid artery of diameter $D = 6$ mm carries blood ($\rho = 1060$ kg/m³, $\mu = 3.5$ mPa·s) at a mean velocity of 0.3 m/s and has a stenosis of 50 percent diameter reduction. (a) What are the mean velocity and the Reynolds number in the throat, compared with upstream? (b) Estimate the irreversible pressure loss with the Borda–Carnot formula. (c) Estimate the wall shear stress upstream and in the throat with the Poiseuille formula, and say whether the true throat value is likely higher or lower. (d) The segmentation of the throat could be off by 0.3 mm in diameter. What does that do to the throat WSS estimate?
+
+::: {.callout-tip collapse="true"}
+## Show answer
+(a) The area falls to a quarter, so $\bar u_t = 4 \times 0.3 = 1.2$ m/s. Upstream, $\mathrm{Re} = \rho\bar u D/\mu = 1060 \times 0.3 \times 0.006/0.0035 \approx 545$; in the throat the velocity is four times larger and the diameter half, so $\mathrm{Re}_t \approx 1090$.
+
+(b) $\Delta p \approx \tfrac12\rho(\bar u_t - \bar u)^2 = 0.5 \times 1060 \times 0.9^2 \approx 430$ Pa, about 3 mmHg (at mean flow; more at systole, since it grows with the square of the velocity).
+
+(c) Poiseuille: $\tau_w = 8\mu\bar u/D$. Upstream $8 \times 0.0035 \times 0.3/0.006 = 1.4$ Pa; throat $8 \times 0.0035 \times 1.2/0.003 = 11.2$ Pa, eight times more. The throat is short and the flow is still developing, with thinner boundary layers than Poiseuille flow, so the true value is likely higher, as in the simulation.
+
+(d) At a given flow rate $\tau_w \propto D^{-3}$. A throat diameter of 3.3 mm instead of 3 mm gives $11.2/1.1^3 \approx 8.4$ Pa; 2.7 mm gives $11.2/0.9^3 \approx 15.4$ Pa. The geometric uncertainty alone spans about a factor of two, more than any reasonable discretisation error: in stenosis studies the segmentation must be part of the uncertainty analysis.
+:::

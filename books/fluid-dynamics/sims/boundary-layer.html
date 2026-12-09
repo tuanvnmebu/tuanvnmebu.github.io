@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boundary layer on a flat plate and under a pressure gradient</title>
+<link rel="stylesheet" href="lib/sim.css">
+<style>
+  #cv { width: 100%; height: 230px; display: block; border-radius: 8px; background: #fff; }
+  .ctl { grid-template-columns: 15.5em minmax(0, 1fr) 5.5em; }
+  h3 { font: 600 16px system-ui, sans-serif; margin: 10px 0 4px; color: var(--ink); }
+  .row .lab { color: var(--mut); font-weight: 500; margin-right: 2px; }
+</style></head>
+<body>
+<h3>1. Flat plate: the Blasius boundary layer</h3>
+<div class="ctl"><label for="re">Plate Reynolds number Re<sub>L</sub></label><input type="range" id="re" min="2" max="6" step="0.01" value="4"><b id="rev"></b></div>
+<div class="reads"><div>f″(0), shooting<b id="r1">–</b></div><div>δ<sub>99</sub> √Re<sub>x</sub> / x<b id="r2">–</b></div><div>δ* √Re<sub>x</sub> / x<b id="r3">–</b></div><div>θ √Re<sub>x</sub> / x<b id="r4">–</b></div><div>δ<sub>99</sub>/L at the end<b id="r5">–</b></div><div>c<sub>f</sub> at the end | C<sub>D</sub> one side<b id="r6">–</b></div></div>
+<canvas id="cv" aria-label="Boundary layer growing along a flat plate, with velocity profiles and particles"></canvas>
+<p class="note" id="n1"></p>
+<h3>2. Pressure gradient: the Falkner–Skan family, toward separation</h3>
+<div class="ctl"><label for="be">Pressure-gradient parameter β</label><input type="range" id="be" min="-0.19884" max="1" step="0.0005" value="0"><b id="bev"></b></div>
+<div class="row"><span class="lab">Set:</span><button id="b1">β = 1, stagnation point</button><button id="b0" class="on">β = 0, flat plate</button><button id="bs">β = −0.1988, separation</button><button id="sw">▶ Sweep toward separation</button></div>
+<div class="reads"><div>outer flow U<sub>e</sub> ∝ x<sup>m</sup>, m<b id="q1">–</b></div><div>f″(0), shooting<b id="q2">–</b></div><div>wall shear / flat plate<b id="q3">–</b></div><div>shape factor H = δ*/θ<b id="q4">–</b></div><div>state<b id="q5">–</b></div></div>
+<div class="two">
+  <div><div class="leg" id="la"></div><div class="fig" style="min-height:270px"><svg id="fa" role="img" aria-label="Velocity profiles of the Falkner-Skan family"></svg></div></div>
+  <div><div class="leg" id="lb"></div><div class="fig" style="min-height:270px"><svg id="fb" role="img" aria-label="Wall shear parameter against pressure-gradient parameter"></svg></div></div>
+</div>
+<p class="note">Both similarity equations are solved live in the page by shooting: fourth-order Runge–Kutta from the wall, with f″(0) found by bisection so that f′ → 1 far from the wall. Blasius: f‴ + ½ f f″ = 0, η = y √(U/νx). Falkner–Skan: f‴ + f f″ + β(1 − f′²) = 0, η = y √((m+1)U<sub>e</sub>/2νx), β = 2m/(m+1); on the attached branch only. In the top picture the vertical scale is stretched; particles move with the exact Blasius velocity (u, v).</p>
+<script src="lib/plot.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+/* ===== similarity solver: f''' = -c f f'' - beta (1 - f'^2), RK4 from the wall ===== */
+function integ(beta, s, c, em, n, keep) { const h = em / n; let y0 = 0, y1 = 0, y2 = s; const out = keep ? [[0, 0, 0, s]] : null;
+  const F = (a, b, d) => [b, d, -c * a * d - beta * (1 - b * b)];
+  for (let i = 0; i < n; i++) { const k1 = F(y0, y1, y2), k2 = F(y0 + h / 2 * k1[0], y1 + h / 2 * k1[1], y2 + h / 2 * k1[2]),
+      k3 = F(y0 + h / 2 * k2[0], y1 + h / 2 * k2[1], y2 + h / 2 * k2[2]), k4 = F(y0 + h * k3[0], y1 + h * k3[1], y2 + h * k3[2]);
+    y0 += h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]); y1 += h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]); y2 += h / 6 * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]);
+    if (keep) out.push([(i + 1) * h, y0, y1, y2]); if (y1 > 2 || y1 < -1) return { miss: y1 - 1, out }; }
+  return { miss: y1 - 1, out }; }
+function solve(beta, c, em, n) { let lo = 0, hi = 2; for (let k = 0; k < 54; k++) { const m = (lo + hi) / 2; if (integ(beta, m, c, em, n, false).miss > 0) hi = m; else lo = m; }
+  const s = (lo + hi) / 2, o = integ(beta, s, c, em, n, true).out; let ds = 0, th = 0, d99 = NaN;
+  for (let i = 1; i < o.length; i++) { const h = o[i][0] - o[i - 1][0], a = o[i - 1][2], b = o[i][2]; ds += h * (2 - a - b) / 2; th += h * (a * (1 - a) + b * (1 - b)) / 2; if (isNaN(d99) && b >= .99) d99 = o[i - 1][0] + h * (.99 - a) / (b - a); }
+  return { s, o, ds, th, H: ds / th, d99 }; }
+/* Blasius once: tables of f and f' for the particle velocities */
+const BL = solve(0, 0.5, 12, 1200), EM = 12, DE = EM / 1200;
+const fB = eta => { if (eta >= EM) return [eta - BL.ds, 1]; const q = eta / DE, i = Math.floor(q), w = q - i, a = BL.o[i], b = BL.o[Math.min(i + 1, BL.o.length - 1)]; return [a[1] * (1 - w) + b[1] * w, a[2] * (1 - w) + b[2] * w]; };
+/* Falkner-Skan curve f''(0) against beta, computed once */
+const BETAS = lin(-0.19884, 1, 48), CURVE = BETAS.map(b => [b, solve(b, 1, b < -0.1 ? 14 : 10, 1000).s]);
+const FS0 = solve(0, 1, 10, 1000), FS1 = solve(1, 1, 10, 1000);
+const S = { re: 1e4, beta: 0, fs: FS0, parts: [], run: true, vis: true, sweep: null };
+/* ===== canvas: plate, layer edge, profiles, particles ===== */
+const cv = $('cv'), ctx = cv.getContext('2d');
+let W = 0, Hc = 0;
+function geom() { const dpr = window.devicePixelRatio || 1; W = cv.clientWidth; Hc = cv.clientHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(Hc * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+const XA = () => 0.1 * W, XB = () => W - 16, YB = () => Hc - 30, YT = 30;
+const ymax = () => 1.6 * BL.d99 / Math.sqrt(S.re);                       /* top of the picture in units of L */
+const PX = xi => XA() + xi * (XB() - XA()), PY = yl => YB() - yl / ymax() * (YB() - YT);
+function seed(p, any) { p.x = any ? -0.1 + 1.1 * Math.random() : -0.1 - 0.02 * Math.random(); p.y = ymax() * Math.random() ** 1.3; }
+for (let k = 0; k < 260; k++) { const p = {}; seed(p, true); S.parts.push(p); }
+function velo(xi, yl) { if (xi <= 0) return [1, 0]; const rx = S.re * xi, eta = yl * Math.sqrt(S.re / xi), [f, fp] = fB(eta); /* Blasius eta = y sqrt(U / nu x) */
+  return [fp, 0.5 * (eta * fp - f) / Math.sqrt(rx)]; }
+function advance(dt) { S.parts.forEach(p => { const [u, v] = velo(p.x, p.y); p.x += 0.17 * dt * u; p.y += 0.17 * dt * v; if (p.x > 1.0 || p.y > ymax() * 1.02 || p.y < 0) seed(p, false); }); }
+function draw() { ctx.clearRect(0, 0, W, Hc); const xa = XA(), xb = XB(), yb = YB(), Re = S.re;
+  ctx.fillStyle = '#f4f7fb'; ctx.fillRect(0, YT - 8, W, yb - YT + 8);
+  /* layer: shade below delta99 */
+  ctx.beginPath(); ctx.moveTo(xa, yb); for (let k = 0; k <= 80; k++) { const xi = k / 80; ctx.lineTo(PX(xi), PY(BL.d99 * Math.sqrt(xi / Re))); } ctx.lineTo(xb, yb); ctx.closePath(); ctx.fillStyle = 'rgba(217,72,31,.10)'; ctx.fill();
+  /* particles coloured by speed */
+  S.parts.forEach(p => { const u = velo(p.x, p.y)[0]; ctx.fillStyle = mix('#d9481f', '#1d4ed8', Math.min(1, Math.max(0, u))); ctx.beginPath(); ctx.arc(PX(p.x), PY(p.y), 2.2, 0, 2 * Math.PI); ctx.fill(); });
+  /* delta99 and delta* */
+  ctx.lineWidth = 2.5; ctx.strokeStyle = '#b5531f'; ctx.beginPath(); for (let k = 0; k <= 100; k++) { const xi = k / 100; const X = PX(xi), Y = PY(BL.d99 * Math.sqrt(xi / Re)); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } ctx.stroke();
+  ctx.setLineDash([6, 5]); ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.beginPath(); for (let k = 0; k <= 100; k++) { const xi = k / 100; const X = PX(xi), Y = PY(BL.ds * Math.sqrt(xi / Re)); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } ctx.stroke(); ctx.setLineDash([]);
+  /* profiles */
+  const Lp = 0.17 * (xb - xa); ctx.strokeStyle = '#111'; ctx.fillStyle = '#111'; ctx.lineWidth = 1.6;
+  [0.25, 0.5, 0.75, 1].forEach(xi => { const X0 = PX(xi) - Lp - 4; ctx.globalAlpha = .9; ctx.beginPath(); ctx.moveTo(X0, yb); ctx.lineTo(X0, YT); ctx.stroke();
+    ctx.beginPath(); for (let k = 0; k <= 60; k++) { const yl = ymax() * k / 60, u = velo(xi, yl)[0], X = X0 + Lp * u, Y = PY(yl); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); } ctx.strokeStyle = C1; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 1.3; for (let k = 1; k < 8; k++) { const yl = ymax() * k / 8, u = velo(xi, yl)[0], l = Lp * u, Y = PY(yl); if (l < 4) continue; ctx.beginPath(); ctx.moveTo(X0, Y); ctx.lineTo(X0 + l, Y); ctx.stroke(); ctx.beginPath(); ctx.moveTo(X0 + l, Y); ctx.lineTo(X0 + l - 5, Y - 3); ctx.lineTo(X0 + l - 5, Y + 3); ctx.fill(); }
+    ctx.globalAlpha = 1; });
+  /* plate */
+  ctx.fillStyle = '#5b6472'; ctx.fillRect(xa, yb, xb - xa, 7);
+  const E = ((yb - YT) / ymax()) / (xb - xa);
+  ctx.font = '600 14px system-ui, sans-serif'; ctx.fillStyle = '#111'; ctx.lineWidth = 4; ctx.strokeStyle = '#fff';
+  const lab = (t, x, y) => { ctx.strokeText(t, x, y); ctx.fillText(t, x, y); };
+  lab('U →', 8, YT + 14); lab('plate, length L', xa + 6, Hc - 6); lab('δ99 (solid), δ* (dashed)', xa + 0.3 * (xb - xa), YT - 12);
+  lab('vertical scale stretched ×' + (E >= 10 ? E.toFixed(0) : E.toFixed(1)), xb - 210, YT - 12); }
+/* ===== charts ===== */
+legend('la', [{ c: C1, t: 'current β' }, { c: INK, dash: '6 4', w: 2, t: 'β = 0 (flat plate)' }, { c: C3, dash: '2 4', w: 2.5, t: 'β = 1 (stagnation)' }, { c: C2, w: 2, t: 'wall slope f″(0)' }]);
+const prof = R => R.o.filter((e, i) => i % 4 === 0 && e[0] <= 6).map(e => [e[2], e[0]]);
+const drawA = plot('fa', () => { const R = S.fs, s = R.s;
+  return { x: { min: 0, max: 1.05, ticks: [0, .25, .5, .75, 1] }, y: { min: 0, max: 6 }, xl: 'u / Uₑ = f′', yl: 'similarity variable η',
+    series: [{ d: prof(FS1), c: C3, w: 2.5, dash: '2 4' }, { d: prof(FS0), c: INK, w: 2, dash: '6 4' }, { d: prof(R), c: C1, w: 3.2 },
+      { d: [[0, 0], [s * Math.min(1.3, 0.9 / Math.max(s, 1e-9)), Math.min(1.3, 0.9 / Math.max(s, 1e-9))]], c: C2, w: 2.2 }] }; });
+legend('lb', [{ c: C1, t: 'f″(0) on the attached branch' }, { dot: 1, c: INK, t: 'current β' }]);
+const drawB = plot('fb', () => ({ x: { min: -0.25, max: 1, ticks: [-0.2, 0, 0.2, 0.4, 0.6, 0.8, 1] }, y: { min: 0, max: 1.35 }, xl: 'pressure-gradient parameter β', yl: 'wall shear f″(0)',
+  series: [{ d: CURVE, c: C1, w: 3 }], pts: [{ d: [[S.beta, S.fs.s]], c: INK, r: 7 }],
+  bands: [{ x0: -0.25, x1: -0.19884, c: '#b42318', o: .12 }, { x0: -0.19884, x1: 0, c: '#b5531f', o: .06 }, { x0: 0, x1: 1, c: '#2f6b4f', o: .06 }],
+  vl: [{ x: -0.19884, t: 'separation', c: C2, dy: 110 }, { x: 0, t: 'flat plate', c: C3, dy: 14 }],
+  notes: [{ x: 0.55, y: 0.25, a: 'middle', t: 'favourable: dp/dx < 0' }, { x: -0.1, y: 1.02, a: 'middle', t: 'adverse' }] }));
+/* ===== readouts ===== */
+const big = v => v >= 1e5 ? (v / 1e5).toFixed(v >= 1e6 ? 0 : 1) + '×10⁵' : v.toFixed(0);
+function reads() { const Re = S.re, R = S.fs, m = S.beta / (2 - S.beta);
+  $('rev').textContent = Re >= 1e5 ? (Re / 10 ** Math.floor(Math.log10(Re))).toFixed(1) + '×10' + sup(Math.floor(Math.log10(Re))) : Re.toFixed(0);
+  $('r1').textContent = BL.s.toFixed(5); $('r2').textContent = BL.d99.toFixed(3); $('r3').textContent = BL.ds.toFixed(4); $('r4').textContent = BL.th.toFixed(4);
+  $('r5').textContent = (BL.d99 / Math.sqrt(Re)).toFixed(4); $('r6').textContent = (0.664 / Math.sqrt(Re)).toFixed(4) + ' | ' + (1.328 / Math.sqrt(Re)).toFixed(4);
+  $('n1').textContent = Re > 5e5 ? 'Above Re_L of about 5×10⁵ a real plate boundary layer usually becomes turbulent near its end (Chapter 8); the laminar solution shown is then no longer what is observed.'
+    : 'Laminar flat-plate layer: thickness grows like √x; the wall shear, and so the colour gradient near the wall, is largest near the leading edge.';
+  $('bev').textContent = S.beta.toFixed(4); $('q1').textContent = m.toFixed(4); $('q2').textContent = R.s.toFixed(5);
+  $('q3').textContent = (R.s * Math.sqrt((m + 1) / 2) / BL.s).toFixed(3); $('q4').textContent = R.H.toFixed(3);
+  $('q5').textContent = S.beta <= -0.1985 ? 'separation: wall shear → 0' : S.beta < 0 ? 'adverse gradient, attached' : S.beta > 0 ? 'favourable gradient' : 'zero gradient'; }
+function setBeta(b) { S.beta = Math.max(-0.19884, Math.min(1, b)); $('be').value = S.beta; S.fs = solve(S.beta, 1, S.beta < -0.1 ? 14 : 10, 1000);
+  ['b1', 'b0', 'bs'].forEach(i => $(i).classList.remove('on')); if (Math.abs(S.beta - 1) < 1e-4) $('b1').classList.add('on'); else if (Math.abs(S.beta) < 1e-4) $('b0').classList.add('on'); else if (S.beta < -0.1985) $('bs').classList.add('on');
+  drawA(); drawB(); reads(); }
+/* ===== loop ===== */
+let last = performance.now();
+function loop(t) { const dt = Math.min(.05, (t - last) / 1000); last = t;
+  if (S.vis) { if (S.sweep !== null) { S.sweep += dt; const b = 1 - 1.19884 * Math.min(1, S.sweep / 6); setBeta(b); if (S.sweep >= 6) { S.sweep = null; $('sw').textContent = '▶ Sweep toward separation'; } }
+    advance(dt); draw(); }
+  requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { S.vis = !document.hidden; });
+if ('IntersectionObserver' in window) new IntersectionObserver(e => { S.vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
+$('re').addEventListener('input', () => { S.re = 10 ** +$('re').value; S.parts.forEach(p => seed(p, true)); reads(); draw(); });
+$('be').addEventListener('input', () => setBeta(+$('be').value));
+$('b1').onclick = () => setBeta(1); $('b0').onclick = () => setBeta(0); $('bs').onclick = () => setBeta(-0.19884);
+$('sw').onclick = () => { if (S.sweep === null) { S.sweep = 0; $('sw').textContent = '■ Sweeping…'; } else { S.sweep = null; $('sw').textContent = '▶ Sweep toward separation'; } };
+new ResizeObserver(() => { geom(); draw(); }).observe(cv);
+geom(); setBeta(0); draw();
+window.SHOT = [["#sw", 6600]];
+requestAnimationFrame(loop);
+}
+</script></body></html>
