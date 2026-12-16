@@ -23,7 +23,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 - `_quarto.yml`: title, chapter order in parts, PDF fonts and sizes.
 - `index.qmd`: the Overview: map of the notes, the big picture, how to use, notation, sources.
-- `01-…qmd`, …: the chapters. `_example-chapter.qmd`: pattern chapter from the template (not part of the book).
+- `01-…qmd`, …: the chapters. `notation-dictionary.qmd`: Appendix A, the symbols of the whole library (labels `sec-nd-*`, `tbl-nd-*`; "Where" written as "CFD 3, 11", this book as `Maths [-@sec-…]`). `_example-chapter.qmd`: pattern chapter from the template (not part of the book).
 - `sims/<prefix>-<topic>.html`: the **reels** (dark animated panels). `sims/map-*.html`: concept maps (white, `sims/lib/cmap.js`). `sims/overview-map.html`: the chapter map (`ROWS` at the top: two rows of three parts; a chapter without a link is drawn dashed as planned).
 - `sims/lib/reel.js`, `sims/lib/reel.css`: the reel engine and look (player bar, canvas, 3D view, arrows, labels, 2D fields, particles, contours). New reels must use them; add a helper there only when two reels need it.
 - `sims/lib/cmap.js`, `cmap.css`: concept maps, as in the other books.
