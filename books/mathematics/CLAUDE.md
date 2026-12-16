@@ -8,7 +8,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 - **Subject:** *Mathematics for Mechanics: what the operators mean, seen in motion*. The mathematics shared by every book of the library (integrals, gradient, divergence, curl, Laplacian, integral theorems, then derivatives in motion, waves and Fourier modes, tensors, dimensionless numbers), each operator shown as a physical action in short animated **reels**.
 - **Reader and purpose:** the owner, a PhD student in computational mechanics (blood clots, cardiovascular FSI, lattice Boltzmann, Cu electromigration). The owner asked for this book (December 2026) because equations alone do not show the beauty and meaning of the mathematics; short math videos in the style of the *matheorems* reels do. The aim is **understanding, not code**: no code listings, plain words first, then the formula, then the picture, then where the operator appears in the other books.
-- **Parts:** A. Vector calculus seen in motion (1 Integrals, 2 Gradient, divergence and curl, 3 Integral theorems); B. Change, waves and modes (planned: 4 Derivatives in motion, 5 Laplacian, diffusion and waves, 6 Complex numbers and Fourier modes); C. Tensors and scaling (planned: 7 Matrices as transformations, 8 Tensors in mechanics, 9 Dimensions and dimensionless numbers, 10 Reading the equations of mechanics); Appendix (planned): Notation dictionary of the whole library. Chapters are numbered in reading order and written in that order so the numbering never shifts.
+- **Parts** (19 chapters, written in reading order so the numbering never shifts): A. Vector calculus seen in motion (1 Integrals, 2 Gradient, divergence and curl, 3 Integral theorems); B. Change, motion and modes (4 Derivatives in motion, 5 ODEs, 6 Model PDEs, 7 Complex numbers, Fourier and Laplace); C. Tensors and energy (8 Matrices as transformations, 9 Tensors in mechanics, 10 Energy and variational principles); D. Chance and scale (11 Probability for statistical mechanics, 12 Dimensions and scaling); E. Numerical methods seen in motion (13 Approximation, 14 Quadrature, 15 Nonlinear equations, 16 Linear systems, 17 Time stepping and stability, 18 Discretising a PDE); F. Synthesis (19 Reading the equations of mechanics; appendix: notation dictionary). The outline came from an audit of the math used by every book of the library (December 2026); Continuum Mechanics ch. 1-4 hold the formal tensor, linear algebra and variational material, and this book links to them.
 - **Outline:** `CONTENT-PLAN.md` (not published).
 
 ## Working rules
@@ -24,7 +24,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - `_quarto.yml`: title, chapter order in parts, PDF fonts and sizes.
 - `index.qmd`: the Overview: map of the notes, the big picture, how to use, notation, sources.
 - `01-…qmd`, …: the chapters. `_example-chapter.qmd`: pattern chapter from the template (not part of the book).
-- `sims/<prefix>-<topic>.html`: the **reels** (dark animated panels). `sims/map-*.html`: concept maps (white, `sims/lib/cmap.js`). `sims/overview-map.html`: the chapter map (`COLS` at the top).
+- `sims/<prefix>-<topic>.html`: the **reels** (dark animated panels). `sims/map-*.html`: concept maps (white, `sims/lib/cmap.js`). `sims/overview-map.html`: the chapter map (`ROWS` at the top: two rows of three parts; a chapter without a link is drawn dashed as planned).
 - `sims/lib/reel.js`, `sims/lib/reel.css`: the reel engine and look (player bar, canvas, 3D view, arrows, labels, 2D fields, particles, contours). New reels must use them; add a helper there only when two reels need it.
 - `sims/lib/cmap.js`, `cmap.css`: concept maps, as in the other books.
 - `tools/tex/render.cjs`: pre-renders every `data-tex` formula in `sims/*.html` to inline SVG with MathJax (TeX fonts). Install once with `npm install --prefix tools/tex`, run `node tools/tex/render.cjs [name]` after editing a formula.
@@ -32,7 +32,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 ## Chapter conventions
 
-- Title with a label `{#sec-...}`; numbered display equations `{#eq-...}`; cross-references `@sec-`, `@eq-`, `@tbl-`. Labels inside a chapter carry its prefix: `int` (1), `nab` (2), `thm` (3), then `der`, `lap`, `four`, `mat`, `ten`, `dim`, `eqs`.
+- Title with a label `{#sec-...}`; numbered display equations `{#eq-...}`; cross-references `@sec-`, `@eq-`, `@tbl-`. Labels inside a chapter carry its prefix: `int` (1), `nab` (2), `thm` (3), `der` (4), `ode` (5), `pde` (6), `four` (7), then `mat`, `ten`, `var`, `prob`, `dim`, `apx`, `quad`, `nl`, `lin`, `ts`, `disc`, `eqs`.
 - Chapter order: opening paragraph with the key question in **bold** → concept map → `Same or different?` callout (`callout-tip`) → sections, each built as *words → formula → reel → what to look for → where it appears in the library* → `## How to check it` → `## Summary` table → `Remember` callout (3 ideas) → `## Key terms` → `## Check yourself` with a collapsed answer.
 - Several reels per chapter (one per idea) are the point of this book; each is embedded right after the text it illustrates, with a numbered **What to look for** list quoting the checked numbers.
 - **In an equation** (owner's request, December 2026): after an operator's own reel, a second 3D reel `sims/<prefix>-eq-<topic>.html` shows the operator at work in an equation of fluid or solid mechanics, as the physical event each term describes (e.g. continuity in a stenosis, the strain of a hanging bar, vorticity born at a wall, a membrane under pressure), in a `### In an equation: ...` subsection. Prefer 3D views that can be dragged.
@@ -49,7 +49,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - Text at least 14 px, near-white ink on the dark panel (no pale grey). Pause when hidden or scrolled away (`run()` does this). Offline: no external JS libraries (Google Fonts for STIX Two Text is fine).
 - PDF: `player({ shot: t })` picks the moment shown in the screenshot (headless browsers jump there). Run `~/.venvs/viscotools/bin/python tools/screenshots.py <name>`.
 - Fit the iframe `height` to the content at the column widths 664–741 px.
-- When adding a chapter, also add its box to `COLS` in `sims/overview-map.html`, refresh `overview-map.png`, and run `python3 tools/make_course_cards.py` at the repository root.
+- When adding a chapter, also give its box a link in `ROWS` in `sims/overview-map.html`, refresh `overview-map.png`, and run `python3 tools/make_course_cards.py` at the repository root.
 
 ## Commands
 
