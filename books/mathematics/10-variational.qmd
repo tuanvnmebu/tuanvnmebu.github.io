@@ -1,0 +1,308 @@
+# Energy and variational principles {#sec-variational}
+
+A ball rolls to the bottom of a bowl, a hanging chain settles into its curve, a soap film pulls itself into the smallest surface its wire frame allows, a rubber block stretched by a load stops where the stored energy and the work of the load balance. In each case one number, an energy, can be written down for every shape the body could take, and the shape that nature picks is the one at the bottom. Much of mechanics can be said this way: the equilibrium of every elastic body, the slow flow of a viscous fluid, the shape of a red cell, the finite element method itself. Saying it this way pays several times over: the field equation, the boundary conditions, the forces that keep the constraints, the weak form and the numerical method all come out of the same statement. The key question of this chapter is: **why are so many laws of mechanics "make one number stationary", and how does that one idea give the equations, the constraint forces, the weak form and the numerical method at once?**
+
+{{< sim file="map-variational" height="457" caption="Concept map: every principle of the chapter writes one number for every possible state and takes the state where its first variation vanishes. Minimum energy, the Euler-Lagrange equation, Lagrange multipliers, the Ritz-Galerkin method, the strain energy of a material and contact differ in what the number is, which states are allowed, and what comes out. On the website, click a box in the bottom row to open the chapter of the companion book." >}}
+
+::: {.callout-tip}
+## Same or different?
+All the principles of this chapter make **the same move**: write one number for every possible state (a potential energy, a viscous dissipation, an action), and take the state for which every small change leaves that number unchanged to first order. They differ in three things only: **what the number is**; **which states are allowed** (all of them; only those on an equation, which brings in a multiplier; only those on one side of an inequality, which brings in the conditions of contact); and **what is read off at the end** (the field equation and its boundary conditions, the weak form, or a numerical method that minimises over a few shapes). The integral that turns a shape into a number is the subject of @sec-integrals, and the integration by parts that turns the stationary condition into a field equation is @sec-thm-weak.
+:::
+
+## Functionals and minimum energy: a number for every shape {#sec-var-functional}
+
+A function takes a number and returns a number. A **functional** takes a whole shape (a curve, a surface, a field of displacements) and returns one number. The potential energy of an elastic body is the classic example: give it any shape that its supports allow, and it returns the energy stored in its springs minus the work its loads could do. Three examples come back throughout the chapter.
+
+- **Beads on elastic threads.** Beads of weight $W$ hang on threads of stiffness $k$ and no rest length, stretched between two supports at the same height. A thread between heights $y_i$ and $y_{i+1}$ stores $\tfrac12k\,(y_{i+1}-y_i)^2$ (its horizontal stretch never changes), and lowering a bead by $\lvert y_i\rvert$ releases $W\lvert y_i\rvert$. The energy is a function of the heights, $\Pi(\boldsymbol y)=\sum\tfrac12k\,(y_{i+1}-y_i)^2+\sum W\,y_i$.
+- **A string.** Make the beads closer and closer, with $k=T/a$ and $W=q\,a$ for a spacing $a$. The sum becomes an integral (@sec-int-sum): a string of tension $T$ under a load $q$ per unit length stores $\Pi[y]=\int_0^L\big(\tfrac12T\,y'^2+q\,y\big)\,\mathrm{d}x$. The square brackets say that $\Pi$ takes a whole function $y(x)$.
+- **A soap film.** Its energy is the surface tension times the area, $E=\gamma A$, so a film spanning a frame takes the shape of least area. Between two coaxial rings that shape is a **catenoid**, $r=a\cosh(z/a)$.
+
+The **principle of minimum potential energy** says: among all shapes that respect the supports, the equilibrium shape has the smallest energy. For two beads the energy is a function of two heights, so it can be drawn as a surface over the plane of $(y_1,y_2)$. It is a bowl, because the threads store a positive quadratic form of the heights (the symmetric positive-definite matrices of @sec-matrices). Every state of the chain is one point on the bowl, and equilibrium is the bottom. For $N$ beads the bowl lives in $N$ dimensions, for a string in infinitely many, but the picture stays the same.
+
+Why the bottom? At the bottom no small move changes the energy to first order, so no small move can release energy to do work: the forces balance. And because it is a minimum, not a maximum, every move costs energy: the equilibrium is stable. For any energy that is quadratic in the unknowns, with loads that do not change as the body moves, the bottom is found by setting the gradient to zero:
+$$
+\Pi(\boldsymbol y)=\tfrac12\,\boldsymbol y^{T}K\boldsymbol y+\boldsymbol w^{T}\boldsymbol y,\qquad
+\nabla\Pi=K\boldsymbol y+\boldsymbol w=\boldsymbol 0,\qquad
+\Pi_{\min}=\tfrac12\,\boldsymbol w^{T}\boldsymbol y=-\tfrac12\times(\text{work done by the loads}).
+$$ {#eq-var-quadratic}
+The equation $K\boldsymbol y=-\boldsymbol w$ is the force balance of every bead; the last relation, **Clapeyron's theorem**, says that at equilibrium the energy is minus one half of the work done by the loads, because the springs store the other half. Let the beads go in a thick liquid and they creep downhill along $-\nabla\Pi$, the steepest way down (the gradient of @sec-nabla, taken in the space of states), without overshooting. This **gradient flow** is a system of ODEs (@sec-odes), and along it $\mathrm{d}\Pi/\mathrm{d}t=\nabla\Pi\cdot\dot{\boldsymbol y}=-\lvert\nabla\Pi\rvert^2\le0$: the energy never rises, whatever the start.
+
+{{< sim file="var-energy" height="691" caption="Scene 1: two beads of weight W = 1 on three elastic threads (k = 1), and their energy drawn as a bowl over the plane of the two heights (drag to rotate); released at (0.8, -1.6) in a thick liquid, the state slides down along minus the gradient while the chain moves on the right and the energy falls. Scene 2: nineteen beads modelling a string of tension 1 under a load 1 per unit length, released from straight; the energy falls to its minimum and the beads settle on a parabola. Scene 3: a soap film between two rings of radius 1 a distance 1 apart, shrinking from a cylinder to a catenoid while its area falls." >}}
+
+**What to look for**
+
+1. **The bowl.** For two beads, $\Pi=\tfrac12\big[y_1^2+(y_2-y_1)^2+y_2^2\big]+y_1+y_2$. Released at $(0.8,-1.6)$ with $\Pi=3.680$, the state first slides across the short axis of the bowl, then along its long axis to the bottom at $y_1=y_2=-1$, where $\Pi=-1.0000$. That is $-\tfrac12$ times the work of the two weights, $2\times1$: Clapeyron. The coral arrow, $-\nabla\Pi$, is always perpendicular to the contour ellipses on the floor, and the energy plot never goes up.
+2. **Nineteen beads.** Released from straight, the beads near the middle at first all fall together while the ends bend; then the shape rounds into a parabola. The energy falls to $-0.0415625=-\tfrac1{24}\big(1-\tfrac1{20^2}\big)$, and every bead ends on the gold curve $y=-\tfrac12x(1-x)$ of the continuous string, the middle one at $-0.1250$. The continuous string has $\Pi_{\min}=-\tfrac1{24}=-0.041667$; the beads come within 0.25 % of it. The reel solves the flow mode by mode, with the sine modes of @sec-fourier: the short wiggles die first, the longest mode last.
+3. **The film.** The area falls from the cylinder's $2\pi=6.2832$ to 5.9920 for the film of 40 strips, against 5.9918 for the exact catenoid, whose neck radius $a=0.8483$ solves $a\cosh\big(1/(2a)\big)=1$. The neck pinches in because a smaller radius in the middle saves more area than the longer, curved meridian costs.
+
+**Where it appears.** Minimum potential energy and Clapeyron's theorem: [Continuum Mechanics, Energy methods](https://tuanvnmebu.github.io/continuum-elasticity/12-energy-methods.html); functionals and the bar energy of a clot: [Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html); the shape of a red cell as the minimum of its bending energy: [Soft Matter and Statistical Physics, Membranes and red blood cells](https://tuanvnmebu.github.io/soft-matter/05-membranes-rbc.html); at a fixed temperature it is the free energy, not the energy, that is minimised (@sec-probability): [Soft Matter and Statistical Physics, Microstates, partition functions and free energy](https://tuanvnmebu.github.io/soft-matter/01-microstates-free-energy.html); relaxing an atomic structure to its energy minimum before any dynamics: [Molecular Dynamics with LAMMPS, Anatomy of a LAMMPS simulation](https://tuanvnmebu.github.io/molecular-dynamics/05-lammps.html).
+
+## The first variation and the Euler–Lagrange equation {#sec-var-euler}
+
+To find the bottom of a bowl in $N$ dimensions, set the gradient to zero. For a functional the trick is to reduce it to one dimension. Take the true shape $y$, choose any other shape $\eta(x)$ that vanishes wherever $y$ is prescribed (a **variation**, the virtual displacement of mechanics), and look at the family of trial shapes $y+\varepsilon\eta$. Along this family the functional is an ordinary function of one number, $J(\varepsilon)=J[y+\varepsilon\eta]$, and the true shape makes it stationary at $\varepsilon=0$, whatever $\eta$ is:
+$$
+\delta J=\frac{\mathrm{d}}{\mathrm{d}\varepsilon}\,J[y+\varepsilon\eta]\Big|_{\varepsilon=0}=0\qquad\text{for every admissible }\eta .
+$$ {#eq-var-first}
+This is the **first variation**: a directional derivative (@sec-der-partial) in the space of shapes, with $\eta$ as the direction. For the string, $J[y]=\int_0^L\big(\tfrac12T\,y'^2+q\,y\big)\,\mathrm{d}x$, it can be computed in one line. Expand: $J(\varepsilon)=J[y]+\varepsilon\int\big(T\,y'\eta'+q\,\eta\big)\,\mathrm{d}x+\tfrac12\varepsilon^2\int T\,\eta'^2\,\mathrm{d}x$, an exact parabola in $\varepsilon$. The middle term is $\delta J$. Integrate it by parts (@eq-thm-parts) to move the derivative off $\eta$:
+$$
+\delta J=\int_0^L\big(-T\,y''+q\big)\,\eta\;\mathrm{d}x+\Big[T\,y'\,\eta\Big]_0^L .
+$$ {#eq-var-parts}
+Inside the interval $\eta$ is arbitrary: a narrow bump of $\eta$ at any point would pick out the bracket there. So the bracket must vanish at every point, $T\,y''=q$: the **strong form**, the force balance of a small piece of string. At each end there are two possibilities. Either $y$ is prescribed there, so every admissible $\eta$ vanishes and the boundary term drops out: an **essential** boundary condition, built into the allowed shapes. Or the end is free to move, and then the boundary term itself must vanish, $T\,y'=0$: a **natural** boundary condition, which nobody imposed. It came out of the energy.
+
+For a general functional $J[y]=\int F(x,y,y')\,\mathrm{d}x$ the same two steps give the **Euler–Lagrange equation**:
+$$
+\frac{\partial F}{\partial y}-\frac{\mathrm{d}}{\mathrm{d}x}\,\frac{\partial F}{\partial y'}=0,\qquad
+\text{at each end: } y \text{ prescribed, or } \frac{\partial F}{\partial y'}=\text{the applied end force}.
+$$ {#eq-var-el}
+In two and three dimensions the divergence theorem does the integration by parts. A membrane with $J[w]=\int\big(\tfrac12T\lvert\nabla w\rvert^2-p\,w\big)\,\mathrm{d}A$ gives $T\nabla^2w+p=0$, the Poisson equation of @sec-pdes and @eq-nab-eq-membrane, with the natural condition $T\,\partial w/\partial n=0$ on a free edge. Linear elasticity gives $\nabla\cdot\boldsymbol\sigma+\rho\boldsymbol b=\boldsymbol 0$ inside and $\boldsymbol\sigma\boldsymbol n=\boldsymbol t$ on the loaded boundary.
+
+The $\varepsilon^2$ term is the **second variation**, the curvature of $J(\varepsilon)$, as in the Taylor series of @sec-der-taylor. Positive for every $\eta$ means a minimum and a stable equilibrium; for the string it is $\int T\eta'^2\,\mathrm{d}x>0$. A compressive load adds a negative term, and when the second variation first reaches zero for some $\eta$ the body buckles. For motion the stationary quantity is the **action** $\int(T_{\mathrm{kin}}-V)\,\mathrm{d}t$, kinetic minus potential energy (Hamilton's principle). Its Euler–Lagrange equation is Newton's law $m\ddot x=-\mathrm{d}V/\mathrm{d}x$, and the stationary point is in general a saddle, not a minimum.
+
+{{< sim file="var-variation" height="679" caption="The string J[y] = integral of (T y'^2/2 + q y) with T = q = 1. Scene 1: trial curves y + epsilon eta wiggle around the true sag for three different eta, with teal arrows for the variation; on the right, J against epsilon traces a parabola for each, all with their lowest point and a flat tangent at epsilon = 0. Scene 2: a kinked curve with the same sag; its parabola has a slope at epsilon = 0, and the best epsilon lowers J but not to the minimum. Scene 3: the right end on a ring that slides on a smooth vertical rod; starting from the fixed-end curve, the energy falls by moving the ring, the slope at zero is the boundary term, and the lowest point is the free solution, which meets the rod at a right angle." >}}
+
+**What to look for**
+
+1. **Three directions, one flat point.** Around the true curve $y=-\tfrac12x(1-x)$, with $J_{\min}=-\tfrac1{24}=-0.041667$, the energy along $\eta=\sin\pi x$ is $J_{\min}+2.4674\,\varepsilon^2$; along the one-sided bump $\eta=\tfrac{27}{4}x(1-x)^2$ it is $J_{\min}+3.0375\,\varepsilon^2$; along $\eta=\sin2\pi x$ it is $J_{\min}+9.8696\,\varepsilon^2$. Each coefficient is $\tfrac12\int\eta'^2\,\mathrm{d}x$. Three different parabolas, all with their vertex at $\varepsilon=0$: the slope measured there by a central difference reads 0.0000 every time.
+2. **A kinked curve.** A triangle with the same sag of 0.125 has $J=-0.03125$. Its parabola along $\sin\pi x$ has the slope $\delta J=0.1366$ at $\varepsilon=0$ (coral tangent). By @eq-var-parts this is $\int\eta\,\mathrm{d}x=2/\pi=0.6366$ from the load, minus $0.5000$ from the kink, where $y'$ jumps by 0.5 and $-Ty''$ is a point force. The best step, $\varepsilon=-0.0277$, lowers $J$ only to $-0.03314$, still above $J_{\min}$: one direction is not enough to reach the bottom.
+3. **A free end.** With the right end on a smooth rod, start from the fixed-end curve and move along $\eta=x$. The interior term is zero, because $Ty''=q$ still holds inside, yet the slope at $\varepsilon=0$ is 0.5000: it is all boundary term, $T\,y'(1)\,\eta(1)$. The readout of the boundary term falls as the ring slides down, and reaches zero at $\varepsilon=-0.5$, where the curve is $y=\tfrac12x^2-x$, $J=-\tfrac16=-0.16667$, and the string meets the rod square, $y'(1)=0$.
+
+**Where it appears.** The Euler–Lagrange equation, its table for bars, strings, beams, membranes and elasticity, and natural boundary conditions: [Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html); the variation as a virtual displacement: [Continuum Mechanics, Balance laws and virtual work](https://tuanvnmebu.github.io/continuum-elasticity/07-balance-laws.html); essential and natural boundary conditions, and a condition put in the wrong place: [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html); the second variation and buckling: [Continuum Mechanics, Beams and buckling](https://tuanvnmebu.github.io/continuum-elasticity/14-beams-buckling.html).
+
+## Constraints and Lagrange multipliers {#sec-var-multiplier}
+
+Often not every shape is allowed. A bead is threaded on a wire, a chain cannot stretch, rubber and soft tissue keep their volume, blood in a pipe must carry a given flow rate. The problem becomes: make $f(\boldsymbol x)$ smallest among the states with $g(\boldsymbol x)=0$. On the constraint, $f$ can only be explored along the constraint. At the lowest point, a small move along the constraint must leave $f$ unchanged, so $\nabla f$ has no component along the constraint: it is perpendicular to it, which means parallel to $\nabla g$. Equivalently, the contour of $f$ through that point just touches the constraint curve. Parallel means $\nabla f=-\lambda\nabla g$ for some number $\lambda$, the **Lagrange multiplier**:
+$$
+\mathcal L(\boldsymbol x,\lambda)=f(\boldsymbol x)+\lambda\,g(\boldsymbol x):\qquad
+\nabla f+\lambda\,\nabla g=\boldsymbol 0,\qquad g(\boldsymbol x)=0 .
+$$ {#eq-var-lagrange}
+Making $\mathcal L$ stationary in $\boldsymbol x$ gives the condition on the gradients, and stationary in $\lambda$ gives back the constraint. The multiplier has a meaning: **it is the force the constraint must supply**. For a bead on a wire pulled by a spring, $-\nabla f$ is the pull of the spring and $-\lambda\nabla g$ the push of the wire; equilibrium is their balance. It also measures how much the lowest value of $f$ changes when the constraint is moved a little: the price of the constraint.
+
+**Pressure is a multiplier.** An incompressible material allows only deformations with $J=\det\boldsymbol F=1$ (@sec-der-velgrad). Add the constraint to the strain energy with a multiplier field $p$:
+$$
+\mathcal L=\int_V\big[W(\boldsymbol F)-p\,(J-1)\big]\,\mathrm{d}V\quad\Longrightarrow\quad
+\boldsymbol P=\frac{\partial W}{\partial\boldsymbol F}-p\,J\boldsymbol F^{-T},\qquad J=1 .
+$$ {#eq-var-incompressible}
+The multiplier enters the stress as $-p\boldsymbol I$ (after the push-forward to the Cauchy stress): it is the pressure. It does not follow from the deformation; it is whatever reaction is needed to keep the volume, fixed by equilibrium and the boundary conditions, like the reaction of a support. In the reel a sheet in plane strain is pulled by a force $P$ per unit reference length, with $W=\tfrac\mu2(\lambda_1^2+\lambda_2^2-2)$ and the constraint $\lambda_1\lambda_2=1$; stationarity gives $P=\mu(\lambda_1-\lambda_1^{-3})$ and $p=\mu/\lambda_1^2$.
+
+**Penalty instead.** One can also drop the multiplier and charge for any change of volume with a stiff spring, $\tfrac12\kappa(J-1)^2$. Then the volume changes a little, $J-1\approx-p/\kappa$, and $p_\kappa=-\kappa(J-1)$ tends to the multiplier as $\kappa$ grows. The price is a stiff, badly conditioned system: a displacement-only element with a huge bulk modulus is a penalty method in disguise and locks. Constrained problems also change the character of the algebra: $\mathcal L$ is a minimum in $\boldsymbol x$ but a maximum in $\lambda$, a saddle, and the discrete equations have a zero block on the diagonal. They come back in the later chapter on linear systems. A hanging chain is the same story: it minimises its potential energy with its length fixed, and the multiplier of the length constraint sets the tension of the catenary.
+
+{{< sim file="var-multiplier" height="687" caption="Scene 1: a bead on a straight wire on the floor, pulled by a spring anchored at A; above the floor, the spring energy as a translucent bowl, and a curtain over the wire that cuts the bowl in the energy along the wire; the gold circle is the contour through the bead, the coral and teal arrows the gradients of f and g. Scene 2: the energy of an incompressible sheet over the plane of its two stretches, with the hyperbola of constant area; as the load grows the constrained minimum moves along the hyperbola and the two gradients stay parallel, their ratio being the pressure. Scene 3: a penalty instead of the multiplier digs a ditch along the hyperbola; as kappa grows from mu to 1000 mu the minimum approaches the hyperbola and the penalty pressure approaches the multiplier. Drag the pictures to rotate them." >}}
+
+**What to look for**
+
+1. **The bead slides to the touching point.** With $f=\tfrac12k\lvert\boldsymbol x-A\rvert^2$, $k=1$, $A=(2,2)$ and the wire $x+y=1$, the energy along the wire is the parabola $2.25+s^2$. The bead stops at $(0.5,0.5)$ with $f=2.2500$, where the gold contour circle touches the wire and $\nabla f=(-1.5,-1.5)$ is parallel to $\nabla g=(1,1)$. The readout $\lambda=-\nabla f\cdot\nabla g/\lvert\nabla g\rvert^2$ shows 1.500 all along, because on a straight wire the part of $\nabla f$ across the wire is the same everywhere; what vanishes only at the minimum is the part along the wire, $\nabla f+\lambda\nabla g$, which goes from $(0.900,-0.900)$ to $(0.000,0.000)$. There the wire pushes with $\lambda\lvert\nabla g\rvert=2.121$, exactly the spring's pull $k\lvert A-\boldsymbol x\rvert$.
+2. **The pressure of a sheet.** As $P$ grows to $1.204\,\mu$ the minimum slides along the hyperbola to $\lambda_1=1.500$, $\lambda_2=0.667$, and the area stays 1.000. The readout writes $\nabla\Pi$ as a multiple of $\nabla J$: the factor is the pressure, $p=\mu/\lambda_1^2=0.444\,\mu$ (it starts at $\mu$ when the sheet is unloaded). It makes the free side free: $\sigma_{22}=\mu\lambda_2^2-p=0.000$, while $\sigma_{11}=\mu\lambda_1^2-p=1.806\,\mu$.
+3. **The penalty converges to the multiplier.** For $\kappa/\mu=1$, 10, 100 and 1000, the volume error is $J-1=-0.348$, $-0.0434$, $-0.00443$, $-0.000444$, and the penalty pressure is $p_\kappa=0.348$, 0.434, 0.4434, $0.4443\,\mu$: the error in $p$ falls like $1/\kappa$, while the ditch becomes ever narrower and steeper.
+
+**Where it appears.** Constraints, multipliers, pressure as the multiplier of incompressibility, and penalty versus multiplier: [Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html); the constraint $J=1$, the pressure $p=\mu/\lambda$ of a uniaxial test and the nearly incompressible split with a bulk modulus $\kappa$: [Hyperelasticity, Incompressibility and simple tests](https://tuanvnmebu.github.io/hyperelasticity/05-incompressibility.html); mixed displacement–pressure elements, locking and the inf–sup condition: [Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html); the pressure of incompressible flow as the multiplier of $\nabla\cdot\boldsymbol u=0$ and the saddle-point system of Stokes flow: [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html); the fixed area and volume of a red cell, whose multipliers are a membrane tension and a pressure difference: [Soft Matter and Statistical Physics, Membranes and red blood cells](https://tuanvnmebu.github.io/soft-matter/05-membranes-rbc.html).
+
+## The weak form and the Ritz–Galerkin method {#sec-var-ritz}
+
+The statement "$\delta J=0$ for every admissible $\eta$" is already a complete description of the problem, and it needs only first derivatives. Written out for the string it is the **weak form**: find $y$ with $y(0)=y(L)=0$ such that
+$$
+a(y,\eta)+\ell(\eta)=0\quad\text{for every }\eta\text{ with }\eta(0)=\eta(L)=0,\qquad
+a(y,\eta)=\int_0^L T\,y'\eta'\,\mathrm{d}x,\qquad \ell(\eta)=\int_0^L q\,\eta\,\mathrm{d}x .
+$$ {#eq-var-weak}
+In mechanics this is the principle of virtual work: the internal virtual work of the tension equals the virtual work of the load, for every virtual displacement. The weak form exists for every PDE (multiply by a test function, integrate, integrate by parts), even when there is no energy behind it. When there is one, $a(\cdot,\cdot)$ is symmetric and $\tfrac12a(v,v)$ is the stored energy; $\lvert v\rvert^2=a(v,v)$ then measures the size of a shape in the **energy norm**.
+
+**Ritz's idea** is to minimise over a few shapes only. Choose basis functions, here the **hat functions** $N_i(x)$, which are 1 at node $i$, 0 at all the other nodes and linear in between, and write $y_h=\sum_i a_iN_i(x)$. The energy becomes a quadratic function of the coefficients $a_i$, a bowl like the one of @sec-var-functional, and its bottom solves a linear system. **Galerkin's idea** is to put $y_h$ into the weak form and test it with each $N_i$ in turn. The two give the same equations:
+$$
+y_h=\sum_i a_i\,N_i(x):\qquad K\boldsymbol a=\boldsymbol f,\quad K_{ij}=a(N_i,N_j),\quad f_i=-\ell(N_i);\qquad\quad a(y-y_h,\,N_i)=0\ \ \text{for every } i .
+$$ {#eq-var-galerkin}
+With hats on elements of length $h$, $K$ is tridiagonal, $(T/h)\times(-1,\,2,\,-1)$, and $f_i=-q\,h$. These are exactly the bead equations of @sec-var-functional with $k=T/h$ and $W=q\,h$: the beads on threads *were* the hat-function approximation of the string.
+
+Two facts make the method trustworthy.
+
+- **The energy comes down from above.** Minimising over fewer shapes cannot go lower than minimising over all of them, so $J[y_h]\ge J[y]$. If each mesh contains the previous one (each element halved), the energy falls at every refinement. Since $J_{\min}$ is minus half the work of the loads, a higher energy means less work: a displacement-based approximation is too stiff on average. (The later chapter on discretising a PDE sets this finite element method beside finite differences and finite volumes.)
+- **The error is perpendicular to the space.** The last relation of @eq-var-galerkin, **Galerkin orthogonality**, follows by subtracting the Galerkin equations from the weak form: the error $e=y-y_h$ is perpendicular, in the energy inner product $a(\cdot,\cdot)$, to every hat. So $y_h$ is the foot of the perpendicular from $y$ onto the space of hat shapes, the closest shape in the energy norm, and
+$$
+J[v_h]-J[y]=\tfrac12\,a(y-v_h,\;y-v_h)\ \ge 0\qquad\text{for every } v_h ,\qquad a(y,y)=a(y_h,y_h)+a(e,e).
+$$ {#eq-var-best}
+
+::: {.callout-note collapse="true"}
+## Derivation: the energy gap is half the squared distance
+$J[v]-J[y]=\tfrac12a(v,v)+\ell(v)-\tfrac12a(y,y)-\ell(y)$. The weak form says $\ell(w)=-a(y,w)$ for every admissible $w$, so the two load terms are $-a(y,v)+a(y,y)$. Then $J[v]-J[y]=\tfrac12a(v,v)-a(y,v)+\tfrac12a(y,y)=\tfrac12a(y-v,\,y-v)$, using the symmetry of $a$. Minimising the energy over a set of shapes is therefore the same as finding the shape of the set closest to $y$ in the energy norm. Take $v=y_h$ and add $a(y_h,e)=0$ (orthogonality) to get Pythagoras.
+:::
+
+{{< sim file="var-ritz" height="702" caption="Scene 1: the string approximated by 1, 2, 3, 4, 8 and 16 elements; each hat is drawn in teal, scaled by its coefficient, and their sum is the coral approximation over the exact sag (gold, dashed); on the right the energy of each approximation against the number of elements on a log scale, falling towards the exact minimum from above. Scene 2: with two hats, a 3D picture in the energy inner product: the plane of all shapes a1 N1 + a2 N2, the exact solution y as a vector above it, its foot y_h, and the error standing perpendicular to the plane; a trial shape wanders in the plane and settles at the foot; the inset shows the shapes and the error, which vanishes at the nodes. Drag the 3D picture to rotate it." >}}
+
+**What to look for**
+
+1. **Refining.** For $T=q=L=1$ the reel solves $K\boldsymbol a=\boldsymbol f$ live: $J[y_h]=0$, $-0.031250$, $-0.037037$, $-0.039063$, $-0.041016$ and $-0.041504$ for $n=1$, 2, 3, 4, 8 and 16 elements, always above $J[y]=-\tfrac1{24}=-0.041667$. The gap is $h^2/24$ each time, half of $a(e,e)$. The approximation hits the exact curve at every node (a special property of 1D problems) and cuts the corners in between.
+2. **The closest shape.** With two hats ($n=3$), $a(N_1,N_1)=a(N_2,N_2)=6$ and $a(N_1,N_2)=-3$, so in the energy inner product the two hats are $120^\circ$ apart. Wherever the trial shape $v_h$ is in the plane, the two readouts agree: $J[v_h]$ computed from its definition equals $J[y]+\tfrac12\lvert y-v_h\rvert^2$. The residuals $a(y-v_h,N_1)$ and $a(y-v_h,N_2)$ both reach 0.0000 at the foot, where $J=-0.03704=-\tfrac1{27}$.
+3. **Pythagoras.** $\lvert y\rvert^2=0.08333=\tfrac1{12}$ splits into $\lvert y_h\rvert^2=0.07407$ and $\lvert e\rvert^2=0.00926$. The error curve in the inset (six times enlarged) is three arches that vanish at the nodes, which is how orthogonality looks in 1D: on each element $\int e'\,N_i'\,\mathrm{d}x$ is the change of $e$ across the element, times a constant, and that change is zero.
+
+**Where it appears.** Galerkin's method with hat functions, why it gives the best answer (Pythagoras), and why the nodal values are exact in 1D: [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html); assembling $K$ from element pieces: [Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html); the energy norm and the rates at which the error falls: [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html); Rayleigh–Ritz for a thrombus on a stent strut, too stiff with few terms: [Continuum Mechanics, Energy methods](https://tuanvnmebu.github.io/continuum-elasticity/12-energy-methods.html).
+
+## The energy of a material: stress as a slope, stiffness as a curvature {#sec-var-material}
+
+A hyperelastic material is defined by one function: its **strain energy** per unit reference volume, $W(\boldsymbol F)$, a function of the deformation gradient (@sec-der-velgrad; the tensor tools are in @sec-tensors). Everything else is a derivative of it. The stress is the slope of the energy: a small extra deformation $\delta\boldsymbol F$ stores $\delta W=\boldsymbol P:\delta\boldsymbol F$, so $\boldsymbol P=\partial W/\partial\boldsymbol F$, the first Piola–Kirchhoff (nominal) stress, force per unit reference area. Equivalently $\boldsymbol S=\partial W/\partial\boldsymbol E$ with the Green–Lagrange strain $\boldsymbol E$. The stiffness is the curvature of the energy, the slope of the stress: a fourth-order tensor with $3^4=81$ entries,
+$$
+\boldsymbol P=\frac{\partial W}{\partial\boldsymbol F},\qquad
+\mathbb A=\frac{\partial^2W}{\partial\boldsymbol F\,\partial\boldsymbol F},\qquad
+A_{iJkL}=\frac{\partial^2W}{\partial F_{iJ}\,\partial F_{kL}}=A_{kLiJ} .
+$$ {#eq-var-stress}
+Because $\mathbb A$ is a second derivative of a single function, the order of differentiation does not matter: the **major symmetry** $A_{iJkL}=A_{kLiJ}$, which leaves 45 independent entries, makes the tangent stiffness matrix of a finite element model symmetric. Its **positivity**, no direction of deformation that releases energy, is the stability of the material, the second variation of @sec-var-euler at the level of a point. Linearised at $\boldsymbol F=\boldsymbol I$ it becomes Hooke's tensor.
+
+In one dimension all this fits in three curves. An incompressible neo-Hookean bar ($W=\tfrac\mu2(I_1-3)$) stretched by $\lambda$ with free sides has $I_1=\lambda^2+2/\lambda$, so
+$$
+W=\frac\mu2\Big(\lambda^2+\frac2\lambda-3\Big),\qquad
+P=\frac{\mathrm{d}W}{\mathrm{d}\lambda}=\mu\Big(\lambda-\frac1{\lambda^2}\Big),\qquad
+k=\frac{\mathrm{d}^2W}{\mathrm{d}\lambda^2}=\mu\Big(1+\frac2{\lambda^3}\Big).
+$$ {#eq-var-uniaxial}
+At $\lambda=1$ the slope is zero (no stress at rest) and the curvature is $3\mu$: the Young's modulus $E=3\mu$ of an incompressible solid. In tension the curvature falls towards $\mu$, in compression it climbs steeply. The Cauchy stress is $\sigma=\lambda P=\mu(\lambda^2-1/\lambda)$, the curve of the uniaxial test in Hyperelasticity.
+
+In a finite element code the same derivatives appear twice. The internal force vector is the gradient of the stored energy with respect to the nodal displacements (the slope), and the tangent stiffness matrix is its Hessian (the curvature): a material part from $\mathbb A$ and a geometric part from the current stress. Newton's method, the subject of a later chapter, converges quadratically only if this Hessian is exact. A load that turns with the body, such as a blood pressure that always pushes normal to a moving wall, has no potential, and its stiffness is not symmetric.
+
+{{< sim file="var-tangent" height="747" caption="Scenes 1 and 2: a rubber block stretched and compressed in uniaxial tension (incompressible neo-Hookean, drawn in 3D with the end forces), beside three stacked plots against the stretch: the strain energy W with its tangent line, the nominal stress P traced as the slope of that tangent, and the stiffness k traced as the slope of the stress; the gold dashed parabola on W has the curvature k. Scene 3: a compressible neo-Hookean block deformed from the identity to a stretch with shear, beside the 9 by 9 table of the fourth-order tangent dP/dF measured by finite differences; mirrored entries are outlined in gold. Drag the 3D picture to rotate it." >}}
+
+**What to look for**
+
+1. **Slope.** At $\lambda=2$ the energy is $W=1.0000\,\mu$ and the slope of its tangent, measured by a central difference, is $1.7500\,\mu=P(2)=\mu(2-\tfrac14)$. In compression, at $\lambda=0.6$, the slope is $-2.178\,\mu$ and the end forces in the 3D picture turn inward. Where $W$ has its minimum, at $\lambda=1$, the stress passes through zero.
+2. **Curvature.** The slope of $P$ is $k(2)=1.2500\,\mu=\mu(1+\tfrac28)$; the gold parabola $W+P\,\delta\lambda+\tfrac12k\,\delta\lambda^2$ hugs the energy curve near the cursor. At $\lambda=1$ the dot on the stiffness curve marks $3\mu=E$, and at $\lambda=0.6$ the stiffness is $10.26\,\mu$.
+3. **81 slopes.** For the compressible neo-Hookean solid with $\mu=1$ and $\lambda_L=4$, the table at $\boldsymbol F=\boldsymbol I$ has eigenvalues 0, 0, 0 (the three rotations store no energy), 2 five times and $2\mu+3\lambda_L=14$. Deformed to $\boldsymbol F=[[1.2,0.5,0],[0,0.9,0],[0,0,1]]$ the pattern fills in, yet each gold-outlined pair stays equal, for instance $A_{1122}=A_{2211}=3.704$, and the largest asymmetry of the measured table is about $10^{-10}$, the round-off of the finite differences. The smallest eigenvalue, 0.121, is positive: the material is stable in that state.
+
+**Where it appears.** The stored-energy function, objectivity, the derivatives of the invariants and the linearisation to Hooke's law: [Hyperelasticity, Strain energy and the neo-Hookean solid](https://tuanvnmebu.github.io/hyperelasticity/04-neo-hookean.html); the uniaxial, biaxial and shear curves of an incompressible solid: [Hyperelasticity, Incompressibility and simple tests](https://tuanvnmebu.github.io/hyperelasticity/05-incompressibility.html); "stress comes from the energy" as a consequence of the second law: [Continuum Mechanics, Thermodynamics and constitutive principles](https://tuanvnmebu.github.io/continuum-elasticity/08-constitutive-principles.html); the tangent stiffness, its material and geometric parts, and the unsymmetric stiffness of a follower pressure: [Numerical Methods and Finite Elements, Nonlinear solids](https://tuanvnmebu.github.io/finite-elements/11-nonlinear-solids.html).
+
+## Inequality constraints: contact {#sec-var-contact}
+
+A floor can push but cannot pull, and a body resting on it can lift off. The constraint is now an inequality: the **gap** $g$ between the body and the floor must stay non-negative. At the minimum each constraint is in one of two states. Either it is **inactive**: there is a gap, the floor exerts no force, and the energy is stationary as if the floor were not there. Or it is **active**: the gap is closed, the energy would still like to go further (its downhill direction points into the floor), and the floor pushes back with a force $\lambda\ge0$ that balances exactly that downhill slope. Both cases are captured by the **Karush–Kuhn–Tucker conditions**, called the Signorini conditions in contact mechanics:
+$$
+\min\ \Pi(\boldsymbol u)\ \text{ with } g_i(\boldsymbol u)\ge0:\qquad
+\nabla\Pi=\sum_i\lambda_i\nabla g_i,\qquad g_i\ge0,\qquad \lambda_i\ge0,\qquad g_i\,\lambda_i=0 .
+$$ {#eq-var-kkt}
+The first condition is @eq-var-lagrange again. The last three say: no penetration, no pulling, and **either a gap or a push, never both**. For a bead on a spring of stiffness $k$ pulled down by $F$ towards a floor a distance $d$ below, $\Pi=\tfrac12ku^2-Fu$ and $g=d-u$. As long as $F<kd$ the bead hangs freely at $u=F/k$; beyond, it sits on the floor, $u=d$, and the floor pushes with $\lambda=F-kd$, the downhill slope $-\Pi'(d)$ of the energy at the wall.
+
+What makes contact hard is that nobody knows in advance which constraints are active: the contact zone is part of the solution, and the problem is nonlinear even when every spring is linear. Solvers guess the active set, solve, check the signs of the gaps and the forces, and update (active set and semismooth Newton methods). Others replace the floor by a stiff spring (penalty), which lets the body sink in a little, or combine the two (augmented Lagrangian). The same conditions, with the yield function in place of the gap and the plastic multiplier in place of the force, are the loading and unloading conditions of plasticity.
+
+{{< sim file="var-contact" height="688" caption="Scene 1: a bead on a spring, drawn in 3D, pulled down by a growing force F towards a floor; the energy against u with the forbidden region beyond the floor, the free minimum and the constrained one, whose tangent at the wall gives the contact force; below, the gap and the contact force against F, never both non-zero. Scene 2: nineteen beads on a string pressed onto a floor 0.1 below the supports by a growing uniform load q (heights drawn three times larger, drag to rotate); beads in contact turn gold and the floor pushes on them with coral arrows; on the right, bars of the gap, the contact force and their product at every bead." >}}
+
+**What to look for**
+
+1. **One bead.** With $k=1$ and $d=1$, the gap closes linearly while the force is zero, and the force grows linearly once the gap is zero; at $F=2$ the readouts give $g=0.000$ and $\lambda=1.000$, and the product $g\lambda$ reads 0.000 throughout. In the energy plot the free minimum moves on past the wall (grey dot), while the constrained point stays at the wall, where the coral tangent has the slope $kd-F=-\lambda$.
+2. **The contact zone grows.** The middle bead touches first, at $q=8Td=0.8$, when the free sag $q/8$ reaches the floor. At $q=2$ nine beads touch, from $x=0.30$ to $0.70$. Inside the zone each bead carries a force equal to its own weight, $r_i=W=0.1$: the floor simply holds that part of the string up. The two beads at the edges carry 0.0167, and the total is $\sum r_i=0.7333$, against $q(1-2b)=0.7351$ for the continuous string, which leaves the floor at $b=\sqrt{2Td/q}=0.3162$ from each support, smoothly, with zero slope.
+3. **Never both.** The three rows of bars never overlap: gaps (teal) outside the zone, forces (coral) inside, and the product $g_ir_i$ reads 0 at every bead and every load.
+
+**Where it appears.** The Signorini (KKT) conditions, Hertz contact, friction and the ways of enforcing contact in finite elements, a stent in an artery and a clot on a wall: [Continuum Mechanics, Contact, friction and cohesive zones](https://tuanvnmebu.github.io/continuum-elasticity/17-contact.html); contact as a boundary nonlinearity in a Newton solver: [Numerical Methods and Finite Elements, Nonlinear solids](https://tuanvnmebu.github.io/finite-elements/11-nonlinear-solids.html); the loading and unloading (Kuhn–Tucker) conditions of plasticity: [Continuum Mechanics, Plasticity](https://tuanvnmebu.github.io/continuum-elasticity/19-plasticity.html).
+
+### In an equation: the least dissipation in a pipe, the least energy in a drum skin
+
+**Fluid.** In a slow viscous flow, where inertia can be neglected (Stokes flow), the potential energy is replaced by the rate at which viscosity turns motion into heat, the **viscous dissipation** $D=\int 2\mu\,\boldsymbol D:\boldsymbol D\,\mathrm{d}V$, with the rate of deformation $\boldsymbol D$ of @sec-der-velgrad. Helmholtz's **minimum dissipation theorem** says that among all divergence-free velocity fields with the given wall velocities, the Stokes flow dissipates the least. In a straight pipe with $\boldsymbol u=u(r)\,\boldsymbol e_x$ the integrand is $\mu\,(\mathrm{d}u/\mathrm{d}r)^2$ per unit length. Fix the flow rate $Q$ with a multiplier $G$, and use half the dissipation (the Rayleigh dissipation function):
+$$
+\mathcal L[u]=\int_A\tfrac12\,\mu\Big(\frac{\mathrm{d}u}{\mathrm{d}r}\Big)^2\mathrm{d}A-G\Big(\int_A u\,\mathrm{d}A-Q\Big)
+\quad\Longrightarrow\quad
+\mu\,\frac1r\,\frac{\mathrm{d}}{\mathrm{d}r}\Big(r\,\frac{\mathrm{d}u}{\mathrm{d}r}\Big)=-G .
+$$ {#eq-var-eq-pipe}
+The Euler–Lagrange equation is the Poiseuille equation, and the multiplier of the flow-rate constraint is the driving pressure gradient, $G=-\mathrm{d}p/\mathrm{d}x$: the price of pushing $Q$ through the pipe. At the optimum the dissipation equals the pumping power, $D=G\,Q$ per unit length. The reel compares trial profiles $u=U\frac{n+2}{n}\big(1-(r/R)^n\big)$, which all carry the same flow, and whose dissipation is $D=\pi\mu U^2(n+2)^2/n$: $n=1$ is a cone, $n=2$ the parabola, large $n$ a blunt plug. With inertia (the full Navier–Stokes equations) there is no such minimum principle; the weak form remains, and with it the Galerkin method, but the matrices are no longer symmetric.
+
+**Solid.** The drum skin of @sec-nab-laplacian, a circular membrane of radius $R$ and tension $T$ under a pressure $p$, has the potential energy
+$$
+\Pi[w]=\int_0^R\Big(\frac T2\,w'^2-p\,w\Big)\,2\pi r\,\mathrm{d}r,\qquad
+w=\frac{p\,(R^2-r^2)}{4T},\qquad
+\Pi_{\min}=-\frac{\pi\,p^2R^4}{16\,T}=-\tfrac12\,p\,V ,
+$$ {#eq-var-eq-membrane}
+whose Euler–Lagrange equation is $T\nabla^2w=-p$ (@eq-nab-eq-membrane) and whose minimiser is the paraboloid, enclosing the volume $V$. The reel minimises $\Pi$ by Ritz over $N$ rings of hat functions in $r$: each basis function is a ring-shaped tent, 1 on one circle of nodes and 0 on the others, and the approximate membrane is a stack of cones. The values are those of the bulge test of @sec-nab-laplacian: $R=1$ mm, $T=100$ N/m, $p=20$ kPa.
+
+{{< sim file="var-eq-minimum" height="700" caption="Scene 1: blood (viscosity 3.5 mPa s) in a pipe of radius 2 mm with a mean velocity of 0.2 m/s, drawn in 3D with particles and the velocity profile as a surface; the profile changes from a cone (n = 1) through the parabola (n = 2) to a blunt plug (n = 10) at the same flow rate, while its dissipation, relative to the Poiseuille value, is traced against n on a log scale and the profile is compared with the parabola. Scene 2: a circular membrane of radius 1 mm under 20 kPa with a tension of 100 N/m (heights ten times larger), approximated by Ritz with 1, 2, 4, 8 and 16 rings of hat functions, over the exact paraboloid in gold; the energy of each approximation is plotted against the number of rings. Drag the pictures to rotate them." >}}
+
+**What to look for**
+
+1. **The parabola dissipates least.** For $\mu=3.5$ mPa·s, $R=2$ mm and $U=0.2$ m/s the flow rate reads $Q=2.513$ mL/s for every profile, computed live. The parabola dissipates $D_{\mathrm P}=8\pi\mu U^2=3.519$ mW per metre of pipe, equal to $G\,Q$ with $G=8\mu U/R^2=1400$ Pa/m. The cone ($n=1$) and the blunt plug ($n=4$) both dissipate $1.125\,D_{\mathrm P}=3.958$ mW/m, and $n=10$ dissipates $1.8\,D_{\mathrm P}$. The curve $(n+2)^2/(8n)$ is flat at $n=2$: a profile slightly off the parabola costs only a second-order amount extra.
+2. **Where the dissipation sits.** The cone shears the fluid at the same rate everywhere, even on the axis, where the parabola hardly shears it at all; the blunt plug crowds all the shear into a thin layer at the wall, and since dissipation grows with the square of the shear rate, a thin layer of strong shear is expensive. The parabola spreads the shear in the cheapest way.
+3. **Ritz from above.** One ring (a single cone) gives $w(0)=66.67$ μm and $\Pi=-0.6981$ μJ; two, four, eight and sixteen rings give $55.56$, $51.75$, $50.53$ and $50.15$ μm, with $\Pi=-0.7563$, $-0.7775$, $-0.7834$ and $-0.7849$ μJ, against the exact $50.00$ μm and $\Pi_{\min}=-0.7854$ μJ. The energy is above the minimum every time, and its error falls by close to 4 per doubling (0.0079, 0.0020 and 0.0005 μJ for 4, 8 and 16 rings).
+4. **The centre can overshoot.** The single cone sags further at the centre than the exact membrane, yet its energy is higher. There is no contradiction: since $\Pi=-\tfrac12pV$, the energy bounds the enclosed volume, and the cone encloses less volume than the paraboloid. Bounds from Ritz hold for the energy and the work of the load, not for every displacement.
+
+**Where it appears.** Stokes flow as the model problem, its weak form and its saddle point: [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html); pipe Poiseuille flow, its resistance and wall shear stress: [Fluid Dynamics and CFD, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html); membranes under pressure: [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html); Ritz approximations that converge from the stiff side: [Continuum Mechanics, Energy methods](https://tuanvnmebu.github.io/continuum-elasticity/12-energy-methods.html) and [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html).
+
+## How to check it
+
+**Values to recover by hand.** Each reel's numbers follow from a line or two of algebra; a code that minimises these energies must reproduce them.
+
+| Reel | Quantity | By hand | Reel |
+|---|---|---|---|
+| Two beads | lowest energy | $-\tfrac12\times$ work of the weights $=-\tfrac12\times2$ | $-1.0000$ |
+| Nineteen beads | lowest energy | $-\tfrac1{24}\big(1-1/20^2\big)$ | $-0.0415625$ |
+| Soap film | catenoid area | $\pi a\big(1+a\sinh(1/a)\big)$ with $a\cosh\big(1/(2a)\big)=1$ | 5.9918 |
+| Variation | slope of $J(\varepsilon)$ for a kinked curve | $2/\pi-0.5$ | 0.1366 |
+| Free end | boundary term of the fixed-end curve | $T\,y'(1)\,\eta(1)=\tfrac12$ | 0.5000 |
+| Bead on a wire | multiplier | $\lambda=-\nabla f\cdot\nabla g/\lvert\nabla g\rvert^2=3/2$ | 1.500 |
+| Sheet | pressure at $\lambda_1=1.5$ | $\mu/\lambda_1^2$ | $0.444\,\mu$ |
+| Ritz | energy with 8 elements | $-\tfrac1{24}\big(1-1/8^2\big)$ | $-0.041016$ |
+| Neo-Hookean | stress and stiffness at $\lambda=2$ | $\mu(2-\tfrac14)$, $\mu(1+\tfrac28)$ | $1.750\,\mu$, $1.250\,\mu$ |
+| Contact | load at first contact | $q=8Td$ | 0.8 |
+| Pipe | Poiseuille dissipation | $8\pi\mu U^2$ | 3.519 mW/m |
+| Membrane | lowest energy | $-\pi p^2R^4/(16T)$ | $-0.7854$ μJ |
+
+: Values to recover by hand {#tbl-var-values}
+
+**Energy under refinement.** With nested meshes (each element split), the computed energy must fall at every refinement and stay above the exact minimum; plot $\Pi_h-\Pi_{\min}$ against $h$ on log axes and expect slope 2 for linear elements (the error in the energy is the square of the error in the energy norm, which is of order $h$). Energy rising under refinement means an assembly or quadrature error; energy below a trusted minimum means the trial shapes violate an essential boundary condition, or the minimum is wrong.
+
+**Symmetry and positivity of the tangent.** A stiffness matrix that comes from an energy is symmetric. Check $K_{ij}=K_{ji}$ and, for a material law, $A_{iJkL}=A_{kLiJ}$ by finite differences of the stress, as the reel does. Lost symmetry means a wrong derivative or a non-conservative effect (a follower load, friction, non-associated plasticity). At an undeformed, unsupported state the tangent has zero eigenvalues for the rigid motions; once the body is supported, a stable equilibrium has a positive-definite tangent (@sec-matrices).
+
+**Units.** Every term of a functional has the same units. $\Pi$ is an energy (J), or an energy per unit length or area; $W$ is an energy per unit volume (J/m³ = Pa), so $\boldsymbol P=\partial W/\partial\boldsymbol F$ is in Pa ($\boldsymbol F$ has no units) and so is $\mathbb A$. A multiplier has the units of the energy divided by the units of its constraint: the pressure multiplies $J-1$ (no units) in an energy per volume, so it is in Pa; the pressure gradient multiplies a flow rate (m³/s) in a power per length (W/m), so it is in Pa/m; a contact force multiplies a gap (m) in an energy (J), so it is in N. Scaling lengths by $L$ and the sag by $qL^2/T$ (@sec-scaling) turns every string into the one of the reels, with $T=q=L=1$, which is why the reels can use these values.
+
+| Symptom | Likely cause |
+|---|---|
+| the pressure comes out as a tension, or a free face carries stress | the multiplier term entered with the wrong sign: $W-p(J-1)$ against $W+p(J-1)$ flips $p$ |
+| a free end is held, or a traction is ignored | a boundary term of the integration by parts was dropped, or an essential condition was imposed where the condition is natural |
+| Newton's method converges only linearly | tangent inconsistent with the residual: a missing geometric term, or a symmetric tangent used for a follower pressure, whose true tangent is not symmetric |
+| the volume of a nearly incompressible model drifts, or the displacements are far too small | penalty too soft ($J-1=-0.35$ at $\kappa=\mu$ in the reel) or so stiff that the elements lock |
+| a contact node pulls the body down | the active set kept a node whose force became negative: release it (KKT: $\lambda\ge0$) |
+| a stress at rest with a compressible neo-Hookean law | the term $-\mu\ln J$ is missing, so $\boldsymbol S=\mu\boldsymbol I\neq\boldsymbol 0$ at $\boldsymbol F=\boldsymbol I$ |
+| a Ritz energy below the exact minimum | the trial shapes do not satisfy an essential boundary condition, or the loads are integrated wrongly |
+
+: Typical mistakes with energies, multipliers and contact {#tbl-var-mistakes}
+
+## Summary
+
+| | The number | Allowed states | Condition | What comes out |
+|---|---|---|---|---|
+| Minimum energy | potential energy $\Pi$ | those the supports allow | $\nabla\Pi=\boldsymbol 0$ | equilibrium, $\Pi_{\min}=-\tfrac12$ work |
+| Euler–Lagrange | $J[y]=\int F(x,y,y')\,\mathrm{d}x$ | $y$ prescribed where given | $\delta J=0$ for all $\eta$ | field equation and natural boundary conditions |
+| Multiplier | $f$ with $g=0$ | on the constraint | $\nabla f+\lambda\nabla g=\boldsymbol 0$ | the constraint force: reaction, pressure, $G$ |
+| Ritz–Galerkin | $J$ on $\sum a_iN_i$ | a few shapes | $K\boldsymbol a=\boldsymbol f$ | the best shape in the energy norm, $J_h\ge J$ |
+| Material energy | $W(\boldsymbol F)$ | all deformations | slope and curvature | $\boldsymbol P=\partial W/\partial\boldsymbol F$, symmetric $\mathbb A$ |
+| Contact | $\Pi$ with $g\ge0$ | on one side | KKT: $g\ge0$, $\lambda\ge0$, $g\lambda=0$ | contact zone and contact forces |
+| Stokes flow | dissipation $D$ | divergence-free, fixed $Q$ | $\delta(\tfrac12D)=G\,\delta Q$ | Poiseuille flow, $G$ as the multiplier |
+
+: Variational principles side by side {#tbl-var-summary}
+
+::: {.callout-important}
+## Remember
+1. **One number for every state, and the true state makes it stationary.** For an elastic body the number is the potential energy and the state is its minimum; integrating the first variation by parts gives the field equation inside and the natural boundary conditions on the edge, in one step.
+2. **A constraint brings a multiplier, and the multiplier is the force of the constraint.** The push of a wire, the pressure of an incompressible material, the pressure gradient that drives a flow rate, the contact force of a floor; an inequality constraint adds the rule "either a gap or a push, never both" ($g\ge0$, $\lambda\ge0$, $g\lambda=0$).
+3. **Minimise over a few shapes and you have a numerical method.** Ritz–Galerkin gives the closest shape in the energy norm, with an energy that comes down to the true minimum from above and an error perpendicular to the space; for a material, stress is the slope of the energy and the tangent stiffness its curvature, symmetric and positive.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| functional | a rule that gives one number for a whole function, such as $\Pi[y]=\int(\tfrac12Ty'^2+qy)\,\mathrm{d}x$ |
+| minimum potential energy | the equilibrium shape has the lowest energy among all admissible shapes |
+| Clapeyron's theorem | for a linear elastic body under fixed loads, $\Pi_{\min}=-\tfrac12\times$ the work of the loads, @eq-var-quadratic |
+| gradient flow | motion along $-\nabla\Pi$; the energy never rises |
+| variation $\eta$ | an admissible change of shape, zero where the shape is prescribed; a virtual displacement |
+| first variation $\delta J$ | $\mathrm{d}J[y+\varepsilon\eta]/\mathrm{d}\varepsilon$ at $\varepsilon=0$, @eq-var-first |
+| Euler–Lagrange equation | $\partial F/\partial y-\mathrm{d}(\partial F/\partial y')/\mathrm{d}x=0$, the strong form of $\delta J=0$, @eq-var-el |
+| essential, natural boundary condition | prescribed in the allowed shapes (a displacement), or produced by the boundary term (a force, a traction) |
+| second variation | the curvature of $J(\varepsilon)$; positive for a stable equilibrium |
+| Lagrange multiplier | the extra unknown $\lambda$ that keeps a constraint; the force the constraint supplies, @eq-var-lagrange |
+| penalty | a stiff spring $\tfrac12\kappa g^2$ in place of a multiplier; $-\kappa g\to\lambda$ as $\kappa\to\infty$ |
+| weak form | $a(y,\eta)+\ell(\eta)=0$ for every test function $\eta$, @eq-var-weak; virtual work |
+| Ritz, Galerkin method | minimise the energy over $\sum a_iN_i$; or test the weak form with each $N_i$; both give $K\boldsymbol a=\boldsymbol f$, @eq-var-galerkin |
+| Galerkin orthogonality | $a(y-y_h,N_i)=0$: the error is perpendicular to the space in the energy inner product |
+| energy norm | $\lvert v\rvert=\sqrt{a(v,v)}$; $J[v_h]-J[y]=\tfrac12\lvert y-v_h\rvert^2$, @eq-var-best |
+| strain energy $W$, tangent $\mathbb A$ | the energy per reference volume; its slope is the stress and its curvature the fourth-order tangent, @eq-var-stress |
+| major symmetry | $A_{iJkL}=A_{kLiJ}$, because $\mathbb A$ is a second derivative |
+| KKT (Signorini) conditions | $g\ge0$, $\lambda\ge0$, $g\lambda=0$ with $\nabla\Pi=\sum\lambda_i\nabla g_i$, @eq-var-kkt |
+| minimum dissipation | Stokes flow dissipates the least among divergence-free fields with the same boundary data, @eq-var-eq-pipe |
+
+## Check yourself
+
+A string of tension $T=2$ N and length $L=1$ m carries a uniform load $q=4$ N/m and is fixed at both ends. (a) Write its energy and its Euler–Lagrange equation. What are the sag at the middle and the lowest energy? (b) Approximate it with a single hat function in the middle ($n=2$ elements). What are the sag and the energy of this Ritz approximation, and is the energy above or below the exact one? (c) A floor is placed 0.15 m below the supports. At which load does the string first touch it, and how long is the contact zone at $q=4$ N/m? How much of the load does the floor carry? (d) The right end is instead tied to a ring that slides on a smooth vertical rod. Which boundary condition replaces $y(1)=0$, and where does it come from?
+
+::: {.callout-note collapse="true"}
+## Show answer
+(a) $\Pi[y]=\int_0^1\big(\tfrac12T\,y'^2+q\,y\big)\,\mathrm{d}x$ with $y$ upward. The Euler–Lagrange equation is $T\,y''=q$, so $y=-\frac{q}{2T}\,x(1-x)=-x(1-x)$ m: a sag of $qL^2/(8T)=0.25$ m at the middle. The lowest energy is $-q^2L^3/(24T)=-16/48=-0.333$ J, minus half the work of the load. (b) In 1D the hat solution is exact at the node, so the Ritz sag at the middle is also 0.25 m (the approximation is the triangle through that point). Its energy is $\Pi_{\min}(1-h^2)=-0.333\times0.75=-0.250$ J: above the exact value, as Ritz must be, because the triangle cannot follow the curve between the nodes. (c) The free sag $qL^2/(8T)$ reaches 0.15 m at $q=8\times2\times0.15=2.4$ N/m. At $q=4$ N/m the string leaves the floor at $b=\sqrt{2Td/q}=\sqrt{0.15}=0.387$ m from each support, so the contact zone runs from 0.387 to 0.613 m, a length of 0.225 m. Inside it the floor holds up the string's load, $4\times0.225=0.90$ N; each support carries the rest, $(4-0.90)/2=1.55$ N. (d) The ring lets $y(1)$ move, so the variation $\eta(1)$ is free and the boundary term $T\,y'(1)\,\eta(1)$ of @eq-var-parts must vanish by itself: $T\,y'(1)=0$, the string meets the rod square. It is a natural boundary condition: nobody imposes it, the energy produces it, because the smooth rod can push only horizontally.
+:::
