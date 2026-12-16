@@ -1,0 +1,274 @@
+# Quadrature: integrals from a few samples {#sec-quadrature}
+
+In @sec-integrals an integral was the limit of a sum: cut the domain into many thin pieces, weigh each piece by the value of the integrand, add, and let the pieces shrink. A computer cannot take the limit, and a simulation cannot even afford many pieces. A finite element model of an artery wall has a million elements, and every one of them needs its stiffness, mass and load integrals at every Newton iteration of every time step; a finite volume code needs the flux through every face of every cell. Each of these integrals is computed from the values of the integrand at a handful of points, often one, four or eight, multiplied by weights and added. Done well, two samples give the exact flow rate of a Poiseuille profile and four give the exact stiffness of a parallelogram element. Done badly, the same handful of samples lets a mesh fold up without resistance, or makes a thin structure many times too stiff. The key question of this chapter is: **how is an integral computed from the values at a few chosen points, why does the choice of points matter so much, and what goes wrong when there are too few?**
+
+{{< sim file="map-quadrature" height="437" caption="Concept map: every quadrature rule replaces an integral by a sum of weights times samples of the integrand. Newton-Cotes rules, Gauss points, quadrature on a mapped element, reduced integration and adaptive rules differ in where the samples go and how many there are. On the website, click a box to open the chapter of the companion book where the idea does its work." >}}
+
+::: {.callout-tip}
+## Same or different?
+Every rule of this chapter is **the same recipe**: sample the integrand at a few points, multiply each sample by a weight, add. It is the Riemann sum of @sec-int-sum with its points and its piece widths chosen on purpose, and its weights always add up to the size of the domain. The rules are **different in where the samples go and how many there are**: equally spaced with weights from a polynomial fit (Newton–Cotes), at the best possible positions (Gauss), mapped from a reference square onto a real element with the area factor $\det\mathbf J$, fewer than the integrand needs (reduced integration), or crowded where the integrand is steep (adaptive). The polynomial fits behind the weights are the subject of @sec-approximation.
+:::
+
+## Newton–Cotes rules: integrate a polynomial fit {#sec-quad-newton-cotes}
+
+The simplest way to integrate a function known only at a few points is to draw the simplest curve through those points and integrate the curve. Sample $f$ at equally spaced points $x_i$, pass the polynomial of lowest degree through the samples (the interpolating polynomial of @sec-approximation), and integrate that polynomial exactly. Its integral is a fixed combination of the samples, because the interpolating polynomial is $\sum_i f(x_i)\,\ell_i(x)$, where $\ell_i$ is the Lagrange polynomial that is 1 at $x_i$ and 0 at the other points:
+$$
+\int_a^b f\,\mathrm{d}x\approx\sum_i w_i\,f(x_i),\qquad w_i=\int_a^b\ell_i(x)\,\mathrm{d}x .
+$$ {#eq-quad-sum}
+The **weights** depend only on the positions of the points, never on $f$, and they add up to $b-a$ (the rule must integrate $f=1$ exactly). A rule has **degree of exactness** $d$ when it integrates every polynomial of degree up to $d$ without error. On one panel $[a,b]$ of width $h=b-a$ with midpoint $m$, the first three fits give the three rules every engineer knows:
+$$
+\underbrace{h\,f(m)}_{\text{midpoint (rectangle)}},\qquad
+\underbrace{\frac h2\big[f(a)+f(b)\big]}_{\text{trapezoid}},\qquad
+\underbrace{\frac h6\big[f(a)+4f(m)+f(b)\big]}_{\text{Simpson}} .
+$$ {#eq-quad-rules}
+The rectangle fits a constant through one sample, the trapezoid a straight line through two, Simpson's rule a parabola through three. The midpoint rule is exact for straight lines, not only for constants: a tilt adds as much area on one side of the midpoint as it removes on the other. For the same reason Simpson's rule is exact for cubics, one degree more than its parabola. Over a long interval the rule is applied panel by panel (a **composite** rule with $N$ panels of width $h$), and the errors of the panels add up. For a smooth $f$ they add up to
+$$
+I-M_N\approx\frac{h^2}{24}\big[f'\big]_a^b,\qquad
+I-T_N\approx-\frac{h^2}{12}\big[f'\big]_a^b,\qquad
+I-S_N\approx-\frac{h^4}{2880}\big[f'''\big]_a^b ,
+$$ {#eq-quad-composite}
+where $I$ is the exact integral and $[f']_a^b=f'(b)-f'(a)$. Halving $h$ divides the midpoint and trapezoid errors by 4 and Simpson's by 16; on log–log axes the errors are straight lines of slopes 2 and 4, the **order** of the rule. The midpoint error is half the trapezoid error and of the opposite sign, one reason why the sums of @sec-integrals used midpoints.
+
+It is tempting to use one Newton–Cotes rule with many points instead. It does not work: the interpolating polynomial through many equally spaced points swings wildly near the ends (the Runge phenomenon of @sec-approximation), and the rule with 9 points already has a negative weight. Negative weights mean that the sum of the absolute weights exceeds $b-a$, so errors in the samples are amplified. Practical codes use low-order rules on many panels, or the Gauss points of the next section.
+
+{{< sim file="quad-newton-cotes" height="689" caption="Scene 1: the area under sin x from 0 to pi over 2 (exact value 1) estimated by a rectangle, a trapezoid and Simpson's parabola fitted through one, two and three samples; the fit morphs from one to the next, the area between the fit and the curve is shaded, and the three values are drawn as bars against the exact value. Scene 2: the composite rules on 1 to 32 panels, with the errors of the midpoint, trapezoid and Simpson rules on log-log axes against slopes 2 and 4. Scene 3: a cubic and the parabola through its three samples: their difference is odd, its areas on the two halves cancel, and Simpson's rule is exact; a quartic term breaks the cancellation." >}}
+
+**What to look for**
+
+1. **One panel, three fits.** For $I=\int_0^{\pi/2}\sin x\,\mathrm{d}x=1$ the rectangle gives $1.110721$ (error $-0.110721$), the trapezoid $0.785398$ (error $+0.214602$) and Simpson's parabola $1.002280$ (error $-0.002280$). The rectangle overshoots where the curve lies below it and undershoots where it lies above, and the two shaded slivers almost cancel; the trapezoid's chord lies below the whole arch; the parabola hugs the curve.
+2. **Orders on a log–log plot.** With $N=2$ panels the three rules give $1.026172$, $0.948059$ and $1.000135$; with $N=4$, $1.006455$, $0.987116$ and $1.000008$. At $N=32$ the errors are $-1.00\cdot10^{-4}$ (midpoint), $+2.01\cdot10^{-4}$ (trapezoid) and $-2.02\cdot10^{-9}$ (Simpson), on the slopes 2, 2 and 4. Simpson's error matches the prediction $-h^4/2880$ of @eq-quad-composite to three digits, since $[f''']_0^{\pi/2}=1$.
+3. **Simpson's free degree.** For $f=1.2+0.3x-0.2x^2+c_3x^3$ on $[-1,1]$ the parabola through the three samples differs from $f$ by $c_3(x^3-x)$, an odd function: its areas on the two halves are $+c_3/4$ and $-c_3/4$ ($\pm0.15$ for $c_3=0.6$) and cancel, so Simpson's value equals $I=2.266667$ for every $c_3$. A quartic term $c_4x^4$ adds the even difference $c_4(x^4-x^2)$, which is negative on both halves: for $c_4=0.5$, $I=2.466667$ but $S=2.600000$, an error $c_4(2/3-2/5)=0.133333$.
+
+**Where it appears.** Newton–Cotes rules, their errors and their negative weights at high order: [Numerical Methods and Finite Elements, Interpolation and quadrature](https://tuanvnmebu.github.io/finite-elements/02-interpolation-quadrature.html). The face flux of a finite volume cell, computed by the midpoint rule, which limits standard codes to second order: [Fluid Dynamics and CFD, Finite volume fundamentals](https://tuanvnmebu.github.io/fluid-dynamics/12-finite-volumes.html). The trapezoid rule in time, which is the Crank–Nicolson scheme: [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html) and @sec-timestep.
+
+## Gauss points: free positions as well as weights {#sec-quad-gauss}
+
+A Newton–Cotes rule fixes the positions of its points and chooses only the weights. Gauss asked what happens if the positions are free too. A rule with $n$ points then has $2n$ numbers to choose, $n$ positions and $n$ weights, and $2n$ conditions can be met: exactness for the $2n$ monomials $1,\xi,\dots,\xi^{2n-1}$. With two points the conditions for $1$ and $\xi^2$ (the odd powers cancel by symmetry) give weights 1 at $\xi=\pm1/\sqrt3$, and the rule integrates every cubic exactly from two samples, as Simpson's rule does from three. In general, on the reference interval $[-1,1]$,
+$$
+\int_{-1}^{1}g(\xi)\,\mathrm{d}\xi\approx\sum_{q=1}^{n}w_q\,g(\xi_q),\qquad
+P_n(\xi_q)=0,\qquad w_q=\frac{2}{(1-\xi_q^2)\,P_n'(\xi_q)^2},\qquad \text{exact for degree}\le 2n-1 .
+$$ {#eq-quad-gauss}
+The **Gauss–Legendre points** $\xi_q$ are the roots of the Legendre polynomial $P_n$, all inside the interval, and all weights are positive and add up to 2. No rule with $n$ points can do better, because the polynomial $\prod_q(\xi-\xi_q)^2$, of degree $2n$, is positive but vanishes at every sample. The weights have a picture that links back to @sec-int-sum: laid end to end from $-1$, the pieces of length $w_q$ tile the interval, and each piece contains its own point. A Gauss rule is a Riemann sum whose pieces and points have been chosen so well that it is exact for polynomials of degree $2n-1$. An interval $[a,b]$ is mapped onto $[-1,1]$ by a straight stretch, which brings in its length ratio, the one-dimensional Jacobian:
+$$
+x=\frac{a+b}{2}+\frac{b-a}{2}\,\xi,\qquad \mathrm{d}x=\frac{b-a}{2}\,\mathrm{d}\xi,\qquad
+\int_a^b f\,\mathrm{d}x\approx\frac{b-a}{2}\sum_q w_q\,f\big(x(\xi_q)\big) .
+$$ {#eq-quad-interval}
+
+| Points $n$ | Positions $\xi_q$ | Weights $w_q$ | Exact up to degree |
+|:---:|---|---|:---:|
+| 1 | $0$ | $2$ | 1 |
+| 2 | $\pm1/\sqrt3=\pm0.577350$ | $1,\ 1$ | 3 |
+| 3 | $0,\ \pm\sqrt{3/5}=\pm0.774597$ | $8/9,\ 5/9$ | 5 |
+| 4 | $\pm0.339981,\ \pm0.861136$ | $0.652145,\ 0.347855$ | 7 |
+
+: Gauss–Legendre points and weights on $[-1,1]$ {#tbl-quad-gauss}
+
+For a smooth integrand the error of a Gauss rule falls geometrically with $n$, each extra point adding two degrees of exactness, while equally spaced rules with the same number of samples gain only a fixed power of $h$. For an integrand with a kink or a singularity inside the interval this advantage is lost; the cure is to cut the interval there, or the adaptive rules of @sec-quad-adaptive.
+
+{{< sim file="quad-gauss" height="691" caption="Scene 1: two sample points slide symmetrically on the interval from minus 1 to 1 under a cubic, each owning half of the interval, while the error of the rule is traced against their position: it vanishes at plus or minus 1 over the square root of 3. Scene 2: the Gauss-Legendre points for 1 to 6 points at the roots of the Legendre polynomials (drawn below), with their weights as the widths of the pieces of a Riemann sum for e to the x, and a table of positions and weights. Scene 3: a grid of the errors of n Gauss points on the monomials of degree 0 to 9; the exact cells end on a staircase at degree 2n minus 1. Scene 4: the errors of Gauss, trapezoid and Simpson rules with the same number of samples, on semi-log axes." >}}
+
+**What to look for**
+
+1. **Two points find their places.** For $g=1.2+0.3\xi-0.2\xi^2+0.6\xi^3$ (exact $I=2.266667$) the rule $g(-a)+g(a)$ equals $2.4-0.4a^2$ for every $a$, because the odd terms cancel by symmetry. Its error $0.4a^2-0.133333$ crosses zero at $a=0.577350=1/\sqrt3$. At that position the rule is exact for every cubic, but it misses $\xi^4$: $2a^4=0.2222$ against $2/5$.
+2. **Points and weights.** The table fills as $n$ grows: for $n=4$, positions $\pm0.339981$ and $\pm0.861136$ with weights $0.652145$ and $0.347855$, which add up to $2.000000$. The pieces of width $w_q$ tile $[-1,1]$, each holding its node, and the nodes sit exactly at the zeros of the violet $P_n$. For $\int_{-1}^1e^\xi\,\mathrm{d}\xi=e-e^{-1}=2.350402$ the rule gives $2$, $2.342696$, $2.350337$ and $2.350402092$ for $n=1$ to 4: errors $3.5\cdot10^{-1}$, $7.7\cdot10^{-3}$, $6.5\cdot10^{-5}$ and $3.0\cdot10^{-7}$, and $8.2\cdot10^{-10}$ and $1.6\cdot10^{-12}$ for $n=5$ and 6.
+3. **Exactness.** Every odd power is integrated exactly by symmetry. The first even power missed is $\xi^{2n}$, with errors $-0.6667$, $-0.1778$, $-0.0457$ and $-0.0116$ for $n=1$ to 4: the staircase of exact cells steps two degrees to the right for each extra point.
+4. **Geometric against algebraic.** With the same number of samples of $e^\xi$, the trapezoid rule's error falls from $7.4\cdot10^{-1}$ ($n=2$) to $1.6\cdot10^{-2}$ ($n=8$), Simpson's from $1.2\cdot10^{-2}$ ($n=3$) to $1.6\cdot10^{-4}$ ($n=7$), while Gauss's error is a straight line on semi-log axes that reaches round-off at $n=7$.
+
+**Where it appears.** Gauss–Legendre rules, the proof that they reach degree $2n-1$, and the count of points an element needs: [Numerical Methods and Finite Elements, Interpolation and quadrature](https://tuanvnmebu.github.io/finite-elements/02-interpolation-quadrature.html). High-order elements that evaluate everything at Gauss points instead of storing a matrix: [High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html). The same exactness conditions, weights that add up to one and a first moment that vanishes, define the regularised delta function that spreads the force of an immersed structure onto the fluid grid and reads the fluid velocity back: [Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html).
+
+## Quadrature on an element: the Jacobian as an area factor {#sec-quad-element}
+
+The elements of a real mesh are distorted quadrilaterals and bricks, each of a different shape. Rather than invent a rule for each shape, every element is treated as the image of one **reference element**, the square $[-1,1]^2$ or the cube $[-1,1]^3$, under a map built from the element's own shape functions (the **isoparametric** map). The Gauss points are placed in the reference square as a tensor product, $n\times n$ points with weights $w_iw_j$, and carried along by the map. What changes is the size of the piece each point stands for. A small square $\mathrm{d}\xi\,\mathrm{d}\eta$ around a reference point becomes a small parallelogram spanned by the two columns of the **Jacobian matrix** $\mathbf J$, the images of a unit step in $\xi$ and in $\eta$. By @sec-mat-det its area is $\det\mathbf J\,\mathrm{d}\xi\,\mathrm{d}\eta$:
+$$
+\boldsymbol x(\boldsymbol\xi)=\sum_a N_a(\boldsymbol\xi)\,\boldsymbol x_a,\qquad
+\mathbf J=\frac{\partial\boldsymbol x}{\partial\boldsymbol\xi},\qquad
+\mathrm{d}A=\det\mathbf J\;\mathrm{d}\xi\,\mathrm{d}\eta\quad\big(\mathrm{d}V=\det\mathbf J\;\mathrm{d}\xi\,\mathrm{d}\eta\,\mathrm{d}\zeta\big).
+$$ {#eq-quad-map}
+This is the same factor as the $r$ of polar coordinates in @sec-int-double and the $r^2\sin\theta$ of spherical ones in @sec-int-volume: the local size of the piece in the new coordinates. The integral over the element becomes an integral over the reference square, and the Gauss rule does the rest:
+$$
+\int_{\Omega_e}f\,\mathrm{d}A=\int_{-1}^{1}\!\!\int_{-1}^{1}f\big(\boldsymbol x(\xi,\eta)\big)\det\mathbf J\;\mathrm{d}\xi\,\mathrm{d}\eta
+\approx\sum_{i,j}w_iw_j\,f\big(\boldsymbol x(\xi_i,\eta_j)\big)\,\det\mathbf J(\xi_i,\eta_j) .
+$$ {#eq-quad-element}
+How many points are needed is a matter of counting degrees, now in each reference coordinate separately. For a four-node element $\det\mathbf J$ is linear in $\xi$ and $\eta$, so one point already gives the area; the second moment $\int y^2\,\mathrm{d}A$ has an integrand of degree 3 in each coordinate, so $2\times2$ points are exact. The stiffness of a distorted element contains $\mathbf J^{-1}$ and is no longer a polynomial; $2\times2$ points remain the standard (full) rule, with an error that does not spoil the convergence of the method. In 3D the same holds with $2\times2\times2$ points.
+
+The determinant must stay **positive** everywhere in the element. Zero means the element has collapsed; negative means the map folds it over itself, like the turned-inside-out cube of @sec-mat-det, and the integrals are meaningless. For a four-node element $\det\mathbf J$ is linear, so it is positive everywhere exactly when it is positive at the four corners, which is when the quadrilateral is convex. A check at the Gauss points alone is not enough.
+
+{{< sim file="quad-element" height="700" caption="Scene 1: the reference square with its 2 by 2 Gauss points and a small square around each, mapped onto a distorted four-node element (blended in from a square): the small squares become small quadrilaterals whose areas are det J times their reference area, and the columns of J are drawn at one point. Scene 2: the second moment of area of the element, shaded by y squared, computed with 1, 2 by 2 and 3 by 3 points, the circles sized by weight times det J. Scene 3: a distorted brick in 3D with 2 by 2 by 2 points and small cubes mapped to small slanted boxes, with the eight values of det J. Scene 4: node 3 pushed inward across the diagonal until the element folds: the region where det J is negative is shaded coral, first at the corner and then reaching a Gauss point. Drag the 3D picture to rotate it." >}}
+
+**What to look for**
+
+1. **Area shared out by det J.** The element with nodes $(0,0)$, $(2.4,0.2)$, $(2.1,1.9)$ and $(0.3,1.2)$ has the shoelace area $3.045$. Its four small squares of reference area $0.25$ become quadrilaterals scaled by $\det\mathbf J=0.7288$, $0.9193$, $0.7937$ and $0.6032$; with weights 1 they add up to $3.0450$, the area. The corners have $\det\mathbf J=0.705$, $1.035$, $0.8175$ and $0.4875$, all positive: the element is convex.
+2. **Counting degrees.** The second moment $I_x=\int y^2\,\mathrm{d}A$ is $2.072503$ with one point, and $2.581475$ with $2\times2$ points and again with $3\times3$: $2\times2$ is already exact, because $y(\xi,\eta)^2\det\mathbf J$ has degree 3 in each coordinate.
+3. **A brick in 3D.** The distorted brick has $\det\mathbf J$ between $0.353$ and $0.536$ at its eight Gauss points, and their sum is the volume $V=3.562667$, the same with $4\times4\times4$ points; one point gives $8\det\mathbf J(\boldsymbol 0)=3.5455$.
+4. **A tangled element.** As node 3 moves toward $(0.9,0.4)$ it crosses the diagonal from node 2 to node 4 and the element stops being convex: $\det\mathbf J$ at corner 3 turns negative. At $\boldsymbol x_3=(1.08,0.625)$ it is $-0.107$ while all four Gauss points still read positive (the nearest $+0.065$), and the sum of $w\det\mathbf J$ still equals the shoelace area, $1.196$. At $(0.9,0.4)$ the fold reaches a Gauss point ($-0.064$); the area, $0.870$, still looks fine.
+
+**Where it appears.** The isoparametric map, gradients through $\mathbf J^{-T}$, element integrals by Gauss points and the rule that $\det\mathbf J$ must stay positive: [Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html). The element stiffness $\mathbf B^{T}\mathbf D\mathbf B$ summed over Gauss points: [Numerical Methods and Finite Elements, Linear elasticity in 2D and 3D](https://tuanvnmebu.github.io/finite-elements/08-elasticity-fem.html). Tensor-product Gauss points that let a 3D interpolation be done one direction at a time (sum factorisation): [High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html). Monitoring the smallest Jacobian of a moving fluid mesh, at the quadrature points for curved elements: [Fluid–Structure Interaction, Mesh motion](https://tuanvnmebu.github.io/fsi/04-mesh-motion.html). Assembly of the element integrals into one system: @sec-discretisation.
+
+## Too few points, and too many: hourglass modes and locking {#sec-quad-reduced}
+
+An element stiffness matrix sees the strain of the element only at its Gauss points. If a deformation leaves no strain at any of them, the matrix cannot tell it from no deformation at all, and it costs no energy. A count makes this precise. The element energy is a sum over the points of a quadratic form in the strains there, so the rank of the element stiffness is at most the number of points times the number of strain components. A four-node plane element has 8 degrees of freedom and 3 rigid-body motions, which leaves 5 deformation modes; with one point and 3 strain components the rank is at most 3:
+$$
+\operatorname{rank}\mathbf k_e\le n_{\text{points}}\times n_{\text{strains}},\qquad 1\times3=3<8-3=5 .
+$$ {#eq-quad-rank}
+Two deformation modes are left without stiffness. They are the **hourglass modes**, in which the element's edges tilt like the glass of an hourglass while its centre stays undeformed. In the language of @sec-mat-quadratic the energy has a valley floor besides the rigid motions, and in a mesh these valleys can line up into a mechanism: a zigzag that the whole structure can perform for free. **Reduced integration** (fewer points than the full rule) is nevertheless attractive, because it is cheap and because of the opposite failure.
+
+Integrating fully can make an element far too stiff, a failure called **locking**. Bend a four-node element in the $x,y$ plane, with $y$ across its height. The true bending field has an axial displacement $u=\kappa xy$ and a curved deflection, which a bilinear element cannot represent; its best attempt keeps $u=\kappa xy$ with straight edges, and so carries a **parasitic shear strain** $\gamma=\kappa x$ that the real beam does not have. At the $2\times2$ points this shear is not zero and it absorbs energy. For an element of length $\ell$ and height $h$ (with $\nu=0$, so that $G=E/2$),
+$$
+\frac{U_{2\times2}}{U_{\text{bend}}}=1+\frac{G}{E}\,\frac{\ell^2}{h^2}=1+\frac{\ell^2}{2h^2},\qquad U_{1\times1}=0 .
+$$ {#eq-quad-lock}
+Under a given moment the element bends less than it should by the inverse factor: $2/3$ for a square, far less for an element longer than it is thick. With one point the parasitic shear is sampled at the centre, where it is zero, and the locking disappears, but so does the bending energy itself: the bending mode of one element is an hourglass mode. The standard cures sample each strain where it does no harm. **Selective integration** keeps the full rule for some parts of the strain and samples the others at the centre: the shear, against the bending locking of the reel, or the volume change, against the volumetric locking of a nearly incompressible material. **Hourglass control** adds a small stiffness to the hourglass modes of a one-point element; B-bar and mixed methods treat the volume change in their own way. The full story is in the finite element book; the reel shows the two failures side by side.
+
+{{< sim file="quad-hourglass" height="682" caption="Scene 1: a square four-node element deforming in its two hourglass modes, with small strain crosses at the 2 by 2 Gauss points (coral) that stretch and shear while the cross at the single centre point (gold) stays square, and the eight eigenvalues of the element stiffness with each rule. Scene 2: a cantilever of ten elements in one layer, clamped on the left, moving in a zigzag that costs no energy with one point per element, then the same motion with 2 by 2 points, which costs energy; below, the 40 eigenvalues of the stiffness matrix with the zero ones marked. Scene 3: the cantilever under a tip load with 5, 10, 20 and 40 elements: with 2 by 2 points it is too stiff, with the shear sampled at the centre it follows beam theory; the tip deflection is plotted against the number of elements." >}}
+
+**What to look for**
+
+1. **One element, two rules.** For a unit square ($E=1$, $\nu=0$) the eigenvalues of the element stiffness are $0,0,0,0.5,0.5,1,1,1$ with $2\times2$ points and $0,0,0,0,0,1,1,1$ with one point: the two hourglass modes lose their eigenvalue $0.5$ and nothing else changes. The hourglass mode with unit nodal amplitude stores energy $1.000$ under $2\times2$ points and $0.000$ under one point; the four coral crosses shear back and forth while the gold one at the centre does not move.
+2. **A mesh that folds.** The cantilever of ten $1\times1$ elements in one layer has 40 free unknowns. With one point per element, 10 of its 40 eigenvalues are zero, one per element: the zigzag drawn, with $u_x=\pm c_i$ on the top and bottom nodes, is one of these mechanisms, and $\lvert\mathbf K\boldsymbol r\rvert=0$. With $2\times2$ points no eigenvalue is zero (the smallest is $6.27\cdot10^{-5}$, the soft bending of the long beam), and the same motion stores an energy of $9.250$.
+3. **Full integration locks.** Under a tip load the beam deflection is $PL^3/(3EI)$. With $2\times2$ points the cantilever reaches $0.335$, $0.670$, $0.893$ and $0.975$ of it with 5, 10, 20 and 40 elements, close to the one-element prediction $1/(1+\ell^2/2h^2)=0.333$, $0.667$, $0.889$ and $0.970$. Sampling the shear at the centre gives $0.995$, $1.0025$, $1.0044$ and $1.0048$, approaching the shear-corrected (Timoshenko) beam value $1.006$. With one point everywhere the stiffness matrix is singular and there is no answer.
+
+**Where it appears.** Too few points and the zero-energy modes they create: [Numerical Methods and Finite Elements, Interpolation and quadrature](https://tuanvnmebu.github.io/finite-elements/02-interpolation-quadrature.html). Volumetric and shear locking, reduced and selective integration, hourglass control, B-bar and mixed methods: [Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html). Rigid-body modes in the null space of an element stiffness: [Numerical Methods and Finite Elements, Linear elasticity in 2D and 3D](https://tuanvnmebu.github.io/finite-elements/08-elasticity-fem.html) and @sec-mat-quadratic. Shear locking in the shell elements used for vessel walls and valve leaflets: [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html).
+
+## Adaptive quadrature and singular integrands {#sec-quad-adaptive}
+
+Every error formula so far assumed a smooth integrand. Many integrands in mechanics are not smooth. The stress near a crack tip or a re-entrant corner grows like $1/\sqrt r$; the velocity in a boundary layer changes over a thickness much smaller than the domain; the kernels of boundary integral methods are singular where the source point meets the surface. A rule with equally spaced pieces then wastes almost all its samples where nothing happens and has far too few where everything does. For $f=1/\sqrt x$ on $[0,1]$ the first interval alone, $[0,h]$, carries an error of $0.349\sqrt h$ with two Gauss points, so the error falls only like $N^{-1/2}$: four times the work halves it.
+
+An **adaptive** rule spends its samples where they are needed, and it finds those places itself. On each interval it compares the rule on the whole interval with the rule on its two halves. If $f$ is smooth there the two agree closely, and their difference is a usable estimate of the error; where they disagree, the interval is split. A robust version keeps a list of intervals with their estimates and always splits the one with the largest estimate, until the estimates add up to less than the tolerance:
+$$
+e_k=\big\lvert Q(a_k,m_k)+Q(m_k,b_k)-Q(a_k,b_k)\big\rvert,\qquad
+\text{split the interval with the largest } e_k \text{ until } \sum_k e_k<\varepsilon .
+$$ {#eq-quad-estimate}
+Near a singularity the splits accumulate geometrically: each new interval is half the previous one, and on a logarithmic axis the intervals look evenly spaced. The adaptive rule has built the graded mesh that a finite element analyst would place at a crack tip. The estimate is only an estimate: if every sample misses a narrow feature, the coarse and fine rules agree, and the feature is never found. A starting mesh that resolves the scale of the feature, or a check against a finer tolerance, guards against this.
+
+Often the better cure is to remove the singularity before integrating. A **change of variable** that stretches the coordinate near the singular point can turn the integrand into a smooth function:
+$$
+x=s^2,\qquad \mathrm{d}x=2s\,\mathrm{d}s:\qquad \int_0^1\frac{\mathrm{d}x}{\sqrt x}=\int_0^1\frac{2s}{s}\,\mathrm{d}s=\int_0^1 2\,\mathrm{d}s=2 .
+$$ {#eq-quad-substitution}
+The factor $2s$ is the one-dimensional Jacobian of the substitution, exactly as $\det\mathbf J$ was for the element, and it cancels the $1/s$. One Gauss point now integrates the result exactly. The same idea, written with a quarter-point element or a Duffy transformation, is how finite element and boundary element codes integrate singular fields.
+
+{{< sim file="quad-adaptive" height="677" caption="Scene 1: the integrand one over the square root of x, infinite at zero, integrated with two Gauss points on 1 to 64 equal intervals; the error, on log-log axes, falls only like one over the square root of N. Scene 2: the adaptive rule splits the interval with the largest error estimate, step by step; the interval just split is coral, a log-scale strip shows the interval ends crowding toward zero at even spacing, and the error and the summed estimate are plotted against the number of samples next to the equal-interval rule. Scene 3: the same rule on a boundary-layer profile, u = 1 - exp(-y/0.02). Scene 4: the change of variable x = s squared: sixteen strips of equal area, thin and tall near zero, become sixteen equal blocks of height 2, integrated exactly by one point." >}}
+
+**What to look for**
+
+1. **Equal intervals are hopeless near a singularity.** For $I=\int_0^1x^{-1/2}\,\mathrm{d}x=2$ the equal-interval rule with two Gauss points per interval has errors $0.3493$, $0.2472$, $0.1748$, $0.1236$, $0.0874$, $0.0618$ and $0.0437$ for $N=1,2,4,\dots,64$: a slope of $-\tfrac12$ on log–log axes, against $-4$ for a smooth integrand.
+2. **Split the worst interval.** The adaptive rule brings the summed estimate below $10^{-2}$ after 7 splits (62 samples), below $10^{-4}$ after 34 (278 samples) and below $10^{-6}$ after 117 splits: 118 intervals, 942 samples, a true error of $-1.5\cdot10^{-7}$, and a smallest interval of $1.1\cdot10^{-13}$ next to $x=0$. The equal-interval rule would need about $(0.349/1.5\cdot10^{-7})^2\approx5\cdot10^{12}$ intervals for the same error. On the log strip the interval ends near zero march in even steps: halving, again and again.
+3. **A boundary layer.** For the profile $u=1-e^{-y/\delta}$ with $\delta=0.02$, $\int_0^1u\,\mathrm{d}y=1-\delta(1-e^{-1/\delta})=0.98$. The adaptive rule crowds its intervals into the layer and reaches a summed estimate below $10^{-6}$ after 13 splits, with 14 intervals, 110 samples and an error of $5.5\cdot10^{-8}$; the smallest interval, $1/128$, sits in the layer. Equal intervals need 128 intervals (256 samples) for $1.1\cdot10^{-7}$. The very first estimate, $1.3\cdot10^{-3}$, understates the true error, $1.9\cdot10^{-2}$: had the tolerance been $10^{-2}$, the rule would have stopped with an error larger than the tolerance.
+4. **Change the variable.** Sixteen strips of equal area $2/16$, between $x=(k/16)^2$ and $((k+1)/16)^2$, are thin and tall near $x=0$; in the variable $s=\sqrt x$ they become sixteen equal blocks of height 2. One Gauss point gives $1\times2=2.000000$, exactly.
+
+**Where it appears.** Singular solutions that limit the rate on uniform meshes, graded meshes and adaptivity driven by error estimates: [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html). Resolving a boundary layer with the finest cells at the wall: [Fluid Dynamics and CFD, Boundary layers and separation](https://tuanvnmebu.github.io/fluid-dynamics/07-boundary-layers.html). Interface layers and the smoothed delta function of immersed methods, where a few grid points must represent a sharp feature: [Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html).
+
+### In an equation: the flow rate of an artery, the stiffness of a bending element
+
+**Fluid.** The flow rate of a vessel is the integral of the axial velocity over its cross-section, the volume of the velocity profile of @eq-int-flowrate. For an axisymmetric profile it is a single integral in $r$, and a Gauss rule on $[0,R]$ samples the velocity on a few rings:
+$$
+Q=\int_0^R u(r)\,2\pi r\,\mathrm{d}r\approx\frac R2\sum_{q=1}^{n}w_q\,u(r_q)\,2\pi r_q,\qquad r_q=\frac R2\,(1+\xi_q) .
+$$ {#eq-quad-eq-flow}
+Read: each ring of samples stands for an annulus of area $\tfrac R2w_q\,2\pi r_q$, and the annuli tile the cross-section. For the Poiseuille profile $u=u_{\max}(1-r^2/R^2)$ the integrand $u\,2\pi r$ is a cubic in $r$, so two rings are exact. A blunter profile needs more: $u=u_b(1-r^8/R^8)$ makes the integrand of degree 9, exact only from five rings. The pulsatile profile of an artery, the Womersley solution of @eq-four-eq-womersley, is built from Bessel functions and is not a polynomial at all; its mean part is the Poiseuille profile, exact with two rings, and its harmonics need a few more. The same sums compute the flow rate through the outlet faces of a CFD or FSI model, where a flow-rate boundary condition or a measured cardiac output is imposed.
+
+**Solid.** The stiffness of an element is itself an integral, evaluated at its Gauss points: the element energy is a sum over the points of the strain energy density there, each weighted by $w_q\det\mathbf J_q$,
+$$
+U_e=\tfrac12\,\boldsymbol u_e^{T}\mathbf k_e\boldsymbol u_e,\qquad
+\mathbf k_e=\sum_q w_q\,\mathbf B_q^{T}\mathbf D\,\mathbf B_q\,\det\mathbf J_q ,
+$$ {#eq-quad-eq-element}
+with $\boldsymbol u_e$ the nodal displacements, $\mathbf B_q$ the strain–displacement matrix at point $q$ and $\mathbf D$ the material matrix, written upright as in the finite element book. Read: whatever the points do not see, the element does not resist; whatever they see that the true solution does not have, the element resists for nothing. For a brick element in the bending mode $u_x=\kappa xz$, with $z$ across its thickness, this is @eq-quad-lock in 3D: the full $2\times2\times2$ rule adds the parasitic shear, the single centre point sees nothing, and sampling the shear at the centre but the bending strain at the eight points gives the beam energy exactly. Thin structures are where it matters most: the elements of a vessel wall or a valve leaflet are much longer than they are thick, and the locking factor grows with $(\ell/h)^2$.
+
+{{< sim file="quad-eq-flow" height="720" caption="Scene 1: an artery of radius 3 mm drawn in 3D with particles and the Poiseuille profile (peak 0.6 m/s) as a surface; on the cross-section, one and then two rings at the radial Gauss points where the velocity is sampled, each owning an annulus of the disc, and on the right the integrand u times 2 pi r with the Gauss pieces. Scene 2: a blunt profile with the same flow rate, sampled on 1 to 5 rings. Scene 3: the Womersley profile of the illustrative carotid waveform of chapter 7 over one heartbeat, sampled on three rings, with the errors of two and three rings traced over the beat. Scene 4: an illustrative brick element (E = 1, Poisson ratio 0) in pure bending, its Gauss points drawn as small boxes that stretch, compress and shear, with the bending and parasitic shear energies for 2 by 2 by 2 points, one point and the shear sampled at the centre, then the element made longer and thinner with the locking ratio plotted against its aspect ratio. Drag the pictures to rotate them." >}}
+
+**What to look for**
+
+1. **Two rings for a parabola.** In an artery of radius 3 mm with $u_{\max}=0.6$ m/s the exact flow rate is $\pi R^2u_{\max}/2=8.4823$ mL/s, the carotid of @sec-int-double. One ring at $r=R/2$ owns the whole disc and reads three quarters of the peak velocity: $12.7235$ mL/s, 50 % too high. Two rings at $0.211R$ and $0.789R$, owning 21.1 % and 78.9 % of the area, give $8.4823$ mL/s exactly.
+2. **Five rings for a blunt profile.** With the same flow rate the blunt profile has $u_b=0.375$ m/s. One to five rings give $10.5615$, $9.3511$, $8.5764$, $8.4845$ and $8.4823$ mL/s: errors of 24.5 %, 10.2 %, 1.11 %, 0.026 % and zero, as the degree count predicts.
+3. **A heartbeat on three rings.** For the carotid waveform (Womersley number 4.14, peak 16.6 mL/s at $t=0.16$ s) two rings are 3.8 % high at the peak and three rings 0.35 % low. Over the whole beat the largest error is $0.87$ mL/s with two rings, $0.10$ mL/s with three and $0.006$ mL/s with four. Averaged over the beat the error of two rings is zero, because the mean flow is the Poiseuille part.
+4. **Locking and hourglass in one element.** For a cubic brick in the bending mode $u_x=\kappa xz$ the Gauss sums give $U/U_{\text{bend}}=1.500$ with $2\times2\times2$ points, of which the coral part is parasitic shear; $0.000$ with one point, and the element flops freely; and $1.000$ with the shear sampled at the centre. As the element is stretched to $\ell/h=2$, 4 and 6, the full rule gives $3.00$, $9.00$ and $19.00$: the element bends only $0.333$, $0.111$ and $0.053$ as much as it should. At $\ell/h=10$, a typical leaflet element, the formula gives $51$ and $0.0196$.
+
+**Where it appears.** Poiseuille and Womersley profiles and their flow rates: [Fluid Dynamics and CFD, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html); flow-rate and Womersley inflow conditions and outlet fluxes in vessel models: [Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html) and [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html); face integrals of finite volume cells: [Fluid Dynamics and CFD, Finite volume fundamentals](https://tuanvnmebu.github.io/fluid-dynamics/12-finite-volumes.html). Element stiffness by Gauss points: [Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html); locking of bent elements, with the factor $(1+(\ell/h)^2/(2(1+\nu)))^{-1}$ for $\nu\neq0$: [Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html); shell elements for thin walls: [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html).
+
+## How to check it
+
+**Values to recover by hand.** Each reel's numbers follow from a line or two of arithmetic; a code that integrates must reproduce them.
+
+| Quantity | By hand | Reel |
+|---|---|---|
+| midpoint, trapezoid, Simpson for $\int_0^{\pi/2}\sin x\,\mathrm{d}x$ | $\tfrac\pi2\sin\tfrac\pi4$, $\tfrac\pi4$, $\tfrac\pi{12}(4\sin\tfrac\pi4+1)$ | 1.1107, 0.7854, 1.0023 |
+| two-point Gauss rule | positions $\pm1/\sqrt3$, weights 1, exact for cubics | 0.577350 |
+| three-point Gauss rule | positions $0,\pm\sqrt{3/5}$, weights $8/9$, $5/9$ | 0.774597 |
+| weights of any rule on $[-1,1]$ | add up to 2; on the reference square to 4, cube to 8 | 2.000000 |
+| first monomial missed by $n$ Gauss points | $\xi^{2n}$: error $\sum w_q\xi_q^{2n}-2/(2n+1)$ | $-0.6667$, $-0.1778$ |
+| area of a four-node element | $4\det\mathbf J(\boldsymbol 0)$, the shoelace area | 3.045 |
+| hourglass modes of a one-point element | $8-3-1\times3=2$ in 2D | 2 zero eigenvalues |
+| locking factor of a bent element, $\nu=0$ | $1+\ell^2/(2h^2)$ | 1.5 for a square |
+| flow rate with two rings, Poiseuille | exact, $\pi R^2u_{\max}/2$ | 8.4823 mL/s |
+| one sample for Poiseuille at the area midpoint | $u(R/\sqrt2)=u_{\max}/2=\bar u$, times $\pi R^2$ | exact |
+| $1/\sqrt x$ after $x=s^2$ | $\int_0^1 2\,\mathrm{d}s$ | 2 |
+
+: Values to recover by hand {#tbl-quad-values}
+
+**Exactness tests.** Before trusting a rule, feed it monomials: $\int_{-1}^{1}\xi^k\,\mathrm{d}\xi$ is $2/(k+1)$ for even $k$ and 0 for odd $k$, and an $n$-point Gauss rule must reproduce every $k\le2n-1$ to round-off. On an element, the rule must return the area (the sum of $w_q\det\mathbf J_q$) and the first moments of area exactly, for any shape; a rule that gets the area of a parallelogram wrong has a wrong weight or a wrong $\det\mathbf J$. The finite element patch test is the same check applied to the whole element.
+
+**Jacobian checks.** $\det\mathbf J$ must be positive at every point of the element, not only at the Gauss points: for four-node elements check the corners, for curved elements check the quadrature points and the corners. A negative value at a corner with positive values at the Gauss points is a folded element that the integrals will not report (@sec-quad-element, reel 3).
+
+**Units.** Weights carry the measure of the reference domain, and $\det\mathbf J$ carries the units of the physical piece per reference piece: in 2D, $\det\mathbf J$ is in m² (per unit reference area), so $\sum w_q f_q\det\mathbf J_q$ has the units of $f$ times m², like the integral. In 1D the factor $(b-a)/2$ carries the length; in the radial flow-rate rule each weight $\tfrac R2w_q\,2\pi r_q$ is an area, so that velocity times weight is a flow rate.
+
+| Symptom | Likely cause |
+|---|---|
+| element integrals off by a constant factor, such as 4 for unit-size elements | $\det\mathbf J$ (or $(b-a)/2$ in 1D) forgotten |
+| weights that add up to 1 instead of 2 | a rule for $[0,1]$ used on $[-1,1]$, or the reverse |
+| "negative Jacobian" | a tangled or inverted element, or nodes numbered clockwise |
+| a mesh that zigzags, or a stiffness matrix singular although supports are in place | too few points: hourglass modes; use the full rule or hourglass control |
+| displacements far too small in bending, worse for thin or long elements | full integration locks: parasitic shear; selective integration or assumed strains |
+| displacements far too small with $\nu$ near 0.5 | volumetric locking; selective, B-bar or mixed elements |
+| a flow rate 50 % too high from velocity samples | the factor $2\pi r$ dropped, or samples placed by radius instead of by area |
+| slow convergence that refining the rule hardly helps | a kink or singularity inside the interval: split there, grade, or change variable |
+| an adaptive rule that stops early with a wrong answer | every sample missed a narrow feature; start from a finer mesh |
+
+: Typical mistakes with quadrature {#tbl-quad-mistakes}
+
+## Summary
+
+| | Where the samples go | Exact for | Error | Used for |
+|---|---|---|---|---|
+| Midpoint, trapezoid | equally spaced, 1 or 2 per panel | degree 1 | $h^2$ | face fluxes, Crank–Nicolson |
+| Simpson | ends and middle of each panel | degree 3 | $h^4$ | tabulated or measured data |
+| Gauss–Legendre | roots of $P_n$ | degree $2n-1$ | geometric for smooth $f$ | every element integral |
+| Mapped element | Gauss points carried by $\boldsymbol x(\boldsymbol\xi)$ | degree $2n-1$ in each reference coordinate | as Gauss, if $\det\mathbf J>0$ | stiffness, mass, loads |
+| Reduced | fewer than the full rule | less than needed | hourglass modes | cheap elements, with control |
+| Selective | each strain where it does no harm | what the element should resist | no locking | bending, near incompressibility |
+| Adaptive | where the estimate is largest | to a tolerance | graded toward trouble | singular or steep integrands |
+
+: Quadrature rules side by side {#tbl-quad-summary}
+
+::: {.callout-important}
+## Remember
+1. **A quadrature rule is a weighted sum of samples, $\sum w_qf(x_q)$, and its quality is its degree of exactness.** Newton–Cotes rules fix the points and fit a polynomial ($h^2$ and $h^4$ errors); Gauss frees the points, and $n$ points are exact up to degree $2n-1$.
+2. **On an element, each Gauss point stands for a piece of size $w_q\det\mathbf J_q$.** The reference square is mapped onto the real element, $\det\mathbf J$ is the local area factor, and it must be positive everywhere, at the corners as well as at the points.
+3. **The points decide what an element can feel.** Too few let zero-energy hourglass modes through; too many, on a strain the element should not have, make it lock. Integrands that are singular or steep need adaptive splitting or a change of variable, not more equally spaced points.
+:::
+
+## Key terms
+
+| Term | Meaning |
+|---|---|
+| quadrature rule | $\int f\approx\sum_q w_qf(x_q)$: samples at points $x_q$, multiplied by weights $w_q$, @eq-quad-sum |
+| degree of exactness | the highest degree $d$ such that all polynomials up to degree $d$ are integrated exactly |
+| Newton–Cotes rule | equally spaced points, weights from integrating the interpolating polynomial |
+| midpoint, trapezoid, Simpson rule | the Newton–Cotes rules with 1, 2 and 3 points, @eq-quad-rules |
+| composite rule | a rule applied panel by panel; error $h^2$ or $h^4$, @eq-quad-composite |
+| order | the power of $h$ in the error; the slope on a log–log plot |
+| Gauss–Legendre rule | $n$ points at the roots of $P_n$ with positive weights, exact to degree $2n-1$, @eq-quad-gauss |
+| reference element | the interval $[-1,1]$, square $[-1,1]^2$ or cube $[-1,1]^3$ on which the rule is defined |
+| isoparametric map | $\boldsymbol x(\boldsymbol\xi)=\sum N_a(\boldsymbol\xi)\boldsymbol x_a$, with the same shape functions as the field, @eq-quad-map |
+| Jacobian $\mathbf J$, $\det\mathbf J$ | $\partial\boldsymbol x/\partial\boldsymbol\xi$; its determinant is the local area or volume factor |
+| tensor-product rule | $n\times n$ or $n\times n\times n$ Gauss points with weights $w_iw_j$ or $w_iw_jw_k$, @eq-quad-element |
+| full, reduced, selective integration | the standard number of points; fewer; different numbers for different strain parts |
+| hourglass mode | a deformation with no strain at the Gauss points, and so no energy, @eq-quad-rank |
+| locking | an element far too stiff because its points see a strain the true solution does not have, @eq-quad-lock |
+| adaptive quadrature | splitting the intervals with the largest error estimate until the sum is below a tolerance, @eq-quad-estimate |
+| change of variable | a substitution whose Jacobian cancels a singularity, @eq-quad-substitution |
+
+## Check yourself
+
+(a) Use the two-point Gauss rule to compute $\int_0^2x^3\,\mathrm{d}x$. Where are the points on $[0,2]$, what are the weights, and is the answer exact? Repeat for $\int_0^2x^4\,\mathrm{d}x$. (b) A four-node element is the parallelogram with corners $(0,0)$, $(2,0)$, $(3,1)$ and $(1,1)$. Find $\mathbf J$ and $\det\mathbf J$, and check that four times $\det\mathbf J$ is the area. (c) An eight-node brick element is integrated with a single point. Its stiffness matrix is $24\times24$, and a body in 3D has 6 rigid-body motions. How many hourglass modes does the element have? (d) A Doppler probe measures the velocity in an artery of radius $R$ with a Poiseuille profile. At which single radius does one sample, multiplied by $\pi R^2$, give the flow rate exactly, and why does that not contradict the result that one Gauss point in $r$ is 50 % off?
+
+::: {.callout-note collapse="true"}
+## Show answer
+(a) The map is $x=1+\xi$, so the points are $x=1\pm1/\sqrt3=0.4226$ and $1.5774$, and the weights are $\tfrac{b-a}{2}\cdot1=1$ each. For $x^3$: $0.4226^3+1.5774^3=0.0755+3.9245=4.0000$, which is $\int_0^2x^3\,\mathrm{d}x=4$ exactly, as a two-point rule must for a cubic. For $x^4$: $0.4226^4+1.5774^4=0.0319+6.1903=6.2222$, against the exact $32/5=6.4$; the error, $0.178$, is the $\xi^4$ error $-0.1778$ of the reference interval (the map adds no factor here, since $(b-a)/2=1$). (b) The reference square has sides of length 2, so for a parallelogram $\partial\boldsymbol x/\partial\xi$ is half the edge vector $\boldsymbol x_2-\boldsymbol x_1=(2,0)$, that is $(1,0)$, and $\partial\boldsymbol x/\partial\eta$ is half the edge vector $\boldsymbol x_4-\boldsymbol x_1=(1,1)$, that is $(0.5,0.5)$. These are the columns of $\mathbf J=\begin{pmatrix}1&0.5\\0&0.5\end{pmatrix}$, the same at every point, and $\det\mathbf J=0.5$. Four times it is 2, the area of the parallelogram (base 2, height 1). For a parallelogram $\det\mathbf J$ is constant and one point is exact for its area. (c) With one point and 6 strain components the rank is at most 6, so at least $24-6=18$ modes have zero energy: 6 rigid-body motions and $18-6=12$ hourglass modes, the classical count for a one-point brick. (d) In terms of the area fraction $s=r^2/R^2$, $\mathrm{d}A=\pi R^2\,\mathrm{d}s$ and the Poiseuille profile $u=u_{\max}(1-s)$ is linear in $s$, so one sample at the middle of the area, $s=\tfrac12$, that is $r=R/\sqrt2=0.707R$, is exact: $u=u_{\max}/2=\bar u$, the mean velocity. One Gauss point in $r$ samples at $r=R/2$, the middle of the radius, where $u=\tfrac34u_{\max}$ and the integrand $u\,2\pi r$ is a cubic that a one-point rule cannot integrate. The two rules sample different variables: the choice of the variable is as much a part of the rule as the choice of the points, which is the lesson of @eq-quad-substitution.
+:::
