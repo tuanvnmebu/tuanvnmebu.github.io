@@ -134,7 +134,7 @@ function player(o) {
     const pp = bar.querySelector('#pp'), seek = bar.querySelector('#seek'), chips = bar.querySelector('#chips');
     P.setPlay = on => { P.play = on; pp.textContent = on ? 'Pause' : 'Play'; };
     pp.onclick = () => P.setPlay(!P.play);
-    seek.oninput = () => { P.t = +seek.value; };
+    seek.oninput = () => { P.t = Math.min(+seek.value, P.period - 1e-3); };
     P.scenes.forEach(([t0, name], i) => {
       const b = document.createElement('button'); b.textContent = (i + 1) + '  ' + name;
       b.onclick = () => { P.t = t0 + 0.001; }; chips.appendChild(b);
@@ -149,17 +149,21 @@ function player(o) {
   return P;
 }
 function run(draw) {
-  let last = performance.now(), vis = true;
+  let last = null, vis = true, failed = false;
   document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
   if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
   const loop = now => {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (vis) {
-      if (_P && _P.play) { _P.t += dt; if (_P.t >= _P.period) _P.t -= _P.period; }
-      if (_P) _P.sync();
-      draw(_P ? _P.t : now / 1000, _P && !_P.play ? 0 : dt);      // paused: particles stand still
+    requestAnimationFrame(loop);                                   // schedule first: one bad frame must not stop the reel
+    const dt = last === null ? 0 : clamp((now - last) / 1000, 0, 0.05);   // the first frame stamp can be earlier than the start
+    last = now;
+    if (!vis) return;
+    if (_P) {
+      if (_P.play) _P.t += dt;
+      _P.t = ((_P.t % _P.period) + _P.period) % _P.period;          // always inside [0, period)
+      _P.sync();
     }
-    requestAnimationFrame(loop);
+    try { draw(_P ? _P.t : now / 1000, _P && !_P.play ? 0 : dt); }  // paused: particles stand still
+    catch (e) { if (!failed) { failed = true; console.error(e); } }
   };
   requestAnimationFrame(loop);
 }
