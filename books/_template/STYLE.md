@@ -13,7 +13,7 @@ The owner reads to grasp the key idea at a glance. Long explanatory sentences ar
   not sentences. Drop articles and filler ("note that", "it is important", "in other words",
   "we now", "this means that"). Use symbols and numbers instead of words where clear.
 - One idea per bullet, about 12 words or fewer. Bold the one or two key words of a section.
-- `→` is typed as the Unicode arrow (the PDF header maps it to a math arrow). Never `-->`.
+- `→` is typed as the Unicode arrow. The PDF header maps the symbols the text font lacks to math glyphs: → ← ↔ ⇒ ⇔ ∝ ≠ ≈ ≪ ≫ ≤ ≥ ∼ ∞ ≡ ∂ ∇ (these may appear in running text; anything else outside `$...$` must be in STIX Two Text). Never `-->`.
 - Keep **every equation** (`$$ ... $$ {#eq-...}`), every label (`{#sec-...}`, `{#eq-...}`,
   `{#tbl-...}`), every cross-reference (`@sec-...`, `@eq-...`) and every link to another book. Other
   chapters and books point to these labels: never rename or delete one.

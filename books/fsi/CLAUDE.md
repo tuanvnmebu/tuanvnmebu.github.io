@@ -28,33 +28,31 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - `01-…qmd` to `12-…qmd`: the chapters. `_example-chapter.qmd`: pattern chapter from the template (not part of the book).
 - `authoring-guide.qmd`: appendix with syntax for authors.
 - `styles.css`: website fonts and sizes (Times-style STIX Two). `mathjax-font.html`: matching math font.
-- `sims/*.html`: standalone interactive simulations. `sims/example-decay.html` is the reference for the house style.
-- `sims/lib/plot.js`, `sims/lib/sim.css`: shared plotting helper and styles. New simulations must use them.
-- `sims/lib/cmap.js`, `sims/lib/cmap.css`: concept-map helper (boxes and connectors from a data list) used by `sims/map-*.html`.
+- `sims/*.html`: the **reels** (dark animated 3D panels, `sims/lib/reel.js` + `reel.css`) and the concept maps `sims/map-*.html` (`sims/lib/map3d.js` + `map3d.css`). The engines are copies of the masters in the repository's `tools/simlib/` (edit the masters, then `bash tools/sync_simlib.sh`). `sims/lib/plot.js`, `sim.css`, `cmap.js` remain only for the template's example page.
+- `sims/overview-map.html`: the chapter map on the Overview page (`map3d` data at the top: one column per part, one node per chapter; no source box).
 - `sims/*.png`: screenshot of each simulation, used in the PDF.
-- `sims/overview-map.html`: the map on the Overview page. Edit `ROOT`, `SOURCE` and `COLS` at the top.
 - `_extensions/sim/`: the `{{< sim file="name" height="500" caption="..." >}}` shortcode.
 - `tools/screenshots.py`: regenerates the PNGs.
 - `_HUONG-DAN-VI.md`: the owner's working guide in Vietnamese (not published).
 
 ## Chapter conventions
 
+- **House style (owner's rule, December 2026):** keyword text with arrows, 3D concept maps, 3D reels; follow `books/_template/STYLE.md` (text rules, chapter skeleton, maps, reels, checks). Where an older rule below asks for longer prose, STYLE.md wins.
+
 - Title with a label `{#sec-...}`; numbered display equations `{#eq-...}`; cross-references with `@sec-`, `@eq-`, `@fig-`, `@tbl-`.
 - Keep math in `$...$`.
 - Teach one idea at a time, plain words first, then the equation, then a simulation that shows it working.
 - Chapter order: opening key question in **bold** → concept map → sections → one combined interactive simulation (`## Explore: ...`) → `## How to check it` → `## Summary` table comparing cases side by side → `Remember` callout (3 ideas) → `## Key terms` → `## Check yourself` with a collapsed answer.
-- **Concept maps:** at least one per chapter, near the start or where ideas branch: a tree or side-by-side comparison showing the common root, what is shared and what differs, and links to earlier chapters (and other books). Static SVG in `sims/map-<topic>.html`, drawn with `sims/lib/cmap.js` + `sims/lib/cmap.css` (same fonts and colours as the overview map), embedded with the sim shortcode, caption starting "Concept map: ...". Boxes may link to chapter pages (`href: 'NN-name.html'`). Where natural, add a one-sentence "Same or different?" callout (`callout-tip`) stating the shared core. The overview has a `## The big picture` map (`map-big-picture`).
+- Concept maps: at least one per chapter (the Overview also has `map-big-picture`), showing what the ideas share and where they differ; 3D maps drawn by `sims/lib/map3d.js` from a data list (STYLE.md, section 2), embedded with the sim shortcode, caption starting "Concept map: ...", PNG from `tools/screenshots.py`.
 - PDF safety: math in `$...$` / `$$...$$ {#eq-...}`, `\boldsymbol` (never `\bm`), `\mathrm{d}`, `\operatorname{tr}`; no custom macros, no raw HTML in `.qmd`; inside pipe tables write `\vert` instead of `|` in math. Links to other books: when a topic is explained in another book, give a short recap and link to the exact chapter page (`https://tuanvnmebu.github.io/<book>/<NN-name>.html`, link text `Book title, Chapter title`); use the book root only when the whole book is meant.
 
 ## Simulation conventions
 
-- Start from `sims/example-decay.html`. Use `plot()` and `legend()` from `sims/lib/plot.js` and the classes in `sims/lib/sim.css`.
-- Text must be clearly legible: at least 14 px, dark ink, no pale grey labels.
-- Animate the physical mechanism when it helps (a drawing that moves together with a graph traced live).
-- Every simulation needs a PNG: add any clicks it needs to `ACTIONS` in `tools/screenshots.py`, then run it (concept maps `map-*` are shot at 920 px wide).
-- Check the physics against a hand calculation or a known limit (the chapter text quotes these checks); say in the caption when a model is reduced or illustrative.
-- Animations use `requestAnimationFrame` and pause when the page is hidden; keep grids small.
-- When adding a chapter, also add its box to `COLS` in `sims/overview-map.html` and refresh `overview-map.png`.
+- Reels (STYLE.md, section 3): a moving 3D scene of the mechanism, formulas in thin boxes with live values, a player with scenes, at most two sliders, smooth motion; numbers computed live, stated in a comment at the top of the script and quoted in the chapter. Examples: `books/fsi/sims/added-mass.html`, `books/fsi/sims/mesh-motion.html` and the Mathematics book's reels.
+- Text at least 14 px, near-white or accent colours on the dark panel.
+- Formulas: `node tools/tex/render.cjs books/<name> <page>` from the repository root. Check a page with `~/.venvs/viscotools/bin/python tools/sim_check.py books/<name>/sims/<page>.html --t 3 12 20` (heights at 664 and 741 px, console errors, frames to look at).
+- Every reel and map needs a PNG: `tools/screenshots.py <page>` (the reel's `shot:` picks the moment; PNGs are reduced to 256 colours).
+- When adding a chapter, also add its node to its part in `sims/overview-map.html` and refresh `overview-map.png`.
 
 ## Commands
 
@@ -62,5 +60,5 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 quarto preview                 # live preview
 quarto render --to html        # quick website build into _book/
 quarto render                  # website + PDF (needs: quarto install tinytex)
-python tools/screenshots.py    # refresh PNGs (needs: pip install playwright && playwright install chromium)
+python tools/screenshots.py    # refresh PNGs (needs: pip install playwright pillow && playwright install chromium)
 ```

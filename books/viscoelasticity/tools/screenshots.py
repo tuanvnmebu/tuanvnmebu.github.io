@@ -31,7 +31,7 @@ def shrink(png):
     except ImportError:
         return
     im = Image.open(png).convert("RGB")
-    im.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(png, optimize=True)
+    im.quantize(colors=256, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE).save(png, optimize=True)
 
 
 def shoot_sim(browser, name):
@@ -48,8 +48,11 @@ def shoot_sim(browser, name):
         page.fill("#n", "6")
         page.dispatch_event("#n", "input")
         page.wait_for_timeout(200)
-    for selector, wait in ACTIONS.get(name, []):
-        page.click(selector)
+    for selector, wait in ([] if page.evaluate("!!document.getElementById('bar') || !!document.querySelector('canvas#map')") else ACTIONS.get(name, [])):
+        try:   # reels have no buttons: clicks listed for an older simulation are skipped
+            page.click(selector, timeout=2000)
+        except Exception:
+            pass
         page.wait_for_timeout(wait)
     page.screenshot(path=str(SIMS / f"{name}.png"), full_page=True)
     shrink(SIMS / f"{name}.png")

@@ -1,12 +1,13 @@
 # Cardiovascular FSI at scale {#sec-cardiovascular}
 
-Everything in this book applies to blood flow, but the cardiovascular system adds its own difficulties: waves, truncated vessel trees, tissue that is never stress-free, valves that close, clots that are soft and porous. The key question of this chapter is: **what must be added to a general FSI solver to simulate arteries, valves and clots credibly, and how do we check the result?**
+**Key question: what must an FSI solver add for arteries, valves and clots, and how to check it?**
 
-{{< sim file="map-cardio" height="610" caption="Concept map: arteries, aneurysms, heart valves and clots share the same blood and the same heavy-fluid coupling difficulty (large added mass). They differ in what dominates: waves and outflow conditions, wall stress and prestress, large motion and contact, or softness and porosity. Companion books cover the wall models, clot rheology and high-performance computing." >}}
+{{< sim file="map-cardio" height="493" caption="Concept map: same blood, same heavy-fluid coupling (large added mass). Arteries and aneurysms → body-fitted ALE; valves and clots → immersed methods. Companion books hold the wall, clot and HPC models." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-All cardiovascular FSI problems share **the same fluid** and **the same coupling difficulty**: tissue is about as dense as blood, so the added mass is large and loose coupling fails (@sec-added-mass). They differ in **what dominates**: wave propagation and outflow conditions in arteries, wall stress in aneurysms, large motion and contact in valves, softness and porosity in clots. That decides between body-fitted ALE and immersed methods.
+- **Same:** blood; tissue as dense as blood → large added mass → loose coupling fails (@sec-added-mass).
+- **Different:** dominant physics → waves, wall stress, contact, porosity → ALE or immersed.
 :::
 
 ## Scales
@@ -22,174 +23,177 @@ All cardiovascular FSI problems share **the same fluid** and **the same coupling
 
 : Rough scales of cardiovascular FSI problems {#tbl-cardio-scales}
 
-These are orders of magnitude, to show which effects matter where. Pressures are around 80 to 120 mmHg (about 10 to 16 kPa) in large arteries; wall shear stresses are a few pascals. Blood has a density of about 1060 kg/m³ and, at the high shear rates of large arteries, a viscosity of about 3.5 mPa·s.
-
-The **Womersley number** ([Fluid Dynamics and CFD, Dimensional analysis and similarity](https://tuanvnmebu.github.io/fluid-dynamics/04-similarity.html)) compares the unsteady inertia of a pulsating flow with viscosity:
+- Large arteries → 80–120 mmHg, wall shear stress (WSS) a few Pa, wall strain several %.
+- **Womersley number** ([Fluid Dynamics and CFD, Dimensional analysis and similarity](https://tuanvnmebu.github.io/fluid-dynamics/04-similarity.html)) → unsteady inertia / viscosity ($\omega$: heartbeat, rad/s):
 
 $$
 \alpha = R\sqrt{\frac{\omega\,\rho}{\mu}} ,
 $$ {#eq-womersley}
 
-with $\omega$ the angular frequency of the heartbeat. Womersley (1955) solved pulsatile flow in a rigid tube ([Fluid Dynamics and CFD, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html)): for small $\alpha$ the velocity profile is a parabola that follows the pressure gradient in phase; for large $\alpha$ (the aorta) the core moves like a plug, lagging the pressure gradient, with thin oscillating boundary layers. A parabolic inflow profile in the aorta is therefore wrong; a plug or Womersley profile is closer.
+- Rigid tube (Womersley 1955; [Fluid Dynamics and CFD, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html)) → small $\alpha$: parabola in phase; large $\alpha$: plug core, lagging, thin boundary layers.
+- Aorta → parabolic inflow **wrong** → plug or Womersley.
 
 ## Compliant arteries and pulse waves
 
-A heartbeat ejects blood into an elastic tube. The wall stretches, stores blood, and the stretch travels along the tube as a wave. In a one-dimensional model with cross-sectional area $A(x, t)$, flow rate $Q(x, t)$ and pressure $p(x, t)$:
+- Heartbeat → wall stretches, stores blood → **wave**; 1D in area $A$, flow $Q$, pressure $p$:
 
 $$
 \frac{\partial A}{\partial t} + \frac{\partial Q}{\partial x} = 0, \qquad
 \frac{\partial Q}{\partial t} + \frac{\partial}{\partial x}\Big(\frac{Q^2}{A}\Big) + \frac{A}{\rho}\frac{\partial p}{\partial x} = -K_r\frac{Q}{A},
 $$ {#eq-1d-blood}
 
-closed by a **tube law** linking pressure and area. For a thin linear-elastic wall, Laplace's law gives the compliance per unit length $C' = \partial A/\partial p = 2\pi R^3/(Eh)$. Linearising @eq-1d-blood about a rest state gives a wave equation with speed
+- **Tube law** closes it → thin elastic wall: $C' = \partial A/\partial p = 2\pi R^3/(Eh)$.
+- Linearise @eq-1d-blood → wave equation → **Moens–Korteweg** speed:
 
 $$
 c = \sqrt{\frac{A}{\rho\,C'}} = \sqrt{\frac{E\,h}{2\,\rho\,R}},
 $$ {#eq-moens-korteweg}
 
-the **Moens–Korteweg** wave speed, and a **characteristic impedance**
+- **Characteristic impedance** → one forward wave: $p = Z_c Q$ (water hammer):
 
 $$
 Z_c = \frac{\rho\,c}{A},
 $$ {#eq-zc}
 
-the ratio of pressure to flow in a single forward wave: $p = Z_c Q$ (the water-hammer relation).
-
 ::: {.callout-note collapse="true"}
 ## Derivation: Moens–Korteweg speed from mass, momentum and the wall
-**Wall.** A thin tube of radius $R$ and thickness $h$ under internal pressure $p$ carries a hoop stress $pR/h$ (Laplace's law). With hoop strain $\Delta R/R$ and Young's modulus $E$, a pressure change $\Delta p$ gives $\Delta R = R^2\Delta p/(Eh)$, so the area changes by $\Delta A = 2\pi R\,\Delta R = (2\pi R^3/(Eh))\,\Delta p$. That is the compliance $C'$.
-
-**Fluid.** For small disturbances drop the convective term $\partial(Q^2/A)/\partial x$ and friction. Mass: $C'\,\partial p/\partial t + \partial Q/\partial x = 0$. Momentum: $(\rho/A)\,\partial Q/\partial t + \partial p/\partial x = 0$, the inertance per length being $L' = \rho/A$.
-
-**Wave.** Differentiate the first in $t$, the second in $x$, and eliminate $Q$: $\partial^2 p/\partial t^2 = c^2\,\partial^2 p/\partial x^2$ with $c^2 = 1/(L'C') = A/(\rho C') = \pi R^2 E h/(2\pi\rho R^3) = Eh/(2\rho R)$. For a wave travelling one way, $Q = p/Z_c$ with $Z_c = \sqrt{L'/C'} = L'c = \rho c/A$.
-
-**Assumptions:** thin linear-elastic wall, no axial wall motion, small amplitude, inviscid fluid, long wavelength. Real arteries are thick, nonlinear (they stiffen with pressure), viscoelastic and tethered, so measured speeds deviate, and the speed rises with blood pressure. The form $c^2 = A/(\rho\,\partial A/\partial p)$ (Bramwell–Hill) remains useful with a measured compliance.
+1. Wall: hoop stress $pR/h$ (Laplace), hoop strain $\Delta R/R$ → $\Delta R = R^2\Delta p/(Eh)$ → $\Delta A = 2\pi R\,\Delta R = (2\pi R^3/(Eh))\,\Delta p$ = compliance $C'$.
+2. Small disturbance → drop $\partial(Q^2/A)/\partial x$ and friction. Mass: $C'\,\partial p/\partial t + \partial Q/\partial x = 0$.
+3. Momentum: $(\rho/A)\,\partial Q/\partial t + \partial p/\partial x = 0$ → inertance per length $L' = \rho/A$.
+4. Differentiate mass in $t$, momentum in $x$, eliminate $Q$ → $\partial^2 p/\partial t^2 = c^2\,\partial^2 p/\partial x^2$, $c^2 = 1/(L'C') = A/(\rho C') = \pi R^2 E h/(2\pi\rho R^3) = Eh/(2\rho R)$.
+5. One-way wave → $Q = p/Z_c$, $Z_c = \sqrt{L'/C'} = L'c = \rho c/A$.
+6. Assumptions: thin linear-elastic wall, no axial wall motion, small amplitude, inviscid, long wavelength. Real arteries: thick, nonlinear (stiffen with pressure), viscoelastic, tethered → measured speeds deviate, rise with blood pressure. Bramwell–Hill $c^2 = A/(\rho\,\partial A/\partial p)$ → use a measured compliance.
 :::
 
-Formaggia, Quarteroni and Veneziani (2009) present the 1D models in full, including nonlinear tube laws and networks. The clinical **pulse wave velocity** is a marker of arterial stiffness: a stiffer, older aorta carries faster waves.
+- 1D networks, nonlinear tube laws → Formaggia, Quarteroni, Veneziani (2009).
+- **Pulse wave velocity** → clinical stiffness marker.
 
 ## Outflow boundaries and the Windkessel
 
-A 3D model contains only a piece of the arterial tree. Its outlets must represent everything downstream. A zero-pressure outlet is wrong twice: the pressure level is wrong (zero instead of around 90 mmHg), and it reflects every wave completely with inverted sign. The standard fix is a lumped **Windkessel** model (Westerhof, Lankhaar and Westerhof, 2009, review its history and use). The three-element version (RCR) has a proximal resistance $R_p$ in series with a compliance $C$ in parallel with a distal resistance $R_d$:
+- **Zero-pressure outlet** wrong twice → level 0 (not 90 mmHg) + inverted echoes.
+- Fix → **Windkessel** RCR (Westerhof, Lankhaar, Westerhof 2009): $R_p$, then $C$ parallel to $R_d$; $p_v$ venous:
 
 $$
 p_{\text{out}} - p_c = R_p\,Q_{\text{out}}, \qquad C\,\frac{\mathrm{d}p_c}{\mathrm{d}t} = Q_{\text{out}} - \frac{p_c - p_v}{R_d},
 $$ {#eq-windkessel}
 
-with $p_v$ the venous pressure. A wave arriving at a termination of impedance $Z_T$ is reflected with the coefficient
+- Echo at a termination of impedance $Z_T$:
 
 $$
 \Gamma = \frac{Z_T - Z_c}{Z_T + Z_c}.
 $$ {#eq-reflection}
 
-For fast changes the capacitor acts as a short circuit and $Z_T = R_p$; choosing $R_p = Z_c$ makes the outlet non-reflecting for the fast part of the wave. For slow changes the outlet sees $R_p + R_d$, much larger than $Z_c$, and reflects strongly: these reflections shape the pressure waveform. Lumped outlet models should be coupled to the 3D solver implicitly or with care, since explicit coupling can be unstable for some parameter choices; Vignon-Clementel et al. (2006) discuss such outflow formulations. When flow reverses at an outlet, the convective term can bring energy into the domain and make the simulation diverge; backflow stabilisation terms at outlets prevent this.
+- Fast → $C$ shorts, $Z_T = R_p$ → **$R_p = Z_c$** → no echo.
+- Slow → $Z_T = R_p + R_d \gg Z_c$ → strong echo, shapes the waveform.
+- Couple **implicitly**; explicit can go unstable (Vignon-Clementel et al. 2006).
+- Outlet backflow → energy in → blow-up → **backflow stabilisation**.
 
 ## Blood rheology
 
-Blood is a suspension of red cells (about 45 percent by volume) in plasma. It is **shear-thinning**: its viscosity is high at low shear rates, when red cells aggregate, and falls to about 3.5 mPa·s above about 100 s⁻¹. In large arteries the shear rate is high almost everywhere, so a Newtonian model is acceptable for many purposes. Non-Newtonian models (Carreau, Casson; see [Fluid Dynamics and CFD, What is a fluid?](https://tuanvnmebu.github.io/fluid-dynamics/01-what-is-a-fluid.html)) matter in recirculation zones, aneurysm sacs, around clots and in small vessels. Viscoelastic effects of blood itself are small; the viscoelasticity of clots and vessel walls is the subject of [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/).
+- **Shear-thinning** (45 % red cells) → 3.5 mPa·s above 100 s⁻¹.
+- Large arteries → Newtonian acceptable.
+- Non-Newtonian (Carreau, Casson; [Fluid Dynamics and CFD, What is a fluid?](https://tuanvnmebu.github.io/fluid-dynamics/01-what-is-a-fluid.html)) → recirculation, aneurysms, clots, small vessels.
+- Clot and wall viscoelasticity → [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/).
 
 ## Prestress and the zero-pressure geometry
 
-A geometry segmented from CT or MRI is the vessel **under load**: it is pressurised by the in vivo blood pressure. If this shape is used as the stress-free reference, adding the blood pressure inflates it further: the vessel ends up too large and appears too compliant. Two remedies are common:
-
-- compute the **unloaded (zero-pressure) geometry** by an inverse iteration: guess a reference, pressurise it, compare with the image, correct, repeat;
-- keep the imaged geometry as reference and compute a **prestress** field that balances the in vivo pressure in that configuration (Gee, Förster and Wall, 2010; Hsu and Bazilevs, 2011).
-
-Check: pressurise the model to the pressure at which it was imaged; it must reproduce the imaged geometry. Material models for walls and leaflets are treated in [Hyperelasticity, Arterial walls: fibres and the HGO model](https://tuanvnmebu.github.io/hyperelasticity/06-arteries-hgo.html) and [Hyperelasticity, Hyperelastic walls in a simulation](https://tuanvnmebu.github.io/hyperelasticity/07-walls-in-simulation.html).
+- Imaged shape is **loaded** → used as stress-free → too large, too compliant.
+- Fix → **zero-pressure geometry** (inverse iteration) or **prestress** in the imaged shape (Gee, Förster, Wall 2010; Hsu, Bazilevs 2011).
+- Materials → [Hyperelasticity, Arterial walls: fibres and the HGO model](https://tuanvnmebu.github.io/hyperelasticity/06-arteries-hgo.html), [Hyperelasticity, Hyperelastic walls in a simulation](https://tuanvnmebu.github.io/hyperelasticity/07-walls-in-simulation.html).
 
 ## Heart valves
 
-Valve leaflets are thin, anisotropic (collagen fibres), and undergo large bending in a few tens of milliseconds. At closure the leaflets touch (coaptation) and carry the full pressure difference across the valve, tens of mmHg. The fluid region between the leaflets disappears. This is the case where body-fitted ALE struggles most (@sec-mesh-motion) and immersed approaches dominate: Peskin's immersed boundary method was created for valves, and finite-element immersed methods, immersogeometric methods (Kamensky et al., 2015) and fictitious-domain methods are all in use. Contact between leaflets needs its own treatment in the structure (penalty or multiplier); in a diffuse immersed method, a thin fluid layer may remain and leak.
-
-Quantities used to judge valve simulations: transvalvular pressure gradient, effective orifice area, opening and closing times, regurgitant (leakage) volume, and leaflet strains, compared with pulse-duplicator experiments.
+- Thin anisotropic leaflets → bend in tens of ms → **coaptation**: gap vanishes, tens of mmHg across.
+- ALE struggles most (@sec-mesh-motion) → **immersed**: Peskin's IB (made for valves), immersogeometric (Kamensky et al. 2015), fictitious domain.
+- Contact → penalty / multiplier; diffuse immersed → may leak.
 
 ## Aneurysms
 
-An aneurysm is a local dilation of a weakened, often thin wall. FSI studies look at wall stress (as a rupture indicator) and at wall shear stress and its oscillation (linked to wall remodelling and thrombus formation; see [Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)). Wall properties are heterogeneous and poorly known (calcification, intraluminal thrombus), so uncertainty in the material and the prestress often dominates the numerical error.
+- Weak thin wall dilates → wall stress (rupture) + oscillating WSS (thrombus; [Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)).
+- Wall data, prestress poorly known → uncertainty often beats numerical error.
 
 ## Blood clots under flow
 
-A clot is a fibrin network with platelets and red cells, filled with plasma. Mechanically it is soft (moduli from pascals to kilopascals), viscoelastic, strain-stiffening at large strain, and **porous**: plasma flows through it. Under flow it deforms, its surface shear stress changes, and it may detach or fragment (embolise). Modelling options, in increasing detail:
-
-1. an impermeable hyperelastic or viscoelastic solid coupled to the flow (standard FSI);
-2. a porous region in the fluid with a Darcy or Brinkman drag term $-(\mu/k)\,\boldsymbol u$, $k$ the permeability, possibly moving with the clot (see [Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html));
-3. a poroelastic (Biot) solid with interstitial flow ([Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html));
-4. particle or fibre-network models ([Soft Matter and Statistical Physics, Mesoscale models of blood and clots](https://tuanvnmebu.github.io/soft-matter/08-mesoscale-clots.html)), often coupled to lattice Boltzmann flow with immersed boundaries (@sec-immersed).
-
-Checks specific to clots: a permeation test (pressure drop against flow through a clot sample, which must follow Darcy's law with the chosen $k$), creep and relaxation tests compared with rheometry, and deformation against flow speed.
+- Fibrin + platelets + red cells in plasma → soft (Pa to kPa), viscoelastic, **porous** → deforms, may embolise.
+- Models, increasing detail:
+  1. impermeable hyperelastic / viscoelastic solid (standard FSI);
+  2. porous region, Darcy / Brinkman drag $-(\mu/k)\,\boldsymbol u$ ([Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html));
+  3. poroelastic (Biot) solid ([Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html));
+  4. particle or fibre networks ([Soft Matter and Statistical Physics, Mesoscale models of blood and clots](https://tuanvnmebu.github.io/soft-matter/08-mesoscale-clots.html)) → LBM + immersed boundaries (@sec-immersed).
 
 ## Solver design and scale
 
-A patient-specific FSI simulation of a large artery or a valve has millions of fluid unknowns, a structure of hundreds of thousands, time steps of $10^{-4}$ to $10^{-3}$ s, and several cardiac cycles (the first ones are a start-up transient). Design choices that matter:
-
-- **Coupling:** strong partitioned coupling with IQN-ILS, or monolithic coupling with block preconditioners or FSI-AMG (Chapters 7 and 8). Loose coupling is excluded by the added mass.
-- **Parallelism:** domain decomposition of both fields; balance the load between fluid and structure (a Jacobi-type ordering lets them run concurrently); keep the interface mapping and the immersed spreading and interpolation parallel and local.
-- **GPUs:** matrix-free (partial assembly) finite elements, as in MFEM, and lattice Boltzmann methods suit GPUs well; implicit solvers need good GPU preconditioners. See [High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html) and [High-Performance Computing for Simulation, Performance portability](https://tuanvnmebu.github.io/hpc/06-portability.html).
-- **Periodic state:** run until cycle-to-cycle differences of pressure and flow are below a tolerance (often after three to five cycles), and report that tolerance.
+- Scale → millions of fluid unknowns, about $10^5$ solid, $\Delta t = 10^{-4}$ to $10^{-3}$ s, several cycles.
+- **Coupling** → strong + IQN-ILS (@sec-strong-coupling) or monolithic + FSI-AMG (@sec-monolithic); never loose.
+- **Parallel** → decompose both fields, balance them (Jacobi → concurrent), local mapping.
+- **GPUs** → matrix-free FE (MFEM), LBM; implicit needs GPU preconditioners ([High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html), [High-Performance Computing for Simulation, Performance portability](https://tuanvnmebu.github.io/hpc/06-portability.html)).
 
 ## Explore: a pulse wave in an artery
 
-{{< sim file="pulse-wave" height="1010" caption="A linear 1D model of a 0.5 m compliant artery solved exactly along characteristics. Change the wall stiffness, thickness and radius; send a short test pulse or a heartbeat; choose the outlet: three-element Windkessel with or without a proximal resistance, a matched (non-reflecting) end, a closed end or an open end. The tube bulges as the pulse passes; pressure is traced at the inlet, middle and outlet, and plotted along the tube." >}}
+{{< sim file="pulse-wave" height="791" caption="Reel: linear 1D model of a 0.5 m elastic artery (E = 0.4 MPa, h = 1.5 mm, R = 12 mm) solved along characteristics, drawn as a 3D tube. Scenes: wave not flow, echo at the outlet, heartbeat, stiffer wall. Slider: wall stiffness E." >}}
 
 What to look for:
 
-1. **Wave speed.** With aorta-like values ($E = 0.4$ MPa, $h = 1.5$ mm, $R = 12$ mm), @eq-moens-korteweg gives $c = 4.86$ m/s, and the foot-to-foot speed measured between the quarter points is the same. Quadruple $E$: the speed doubles.
-2. **Water hammer.** The short pulse has a peak flow of 400 ml/s; with $Z_c = 11.4$ MPa·s/m³ the forward pressure wave is $Z_c Q \approx 4.6$ kPa, about 34 mmHg, as the inlet trace shows.
-3. **Reflections.** With $R_p = Z_c$ the pulse leaves without reflection. A closed end returns it with the same sign (pressure doubles at the end), an open end with the opposite sign, and a Windkessel without proximal resistance behaves like an open end for the fast pulse while its capacitor slowly charges.
-4. **Heartbeat.** Switch to "heartbeat": the pressure settles between about 85 and 120 mmHg, rising slightly toward the outlet (pressure amplification by reflected waves). Raise $E$ to 1.2 MPa: the wave speed rises to 8.4 m/s, the characteristic impedance to about 20 MPa·s/m³, and the inlet systolic pressure from about 116 to about 138 mmHg for the same ejected flow. A stiffer artery raises pulse pressure.
+1. **Scene 1** → wave 4.86 m/s = foot-to-foot (51.5 ms per 25 cm); blood 0.88 m/s, moves 2.2 cm.
+2. **Scene 1** → $Z_c Q_{\max} = 34.1$ mmHg = inlet peak 34.2 ($Z_c = 11.4$ MPa·s/m³).
+3. **Scene 2** → $R_p = Z_c$: no echo; $p = 0$: inverted; closed: 67.7 mmHg $= 2 \times 34$.
+4. **Scene 3** → inlet 88–119, outlet 85–128 mmHg; mean 101 $=\bar Q\,(R_p+R_d)$; beats 19, 20 differ 0.04.
+5. **Scene 4** → $3E$: $c = 8.41$ m/s, $Z_c = 19.7$ → inlet 83–139 mmHg, pulse pressure 30 → 56.
+6. **Slider** → $E \times 4$ → $c = 9.71$ m/s (doubled).
 
 ## How to check it
 
-- **Wave speed.** In a 3D FSI simulation of a straight compliant tube, measure the foot-to-foot speed of a pressure pulse and compare it with @eq-moens-korteweg (with the wall properties of the model). Expect agreement within the thin-wall approximation; a much higher speed suggests a too-stiff coupling or wall, a much lower one a too-soft wall or a wrong density.
-- **Water-hammer check.** For a pulse travelling into an undisturbed tube, the pressure jump must equal $Z_c$ times the flow jump.
-- **Reflections at outlets.** Send a short pulse and watch the outlet: a well-tuned Windkessel ($R_p \approx Z_c$) produces no immediate reflection. An outlet that reflects strongly indicates a missing or wrongly scaled proximal resistance.
-- **Mean pressure and flow split.** Mean pressure must equal mean flow times total downstream resistance, and the flow split between outlets must follow their resistances. Check this before looking at waveforms.
-- **Cycle-to-cycle convergence.** Compare successive heartbeats; report the difference used to declare a periodic state.
-- **Prestress.** Pressurise the model to the imaging pressure; it must reproduce the imaged geometry.
-- **Valve closure and leakage.** Measure the regurgitant volume with the valve closed and check that it falls under refinement (@sec-immersed).
-- **Order of magnitude of everything.** Pressures 80 to 120 mmHg in large arteries, wall shear stress a few pascals, wall strains of several percent in large arteries, wave speeds of several metres per second. A result off by orders of magnitude has a units or scaling error, often a mix of mm and m or of g/cm³ and kg/m³.
+- **Wave speed** → foot-to-foot vs @eq-moens-korteweg → too fast: too stiff; too slow: soft wall or wrong density.
+- **Water hammer** → still tube: $\Delta p = Z_c\,\Delta Q$.
+- **Outlet echo** → none if $R_p \approx Z_c$; strong → $R_p$ missing or wrong.
+- **Means first** → mean pressure = mean flow × downstream resistance; split follows resistances.
+- **Periodic state** → successive beats differ below tolerance (often after 3–5) → report it.
+- **Prestress** → imaging pressure → imaged shape.
+- **Valve leakage** → falls under refinement (@sec-immersed).
+- **Clot** → Darcy permeation test, creep vs rheometry, deformation vs flow.
+- **Magnitudes** → off by orders vs scales → mm vs m, g/cm³ vs kg/m³.
 
 ## Summary
 
 |  | **Arteries** | **Aneurysms** | **Heart valves** | **Clots** |
 |---|---|---|---|---|
-| Dominant physics | wave propagation, outflow | wall stress, wall shear stress | large motion, contact, jet | softness, porosity, detachment |
+| Dominant physics | waves, outflow | wall stress, WSS | large motion, contact, jet | softness, porosity, detachment |
 | Key numbers | $c = \sqrt{Eh/(2\rho R)}$, $Z_c$, $\alpha$ | wall stress, WSS | pressure gradient, orifice area | permeability $k$, modulus |
-| Typical method | body-fitted ALE + Windkessel | ALE with prestress | immersed or fictitious domain | IB, LBM-IBM, poroelastic models |
+| Typical method | ALE + Windkessel | ALE + prestress | immersed, fictitious domain | IB, LBM-IBM, poroelastic |
 | Coupling | strong or monolithic | strong or monolithic | strong or monolithic | strong (soft, heavy fluid) |
-| Main check | wave speed, reflections, mean pressure | prestressed geometry, sensitivity to wall data | leakage, opening and closing | Darcy test, deformation against flow |
+| Main check | wave speed, reflections, mean pressure | prestressed shape, wall-data sensitivity | leakage, opening, closing vs pulse duplicator | Darcy test, deformation vs flow |
 
 : Cardiovascular FSI problems compared {#tbl-cardio-summary}
 
 ::: {.callout-important}
 ## Remember
-1. Elastic arteries carry pressure **waves** at $c = \sqrt{Eh/(2\rho R)}$ with impedance $Z_c = \rho c/A$; outlets need **Windkessel** models with $R_p \approx Z_c$ to avoid spurious reflections and to give the right pressure level.
-2. Imaged geometries are **prestressed**; account for it, or the model is too compliant.
-3. Valves need large motion and contact (often **immersed** methods), clots need **soft, porous, viscoelastic** models; all need **strong or monolithic** coupling because of the added mass.
+1. Elastic artery → **waves**, $c = \sqrt{Eh/(2\rho R)}$ → **Windkessel** outlets, $R_p \approx Z_c$.
+2. Imaged geometry **prestressed** → account for it, or too compliant.
+3. Valves → **immersed**; clots → **soft, porous**; all → **strong or monolithic**.
 :::
 
 ## Key terms
 
 | Term | Meaning |
 |---|---|
-| Moens–Korteweg speed | $c = \sqrt{Eh/(2\rho R)}$, wave speed in a thin elastic tube |
-| characteristic impedance $Z_c$ | $\rho c/A$, pressure over flow in a single travelling wave |
-| pulse wave velocity | measured arterial wave speed, a stiffness marker |
-| Windkessel (RCR) | lumped outlet model: proximal resistance, compliance, distal resistance |
+| Moens–Korteweg speed | $c = \sqrt{Eh/(2\rho R)}$, thin elastic tube |
+| characteristic impedance $Z_c$ | $\rho c/A$: pressure / flow, one wave |
+| pulse wave velocity | measured arterial wave speed, stiffness marker |
+| Windkessel (RCR) | outlet: $R_p$, then $C$ parallel to $R_d$ |
 | reflection coefficient $\Gamma$ | $(Z_T - Z_c)/(Z_T + Z_c)$ at a termination |
-| Womersley number $\alpha$ | $R\sqrt{\omega\rho/\mu}$, unsteady inertia over viscosity |
-| shear-thinning | viscosity decreasing with shear rate |
-| prestress / zero-pressure geometry | stress in the imaged state / the unloaded shape |
-| coaptation | contact of the valve leaflets when closed |
-| permeability $k$ | Darcy coefficient relating flow through a porous clot to the pressure gradient |
+| Womersley number $\alpha$ | $R\sqrt{\omega\rho/\mu}$: unsteady inertia / viscosity |
+| shear-thinning | viscosity falls as shear rate rises |
+| prestress / zero-pressure geometry | stress in imaged state / unloaded shape |
+| coaptation | valve leaflets touching when closed |
+| permeability $k$ | Darcy: clot flow per pressure gradient |
 
 ## Check yourself
 
-A carotid artery model has $R = 3$ mm, $h = 0.6$ mm, $E = 0.6$ MPa and blood density 1060 kg/m³. (a) Estimate the wave speed and the characteristic impedance. (b) Its outlet is set to zero pressure. What will you see, and what should the outlet be instead?
+Carotid: $R = 3$ mm, $h = 0.6$ mm, $E = 0.6$ MPa, $\rho = 1060$ kg/m³. (a) $c$, $Z_c$? (b) Zero-pressure outlet: what goes wrong, what instead?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) $c = \sqrt{Eh/(2\rho R)} = \sqrt{(0.6\times10^6 \times 0.6\times10^{-3})/(2\times1060\times3\times10^{-3})} = \sqrt{360/6.36} \approx 7.5$ m/s. With $A = \pi(3\times10^{-3})^2 \approx 2.8\times10^{-5}$ m², $Z_c = \rho c/A \approx 1060\times7.5/2.8\times10^{-5} \approx 2.8\times10^{8}$ Pa·s/m³.
+(a) $c = \sqrt{Eh/(2\rho R)} = \sqrt{(0.6\times10^6 \times 0.6\times10^{-3})/(2\times1060\times3\times10^{-3})} = \sqrt{360/6.36} \approx 7.5$ m/s → $A = \pi(3\times10^{-3})^2 \approx 2.8\times10^{-5}$ m² → $Z_c = \rho c/A \approx 1060\times7.5/2.8\times10^{-5} \approx 2.8\times10^{8}$ Pa·s/m³.
 
-(b) The pressure level is wrong (around zero instead of about 90 mmHg, so the wall is not inflated to its physiological size), and every pressure wave reaching the outlet is reflected with opposite sign ($\Gamma = -1$), distorting pressure and flow waveforms. Replace it with a three-element Windkessel with $R_p \approx Z_c$ and $R_d$, $C$ chosen to match the measured mean pressure, the flow and the diastolic decay, coupled implicitly to the 3D model.
+(b) Pressure level near 0 instead of about 90 mmHg → wall not inflated → wrong size; every wave returns inverted ($\Gamma = -1$) → distorted pressure and flow → three-element Windkessel: $R_p \approx Z_c$; $R_d$, $C$ from mean pressure, flow, diastolic decay → coupled implicitly.
 :::

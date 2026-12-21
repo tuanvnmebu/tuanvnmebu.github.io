@@ -39,7 +39,7 @@ def shrink(png):
     except ImportError:
         return
     im = Image.open(png).convert("RGB")
-    im.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(png, optimize=True)
+    im.quantize(colors=256, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE).save(png, optimize=True)
 
 
 def shoot_sim(browser, name):
@@ -61,7 +61,10 @@ def shoot_sim(browser, name):
             actions.append((None, wait))
     for selector, wait in actions:
         if selector:
-            page.click(selector)
+            try:   # reels have no buttons: clicks listed for an older simulation are skipped
+                page.click(selector, timeout=2000)
+            except Exception:
+                pass
         page.wait_for_timeout(wait)
     page.screenshot(path=str(SIMS / f"{name}.png"), full_page=True)
     shrink(SIMS / f"{name}.png")

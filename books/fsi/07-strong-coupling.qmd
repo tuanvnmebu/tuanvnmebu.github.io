@@ -1,45 +1,49 @@
 # Strong coupling and acceleration {#sec-strong-coupling}
 
-For blood, loose coupling is unstable (@sec-added-mass), so the two solvers must iterate within each time step until the interface conditions hold. Plain iteration diverges for the same reason the explicit scheme did. The key question of this chapter is: **how do we make the interface iteration converge, and converge in few iterations, when the added mass is large?**
+- Blood → loose coupling unstable (@sec-added-mass) → iterate within each step.
 
-{{< sim file="map-interface-iteration" height="560" caption="Concept map: all methods solve the same interface equation with the same fluid and structure solvers; they differ in how much Jacobian information they use to build the next guess. Robin–Neumann instead changes the interface conditions. Converged, all give the monolithic solution." >}}
+**Key question: how to make the interface iteration converge in few iterations when added mass is large?**
+
+{{< sim file="map-interface-iteration" height="770" caption="Concept map: one interface equation, same two solvers; methods differ in the Jacobian information behind the next guess, Robin-Neumann changes the condition. Converged = monolithic." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-Constant relaxation, Aitken, IQN-ILS and Newton–Krylov all solve **the same** interface equation with **the same** two solvers. They differ only in how they turn the history of residuals into the next guess, from one fixed number (constant $\omega$) to a full Jacobian (Newton). Robin–Neumann is different in kind: it changes the boundary conditions each solver receives.
+- **Same:** one equation, same two solvers → converged = monolithic.
+- **Different:** next guess from one $\omega$ … full Jacobian; Robin → new conditions.
 :::
 
 ## The interface equation
 
-Within one time step, let $\boldsymbol v$ be the interface velocity (or displacement) at $t^{n+1}$, the vector of interface degrees of freedom. One pass of the two solvers, fluid then structure, defines the map
+- Interface velocity $\boldsymbol v$ at $t^{n+1}$ → fluid → structure:
 
 $$
 \tilde{\boldsymbol v} = H(\boldsymbol v) = \mathcal S\big(\mathcal F(\boldsymbol v)\big),
 $$ {#eq-dn-map}
 
-and the **interface residual** is $\boldsymbol r(\boldsymbol v) = H(\boldsymbol v) - \boldsymbol v$. The coupled step is solved when $\boldsymbol r = \boldsymbol 0$. Each evaluation of $H$ costs one fluid solve (with mesh motion) and one structure solve, so the number of evaluations is the cost to minimise.
+- **Interface residual** $\boldsymbol r = H(\boldsymbol v) - \boldsymbol v$ → solved when zero.
+- One $H$ = fluid + structure solve → **cost = number of passes**.
 
 ## Dirichlet–Neumann iteration and when it converges
 
-The plain **Dirichlet–Neumann** (fixed-point) iteration sets $\boldsymbol v_{k+1} = H(\boldsymbol v_k)$. Near the solution, errors obey $\boldsymbol e_{k+1} = \boldsymbol J\boldsymbol e_k$, with $\boldsymbol J$ the Jacobian of $H$. The iteration converges if and only if every eigenvalue of $\boldsymbol J$ has magnitude below one.
-
-For the wall model of @sec-added-mass the eigenvalues are known. With the midpoint rule, mode $i$ gives
+- **Plain iteration** $\boldsymbol v_{k+1} = H(\boldsymbol v_k)$ → error × Jacobian $\boldsymbol J$ → converges iff all $|\lambda| < 1$.
+- Wall model (@sec-added-mass), mode $i$:
 
 $$
 \lambda_i(\boldsymbol J) = -\frac{\rho_f\,\mu_i}{\rho_s h + k_i\Delta t^2/4} .
 $$ {#eq-dn-eigen}
 
-They are negative, and the largest in magnitude, $\lambda_{\max}$, belongs to the longest wall mode. So plain iteration converges only if $\lambda_{\max} < 1$: essentially the same condition as for explicit coupling. When the explicit scheme fails, so does plain iteration. The cure is to stop accepting $H(\boldsymbol v_k)$ as it is.
+- Negative; $|\lambda|_{\max}$ → longest wall mode.
+- Needs $|\lambda|_{\max} < 1$ → **same as explicit coupling**.
 
 ## Constant under-relaxation
 
-Take only a fraction $\omega$ of the proposed change:
+- Take a fraction $\omega$ of the change:
 
 $$
 \boldsymbol v_{k+1} = \boldsymbol v_k + \omega\,\boldsymbol r_k = (1 - \omega)\,\boldsymbol v_k + \omega\,H(\boldsymbol v_k).
 $$ {#eq-relaxation}
 
-For mode $i$, with $\lambda_i = -|\lambda_i|$, the error is multiplied each iteration by $1 - \omega(1 + |\lambda_i|)$. This gives three results:
+- Mode $i$ → error × $1 - \omega(1 + |\lambda_i|)$ per iteration →
 
 $$
 \text{converges iff}\quad 0 < \omega < \frac{2}{1 + |\lambda|_{\max}}, \qquad
@@ -49,153 +53,160 @@ $$ {#eq-omega-opt}
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the best constant relaxation factor
-With $\boldsymbol e_{k+1} = \big((1 - \omega)\boldsymbol I + \omega\boldsymbol J\big)\boldsymbol e_k$ and $\boldsymbol J$ having eigenvalues $-a_i$, $a_i = |\lambda_i| \ge 0$, each mode is multiplied by $g_i(\omega) = 1 - \omega(1 + a_i)$. Convergence needs $|g_i| < 1$ for all $i$, that is $0 < \omega(1 + a_i) < 2$; the binding mode is the largest $a_i$, which gives the first result.
-
-The worst factor $\max_i|g_i|$ is set by the two extreme modes: $1 - \omega(1 + a_{\min})$ (positive, slow mode) and $\omega(1 + a_{\max}) - 1$ (negative, fast mode). It is smallest when they are equal: $1 - \omega(1 + a_{\min}) = \omega(1 + a_{\max}) - 1$, so $\omega_{\text{opt}} = 2/(2 + a_{\min} + a_{\max})$, and the factor is then $(a_{\max} - a_{\min})/(2 + a_{\max} + a_{\min})$.
+1. Error $\boldsymbol e_{k+1} = \big((1 - \omega)\boldsymbol I + \omega\boldsymbol J\big)\boldsymbol e_k$; $\boldsymbol J$ has eigenvalues $-a_i$, $a_i = |\lambda_i| \ge 0$ → mode factor $g_i(\omega) = 1 - \omega(1 + a_i)$.
+2. Convergence → $|g_i| < 1$ → $0 < \omega(1 + a_i) < 2$; binding mode = largest $a_i$ → first result.
+3. Worst factor set by the two extreme modes → $1 - \omega(1 + a_{\min})$ (slow, positive) and $\omega(1 + a_{\max}) - 1$ (fast, negative).
+4. Set them equal → $\omega_{\text{opt}} = 2/(2 + a_{\min} + a_{\max})$ → factor $(a_{\max} - a_{\min})/(2 + a_{\max} + a_{\min})$.
 :::
 
-The trouble is visible in @eq-omega-opt. When $|\lambda|_{\max}$ is large (heavy fluid, thin wall), $\omega$ must be small, about $2/|\lambda|_{\max}$, and the convergence factor approaches one: roughly $|\lambda|_{\max}/2 \cdot \ln(1/\text{tol})$ iterations. With $|\lambda|_{\max} = 40$ and a tolerance of $10^{-6}$, that is hundreds of iterations per time step. Constant relaxation also needs $|\lambda|_{\max}$ to be known in advance, and it changes during the simulation.
+- Heavy fluid → $\omega \approx 2/|\lambda|_{\max}$ → about $\tfrac12|\lambda|_{\max}\ln(1/\text{tol})$ iterations → **hundreds per step**.
+- $|\lambda|_{\max}$ needed in advance; drifts.
 
 ## Aitken dynamic relaxation
 
-**Aitken's method** chooses a new $\omega$ in every iteration from the last two residuals. In the form used by Küttler and Wall (2008):
+- **Aitken** → new $\omega$ each iteration from the last two residuals (Küttler and Wall 2008):
 
 $$
 \omega_{k+1} = -\,\omega_k\,\frac{\boldsymbol r_k^{T}\big(\boldsymbol r_{k+1} - \boldsymbol r_k\big)}{\big\|\boldsymbol r_{k+1} - \boldsymbol r_k\big\|^2}, \qquad \boldsymbol v_{k+2} = \boldsymbol v_{k+1} + \omega_{k+1}\,\boldsymbol r_{k+1} .
 $$ {#eq-aitken}
 
-The first iteration of a time step uses the last $\omega$ of the previous step (limited to a safe range). The cost is one dot product per iteration.
+- Starts from the last step's $\omega$; cost → one dot product.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: Aitken as a secant method
-Think of one scalar unknown with an affine residual $r(v) = -c\,(v - v^*)$, $c > 0$. The ideal step is $v^* = v_k + r_k/c$, that is $\omega = 1/c$. After a step $v_{k+1} = v_k + \omega_k r_k$ the residual changes by $r_{k+1} - r_k = -c\,\omega_k r_k$, which reveals $c = -(r_{k+1} - r_k)/(\omega_k r_k)$, hence
+1. One scalar unknown, affine residual $r(v) = -c\,(v - v^*)$, $c > 0$ → ideal step $v^* = v_k + r_k/c$ → $\omega = 1/c$.
+2. Step $v_{k+1} = v_k + \omega_k r_k$ → $r_{k+1} - r_k = -c\,\omega_k r_k$ → reveals $c$:
 
 $$
 \omega_{\text{ideal}} = \frac1c = -\frac{\omega_k\,r_k}{r_{k+1} - r_k}.
 $$
 
-This is a secant estimate of the slope. For vectors, project onto the observed change $\Delta\boldsymbol r = \boldsymbol r_{k+1} - \boldsymbol r_k$: multiply numerator and denominator by $\Delta\boldsymbol r$ to get @eq-aitken. In a scalar linear problem Aitken finds the exact answer after two iterations; with many modes it keeps adapting a single number to the mode that dominates the current residual.
+3. Secant estimate of the slope. Vectors → project onto $\Delta\boldsymbol r = \boldsymbol r_{k+1} - \boldsymbol r_k$ (multiply top and bottom by $\Delta\boldsymbol r$) → @eq-aitken.
+4. Scalar linear problem → exact after two iterations; many modes → one number tuned to the mode dominating the residual.
 :::
 
 ## Interface quasi-Newton: IQN-ILS
 
-Newton's method ([Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html)) would solve $\boldsymbol r(\boldsymbol v) = \boldsymbol 0$ in a few iterations, but the Jacobian of the residual is not available: the fluid and structure codes are black boxes. **Interface quasi-Newton** methods build an approximation from the iteration history. Every iteration produces a pair: a change of residual and the change of output that caused it. The **IQN-ILS** method of Degroote, Bathe and Vierendeels (2009) (inverse Jacobian from a least-squares model) uses them as follows:
+- Newton ([Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html)) → black-box solvers → no Jacobian.
+- **IQN-ILS** (Degroote, Bathe, Vierendeels 2009) → Jacobian learned from the history:
 
-1. Evaluate $\tilde{\boldsymbol v}_k = H(\boldsymbol v_k)$ and $\boldsymbol r_k = \tilde{\boldsymbol v}_k - \boldsymbol v_k$. Stop if $\boldsymbol r_k$ is small.
-2. In the first iteration, take a small relaxed step: $\boldsymbol v_1 = \boldsymbol v_0 + \omega_0\boldsymbol r_0$.
-3. Otherwise add the differences $\Delta\boldsymbol r = \boldsymbol r_k - \boldsymbol r_{k-1}$ and $\Delta\tilde{\boldsymbol v} = \tilde{\boldsymbol v}_k - \tilde{\boldsymbol v}_{k-1}$ as new columns of matrices $\boldsymbol V$ and $\boldsymbol W$.
-4. Find the coefficients $\boldsymbol c$ that make a combination of past residual changes cancel the current residual, in the least-squares sense:
+1. One pass → $\tilde{\boldsymbol v}_k$, residual $\boldsymbol r_k$ → stop if small.
+2. First iteration → small relaxed step.
+3. Store changes: $\Delta\boldsymbol r$ → $\boldsymbol V$, $\Delta\tilde{\boldsymbol v}$ → $\boldsymbol W$.
+4. Past residual changes that cancel $\boldsymbol r_k$ (least squares):
    $$
    \boldsymbol c = \arg\min_{\boldsymbol c}\ \big\|\boldsymbol V\boldsymbol c + \boldsymbol r_k\big\| .
    $$ {#eq-iqn-ls}
-5. Apply the same combination to the outputs: $\boldsymbol v_{k+1} = \tilde{\boldsymbol v}_k + \boldsymbol W\boldsymbol c$.
+5. Same mix of outputs → $\boldsymbol v_{k+1} = \tilde{\boldsymbol v}_k + \boldsymbol W\boldsymbol c$.
 
-In words: if the residual changes we have seen can be combined to cancel the current residual, the matching combination of output changes is the correction we need. The least-squares problem is small (as many columns as iterations), solved by a QR factorisation, with nearly dependent columns dropped ("filtering"). Columns from previous time steps can be **reused**, which often cuts the iteration count further.
-
-Why it works so well for FSI: the added-mass operator has **a few large eigenvalues** (the long wall modes) and many small ones. Constant relaxation must be tuned to the largest and then crawls on the rest. IQN-ILS learns the few troublesome directions from the history and corrects them explicitly. For a linear problem it behaves like a Krylov method such as GMRES ([Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html)) and converges in at most one more iteration than the number of distinct troublesome modes it must learn.
+- Small QR; dependent columns dropped (**filtering**); old columns **reused**.
+- FSI → **few large eigenvalues** (long wall modes) → IQN-ILS learns them; constant $\omega$ crawls.
+- Linear → like GMRES ([Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html)) → about one iteration per heavy mode.
 
 ## Interface Newton–Krylov
 
-One can also run true Newton on $\boldsymbol r(\boldsymbol v) = \boldsymbol 0$, solving each Newton correction with GMRES. Each GMRES iteration needs a Jacobian-vector product $\boldsymbol J_r\boldsymbol w$, either from linearised fluid and structure solvers or by a finite difference, $\big(H(\boldsymbol v + \epsilon\boldsymbol w) - H(\boldsymbol v)\big)/\epsilon - \boldsymbol w$, which costs another pass of both solvers. Newton converges quadratically, but the inner products are expensive; in practice IQN-ILS reaches similar total cost without linearised solvers.
+- Newton + GMRES → each product $\boldsymbol J_r\boldsymbol w$ = linearised solvers, or one more pass: $\big(H(\boldsymbol v + \epsilon\boldsymbol w) - H(\boldsymbol v)\big)/\epsilon - \boldsymbol w$.
+- Quadratic but costly → IQN-ILS similar overall.
 
 ## Robin–Neumann: change the interface condition
 
-All methods above keep the Dirichlet–Neumann split: the fluid sees a prescribed velocity, so it cannot "feel" the structure's inertia within its own solve. A **Robin** condition gives the fluid a weighted mix of traction and velocity:
+- Prescribed velocity → fluid blind to wall inertia → **Robin**: traction + velocity:
 
 $$
 \boldsymbol\sigma_f\boldsymbol n_f + \alpha\,\boldsymbol u = \boldsymbol\sigma_s\boldsymbol n_f + \alpha\,\dot{\boldsymbol d} \qquad \text{on } \Gamma,
 $$ {#eq-robin}
 
-with the right-hand side taken from the latest structure solution. With $\alpha = 0$ it is a Neumann condition, with $\alpha \to \infty$ a Dirichlet condition. Badia, Nobile and Vergara (2008) showed for a thin-wall model that a choice of $\alpha$ of the order of the structure's inertial impedance, $\rho_s h/\Delta t$ (plus a stiffness contribution), makes the Robin–Neumann iteration converge at a rate that hardly depends on the added mass.
+- Right side from the structure; $\alpha = 0$ → Neumann, $\alpha \to \infty$ → Dirichlet.
+- $\alpha \approx \rho_s h/\Delta t$ → rate hardly feels added mass (Badia, Nobile, Vergara 2008).
 
 ::: {.callout-note collapse="true"}
 ## Derivation: why α ≈ ρ_s h/Δt works
-Take one wall mode and work with errors. With the midpoint rule, the fluid relates the interface force on the wall to the interface velocity by $f = -(m_a/\Delta t)\,v$, and the structure by $f = (\tilde m_s/\Delta t)\,v$ with $\tilde m_s = m_s + k\Delta t^2/4$ (the force needed to change its velocity). The fluid traction is $-f$.
-
-**Dirichlet–Neumann:** the fluid takes $v_F = v_S^k$, the structure takes its force: $v_S^{k+1} = -(m_a/\tilde m_s)\,v_S^k$. Factor $-m_a/\tilde m_s$, as in @eq-dn-eigen.
-
-**Robin–Neumann:** the fluid solves $-f + \alpha v_F = -f_S^k + \alpha v_S^k$ with $f_S^k = (\tilde m_s/\Delta t)v_S^k$. Inserting the fluid relation gives $v_F = \dfrac{\alpha\Delta t - \tilde m_s}{\alpha\Delta t + m_a}\,v_S^k$, and the structure then gives
+1. One wall mode, errors. Fluid: $f = -(m_a/\Delta t)\,v$; structure: $f = (\tilde m_s/\Delta t)\,v$, $\tilde m_s = m_s + k\Delta t^2/4$ (force to change its velocity). Fluid traction $= -f$.
+2. **Dirichlet–Neumann:** fluid takes $v_F = v_S^k$ → $v_S^{k+1} = -(m_a/\tilde m_s)\,v_S^k$ → factor as in @eq-dn-eigen.
+3. **Robin–Neumann:** fluid solves $-f + \alpha v_F = -f_S^k + \alpha v_S^k$, $f_S^k = (\tilde m_s/\Delta t)v_S^k$ → $v_F = \dfrac{\alpha\Delta t - \tilde m_s}{\alpha\Delta t + m_a}\,v_S^k$ → structure:
 
 $$
 v_S^{k+1} = -\frac{m_a}{\tilde m_s}\cdot\frac{\alpha\Delta t - \tilde m_s}{\alpha\Delta t + m_a}\;v_S^k .
 $$
 
-With $\alpha\Delta t = \tilde m_s$ the factor is zero: one iteration suffices. With $\alpha = \rho_s h/\Delta t$ the factor is $\dfrac{m_a}{m_s + m_a}\cdot\dfrac{k\Delta t^2/4}{\tilde m_s}$, which is below one for every mode and stays small as $m_a$ grows, because $m_a/(m_s + m_a) < 1$. The Robin weight has put the structure's inertia into the fluid problem.
+4. $\alpha\Delta t = \tilde m_s$ → factor zero → one iteration.
+5. $\alpha = \rho_s h/\Delta t$ → factor $\dfrac{m_a}{m_s + m_a}\cdot\dfrac{k\Delta t^2/4}{\tilde m_s}$ → below one for every mode, small as $m_a$ grows ($m_a/(m_s + m_a) < 1$) → Robin weight puts the structure's inertia into the fluid problem.
 :::
 
 ## Convergence criteria
 
-A strongly coupled step is only as good as its stopping rule.
+- **Norm** → relative + absolute floor; RMS → independent of node count.
+- **Both conditions** → velocity and traction residuals.
+- **Tolerance** → too loose → energy errors; too tight → wasted iterations.
+- **Inner solvers tighter** → else noise → Aitken, IQN-ILS misfire.
 
-- **Measure the residual in a meaningful norm.** Use $\|\boldsymbol r_k\|$ relative to $\|\tilde{\boldsymbol v}_k\|$ (or to the change over the time step), plus an absolute floor in physical units so that a structure at rest does not demand impossible relative accuracy. Root-mean-square norms make the tolerance independent of the number of interface nodes.
-- **Check both conditions.** Converging the interface velocity does not guarantee the traction has converged as well; monitor the force residual too.
-- **Choose the tolerance against the discretisation error.** Much looser than the time-discretisation error, and the scheme behaves like loose coupling again (energy errors); much tighter, and iterations are wasted.
-- **Inner solvers must be tighter than the coupling tolerance.** Aitken and IQN-ILS learn from residual differences; if the fluid or structure solver stops early, those differences contain solver noise, and the acceleration misfires.
+## Explore: five ways to converge one time step
 
-## Explore: four ways to converge one time step
-
-{{< sim file="interface-iterations" height="980" caption="A strongly coupled elastic wall on a fluid layer, loaded by a travelling pressure pulse. Every time step is solved by constant relaxation, Aitken, IQN-ILS and Robin–Neumann from the same initial guess. Left: iterations per step; right: residual history of the current step. Readouts give the largest eigenvalue of the Dirichlet–Neumann map and the optimal and maximum constant relaxation factors from the theory." >}}
+{{< sim file="interface-iterations" height="738" caption="Reel: thin wall on a 3D fluid channel (h = 0.1 R, L = 6 R) under a moving pressure pulse; step 30 solved five ways, then all 60 steps. Wall errors enlarged (log scale). Sliders: density ratio, constant relaxation factor." >}}
 
 What to look for:
 
-1. **Theory matches.** With $\rho_f/\rho_s = 0.32$ the largest eigenvalue is about 12.6, so constant relaxation needs $\omega < 2/13.6 \approx 0.15$ and $\omega_{\text{opt}} \approx 0.14$. Set $\omega = 0.2$: it diverges (count 200). At $\omega = 0.1$ it needs about 80 iterations per step; Aitken about 22, IQN-ILS about 11, Robin–Neumann about 4.
-2. **The residual histories** show why: constant relaxation decays at a fixed slow rate; Aitken zig-zags as it re-tunes $\omega$; IQN-ILS drops steeply once it has learned the dominant modes.
-3. **Heavier fluid.** Move $\rho_f/\rho_s$ to 1 and then 3. Constant relaxation no longer converges within 200 iterations even near its optimal $\omega$. Aitken climbs to about 35 and 46 iterations, IQN-ILS only to about 15 and 18, and Robin–Neumann stays at about 5.
-4. **Light fluid.** At $\rho_f/\rho_s = 0.01$ the largest eigenvalue is below one: even $\omega = 1$ (plain iteration) converges, in about 12 iterations, and the accelerated methods in 3 to 6. In this regime loose coupling would also have been stable.
+1. **Scene 1** → $|\lambda|_{\max} = 12.56$ → overshoot → residual 0.083 → $1.2\times10^{4}$ in 6 passes.
+2. **Scene 2** → $\omega = 0.1$ < 0.148 (best 0.136) → creeps, 73 iterations; 0.2 → diverges.
+3. **Scene 3** → Aitken 21 (zig-zag), IQN-ILS 11, Robin 4.
+4. **Scene 4** → means of 60 steps: constant 74.8; then 20.7, 11.1, 4.0.
+5. **Slider** $\rho_f/\rho_s = 1$ → constant about 120 at best; Aitken 32, IQN-ILS 14, Robin 5. At 3.16 → over 200; 44, 18, 5.
+6. **Slider** $\rho_f/\rho_s = 0.01$ → $|\lambda|_{\max} = 0.40$ → plain converges in 9.
 
 ## How to check it
 
-- **Log iterations and final residuals for every time step.** Plot them against time. A slowly growing count means the coupling is getting stronger (a closing gap, a stiffening fluid region); a sudden jump often means a solver failed silently.
-- **Converged strong coupling equals monolithic.** Tighten the coupling tolerance by a factor of ten: interface displacement, forces and energy must not change beyond the discretisation error. If they do, the original tolerance was too loose.
-- **Energy check.** Repeat the interface energy measurement of @sec-coupling. With converged coupling the artificial interface energy must shrink in proportion to the tolerance.
-- **Test the accelerator on a linear problem.** On a linear model (such as the wall model here) Aitken must find the exact answer in two iterations for a single mode, and IQN-ILS must converge in a number of iterations bounded by the number of significant modes. A larger count points to an implementation error, often a sign in the least-squares step.
-- **Watch the Aitken factor.** Values that jump wildly or change sign indicate noisy residuals: tighten the inner solver tolerances.
-- **Scale mixed interface vectors.** If the interface vector contains both displacements and forces (as in parallel quasi-Newton variants), scale each block to similar size before the least-squares step; otherwise the larger quantity dominates.
-- **Reuse with care.** Reusing IQN columns from previous steps should reduce iterations. If it increases them, the old information is stale (the problem changed): reuse fewer steps or filter more strictly.
-- **Stagnation.** If the residual stops decreasing at a level well above the tolerance, the two solvers are inconsistent with each other: for example a non-conservative force mapping between non-matching meshes (@sec-mapping), or a mesh-motion solve that is not converged.
+- **Plain iteration** → residual × $|\lambda|_{\max}$ per pass (reel: 12.56) → else wrong $m_a$ or $\Delta t$.
+- **Iterations per step** → flat → slow rise = stiffer coupling; jump = solver failure.
+- **10× tighter tolerance** → forces, energy unchanged → else too loose.
+- **Interface energy** (@sec-coupling) → error ∝ tolerance.
+- **Linear test** → Aitken exact in 2 (one mode); IQN-ILS about one per significant mode → else a bug.
+- **Aitken $\omega$** → smooth → jumps → noisy inner solvers.
+- **Mixed vectors** (displacement + force) → scale blocks.
+- **Reuse** → fewer iterations → more → stale columns.
+- **Stagnation** above tolerance → non-conservative mapping (@sec-mapping), unconverged mesh motion.
 
 ## Summary
 
 |  | **Plain DN** | **Constant ω** | **Aitken** | **IQN-ILS** | **Newton–Krylov** | **Robin–Neumann** |
 |---|---|---|---|---|---|---|
-| Next guess from | $H(\boldsymbol v_k)$ | fixed fraction of $\boldsymbol r_k$ | one $\omega$ from last two residuals | least-squares inverse Jacobian from history | exact Jacobian products | Robin data from the structure |
-| Converges if | $\lvert\lambda\rvert_{\max} < 1$ | $\omega < 2/(1 + \lvert\lambda\rvert_{\max})$ | in practice yes | in practice yes | near the solution | for a suitable $\alpha$ |
-| Iterations, $\rho_f/\rho_s = 0.32$ (simulation) | diverges | about 80 | about 22 | about 11 | – | about 4 |
-| Iterations, $\rho_f/\rho_s = 3$ (simulation) | diverges | over 200 | about 46 | about 18 | – | about 5 |
-| Extra cost per iteration | none | none | one dot product | small least-squares problem | extra solver passes | a modified fluid boundary condition |
-| Needs from the solvers | black box | black box | black box | black box | linearised solvers or more passes | access to the fluid boundary condition |
+| Next guess from | $H(\boldsymbol v_k)$ | fixed fraction of $\boldsymbol r_k$ | one $\omega$, last two residuals | least-squares inverse Jacobian | exact Jacobian products | Robin data from structure |
+| Converges if | $\lvert\lambda\rvert_{\max} < 1$ | $\omega < 2/(1 + \lvert\lambda\rvert_{\max})$ | in practice | in practice | near the solution | suitable $\alpha$ |
+| Iterations, $\rho_f/\rho_s = 0.316$ (reel) | diverges | 73 | 21 | 11 | – | 4 |
+| Iterations, $\rho_f/\rho_s = 3.16$ (reel) | diverges | over 200 | 44 | 18 | – | 5 |
+| Extra cost per iteration | none | none | one dot product | small least squares | extra solver passes | modified fluid BC |
+| Needs from the solvers | black box | black box | black box | black box | linearised solvers or more passes | access to fluid BC |
 
 : Interface iteration methods compared {#tbl-strong-summary}
 
 ::: {.callout-important}
 ## Remember
-1. Plain Dirichlet–Neumann iteration converges only if the largest added-mass eigenvalue is **below one**; constant relaxation fixes convergence but needs $\omega \approx 2/|\lambda|_{\max}$ and becomes very slow.
-2. **Aitken** adapts one relaxation factor per iteration; **IQN-ILS** learns the few dangerous modes from the iteration history and needs far fewer iterations when the added mass is large.
-3. **Robin–Neumann** with $\alpha \approx \rho_s h/\Delta t$ puts the structural inertia into the fluid solve, so its convergence hardly depends on the added mass.
+1. Plain iteration → needs $|\lambda|_{\max}$ **below one**; constant $\omega$ → converges, slowly.
+2. **Aitken** → adaptive $\omega$; **IQN-ILS** → learns the few heavy modes.
+3. **Robin–Neumann** → wall inertia in the fluid solve → hardly feels $m_a$.
 :::
 
 ## Key terms
 
 | Term | Meaning |
 |---|---|
-| interface residual | $\boldsymbol r = H(\boldsymbol v) - \boldsymbol v$, mismatch after one fluid and structure pass |
-| Dirichlet–Neumann iteration | fluid gets interface velocity, structure gets traction, repeated |
-| under-relaxation | accepting only a fraction $\omega$ of the proposed change |
-| Aitken dynamic relaxation | $\omega$ updated each iteration by a secant formula |
-| quasi-Newton (IQN-ILS) | Newton-like update with an inverse Jacobian fitted by least squares to past iterations |
-| filtering | dropping nearly dependent columns in the IQN least-squares problem |
-| reuse | keeping IQN columns from previous time steps |
-| Newton–Krylov | Newton's method with GMRES and Jacobian-vector products |
-| Robin condition | boundary condition mixing traction and velocity with weight $\alpha$ |
-| convergence criterion | rule (norm, tolerance) for stopping the interface iteration |
+| interface residual | $\boldsymbol r = H(\boldsymbol v) - \boldsymbol v$, mismatch after one pass |
+| Dirichlet–Neumann iteration | fluid gets velocity, structure gets traction |
+| under-relaxation | accept only a fraction $\omega$ of the change |
+| Aitken dynamic relaxation | $\omega$ updated each iteration by a secant |
+| quasi-Newton (IQN-ILS) | inverse Jacobian fitted to past iterations |
+| filtering | drop nearly dependent least-squares columns |
+| reuse | keep IQN columns from earlier steps |
+| Newton–Krylov | Newton with GMRES and Jacobian-vector products |
+| Robin condition | traction plus $\alpha$ times velocity |
+| convergence criterion | norm and tolerance for stopping |
 
 ## Check yourself
 
-For a heart-valve model, the largest eigenvalue magnitude of the Dirichlet–Neumann map is about 40 and the smallest about 0. (a) What constant relaxation factor would you use, and roughly how many iterations does it need to reduce the residual by $10^{-6}$? (b) Why is IQN-ILS expected to need far fewer?
+Heart valve: $|\lambda|_{\max} \approx 40$, $|\lambda|_{\min} \approx 0$. (a) Constant $\omega$, iterations for $10^{-6}$? (b) Why far fewer with IQN-ILS?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) From @eq-omega-opt, $\omega_{\text{opt}} = 2/(2 + 0 + 40) \approx 0.048$, and it must stay below $2/41 \approx 0.049$, a very narrow margin. The convergence factor is $40/42 \approx 0.952$ per iteration, so about $\ln(10^{-6})/\ln(0.952) \approx 13.8/0.049 \approx 280$ iterations per time step: far too many.
+(a) @eq-omega-opt → $\omega_{\text{opt}} = 2/(2 + 0 + 40) \approx 0.048$, limit $2/41 \approx 0.049$ → narrow margin → factor $40/42 \approx 0.952$ → $\ln(10^{-6})/\ln(0.952) \approx 13.8/0.049 \approx 280$ iterations per step → far too many.
 
-(b) Only a few wall modes (the longest wavelengths) have large added-mass eigenvalues; the rest are small and would converge quickly by themselves. IQN-ILS identifies those few directions from the residual history within a handful of iterations and corrects them directly, like a Krylov method, so its iteration count is set by the number of troublesome modes rather than by the size of the largest eigenvalue. With reuse from previous steps it often needs only a few iterations per step.
+(b) Only a few long wall modes → large eigenvalues; the rest small → IQN-ILS learns those few directions in a handful of iterations → count set by the number of troublesome modes, not by $|\lambda|_{\max}$ → with reuse, a few per step.
 :::

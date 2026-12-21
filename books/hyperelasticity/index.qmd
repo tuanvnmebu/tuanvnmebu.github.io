@@ -1,43 +1,53 @@
 # Overview {.unnumbered}
 
-A blood vessel wall and a blood clot are both **soft solids that deform a lot**. A large artery widens by roughly a tenth of its diameter with every heartbeat; a clot held in a flowing vessel can be stretched to well over twice its length before it breaks. In that range the familiar small-strain elasticity of an engineering course gives wrong answers, for two reasons: its strain measure counts a plain rotation as strain, and soft tissue gets much stiffer as it is stretched. **Hyperelasticity** is the standard way out. It keeps the idea of an elastic solid that stores energy and gives it back, but it measures deformation exactly and derives the stress from a stored-energy function $W$. The neo-Hookean model and its fibre-reinforced relatives built this way are what most cardiovascular fluid–structure interaction (FSI) codes use for the vessel wall and for clots.
-
-These notes are written for a reader who will build or direct such a simulation without writing the code by hand. The aim is to understand the mathematics: derive the key equations, know what each term does and which assumption it rests on, and have concrete tests to tell whether a solver's result is right. So there is no code; instead every chapter ends with a section **How to check it**. The notes build on [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/) (small-strain basics), leave rate effects to [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/) and chain-network theory to [Soft Matter and Statistical Physics, Networks and gels](https://tuanvnmebu.github.io/soft-matter/04-networks-gels.html), and feed into [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/) and [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/), where the wall models of this book are discretised and coupled to blood flow ([Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)).
-
-## The big picture
-
-{{< sim file="map-big-picture" height="435" caption="Concept map: every hyperelastic model runs the same machinery from motion to stress. Models differ only in the stored energy W, which splits into an isotropic part, a fibre part and a volumetric part. Click a box to open its chapter." >}}
-
-Every model in these notes is built the same way. The motion gives the deformation gradient $\boldsymbol F$; from it comes a strain measure $\boldsymbol C$ that ignores rotations; a stored energy $W(\boldsymbol C)$ is chosen; the stress is its derivative, $\boldsymbol S = 2\,\partial W/\partial\boldsymbol C$; and the other stress measures follow by fixed conversion rules. Only the second step from the end, the choice of $W$, changes from one material to another. For a vessel wall, $W$ is a soft isotropic matrix plus stiff collagen fibres plus a penalty on volume change; for a clot it is usually an isotropic strain-stiffening term plus the same volume penalty.
-
-::: {.callout-tip}
-## Same or different?
-Neo-Hookean, Mooney–Rivlin, Yeoh, Ogden and the arterial HGO model share all of the kinematics, all of the stress measures and the whole route from energy to stress. They differ only in the formula for $W$. At small strain every one of them reduces to Hooke's law with a shear modulus $\mu$.
-:::
+- Vessel wall, clot → **soft solids, large deformation**: artery +10 % per heartbeat, clot over 2× length.
+- Small strain fails → rotation counted as strain; stiffening missed.
+- **Hyperelasticity** → exact strain + stress from a stored energy $W$.
+- Neo-Hookean + fibre models → wall, clot in most cardiovascular FSI codes.
+- For → solver builders → **understanding, not code**; right vs wrong → **How to check it**.
+- Links:
+  - Builds on [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/) → small strain.
+  - Rate effects → [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/); chains → [Soft Matter and Statistical Physics, Networks and gels](https://tuanvnmebu.github.io/soft-matter/04-networks-gels.html).
+  - Feeds [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/), [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/) → wall coupled to blood ([Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)).
 
 ## Map of the notes
 
-{{< sim file="overview-map" height="365" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+{{< sim file="overview-map" height="510" caption="Map of the notes. On the website, click a box to open its chapter; drag to turn the map." >}}
 
-**Part A. Large deformation.** Why small-strain elasticity fails for vessel walls and clots; how to describe large deformation exactly (deformation gradient, stretches, strain tensors, invariants); and the three stress measures that appear at large strain, with the one a solver uses and the one you report.
+- **A. Large deformation** → why small strain fails → kinematics: $\boldsymbol F$, strains, invariants → stress measures: solver's vs reported.
+- **B. Hyperelastic models** → energy → stress, neo-Hookean → incompressibility, closed-form tests → HGO artery.
+- **C. Into the simulation** → tangent → locking → wall in FSI, prestress → thick-walled tube test.
 
-**Part B. Hyperelastic models.** The stored-energy function and how stress follows from it; the neo-Hookean solid and its relatives; the incompressibility constraint and the closed-form answers for the standard tests; and the fibre-reinforced Holzapfel–Gasser–Ogden (HGO) model of the arterial wall.
+## The big picture
 
-**Part C. Into the simulation.** What a finite element solver needs from a hyperelastic model (stress and consistent tangent), how near incompressibility is handled, how a wall enters an FSI model (prestress, parameters), and a closed-form verification problem: the inflation of a thick-walled tube.
+{{< sim file="map-big-picture" height="552" caption="Concept map: same route from motion to stress for every model; only the stored energy W differs (isotropic + fibre + volumetric parts). Click a box to open its chapter." >}}
+
+- Same route → $\boldsymbol F$ → strain $\boldsymbol C$ (rotation-free) → $W(\boldsymbol C)$ → $\boldsymbol S = 2\,\partial W/\partial\boldsymbol C$ → $\boldsymbol P$, $\boldsymbol\sigma$.
+- Material to material → only **$W$** changes.
+- Vessel wall → isotropic matrix + collagen fibres + volume penalty.
+- Clot → isotropic strain-stiffening + volume penalty.
+
+::: {.callout-tip}
+## Same or different?
+- **Same:** kinematics, stress measures, energy → stress (neo-Hookean to HGO).
+- **Different:** only $W$; small strain → all reduce to Hooke, shear modulus $\mu$.
+:::
 
 ## How to use these notes
 
 ::: {.callout-note}
 ## Website and PDF
-- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action.
-- **PDF** (download button in the sidebar): each simulation is replaced by a screenshot, for printing.
+- **Website:** reels run live → play, drag; maps → chapters.
+- **PDF** (sidebar download) → screenshots, for printing.
 :::
 
-Each chapter opens with its key question in bold and a **concept map** that shows how its ideas branch from a common root. Long derivations are folded into boxes titled *Derivation*; open them when you want every step. Each chapter has one interactive simulation, then a section **How to check it** with the tests, limits and typical mistakes that tell a correct result from a wrong one. The chapter closes with a summary table, three ideas to remember, a table of **key terms** and a short **check yourself** question with a hidden answer.
+- Chapter → key question, map, **Same or different?**, equations, reel, **How to check it**.
+- Ends → summary, **remember**, **key terms**, **check yourself**.
 
 ## Notation
 
-Bold symbols are vectors and tensors. Capital letters and the index 0 refer to the undeformed (reference) body, lower-case letters to the deformed (current) body.
+- Bold → vectors, tensors.
+- Capitals, index 0 → undeformed (reference) body; lower case → deformed (current) body.
 
 | Symbol | Meaning | Units |
 |:---:|---|---|
@@ -68,7 +78,7 @@ Bold symbols are vectors and tensors. Capital letters and the index 0 refer to t
 
 ## Sources and further reading
 
-These notes are written independently in the author's own words. They draw on the following standard texts and papers.
+Author's own words, from these standard texts and papers.
 
 **Textbooks**
 
