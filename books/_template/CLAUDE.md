@@ -19,10 +19,10 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - `01-first-chapter.qmd`: example chapter showing every building block. Use it as the pattern for new chapters.
 - `authoring-guide.qmd`: appendix with syntax for authors.
 - `styles.css`: website fonts and sizes (Times-style STIX Two). `mathjax-font.html`: matching math font.
-- `sims/*.html`: standalone interactive simulations. `sims/example-decay.html` is the reference for the house style.
-- `sims/lib/plot.js`, `sims/lib/sim.css`: shared plotting helper and styles. New simulations must use them.
-- `sims/*.png`: screenshot of each simulation, used in the PDF.
-- `sims/overview-map.html`: the map on the Overview page. Edit `ROOT`, `SOURCE` and `COLS` at the top.
+- `STYLE.md` (in `books/_template/`): **the house style of every book** (keyword text with arrows, 3D concept maps, 3D reels, checks). Read it before writing or changing a chapter.
+- `sims/*.html`: the **reels** (dark animated 3D panels, `sims/lib/reel.js` + `reel.css`) and the concept maps `sims/map-*.html` (`sims/lib/map3d.js` + `map3d.css`). The engines are copies of the masters in the repository's `tools/simlib/`: edit the masters and run `bash tools/sync_simlib.sh`. `sims/lib/plot.js`, `sim.css`, `cmap.js` remain only for pages not yet converted.
+- `sims/*.png`: screenshot of each reel and map, used in the PDF.
+- `sims/overview-map.html`: the chapter map on the Overview page (`map3d` data at the top; no source box).
 - `_extensions/sim/`: the `{{< sim file="name" height="500" caption="..." >}}` shortcode.
 - `tools/screenshots.py`: regenerates the PNGs.
 - `_HUONG-DAN-VI.md`: the owner's working guide in Vietnamese (not published).
@@ -31,20 +31,20 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 - Title with a label `{#sec-...}`; numbered display equations `{#eq-...}`; cross-references with `@sec-`, `@eq-`, `@fig-`, `@tbl-`.
 - Keep math in `$...$`.
-- Teach one idea at a time, plain words first, then the equation, then a simulation that shows it working.
-- Prefer one combined simulation per chapter that runs the chapter's key experiment, plus a summary table that compares the cases side by side.
-- Concept maps: the Overview has a "The big picture" diagram of the unifying structure of the subject, and every chapter has at least one concept tree or side-by-side comparison showing what the ideas share and where they differ (e.g. fluid and solid obey the same balance laws and differ only in the constitutive law). Draw them as static SVG pages in `sims/map-<topic>.html` in the style of `sims/overview-map.html`, embed them with the sim shortcode, and make their PNGs with `tools/screenshots.py`.
+- **Keyword style** (owner's rule, December 2026): bullets of keywords joined by `→`, not explanatory prose; one idea per bullet; derivations as numbered steps in collapsed callouts. Details and the chapter skeleton: `STYLE.md`.
+- One reel per key experiment, plus a summary table that compares the cases side by side.
+- Concept maps: the Overview has a "The big picture" map, and every chapter has at least one concept tree showing what the ideas share and where they differ (e.g. fluid and solid obey the same balance laws and differ only in the constitutive law). 3D maps drawn by `sims/lib/map3d.js` from a data list (`STYLE.md`, section 2), embedded with the sim shortcode, PNGs from `tools/screenshots.py`.
 - Before the Summary, a "How to check it" section: limits to recover, balance and convergence checks, expected magnitudes, typical mistakes and their symptoms.
 - The books form one linked library. When a topic is already explained in another book, give a short recap and link to the exact chapter page (`https://tuanvnmebu.github.io/<book>/<NN-name>.html`) instead of deriving it again. Use the same symbols as the other books (see their notation tables) and say so if a symbol must differ.
 - End every chapter with a "Key terms" table and a "Check yourself" question with a collapsed answer callout.
 
 ## Simulation conventions
 
-- Start from `sims/example-decay.html`. Use `plot()` and `legend()` from `sims/lib/plot.js` and the classes in `sims/lib/sim.css`.
-- Text must be clearly legible: at least 14 px, dark ink, no pale grey labels.
-- Animate the physical mechanism when it helps (a drawing that moves together with a graph traced live).
-- Every simulation needs a PNG: add any clicks it needs to `ACTIONS` in `tools/screenshots.py`, then run it.
-- When adding a chapter, also add its box to `COLS` in `sims/overview-map.html` and refresh `overview-map.png`.
+- Reels (`STYLE.md`, section 3): a moving 3D scene of the mechanism, formulas in thin boxes with live values, a player with scenes, at most two sliders; smooth motion; numbers computed live and quoted in the chapter. Examples: `books/fsi/sims/added-mass.html` and the Mathematics book's reels.
+- Text at least 14 px, near-white on the dark panel.
+- Formulas: `node tools/tex/render.cjs books/<name> <page>` from the repository root. Check a page with `~/.venvs/viscotools/bin/python tools/sim_check.py books/<name>/sims/<page>.html --t 3 12` (heights, console errors, frames).
+- Every reel and map needs a PNG: `tools/screenshots.py <page>` (the reel's `shot:` picks the moment).
+- When adding a chapter, also add its node (`n`, `t`, `s`, `href`) to its part in `sims/overview-map.html` and refresh `overview-map.png`.
 
 ## Commands
 
@@ -52,5 +52,5 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 quarto preview                 # live preview
 quarto render --to html        # quick website build into _book/
 quarto render                  # website + PDF (needs: quarto install tinytex)
-python tools/screenshots.py    # refresh PNGs (needs: pip install playwright && playwright install chromium)
+python tools/screenshots.py    # refresh PNGs (needs: pip install playwright pillow && playwright install chromium)
 ```

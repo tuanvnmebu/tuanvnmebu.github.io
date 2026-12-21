@@ -44,7 +44,7 @@
      wet/dry frequency sqrt(m_s/(m_s + m_a)) = 0.583. Spectral radius at dt/T1 = 0.005, 0.1, 0.3: 1.9415, 1.9226,
      1.8084 (a smaller step is slightly worse); the critical ratio is 0.0515 for all three.
      L/R = 10: mu_1 = 10.46, critical ratio 0.0096. Air on metal (4e-4): m_a/m_s = 0.0078; blood (0.96): 18.6. */
-const P = player({ period: 32, scenes: [[0, 'Fluid rides along'], [8, 'Explicit: one step late'], [20, 'Implicit: same solve'], [26, 'Stability map']], shot: 18.6 });
+const P = player({ period: 32, scenes: [[0, 'Fluid rides along'], [8, 'Explicit: one step late'], [20, 'Implicit: same solve'], [26, 'Stability map']], shot: 19.6 });
 const G = canvas('cv', 0.47), v = view3d({ az: -0.42, el: 0.36 });
 v.drag(G.cv, [0.1, 1.1]);
 const $ = id => document.getElementById(id);
@@ -91,7 +91,7 @@ let M, RUN_E, RUN_I, CURVES, KEY = '';
 function update() {
   const rf = 10 ** +$('rr').value, L = +$('lr').value, key = rf + '|' + L;
   if (key === KEY) return; KEY = key;
-  M = model(rf, L); RUN_E = steps(M, 'E', 24); RUN_I = steps(M, 'I', 48);
+  M = model(rf, L); RUN_E = steps(M, 'E', 19); RUN_I = steps(M, 'I', 48);
   M.r = radius(M, rf, DT); M.crit = H_ / M.mu[0]; M.ratio = M.ma[0] / M.ms; M.wet = Math.sqrt(M.ms / (M.ms + M.ma[0]));
   const p0 = peak(RUN_E[0], L); RUN_E.forEach(s => { s.g = peak(s, L) / p0; }); RUN_I.forEach(s => { s.g = peak(s, L) / p0; });
   clearTimeout(update.tm); update.tm = setTimeout(() => {           // the stability curves are slower: compute after the slider rests
@@ -127,11 +127,11 @@ function channel(ctx, W, H, st, amp, opts) {
   quad([[4.6, 0, 0], [4.6, DEPTH, 0], [4.6, DEPTH, b], [4.6, 0, b]], '#2b2b2b', C.inkA(0.35));
   quad([[0, 0, 0], [4.6, 0, 0], [4.6, DEPTH, 0], [0, DEPTH, 0]], '#3a3a3a', C.inkA(0.4));
   faces(ctx, v, F);
-  const fluid = opts.blood ? 'rgba(240,96,90,' : 'rgba(127,178,255,';
+  const tb = clamp(opts.blood || 0), fc = [127 + 113 * tb, 178 - 82 * tb, 255 - 165 * tb].map(Math.round), fluid = `rgba(${fc[0]},${fc[1]},${fc[2]},`;
   /* back face of the fluid, then particles, then the front face */
   poly(ctx, [...top.map(([x, z]) => v.p(x, DEPTH, z)), v.p(4.6, DEPTH, 0), v.p(0, DEPTH, 0)], fluid + '0.10)', fluid + '0.35)', 1);
   FL.forEach(([fx, fz, fy]) => { const xx = fx * L, d = fluidDisp(st, L, xx, fz, amp), q = v.p(X(xx + d[0]), fy, fz + d[1]);
-    if (xx + d[0] < -0.02 * L || xx + d[0] > 1.02 * L) return; dot(ctx, q[0], q[1], 1.9, opts.blood ? C.coral : C.teal); });
+    if (xx + d[0] < -0.02 * L || xx + d[0] > 1.02 * L) return; dot(ctx, q[0], q[1], 1.9, tb > 0.5 ? C.coral : C.teal); });
   /* the wall: a sheet across the depth, shaded by its slope */
   for (let j = 0; j < N; j++) { const a = top[j], c = top[j + 1], sl = clamp(0.5 + (c[1] - a[1]) * 6, 0.15, 0.95);
     poly(ctx, [v.p(a[0], 0, a[1]), v.p(c[0], 0, c[1]), v.p(c[0], DEPTH, c[1]), v.p(a[0], DEPTH, a[1])], `rgba(240,140,110,${0.18 + 0.3 * sl})`, null); }
@@ -161,16 +161,16 @@ function massBars(ctx, x0, y0, w, h) {
   line(ctx, [[x0, base], [x0 + w, base]], C.soft, 1.2);
 }
 function growthPlot(ctx, box, nE, nI) {
-  const pl = plot2(ctx, box, [0, 24], [-1, 5]); pl.axes('n', 'grow');
+  const NE = RUN_E.length - 1, pl = plot2(ctx, box, [0, 20], [-1, 4]); pl.axes('n', 'grow');
   for (let e = 0; e <= 4; e += 2) { const y = pl.Y(e); line(ctx, [[box[0] - 4, y], [box[0], y]], C.soft, 1); text(ctx, e === 0 ? '1' : '10' + '⁰¹²³⁴⁵⁶⁷'[e], box[0] - 8, y, C.ink2, 14, 'right'); }
-  [0, 12, 24].forEach(n => text(ctx, String(n), pl.X(n), box[1] + box[3] + 14, C.ink2, 14));
-  const gE = Math.log10(Math.max(RUN_E[24].g, 1e-3)), sl = Math.log10(M.r);      /* reference: slope log(max|lambda|) per step, through the last point */
-  if (M.r > 1.0005) { line(ctx, [[pl.X(24 - 5 / Math.max(sl, 0.25)), pl.Y(gE - 5 * Math.min(1, sl / Math.max(sl, 0.25)))], [pl.X(24), pl.Y(gE)]].map(p => [p[0], Math.max(p[1], box[1])]), C.inkA(0.6), 1.3, [5, 4]);
-    text(ctx, `×${M.r.toFixed(2)} per step`, pl.X(24) - 4, pl.Y(Math.min(gE, 4.6)) - 14, C.ink2, 14, 'right'); }
-  const ptsE = RUN_E.slice(0, nE + 1).map((s, n) => [pl.X(n), pl.Y(clamp(Math.log10(Math.max(s.g, 1e-3)), -1, 5))]);
+  [0, 10, 20].forEach(n => text(ctx, String(n), pl.X(n), box[1] + box[3] + 14, C.ink2, 14));
+  const gE = Math.log10(Math.max(RUN_E[NE].g, 1e-3)), sl = Math.log10(M.r);      /* reference: slope log(max|lambda|) per step, through the last point */
+  if (M.r > 1.0005) { line(ctx, [[pl.X(NE - 5 / Math.max(sl, 0.25)), pl.Y(gE - 5 * Math.min(1, sl / Math.max(sl, 0.25)))], [pl.X(NE), pl.Y(gE)]].map(p => [p[0], Math.max(p[1], box[1])]), C.inkA(0.6), 1.3, [5, 4]);
+    text(ctx, `×${M.r.toFixed(2)} per step`, pl.X(NE) - 4, pl.Y(Math.min(gE, 3.6)) - 14, C.ink2, 14, 'right'); }
+  const ptsE = RUN_E.slice(0, nE + 1).map((s, n) => [pl.X(n), pl.Y(clamp(Math.log10(Math.max(s.g, 1e-3)), -1, 4))]);
   line(ctx, ptsE, C.coral, 2.2); ptsE.forEach(p => dot(ctx, p[0], p[1], 2.4, C.coral));
-  if (nI >= 0) { const ptsI = RUN_I.slice(0, nI + 1).map((s, n) => [pl.X(n / 2), pl.Y(clamp(Math.log10(Math.max(s.g, 1e-3)), -1, 5))]); line(ctx, ptsI, C.teal, 2.2); }
-  const last = ptsE[ptsE.length - 1], rt = last[0] > box[0] + box[2] * 0.8; text(ctx, 'explicit', last[0] + (rt ? -8 : 6), Math.max(last[1], box[1] + 8) + (rt ? -4 : 12), C.coral, 14.5, rt ? 'right' : 'left');
+  if (nI >= 0) { const ptsI = RUN_I.slice(0, nI + 1).map((s, n) => [pl.X(n * 20 / 48), pl.Y(clamp(Math.log10(Math.max(s.g, 1e-3)), -1, 4))]); line(ctx, ptsI, C.teal, 2.2); }
+  const last = ptsE[ptsE.length - 1], rt = last[0] > box[0] + box[2] * 0.8; text(ctx, 'explicit', last[0] + (rt ? 6 : 6), Math.max(last[1], box[1] + 8) + (rt ? 18 : 12), C.coral, 14.5, 'left');
   if (nI >= 0) text(ctx, 'implicit', box[0] + box[2] * 0.6, pl.Y(0) + 15, C.teal, 14.5, 'left');
 }
 function stabilityPlot(ctx, box, show) {
@@ -205,15 +205,18 @@ run((t, dt) => {
     massBars(ctx, box[0] - 10, box[1], box[2] + 20, box[3] + 10);
     text(ctx, 'dashed: the wall alone (dry)', W * 0.33, H * 0.06, C.ink2, 14.5);
   } else if (sc === 2) {                                   /* explicit: one step per 0.5 s */
-    const n = Math.min(24, Math.floor((t - 8) * 2)), st = RUN_E[n], g = st.g, amp = 0.07 + 0.25 * clamp(Math.log10(Math.max(g, 1)) / 4);
-    const p0 = peak(st, L) || 1;
-    channel(ctx, W, H, { x: st.x.map(a => a / p0), f: st.f }, amp, { force: n > 0, blood: M.r > 1.0005 && g > 50 });
+    const fn = (t - 8) * 1.6, n = Math.min(19, Math.floor(fn)), u = n >= 19 ? 1 : ease(Math.min(1, (fn - n) / 0.45));
+    const A = RUN_E[Math.max(0, n - 1)], Bs = RUN_E[n], pa = peak(A, L) || 1, pb = peak(Bs, L) || 1;
+    const g = Math.exp(lerp(Math.log(Math.max(A.g, 1e-9)), Math.log(Math.max(Bs.g, 1e-9)), n ? u : 1));
+    const amp = 0.07 + 0.25 * clamp(Math.log10(Math.max(g, 1)) / 4);
+    const st = { x: A.x.map((a, i) => lerp(a / pa, Bs.x[i] / pb, n ? u : 1)), f: A.f.map((a, i) => lerp(a, Bs.f[i], n ? u : 1)) };
+    channel(ctx, W, H, st, amp, { force: n > 0, blood: M.r > 1.0005 ? clamp((Math.log10(Math.max(g, 1)) - 1) / 1.5) : 0 });
     growthPlot(ctx, box, n, -1);
     text(ctx, `step ${n}:  ${M.r > 1.0005 ? 'force flips every step' : 'stable'}`, W * 0.33, H * 0.06, M.r > 1.0005 ? C.coral : C.teal, 15);
   } else if (sc === 3) {                                   /* implicit: same step, the same solve */
-    const n = Math.min(48, Math.floor((t - 20) * 8)), st = RUN_I[n];
-    channel(ctx, W, H, { x: st.x, f: st.f }, 0.22, { force: n > 0 });
-    growthPlot(ctx, box, 24, n);
+    const fn = (t - 20) * 8, n = Math.min(48, Math.floor(fn)), u = n >= 48 ? 0 : fn - n, Bs = RUN_I[Math.min(48, n + 1)], A = RUN_I[n];
+    channel(ctx, W, H, { x: A.x.map((a, i) => lerp(a, Bs.x[i], u)), f: A.f.map((a, i) => lerp(a, Bs.f[i], u)) }, 0.22, { force: n > 0 });
+    growthPlot(ctx, box, RUN_E.length - 1, n);
     text(ctx, `step ${n}:  stable at the same Δt`, W * 0.33, H * 0.06, C.teal, 15);
   } else {                                                 /* stability map */
     const T = (t - 26) * 0.75, a = Math.cos(2 * Math.PI * T * M.wet);
@@ -222,7 +225,7 @@ run((t, dt) => {
     text(ctx, 'explicit coupling: stable below the critical ratio', W * 0.33, H * 0.06, C.ink2, 14.5);
   }
   /* readouts */
-  const n2 = sc === 2 ? Math.min(24, Math.floor((t - 8) * 2)) : 24;
+  const n2 = sc === 2 ? Math.min(19, Math.floor((t - 8) * 1.6)) : 19;
   $('v1').innerHTML = `μ₁ = <b>${M.mu[0].toFixed(2)}</b> R,  m<sub>a</sub>/m<sub>s</sub> = <b>${M.ratio.toFixed(M.ratio < 0.1 ? 4 : 2)}</b>`;
   $('v2').innerHTML = `ω<sub>wet</sub>/ω<sub>dry</sub> = <b>${M.wet.toFixed(3)}</b>`;
   $('v3').innerHTML = M.r > 1.0005 ? `×<b>${M.r.toFixed(3)}</b> per step;  step ${n2}: <b>${fmtG(RUN_E[n2].g)}</b>` : `max|λ| = <b>${M.r.toFixed(3)}</b>: stable`;

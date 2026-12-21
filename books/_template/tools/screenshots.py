@@ -24,16 +24,31 @@ WIDTH = {"overview-map": 1000}
 FIGURES = []   # e.g. [("figures/my-figure-source.html", "figures/my-figure.png", "#fig")]
 
 
+def shrink(png):
+    """Dark reels and 3D maps: 256 colours keep them sharp at a third of the size (needs Pillow)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    im = Image.open(png).convert("RGB")
+    im.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(png, optimize=True)
+
+
 def shoot_sim(browser, name):
     page = browser.new_page(viewport={"width": WIDTH.get(name, 760), "height": 200}, device_scale_factor=2)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto((SIMS / f"{name}.html").as_uri())
+    try:   # 3D maps (lib/map3d.js) draw after their web font has loaded
+        page.wait_for_function("window.MAP_READY === true || !document.querySelector('canvas#map')", timeout=8000)
+    except Exception:
+        errors.append("map not ready after 8 s")
     page.wait_for_timeout(800)
     for selector, wait in ACTIONS.get(name, []):
         page.click(selector)
         page.wait_for_timeout(wait)
     page.screenshot(path=str(SIMS / f"{name}.png"), full_page=True)
+    shrink(SIMS / f"{name}.png")
     print(f"sims/{name}.png", "errors: " + "; ".join(errors) if errors else "ok")
     page.close()
 

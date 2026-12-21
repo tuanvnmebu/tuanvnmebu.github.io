@@ -28,8 +28,9 @@
 
    The layout is computed in a design width of 700 px and scaled to the frame, so the picture keeps
    its proportions; fonts are 18 / 16 / 14 px at that width (14 px or more at the 664–741 px columns).
-   The view sways slowly, can be dragged, builds itself level by level when first seen, light pulses run
-   from parent to child, and hovering a box lights its path to the root. Headless browsers (the PDF
+   The map faces the viewer (depth from the slab thickness and the lit top faces), tilts slightly toward
+   the pointer and can be dragged, builds itself level by level when first seen, light pulses run from
+   parent to child, and hovering a box lights its path to the root. Headless browsers (the PDF
    screenshots) get the still, fully built picture. */
 function map3d(id, M) {
   const go = () => map3dBuild(id, M);
@@ -193,8 +194,8 @@ function map3dBuild(id, M) {
     return [[x0 + c, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1 - c], [x1 - c, y1], [x0 + c, y1], [x0, y1 - c], [x0, y0 + c]]; };
   NODES.forEach(n => { n.O = outline(n); });
 
-  /* ---------- camera: slight perspective, slow sway, drag to turn ---------- */
-  const cam = { az0: M.az ?? -0.16, el0: M.el ?? 0.24, az: 0, el: 0, daz: 0, del: 0, f: 2400, S: 1, cx: 0, cy: 0 };
+  /* ---------- camera: square-on, nearly orthographic, small tilt toward the pointer, drag to turn ---------- */
+  const cam = { az0: M.az ?? 0, el0: M.el ?? 0.13, az: 0, el: 0, daz: 0, del: 0, f: 9000, S: 1, cx: 0, cy: 0, tx: 0, ty: 0, px: 0, py: 0 };
   const XC = W0 / 2, YC = H0 / 2;
   function proj(X, Y, depth) {                          // design point on the slab at the given depth -> screen
     const x = X - XC, z = YC - Y, y = depth, ca = Math.cos(cam.az), sa = Math.sin(cam.az), ce = Math.cos(cam.el), se = Math.sin(cam.el);
@@ -313,12 +314,14 @@ function map3dBuild(id, M) {
   cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY, cam.daz, cam.del]; moved = 0; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', e => {
     if (drag) { moved = Math.max(moved, Math.hypot(e.clientX - drag[0], e.clientY - drag[1]));
-      cam.daz = clamp(drag[2] + (e.clientX - drag[0]) * 0.004, -0.5, 0.5); cam.del = clamp(drag[3] + (e.clientY - drag[1]) * 0.003, -0.2, 0.3); }
-    hover = pick(e); cv.style.cursor = drag && moved > 4 ? 'grabbing' : hover && hover.href ? 'pointer' : 'grab'; });
+      cam.daz = clamp(drag[2] + (e.clientX - drag[0]) * 0.003, -0.35, 0.35); cam.del = clamp(drag[3] + (e.clientY - drag[1]) * 0.002, -0.12, 0.25); }
+    const r = cv.getBoundingClientRect();                 /* a small tilt toward the pointer: the map stays square-on */
+    cam.tx = ((e.clientX - r.left) / r.width - 0.5) * 0.06; cam.ty = -((e.clientY - r.top) / r.height - 0.5) * 0.04;
+    hover = pick(e); cv.style.cursor = drag && moved > 4 ? 'grabbing' : hover && hover.href ? 'pointer' : 'default'; });
   cv.addEventListener('pointerup', e => { const n = pick(e);
     if (moved < 5 && n && n.href) { const url = /^https?:/.test(n.href) ? n.href : '../' + n.href; try { window.top.location.href = new URL(url, location.href).href; } catch (_) { window.open(url, '_top'); } }
     drag = null; });
-  cv.addEventListener('pointerleave', () => { hover = null; });
+  cv.addEventListener('pointerleave', () => { hover = null; cam.tx = 0; cam.ty = 0; });
 
   /* ---------- clock ---------- */
   let T = 0, T0 = null, last = null, vis = true, seen = still || calm;
@@ -330,9 +333,10 @@ function map3dBuild(id, M) {
     const dt = last === null ? 0 : clamp((now - last) / 1000, 0, 0.05); last = now;
     if (!vis && Wpx) return;
     if (seen) { if (T0 === null) T0 = T; T += dt; }
-    const sway = still || calm ? 0 : 1;
-    cam.az = cam.az0 + cam.daz + sway * 0.085 * Math.sin(2 * Math.PI * T / 17);
-    cam.el = cam.el0 + cam.del + sway * 0.03 * Math.sin(2 * Math.PI * T / 23);
+    const sway = still || calm ? 0 : 1;                   /* pointer tilt off in screenshots and reduced motion */
+    cam.px += (cam.tx - cam.px) * Math.min(1, dt * 6); cam.py += (cam.ty - cam.py) * Math.min(1, dt * 6);   /* eased pointer tilt */
+    cam.az = cam.az0 + cam.daz + sway * cam.px;
+    cam.el = cam.el0 + cam.del + sway * cam.py;
     fit();
     const build = still || calm ? 99 : T - (T0 ?? 0);
     NODES.forEach(n => { n.app = ease((build - 0.12 - n.depth * 0.32 - n.idx * 0.035) / 0.55); });

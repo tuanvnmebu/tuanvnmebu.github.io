@@ -150,8 +150,11 @@ function player(o) {
   if (navigator.webdriver && P.shot !== null) { P.t = P.shot; P.setPlay(false); }
   return P;
 }
-/* on the website (same origin) the frame follows the height of its content */
-function fitFrame() { try { const fe = window.frameElement, h = Math.ceil(document.body.offsetHeight); if (fe && h > 50 && Math.abs(fe.clientHeight - h) > 2) fe.style.height = h + 'px'; } catch (_) {} }
+/* on the website (same origin) the frame follows the height of its content; checked when the content resizes */
+let _fh = 0;
+function fitFrame() { try { const fe = window.frameElement, h = Math.ceil(document.body.offsetHeight);
+  if (fe && h > 50 && Math.abs(h - _fh) > 2) { _fh = h; fe.style.height = h + 'px'; } } catch (_) {} }
+if ('ResizeObserver' in window) window.addEventListener('load', () => new ResizeObserver(fitFrame).observe(document.body));
 function run(draw) {
   let last = null, vis = true, failed = false, nf = 0;
   document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
@@ -168,7 +171,7 @@ function run(draw) {
     }
     try { draw(_P ? _P.t : now / 1000, _P && !_P.play ? 0 : dt); }  // paused: particles stand still
     catch (e) { if (!failed) { failed = true; console.error(e); } }
-    if (nf++ % 30 === 0) fitFrame();
+    if (nf++ === 5) fitFrame();
   };
   requestAnimationFrame(loop);
 }

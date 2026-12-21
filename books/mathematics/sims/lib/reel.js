@@ -145,11 +145,18 @@ function player(o) {
       [...chips.children].forEach((b, i) => b.classList.toggle('on', i === k));
     };
   } else { P.setPlay = on => { P.play = on; }; P.sync = () => {}; }
+  const q = new URLSearchParams(location.search).get('t');          // ?t=12 picks the still frame (for reviewing a scene)
+  if (q !== null && q !== '') P.shot = +q;
   if (navigator.webdriver && P.shot !== null) { P.t = P.shot; P.setPlay(false); }
   return P;
 }
+/* on the website (same origin) the frame follows the height of its content; checked when the content resizes */
+let _fh = 0;
+function fitFrame() { try { const fe = window.frameElement, h = Math.ceil(document.body.offsetHeight);
+  if (fe && h > 50 && Math.abs(h - _fh) > 2) { _fh = h; fe.style.height = h + 'px'; } } catch (_) {} }
+if ('ResizeObserver' in window) window.addEventListener('load', () => new ResizeObserver(fitFrame).observe(document.body));
 function run(draw) {
-  let last = null, vis = true, failed = false;
+  let last = null, vis = true, failed = false, nf = 0;
   document.addEventListener('visibilitychange', () => { vis = !document.hidden; });
   if ('IntersectionObserver' in window) new IntersectionObserver(e => { vis = e[0].isIntersecting && !document.hidden; }).observe(document.body);
   const loop = now => {
@@ -164,6 +171,7 @@ function run(draw) {
     }
     try { draw(_P ? _P.t : now / 1000, _P && !_P.play ? 0 : dt); }  // paused: particles stand still
     catch (e) { if (!failed) { failed = true; console.error(e); } }
+    if (nf++ === 5) fitFrame();
   };
   requestAnimationFrame(loop);
 }

@@ -24,6 +24,8 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - `books/<name>/`: one Quarto **book** project per topic, published at `/<name>/`. Each has its own `_quarto.yml`, chapters, `sims/` and `CLAUDE.md` with the chapter and simulation conventions.
 - `books/_template/`: empty book to copy when starting a new topic. Folders starting with `_` are not built.
 - `tools/build_all.sh`: renders the home page, then each book, and copies every `books/<name>/_book/` into `_site/<name>/`.
+- `books/_template/STYLE.md`: the house style of all books (December 2026): keyword text with arrows, 3D concept maps (`map3d.js`), 3D animated reels (`reel.js`), and the checks before a chapter is done.
+- `tools/simlib/`: masters of the shared engines (`reel.js`, `reel.css`, `map3d.js`, `map3d.css`); copy them into every `books/*/sims/lib/` with `bash tools/sync_simlib.sh`. `tools/tex/render.cjs`: typesets the formulas of reels and maps (`npm install --prefix tools/tex` once). `tools/sim_check.py`: heights, console errors and frames of a reel or map.
 - `.github/workflows/publish.yml`: runs `tools/build_all.sh` on every push to `main` and deploys `_site/` to GitHub Pages.
 - `_HUONG-DAN-VI.md`: the owner's working guide in Vietnamese (not published).
 
