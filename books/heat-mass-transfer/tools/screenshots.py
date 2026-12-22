@@ -38,8 +38,23 @@ def shrink(png):
         from PIL import Image
     except ImportError:
         return
+    from PIL import ImageChops
     im = Image.open(png).convert("RGB")
-    im.quantize(colors=256, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE).save(png, optimize=True)
+
+    def score(q):   # (any visible colour shift?, mean error): max channel error per pixel
+        r, g, b = ImageChops.difference(im, q.convert("RGB")).split()
+        h = ImageChops.lighter(ImageChops.lighter(r, g), b).histogram()
+        n, c, p99 = sum(h), 0, 0
+        for i, v in enumerate(h):
+            c += v
+            if c >= 0.995 * n:
+                p99 = i
+                break
+        return (p99 > 16, sum(i * v for i, v in enumerate(h)) / n)
+
+    # octree keeps large greys and gradients closer; max-coverage keeps small accent colours: take the better one
+    qs = [im.quantize(colors=256, method=m, dither=Image.Dither.NONE) for m in (Image.Quantize.FASTOCTREE, Image.Quantize.MAXCOVERAGE)]
+    min(qs, key=score).save(png, optimize=True)
 
 
 def shoot_sim(browser, name):
