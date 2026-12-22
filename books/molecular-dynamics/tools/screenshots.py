@@ -15,15 +15,7 @@ SIMS = ROOT / "sims"
 
 # Clicks to perform before the screenshot so the picture shows the simulation in action:
 #   "sim-name": [("#button-id", milliseconds_to_wait_after_click), ...]
-ACTIONS = {
-    "lj-phases": [("#bL", 14000)],
-    "potential-explorer": [("#z12", 4000)],
-    "nve-timestep": [("#bImg", 5000)],
-    "lammps-input": [('#code div[data-i="30"]', 4500)],
-    "rdf-msd": [("#msg", 40000)],
-    "vacancy-walk": [("#bArr", 300), ("#pS", 200), ("#bArr", 300), ("#pL", 200), ("#bArr", 300), ("#pG", 7000)],
-    "thermostats": [('#ths [data-t="nh"]', 20000)],
-}
+ACTIONS = {}  # reels and maps pick their own still frame (shot:); no clicks needed
 
 # Page width per simulation (default 760 px). Concept maps (sims/map-*.html) are shot at 1000 px.
 WIDTH = {"overview-map": 1000}

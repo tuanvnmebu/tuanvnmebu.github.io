@@ -1,26 +1,28 @@
 # Anatomy of a LAMMPS simulation {#sec-lammps}
 
-Part A explained what an MD program computes. LAMMPS is the program used in this project: a free, open-source, massively parallel MD code from Sandia National Laboratories. You will rarely write its input from scratch, but you must be able to read one and to read what it prints. The key question of this chapter is: **what does each part of a LAMMPS input do, and what in the output tells you whether the run went right?**
+- LAMMPS (Sandia, open source) → the MD code of this project.
 
-## LAMMPS in brief
+**Key question: what does each part of a LAMMPS input do, and what in the output tells you whether the run went right?**
 
-LAMMPS reads a plain-text **input script** and executes it one command at a time, from top to bottom. Most commands take effect at once (create a box, set a variable). Two kinds of command register work to be done during the run:
-
-- a **fix** acts on the atoms at every step: it integrates the equations of motion (`fix nve`, `fix nvt`, `fix npt`), applies forces or constraints (`fix setforce`, `fix addforce`), deforms the box (`fix deform`), or averages data over time (`fix ave/time`);
-- a **compute** calculates a quantity when asked: temperature, per-atom energy or stress, mean-squared displacement, radial distribution function.
-
-The `run` command then performs the time steps, and the program prints thermodynamic output as it goes. Functionality is organised in **packages** (EAM is in the MANYBODY package, GPU acceleration in GPU or KOKKOS) chosen when LAMMPS is compiled; a style that is "unknown" usually means the package was not built.
-
-{{< sim file="map-lammps" height="505" caption="Concept map: each block of a LAMMPS input is one of the choices explained in this book. On the website, click a box on the right to open its chapter." >}}
+{{< sim file="map-lammps" height="589" caption="Concept map: a LAMMPS input is the book's choices written down in order. Click a box to open its chapter." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-Every MD code makes the **same** choices: units, structure, potential, time step and neighbours, ensemble, measurements. LAMMPS only fixes the **names** of the commands and the **order** in which they must appear.
+- **Same:** every MD code → units, structure, potential, time step, ensemble, measurements.
+- **Different:** LAMMPS → only command **names** and **order**.
 :::
+
+## LAMMPS in brief
+
+- **Input script** → run top to bottom, one command at a time; most act at once.
+- **fix** → acts every step: integrate, force, deform, average (@tbl-fixes).
+- **compute** → quantity on demand: T, stress, MSD, RDF.
+- `run` → the steps + thermo output.
+- "Unknown style" → package not compiled (EAM: MANYBODY).
 
 ## The workflow
 
-Almost every LAMMPS study of a metal follows the same six stages. Each stage ends with a check; do not go on until it passes.
+- Each stage ends with a check → pass it first.
 
 | Stage | Purpose | Typical commands | Check before moving on |
 |---|---|---|---|
@@ -36,7 +38,7 @@ Almost every LAMMPS study of a metal follows the same six stages. Each stage end
 
 ## Units and the starting structure
 
-The `units` command decides what every number in the input and output means. The three styles used most are:
+- `units` → meaning of **every number**, in and out:
 
 | Quantity | `lj` | `metal` | `real` |
 |---|---|---|---|
@@ -51,13 +53,17 @@ The `units` command decides what every number in the input and output means. The
 
 : LAMMPS unit styles {#tbl-units}
 
-The same number means different things in different styles: `timestep 1.0` is 1 fs in `real` units but 1 ps in `metal` units, and a thermostat damping of 100 means 100 fs in `real` units but 100 ps in `metal` units. Inputs copied from another project are the most common source of unit errors.
-
-For a perfect crystal, the atoms are created in place: `lattice fcc 3.615` defines the lattice, `region` and `create_box` define the box (in lattice units), and `create_atoms` fills it. Anything more complex, such as a bicrystal with a grain boundary, two Cu pads with a bonding interface, or a void, is usually built by an external tool (a Python script, ASE, Atomsk or OVITO) and read with `read_data`. When two blocks are put together, atoms that end up too close must be removed (`delete_atoms overlap`), and the structure must be inspected visually before any dynamics.
+- `timestep 1.0`, damping 100 → fs in `real`, **ps in `metal`** → copied inputs = main unit error.
+- Crystal → `lattice`, `region`, `create_box`, `create_atoms`.
+- Bicrystal, bonded pads, void → built outside (ASE, Atomsk) → `read_data`.
+- Joined blocks → `delete_atoms overlap` → look first.
 
 ## Potential and settings
 
-These commands carry the choices of @sec-potentials and @sec-integration: `pair_style` and `pair_coeff` set the potential and map atom types to elements; `neighbor` and `neigh_modify` set the skin and the rebuild policy; `timestep` sets $\Delta t$; `mass` sets the masses (in g/mol for `metal`). `thermo N` prints a line every $N$ steps, and `thermo_style custom` chooses its columns, for example `step temp press pe ke etotal vol`. In `metal` units the energies printed are totals for the whole system, not per atom.
+- @sec-potentials, @sec-integration written down:
+  - `pair_style`, `pair_coeff` → potential; types → elements.
+  - `neighbor`, `neigh_modify` → skin, rebuilds; `timestep` → $\Delta t$.
+  - `thermo`, `thermo_style` → log columns; energies = **totals**.
 
 ## Fixes and computes: what happens each step
 
@@ -77,26 +83,33 @@ These commands carry the choices of @sec-potentials and @sec-integration: `pair_
 
 : Common fixes and computes {#tbl-fixes}
 
-One rule matters above all: **each atom must be integrated by exactly one fix**. `fix nvt` and `fix nve` on the same atoms move them twice per step; LAMMPS warns that atoms are "time integrated more than once", and the dynamics is wrong. `fix langevin` and `fix setforce` do not integrate, so they are combined with `fix nve`.
+- **One integrator per atom**: `fix nvt` + `fix nve` → moved twice → wrong.
+- `fix langevin`, `fix setforce` → no integration → add `fix nve`.
 
 ## Output: the log, the thermo table and the dumps
 
-Every run writes `log.lammps`. Read it from top to bottom:
+- `log.lammps` → read **all of it**, top to bottom:
 
-1. **Header and setup.** Version, the number of atoms created ("Created 4000 atoms"), the box, the neighbour list settings and the memory per process.
-2. **Thermo table.** One line every `thermo` steps, with the chosen columns. This is where you watch drifts and fluctuations: `Temp` should fluctuate around the target, `Press` around its target with large swings, `PotEng` and `Volume` should settle, and `TotEng` (NVE) or `Econserve` (NVT, NPT) should stay flat.
-3. **Performance summary.** "Loop time of … on P procs for N steps with M atoms", then the speed in ns/day and time steps per second.
-4. **Timing breakdown.** The share of time spent in `Pair` (forces), `Neigh` (list builds), `Comm` (exchanging ghost atoms between processes), `Output`, `Modify` (fixes and computes) and `Other`. For EAM, `Pair` should dominate. A large `Comm` share means too many processes for too few atoms; a large `Output` share means dumping too often.
-5. **Neighbour statistics.** Total number of neighbours, the average per atom, the number of list builds and the number of **dangerous builds**, which must be zero.
-6. **Warnings.** Search the log for "WARNING". Each one deserves an explanation before the results are used.
+| Part of the log | What it holds | Look for |
+|---|---|---|
+| header | version, "Created 4000 atoms", box, neighbour settings, memory | expected atom count and box |
+| thermo table | one line every `thermo` steps | `Temp`, `Press` fluctuate around targets; `PotEng`, `Volume` settle; `TotEng` (NVE) or `Econserve` (NVT, NPT) flat |
+| performance | "Loop time of … on P procs for N steps with M atoms"; ns/day, steps/s | speed for planning runs |
+| timing breakdown | share of `Pair`, `Neigh`, `Comm`, `Output`, `Modify`, `Other` | EAM: `Pair` dominates; large `Comm` → too many processes; large `Output` → dumping too often |
+| neighbour statistics | neighbours per atom, list builds | **dangerous builds = 0** |
+| warnings | lines with "WARNING" | each one explained before results are used |
 
-`dump` writes atom data (IDs, types, positions, velocities, per-atom computes) every $N$ steps. Use unwrapped coordinates (`xu yu zu`) whenever displacements matter. The standard tool to look at dumps is **OVITO**, which also analyses them: common neighbour analysis to label fcc, hcp and disordered atoms (so stacking faults and grain boundaries become visible), dislocation extraction, Wigner–Seitz analysis to count vacancies and interstitials, and surface meshes to measure voids.
+: Reading `log.lammps` {#tbl-log}
+
+- `dump` → per-atom data; `xu yu zu` (unwrapped) for displacements.
+- **OVITO** → structure types, dislocations, vacancies, voids.
 
 ## Running in parallel on CPUs and GPUs
 
-LAMMPS divides the box into sub-domains, one per MPI process, and each process exchanges ghost atoms with its neighbours every step ([High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html)). A run on 16 cores is started with a command such as `mpirun -np 16 lmp -in in.cu`. Efficiency drops when each process holds too few atoms, because communication then outweighs computation; as a rough guide, keep at least a few thousand atoms per process. For systems with empty regions or very uneven density, such as a film with vacuum or a void, use `balance` or `fix balance` to even out the load.
-
-Accelerator packages ([High-Performance Computing for Simulation, Performance portability](https://tuanvnmebu.github.io/hpc/06-portability.html)) are switched on with command-line flags, without changing the input:
+- Sub-domain per MPI process; ghost atoms swapped every step ([High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html)).
+- `mpirun -np 16 lmp -in in.cu`; **a few thousand atoms per process** at least.
+- Vacuum, voids → `balance`.
+- Accelerators ([High-Performance Computing for Simulation, Performance portability](https://tuanvnmebu.github.io/hpc/06-portability.html)) → command-line flags, same input:
 
 | Package | Hardware | Typical flags | What runs where |
 |---|---|---|---|
@@ -107,42 +120,33 @@ Accelerator packages ([High-Performance Computing for Simulation, Performance po
 
 : Accelerator packages {#tbl-accel}
 
-The suffix flag `-sf` replaces each style by its accelerated version when one exists (`eam/alloy` becomes `eam/alloy/gpu` or `eam/alloy/kk`); check in the log that it did. Single or mixed precision on GPUs is faster but can show a slow energy drift in long NVE runs. How to choose processes, threads and GPUs, and how to measure scaling, is covered in [High-Performance Computing for Simulation, Building and running on clusters](https://tuanvnmebu.github.io/hpc/09-build-run.html) and [High-Performance Computing for Simulation, Measuring and scaling](https://tuanvnmebu.github.io/hpc/10-scaling.html).
+- `-sf` → `eam/alloy/gpu`, `eam/alloy/kk` → check the log; mixed precision → slow drift.
+- Scaling → [High-Performance Computing for Simulation, Building and running on clusters](https://tuanvnmebu.github.io/hpc/09-build-run.html), [High-Performance Computing for Simulation, Measuring and scaling](https://tuanvnmebu.github.io/hpc/10-scaling.html).
 
 ## Explore: reading an input
 
-The simulation shows a short input for 4000 Cu atoms with an EAM potential. Click any line to see what it does, its units and its usual pitfall; the workflow bar shows the current stage and the panel on the right shows a schematic of the box. Then use the **Spot the mistake** buttons: each one changes a single line, as a colleague or a coding assistant might, and shows the symptom you would see and the check that catches it.
 
-{{< sim file="lammps-input" height="1290" caption="A reading exercise: an annotated LAMMPS input for fcc copper. Click a line for its meaning, units and pitfall; the workflow bar highlights the stage. The buttons introduce six common mistakes and show their symptoms. Pictures and numbers are schematic." >}}
+{{< sim file="lammps-input" height="928" caption="Reel: a LAMMPS input for 4000 Cu atoms, run line by line beside the 3D box it builds. Slider: six one-line mistakes. Vibrations from a harmonic model, not EAM." >}}
 
-1. Click through the stages in order and note which commands belong to which chapter of this book.
-2. Read the `velocity` line: why 600 K for a 300 K run?
-3. Try each mistake. Two of them (*Time step*, *Pdamp*) crash or misbehave loudly; the others (*Element mapping*, *Box size*, *No equilibration*, *Wrapped dump*) run without any error and give wrong numbers. The silent ones are the dangerous ones.
+What to look for:
+
+1. **Scene 1** → $N = 4 \times 10^3 = 4000$, $L = 36.15$ Å.
+2. **Scene 2** → 54 neighbours within $r_c$, 140 within 7.5 Å.
+3. **Scene 3** → 600 K → dip 110 K → 300 K: half into potential energy.
+4. **Scene 4** → MSD flat at 0.042 Å$^2$; 40 frames × 0.12 MB.
+5. **Loud** → *time step* (4.9 Å per step), *Pdamp*.
+6. **Silent** → $a_0$ 4.09 Å; images of 30 atoms; 150 K; MSD 97 Å$^2$ → **dangerous**.
 
 ## How to check it
 
-This is the checklist to apply to any LAMMPS run, your own or one prepared by a coding assistant.
-
-**Before running**
-
-- Units: the time step, damping times, pressures and potential file all belong to the declared `units` style.
-- Structure: the atom count is what you expect, every box length exceeds $2(r_c + r_s)$, and the structure looks right in OVITO (no overlaps, no gaps at periodic faces).
-- Potential: the `pair_coeff` element list maps the types correctly; masses are right.
-- Fixes: exactly one integrator per atom; thermostats on deforming systems act on the thermal velocity only.
-
-**After minimisation**
-
-- The energy per atom and the lattice constant match the potential's reference values (for Cu: about $-3.54$ eV and 3.615 Å); the pressure is near zero; the minimiser stopped on a tolerance, not on the iteration limit.
-
-**During equilibration and production**
-
-- Temperature, pressure, potential energy and volume stop drifting; their fluctuations have the expected size (@sec-ensembles).
-- `TotEng` (NVE) or `Econserve` (NVT, NPT) does not drift; `Dangerous builds = 0`; every WARNING in the log is understood.
-
-**Results**
-
-- Repeat with a different velocity seed, a longer run and a larger box: the result must not change beyond its error bar.
-- Look at the atoms. Many silent errors (a melted crystal, a void that closed, an interface that slid) are obvious in a picture and invisible in a number.
+- **Units** → all in one style → else lost atoms, idle thermostat.
+- **Box** → $> 2(r_c + r_s)$; atom count; no overlaps.
+- **Fixes** → one integrator per atom; deforming box → thermostat on thermal velocity.
+- **Minimised** → $E/N \approx -3.54$ eV, $a_0 = 3.615$ Å, $P \approx 0$, stopped on tolerance → else wrong element.
+- **Equilibrated** → no drift; right fluctuations (@sec-ensembles).
+- **Production** → `Econserve` flat; dangerous builds 0; warnings explained.
+- **Seed, length, size** → result unchanged within error bar.
+- **Look at the atoms** → melting, closed void, sliding: visible only in a picture.
 
 | Mistake | Symptom | Check |
 |---|---|---|
@@ -171,35 +175,35 @@ This is the checklist to apply to any LAMMPS run, your own or one prepared by a 
 
 ::: {.callout-important}
 ## Remember
-1. A LAMMPS input is the choices of this book written down in order: units and structure, potential, numerics, ensemble, measurements.
-2. Every number means something only in its unit style: in `metal`, time is in ps, energy in eV, pressure in bar.
-3. Read the whole log: the thermo table for drifts and fluctuations, the final summary for dangerous builds, timing and warnings. Then look at the atoms.
+1. Input = the book's choices **in order**.
+2. Numbers mean nothing without the **unit style** → `metal`: ps, eV, bar.
+3. Read the **whole log**, then **look at the atoms**.
 :::
 
 ## Key terms
 
 | Term | Meaning |
 |---|---|
-| input script | text file of LAMMPS commands executed in order |
-| fix | operation applied at every step (integration, thermostat, forces, averaging) |
-| compute | calculation of a quantity on demand (temperature, MSD, per-atom stress) |
-| units style | `lj`, `metal`, `real`, …; sets the meaning of every number |
-| `read_data` | reads atoms and box from a data file built elsewhere |
-| thermo output | lines of thermodynamic quantities printed during a run |
-| dump | file of per-atom data written every $N$ steps |
-| `log.lammps` | the full record of a run, including the performance summary |
-| dangerous build | neighbour-list rebuild that may have come too late; must be zero |
-| MPI process (rank) | one of the parallel processes, each owning a sub-domain of the box |
-| ghost atoms | copies of atoms near a sub-domain or box face, exchanged every step |
-| accelerator package | OPENMP, INTEL, GPU, KOKKOS: faster versions of styles |
-| OVITO | program to visualise and analyse dump files |
+| input script | text file of LAMMPS commands, run in order |
+| fix | operation at every step (integrate, thermostat, force, average) |
+| compute | quantity on demand (temperature, MSD, per-atom stress) |
+| units style | `lj`, `metal`, `real`, …; meaning of every number |
+| `read_data` | reads atoms and box from a file |
+| thermo output | thermodynamic lines printed during a run |
+| dump | per-atom data written every $N$ steps |
+| `log.lammps` | full record of a run, with performance summary |
+| dangerous build | list rebuild possibly too late; must be zero |
+| MPI process (rank) | parallel process owning one sub-domain |
+| ghost atoms | copies of atoms near a face, exchanged every step |
+| accelerator package | OPENMP, INTEL, GPU, KOKKOS: faster styles |
+| OVITO | program to view and analyse dumps |
 
 ## Check yourself
 
-A colleague's run of 32 000 Cu atoms on 64 MPI processes uses `fix 1 all nvt temp 300 300 100` in `metal` units. The log shows the temperature drifting slowly upward from 280 K to 320 K over 50 ps, and the timing breakdown shows `Pair` 35% and `Comm` 45%. What two things would you change?
+32 000 Cu atoms, 64 processes, `fix 1 all nvt temp 300 300 100` in `metal`. T drifts 280 → 320 K in 50 ps; `Comm` 45 %, `Pair` 35 %. Fixes?
 
 ::: {.callout-tip collapse="true"}
 ## Show answers
-1. **The thermostat damping.** In `metal` units the damping time 100 means 100 ps, so the thermostat barely acts within a 50 ps run: the temperature wanders. It was probably copied from a `real`-units input, where 100 means 100 fs. Use `fix 1 all nvt temp 300 300 0.1` (0.1 ps, about 100 steps).
-2. **The number of processes.** 32 000 atoms over 64 processes is only 500 atoms each; the processes spend more time exchanging ghost atoms (`Comm`) than computing forces (`Pair`). Run on fewer processes (8–16), or use a GPU, or simulate a larger system; then `Pair` should dominate the breakdown.
+1. **Thermostat damping** → 100 in `metal` = 100 ps → thermostat idle in a 50 ps run → temperature wanders → copied from `real` (100 fs) → `fix 1 all nvt temp 300 300 0.1` (0.1 ps ≈ 100 steps).
+2. **Number of processes** → 32 000 / 64 = 500 atoms each → `Comm` > `Pair` → 8–16 processes, a GPU, or a larger system → `Pair` dominates.
 :::

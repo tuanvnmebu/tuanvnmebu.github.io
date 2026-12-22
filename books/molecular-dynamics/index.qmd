@@ -1,37 +1,47 @@
 # Overview {.unnumbered}
 
-**Molecular dynamics** (MD) follows every atom in a small piece of material. It treats the atoms as classical particles, computes the force on each one from an **interatomic potential**, and moves them all forward in tiny time steps with Newton's law. From the resulting trajectory one measures what an experiment would: temperature and pressure, the arrangement of atoms, how fast they diffuse, how stiff and how strong the material is. For **electromigration** in Cu–Cu hybrid bonds, MD is the middle link of the multiscale chain: it shows how copper atoms hop along grain boundaries, free surfaces and the bonding interface, and it supplies the energy barriers and diffusivities that the continuum (finite-element) model needs ([Heat and Mass Transfer, Coupled heat, mass, charge and mechanics](https://tuanvnmebu.github.io/heat-mass-transfer/10-coupled-transport.html)).
-
-These notes are written for a reader who will run **LAMMPS**, or direct a coding assistant to run it, and who must judge whether the results are right. They contain no code. Instead they derive the basic equations, explain what each block of a LAMMPS input does and why, and end every chapter with a **How to check it** section: the numbers to compare, the size of normal fluctuations, and the typical mistakes with their symptoms. They are compact on purpose. The continuum side of the story is in [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/) (stress, balance laws, elasticity) and [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/); running LAMMPS efficiently on many CPU cores and on GPUs is covered in [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/).
+- **Molecular dynamics** (MD) → atoms = classical particles → forces from **interatomic potential** → Newton, tiny steps.
+- Trajectory → $T$, $P$, structure, diffusion, stiffness, strength.
+- **Electromigration**, Cu–Cu hybrid bonds → MD = middle of multiscale chain:
+  - Cu hops: grain boundaries, surfaces, interface → barriers, diffusivities for FE ([Heat and Mass Transfer, Coupled heat, mass, charge and mechanics](https://tuanvnmebu.github.io/heat-mass-transfer/10-coupled-transport.html)).
+- Run **LAMMPS** or direct a coding assistant → **understanding, not code**; right vs wrong → **How to check it**.
+- Links → [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/), [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/); many cores, GPUs → [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/).
 
 ## Map of the notes
 
-{{< sim file="overview-map" height="385" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+{{< sim file="overview-map" height="503" caption="Map of the notes. On the website, click a box to open its chapter; drag to turn the map." >}}
 
-**Part A. Fundamentals.** What MD computes and where it sits among other methods; the interatomic potential that gives the forces; the time-stepping algorithm, periodic boundaries and neighbour lists that make it work; and temperature, pressure and the thermostats and barostats that set them.
-
-**Part B. LAMMPS and applications.** How a LAMMPS input is built and how to read its log; how to measure structure, diffusion and mechanical properties with honest error bars; and how all of this is used for diffusion and electromigration in copper interconnects and hybrid bonds.
+- **A. Fundamentals** → what MD computes → potential → Verlet, periodic box, neighbour lists → $T$, $P$, thermostats, barostats.
+- **B. LAMMPS and applications** → input + log → structure, diffusion, mechanics + error bars → electromigration in Cu.
 
 ## The big picture
 
-{{< sim file="map-big-picture" height="570" caption="Concept map: one equation of motion, three choices, one trajectory, many measurements. On the website, click a box to open its chapter." >}}
+{{< sim file="map-big-picture" height="574" caption="Concept map: one equation of motion, three choices, one trajectory, many measurements. On the website, click a box to open its chapter." >}}
 
-Every MD simulation solves the **same equation**: Newton's law for each atom, with the force taken as minus the gradient of one potential energy function. Everything else is a **choice** made around that equation. The potential decides which material you are simulating (@sec-potentials). The time step, the periodic box and the neighbour list decide how accurately and how cheaply the equation is solved (@sec-integration). The ensemble decides which quantities are held fixed, and a thermostat is simply a modified equation of motion (@sec-ensembles). The result is a single trajectory, and every property, from the radial distribution function to the diffusion coefficient to the stress, is a time average along it (@sec-measuring). Continuum mechanics obeys the same balance laws ([Continuum Mechanics, Balance laws and virtual work](https://tuanvnmebu.github.io/continuum-elasticity/07-balance-laws.html)), but replaces the atoms by a constitutive law; the virial stress is the bridge between the two pictures.
+- Every run → **same equation**: $m_i\,\ddot{\boldsymbol r}_i=-\nabla_i U$.
+- Rest → **choices**:
+  - Potential → material (@sec-potentials).
+  - Time step, box, neighbour list → accuracy + cost (@sec-integration).
+  - Ensemble → what is fixed; thermostat = modified equation (@sec-ensembles).
+- Trajectory → properties = time averages: $g(r)$, $D$, stress (@sec-measuring).
+- Continuum → same balance laws ([Continuum Mechanics, Balance laws and virtual work](https://tuanvnmebu.github.io/continuum-elasticity/07-balance-laws.html)), constitutive law, no atoms → **virial stress** = bridge.
 
 ::: {.callout-tip}
 ## Same or different?
-Solid, liquid and gas; copper and argon; NVE and NVT: in MD they all come from the **same** equation of motion. What **differs** is the potential, the temperature and density, and the way the boundaries and the thermostat modify the equations.
+- **Same:** solid, liquid, gas; Cu, argon; NVE, NVT → one equation.
+- **Different:** potential, $T$, density, boundaries, thermostat.
 :::
 
 ## How to use these notes
 
 ::: {.callout-note}
 ## Website and PDF
-- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action. The concept maps are clickable.
-- **PDF** (download button in the sidebar): each simulation is replaced by a screenshot, for printing.
+- **Website:** reels run live → play, drag; maps → chapters.
+- **PDF** (sidebar download) → screenshots, for printing.
 :::
 
-Each chapter opens with its key question in **bold** and a concept map that shows what is shared and what differs. Long derivations are folded away; open them when you want the steps. Before the summary, the section **How to check it** lists the checks to run on a real LAMMPS simulation. Each chapter ends with a table of **key terms** and a short **check yourself** question with a hidden answer.
+- Chapter → key question, map, **Same or different?**, equations, reel, **How to check it**.
+- Ends → summary, **remember**, **key terms**, **check yourself**.
 
 ## Notation
 
@@ -59,11 +69,11 @@ Each chapter opens with its key question in **bold** and a concept map that show
 
 : Main symbols {#tbl-notation}
 
-In the simulations of chapters 1, 3, 4 and 6 everything is in **reduced Lennard-Jones units**: lengths in $\sigma$, energies in $\varepsilon$, masses in $m$, temperature in $\varepsilon/k_B$ and time in $\tau = \sigma\sqrt{m/\varepsilon}$ (about 2 ps for argon).
+- Simulations of chapters 1, 3, 4, 6 → **reduced Lennard-Jones units**: lengths in $\sigma$, energies in $\varepsilon$, masses in $m$, temperature in $\varepsilon/k_B$, time in $\tau = \sigma\sqrt{m/\varepsilon}$ (≈ 2 ps for argon).
 
 ## Sources and further reading
 
-These notes are an independent study summary written in my own words. The main textbooks are:
+Author's own words, from standard texts and papers. Main textbooks:
 
 - M. P. Allen and D. J. Tildesley, *Computer Simulation of Liquids*, 2nd ed., Oxford University Press, 2017.
 - D. Frenkel and B. Smit, *Understanding Molecular Simulation: From Algorithms to Applications*, 3rd ed., Academic Press, 2023.
