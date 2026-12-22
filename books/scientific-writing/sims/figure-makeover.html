@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Figure makeover</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="lib/reel.css">
+<style>.row.fxs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fx { gap: 3px; } .fx .hd { font-size: 16px; font-weight: 600; color: var(--ink); } .fx .say { font-size: 15px; } .val { font-size: 16px; }
+.ctl { grid-template-columns: 13.5em minmax(0, 1fr) 4.5em; }
+@media (max-width: 560px) { .row.fxs { grid-template-columns: minmax(0, 1fr); } .ctl { grid-template-columns: minmax(0, 1fr) 4em; } .ctl span { grid-column: 1 / -1; } }</style></head>
+<body>
+<div class="ttl"><b>Figure makeover:</b> screen defaults → house style, one fix at a time, then a colour-blind check.</div>
+<div class="reel">
+  <div class="row one"><div class="pic"><canvas id="cv" aria-label="A figure drawn as a white card in 3D. It starts with screen defaults: grey background with a grid, a title inside the plot, rainbow red, green and blue curves, a boxed legend named data1 to data6 over the data, axis labels without units and tiny text. Seven fixes follow, each ticked in a checklist on the right: chartjunk removed, axis labels with units, Okabe–Ito colours with dashes and markers, direct labels and a key in empty space, a thin full frame with inward ticks and panel letter (a), and the figure redrawn at the 9 cm column width with 8 pt text. Finally a deuteranopia simulation: the card turns to show the old rainbow figure, whose green and red curves become the same colour, then turns back to the new figure, which still reads."></canvas></div></div>
+  <div class="ctls"><label class="ctl"><span>Simulated deuteranopia</span><input id="cvd" type="range" min="0" max="1" step="0.01" value="0" aria-label="Severity of the simulated deuteranopia"><b id="cvdv"></b></label></div>
+  <div class="row fxs">
+    <div class="fx" id="f1"><div class="hd">Labels</div><div class="say">quantity, symbol (unit)</div><div class="val" id="v1"></div></div>
+    <div class="fx" id="f2"><div class="hd">Colour + style</div><div class="say">smallest ΔE between the 3 curves</div><div class="val" id="v2"></div></div>
+    <div class="fx" id="f3"><div class="hd">Printed size</div><div class="say">draw at the column width</div><div class="val" id="v3"></div></div>
+  </div>
+  <div id="bar"></div>
+</div>
+<script src="lib/reel.js"></script>
+<script>
+/* Figure makeover (chapter 9, "Figures"). One figure, drawn as a white card in 3D, goes from screen defaults to the
+   house style in six fixes, then passes a colour-blind check. The card is drawn in printed points (pt) through the
+   affine map of its 3D plane, so every size below is the size it would have in the journal.
+   Data are invented for illustration: single-platelet force F(t) = Fmax (1 - exp(-t/tau)) on AFM cantilevers of
+   stiffness k = 18, 43, 120 nN/um (Fmax = 34, 48, 62 nN; tau = 95, 70, 50 s); markers = mean +- SD, n = 12 (invented).
+   Checked numbers, computed live by the functions below and quoted in the chapter:
+     Size. Default figure (Matplotlib 6.4 in = 16.26 cm wide, 10 pt text, 1.5 pt lines) shrunk into a 9.0 cm column:
+       scale 9.0/16.26 = x0.55 -> text 5.5 pt, lines 0.83 pt. House figure drawn at 9.0 cm -> x1.00: ticks 8 pt,
+       labels 9 pt, key 7.5 pt, model lines 1.5 pt, dashed 1.2 pt, frame 0.8 pt, markers 5 pt, panel letter (a) 9 pt.
+     Colour. Smallest CIELAB difference dE76 (D65) between the three curve colours:
+       rainbow  #0000FF #00B000 #FF0000:  normal vision 145.7, deuteranopia 7.6 (green vs red -> the same olive);
+       Okabe-Ito #0072B2 #D55E00 #009E73: normal vision 70.1,  deuteranopia 53.4 (vermilion vs bluish green).
+     Deuteranopia: Machado, Oliveira and Fernandes (2009) matrix for severity 1, applied in linear RGB; the slider's
+       intermediate severities blend it linearly with the identity (an approximation of their tables).
+   Screen scale: about 1.9 px per pt at the 741 px book column, so 8 pt prints as 15 px and 7.5 pt as 14 px. */
+const P = player({ period: 32, scenes: [[0, 'Defaults'], [2.6, 'Chartjunk out'], [6, 'Labels, units'], [9.4, 'Colour + style'],
+  [12.8, 'Direct labels'], [16.2, 'Frame, ticks, (a)'], [19.6, '9 cm, 8 pt'], [23, 'Colour-blind check']], shot: 30.9 });
+const G = canvas('cv', 0.6), v = view3d({ az: 0, el: 0.3 });
+v.drag(G.cv, [0, 0.9]);
+const $ = id => document.getElementById(id);
+
+/* ---------- colour: sRGB, deuteranopia, CIELAB ---------- */
+const lin = c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+const gam = c => c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+const DEU = [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]];
+function cvd(rgb, s) {
+  if (s < 1e-3) return rgb;
+  const L = rgb.map(lin);
+  return DEU.map((r, i) => gam(clamp(r.reduce((a, m, j) => a + ((1 - s) * (i === j ? 1 : 0) + s * m) * L[j], 0))));
+}
+function lab(rgb) {
+  const [r, g, b] = rgb.map(lin), f = x => x > 216 / 24389 ? Math.cbrt(x) : (24389 / 27 * x + 16) / 116;
+  const X = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, Y = 0.2126 * r + 0.7152 * g + 0.0722 * b, Z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883;
+  return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))];
+}
+const dE = (a, b) => { const A = lab(a), B = lab(b); return Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]); };
+const minDE = (cs, s) => { const q = cs.map(c => cvd(c, s)); let m = 1e9; for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) m = Math.min(m, dE(q[i], q[j])); return m; };
+const mixc = (a, b, s) => a.map((x, i) => lerp(x, b[i], s));
+let SEV = 0, GA = 1;
+const css = rgb => { const q = cvd(rgb, SEV); return `rgb(${q.map(x => Math.round(255 * clamp(x))).join(',')})`; };
+const alpha = a => { ctx.globalAlpha = clamp(GA * a); };
+
+/* ---------- the figure, in printed points ---------- */
+const CM = 72 / 2.54, FW = 9.0 * CM, FH = 6.75 * CM, DEF_CM = 6.4 * 2.54, SC0 = 9.0 / DEF_CM;   // 255.1 x 191.3 pt; x0.554
+const XR = [0, 300], YR = [0, 70];
+const SER = [
+  { Fm: 34, tau: 95, rb: hex('#0000ff'), oi: hex('#0072b2'), lab: [['18 nN/µm', 0]] },
+  { Fm: 48, tau: 70, rb: hex('#00b000'), oi: hex('#d55e00'), lab: [['43 nN/µm', 0]] },
+  { Fm: 62, tau: 50, rb: hex('#ff0000'), oi: hex('#009e73'), lab: [['k', 1], [' = 120 nN/µm', 0]] }];
+const TD = [30, 60, 90, 120, 150, 180, 210];
+const model = (s, t) => s.Fm * (1 - Math.exp(-t / s.tau));
+SER.forEach((s, i) => { s.d = TD.map((t, j) => { const F = model(s, t); return [t, F + 1.6 * Math.sin(12.9898 * (j + 1) + 78.233 * (i + 1)), 1.5 + 0.06 * F]; }); });
+const AX0 = { l: 0.125 * FW, r: 0.9 * FW, t: 0.12 * FH, b: 0.89 * FH };          // Matplotlib default axes box
+const AX1 = { l: 34, r: FW - 6, t: 6, b: FH - 29 };                             // house: margins from the real labels
+const GREY = hex('#eaeaf2'), RB_DE = [minDE(SER.map(s => s.rb), 0), minDE(SER.map(s => s.rb), 1)], OI_DE = [minDE(SER.map(s => s.oi), 0), minDE(SER.map(s => s.oi), 1)];
+const SANS = '"DejaVu Sans", "Bitstream Vera Sans", Verdana, Arial, sans-serif';
+const SERIF = '"Times New Roman", Times, "Liberation Serif", "STIX Two Text", serif';
+
+let ctx, K = 2;                                     // K: screen px per printed pt
+/* text on the card: parts = [[text, italic], ...]; size in pt; fm: 0 sans -> 1 serif (crossfade) */
+function ftx(parts, u, w, size, o = {}) {
+  if (typeof parts === 'string') parts = [[parts, 0]];
+  [[SANS, 1 - (o.fm ?? 0)], [SERIF, o.fm ?? 0]].forEach(([fam, al]) => {
+    const A = (o.a ?? 1) * al; if (A < 0.01) return;
+    ctx.save(); ctx.translate(u, w); if (o.rot) ctx.rotate(-Math.PI / 2); ctx.scale(1 / K, 1 / K);
+    const fonts = parts.map(p => `${p[1] ? 'italic ' : ''}${o.b ? '700 ' : ''}${(size * K).toFixed(2)}px ${fam}`);
+    const ws = parts.map((p, i) => { ctx.font = fonts[i]; return ctx.measureText(p[0]).width; }), tot = ws.reduce((a, b) => a + b, 0);
+    let x = o.al === 'right' ? -tot : o.al === 'left' ? 0 : -tot / 2;
+    ctx.textAlign = 'left'; ctx.textBaseline = o.base || 'middle'; ctx.fillStyle = o.c || '#000'; alpha(A);
+    parts.forEach((p, i) => { ctx.font = fonts[i]; ctx.fillText(p[0], x, 0); x += ws[i]; });
+    ctx.restore();
+  });
+  ctx.globalAlpha = GA;
+}
+function fw(parts, size, fm) {                       // width in pt
+  if (typeof parts === 'string') parts = [[parts, 0]];
+  const one = fam => parts.reduce((a, p) => { ctx.font = `${p[1] ? 'italic ' : ''}${size * 10}px ${fam}`; return a + ctx.measureText(p[0]).width / 10; }, 0);
+  return lerp(one(SANS), one(SERIF), fm);
+}
+function seg(pts, c, w, a = 1, dash, cap = 'round') {
+  if (a < 0.01) return; alpha(a); ctx.lineCap = cap; line(ctx, pts, c, w, dash); ctx.lineCap = 'round'; ctx.globalAlpha = GA;
+}
+function marker(k, x, y, m, edge, face, ew, a) {
+  if (a < 0.01) return; alpha(a); ctx.beginPath();
+  if (k === 0) ctx.arc(x, y, m / 2, 0, 2 * Math.PI);
+  else if (k === 1) { const h = 0.44 * m; ctx.rect(x - h, y - h, 2 * h, 2 * h); }
+  else { const r = 0.62 * m; ctx.moveTo(x, y - r); ctx.lineTo(x + 0.866 * r, y + 0.5 * r); ctx.lineTo(x - 0.866 * r, y + 0.5 * r); ctx.closePath(); }
+  ctx.fillStyle = face; ctx.fill(); if (edge) { ctx.strokeStyle = edge; ctx.lineWidth = ew; ctx.stroke(); }
+  ctx.globalAlpha = GA;
+}
+
+/* S = { p: [_, p1..p6], sc: print scale, fm: font mix }; returns the geometry for the badges */
+function figure(S) {
+  const p = S.p, sc = S.sc, e6 = p[6], fm = S.fm;
+  const A = { l: lerp(AX0.l, AX1.l, e6), r: lerp(AX0.r, AX1.r, e6), t: lerp(AX0.t, AX1.t, e6), b: lerp(AX0.b, AX1.b, e6) };
+  const X = x => A.l + (x - XR[0]) / (XR[1] - XR[0]) * (A.r - A.l), Y = y => A.b - (y - YR[0]) / (YR[1] - YR[0]) * (A.b - A.t);
+  const fT = lerp(10, 8, e6) * sc, fL = lerp(10, 9, e6) * sc, fK = lerp(10, 7.5, e6) * sc;
+  /* 1. grey fill and white grid (chartjunk) */
+  const g = 1 - p[1];
+  if (g > 0.01) {
+    alpha(g); ctx.fillStyle = css(GREY); ctx.fillRect(A.l, A.t, A.r - A.l, A.b - A.t); ctx.globalAlpha = GA;
+    for (let x = 50; x < 300; x += 50) seg([[X(x), A.t], [X(x), A.b]], '#fff', 0.9 * sc, g);
+    for (let y = 10; y < 70; y += 10) seg([[A.l, Y(y)], [A.r, Y(y)]], '#fff', 0.9 * sc, g);
+  }
+  /* 2. the three series: model line, error bars, markers */
+  const cols = SER.map(s => css(mixc(s.rb, s.oi, p[3])));
+  SER.forEach((s, i) => {
+    const c = cols[i], lw = (i === 0 ? 1.5 : lerp(1.5, 1.2, e6)) * sc, gp = p[3] * sc;
+    const dash = i === 0 ? [] : i === 1 ? [4.6 * sc, 2.6 * gp] : [5.2 * sc, 2.0 * gp, 1.0 * sc, 2.0 * gp];
+    const pts = []; for (let t = 0; t <= 300; t += 3) pts.push([X(t), Y(model(s, t))]);
+    seg(pts, c, lw, 1, dash, 'butt');
+    const ew = lerp(1.5, 1.0, e6) * sc, cw = 1.5 * p[3] * sc, m = lerp(6, 5, e6) * sc;
+    s.d.forEach(([t, F, sd]) => {
+      seg([[X(t), Y(F - sd)], [X(t), Y(F + sd)]], c, ew, 1, null, 'butt');
+      if (cw > 0.02) { seg([[X(t) - cw, Y(F - sd)], [X(t) + cw, Y(F - sd)]], c, ew, 1, null, 'butt'); seg([[X(t) - cw, Y(F + sd)], [X(t) + cw, Y(F + sd)]], c, ew, 1, null, 'butt'); }
+      marker(0, X(t), Y(F), m, null, c, 0, 1 - p[3]);
+      marker(i, X(t), Y(F), m, c, '#fff', 1.0 * sc, p[3]);
+    });
+  });
+  /* 3. frame and ticks: full box, inward, minor ticks */
+  const f5 = p[5];
+  if (f5 > 0.01) {
+    alpha(f5); ctx.strokeStyle = '#000'; ctx.lineWidth = 0.8 * sc; ctx.strokeRect(A.l, A.t, A.r - A.l, A.b - A.t); ctx.globalAlpha = GA;
+    const T1 = 2.8 * sc * f5, T2 = 1.5 * sc * f5;
+    [0, 100, 200, 300].forEach(x => { seg([[X(x), A.b], [X(x), A.b - T1]], '#000', 0.8 * sc, f5); seg([[X(x), A.t], [X(x), A.t + T1]], '#000', 0.8 * sc, f5); });
+    [50, 150, 250].forEach(x => { seg([[X(x), A.b], [X(x), A.b - T2]], '#000', 0.6 * sc, f5); seg([[X(x), A.t], [X(x), A.t + T2]], '#000', 0.6 * sc, f5); });
+    [0, 20, 40, 60].forEach(y => { seg([[A.l, Y(y)], [A.l + T1, Y(y)]], '#000', 0.8 * sc, f5); seg([[A.r, Y(y)], [A.r - T1, Y(y)]], '#000', 0.8 * sc, f5); });
+    [10, 30, 50, 70].forEach(y => { seg([[A.l, Y(y)], [A.l + T2, Y(y)]], '#000', 0.6 * sc, f5); seg([[A.r, Y(y)], [A.r - T2, Y(y)]], '#000', 0.6 * sc, f5); });
+  }
+  /* 4. tick labels: surplus decimals out (step 1), fewer ticks (step 5) */
+  const pad = 3.5 * sc;
+  for (let x = 0; x <= 300; x += 50) ftx(String(x), X(x), A.b + pad, fT, { base: 'top', fm, a: x % 100 ? 1 - f5 : 1 });
+  for (let y = 0; y <= 70; y += 10) {
+    const a = y % 20 ? 1 - f5 : 1;
+    ftx(y.toFixed(1), A.l - pad, Y(y), fT, { al: 'right', fm, a: a * (1 - p[1]) });
+    ftx(String(y), A.l - pad, Y(y), fT, { al: 'right', fm, a: a * p[1] });
+  }
+  /* 5. axis labels: no units -> quantity, symbol (unit) */
+  const XL = [['Time ', 0], ['t', 1], [' (s)', 0]], YL = [['Force ', 0], ['F', 1], [' (nN)', 0]];
+  const yx = A.b + pad + fT + 4 * sc;
+  ftx('time', X(150), yx, fL, { base: 'top', fm, a: 1 - p[2] }); ftx(XL, X(150), yx, fL, { base: 'top', fm, a: p[2] });
+  const wt = lerp(fw('70.0', fT, fm), fw('70', fT, fm), p[1]), xy = A.l - pad - wt - 4 * sc - fL / 2;
+  ftx('force', xy, (A.t + A.b) / 2, fL, { rot: true, fm, a: 1 - p[2] }); ftx(YL, xy, (A.t + A.b) / 2, fL, { rot: true, fm, a: p[2] });
+  /* 6. boxed legend over the data: data1 ... data6 */
+  const la = 1 - p[4], f = fK, rowH = 1.5 * f;
+  const lgW = 0.5 * f + 2 * f + 0.8 * f + fw('data6', f, fm) + 0.6 * f, lgH = 6 * rowH + 0.6 * f;
+  const lx = A.r - 0.5 * f - lgW + 8 * sc * p[4], ly = A.t + 0.5 * f;
+  if (la > 0.01) {
+    alpha(la * 0.35 * (1 - p[1])); ctx.fillStyle = '#000'; ctx.fillRect(lx + 1.6 * sc, ly + 1.6 * sc, lgW, lgH);
+    alpha(la * 0.85); ctx.fillStyle = '#fff'; ctx.fillRect(lx, ly, lgW, lgH);
+    alpha(la); ctx.strokeStyle = '#bdbdbd'; ctx.lineWidth = 0.8 * sc; ctx.strokeRect(lx, ly, lgW, lgH); ctx.globalAlpha = GA;
+    SER.forEach((s, i) => {
+      const y1 = ly + 0.3 * f + (2 * i + 0.5) * rowH, y2 = y1 + rowH, h0 = lx + 0.5 * f, h1 = h0 + 2 * f;
+      seg([[h0, y1], [h1, y1]], cols[i], 1.5 * sc, la, null, 'butt');
+      seg([[(h0 + h1) / 2, y2 - 0.45 * f], [(h0 + h1) / 2, y2 + 0.45 * f]], cols[i], lerp(1.5, 1, e6) * sc, la, null, 'butt');
+      marker(0, (h0 + h1) / 2, y2, lerp(6, 5, e6) * sc, null, cols[i], 0, la * (1 - p[3]));
+      marker(i, (h0 + h1) / 2, y2, lerp(6, 5, e6) * sc, cols[i], '#fff', sc, la * p[3]);
+      ftx('data' + (2 * i + 1), h1 + 0.8 * f, y1, f, { al: 'left', fm, a: la });
+      ftx('data' + (2 * i + 2), h1 + 0.8 * f, y2, f, { al: 'left', fm, a: la });
+    });
+  }
+  /* 7. direct labels at the curve ends + a key in empty space (black text) */
+  const d4 = p[4];
+  if (d4 > 0.01) {
+    SER.forEach(s => ftx(s.lab, X(297), Y(model(s, 297)) - 2.6 * sc, fK, { al: 'right', base: 'bottom', fm, a: d4 }));
+    const kx = X(170), k1 = Y(13), k2 = Y(5.5), hl = 15 * sc;
+    seg([[kx, k1], [kx + hl, k1]], '#000', 1.5 * sc, d4, null, 'butt');
+    ftx('model fit', kx + hl + 3 * sc, k1, fK, { al: 'left', fm, a: d4 });
+    seg([[kx + hl / 2, k2 - 4.2 * sc], [kx + hl / 2, k2 + 4.2 * sc]], '#000', lerp(1.5, 1, e6) * sc, d4, null, 'butt');
+    marker(0, kx + hl / 2, k2, lerp(6, 5, e6) * sc, '#000', '#fff', sc, d4);
+    ftx([['AFM, mean ± SD', 0]], kx + hl + 3 * sc, k2, fK, { al: 'left', fm, a: d4 });
+  }
+  /* 8. panel letter (a), regular, inside the top-left corner */
+  if (f5 > 0.01) ftx('(a)', A.l + 3.2 * sc, A.t + 2.6 * sc, 9 * sc, { al: 'left', base: 'top', fm, a: f5 });
+  /* 9. title inside the figure (goes to the caption) */
+  if (p[1] < 0.99) ftx('Force vs time', X(150), A.t - 5 * sc - 5 * p[1], 12 * sc, { base: 'bottom', b: true, fm, a: 1 - p[1] });
+  return { A, X, Y, sc, fT, fL, lx, ly, lgH };
+}
+
+/* ---------- timeline ---------- */
+const SC = [0, 2.6, 6.0, 9.4, 12.8, 16.2, 19.6, 23.0];
+const MORPH = [null, [2.9, 5.4], [6.3, 8.8], [9.7, 12.2], [13.1, 15.6], [16.5, 19.0], [19.9, 22.4]];
+const DONE_T = [5.4, 8.8, 12.2, 15.6, 19.0, 22.4, 29.7];
+const STEPS = ['Chartjunk out', 'Labels + units', 'Okabe–Ito + styles', 'Direct labels, key', 'Frame, ticks, (a)', '9 cm column, 8 pt', 'Colour-blind check'];
+const DETAIL = ['Screen defaults: grey grid, rainbow, legend over the data, no units, tiny text.',
+  'Grid, grey fill, title, shadow, surplus decimals → out.',
+  'Every axis: quantity, symbol (unit).',
+  'Okabe–Ito + dashes + markers → reads in grey too.',
+  'Legend box → labels at the curve ends; key in empty space.',
+  'Full box 0.8 pt, ticks inward, fewer ticks, (a) top-left.',
+  'Drawn at 9 cm: ticks 8 pt, labels 9 pt, lines 1.5 pt.',
+  'Deuteranopia: rainbow green = red; the new figure still reads.'];
+const sceneOf = t => { let k = 0; SC.forEach((s, i) => { if (t >= s) k = i; }); return k; };
+const OLD = { p: [0, 0, 0, 0, 0, 0, 0], sc: SC0, fm: 0 };
+
+/* ---------- screen helpers ---------- */
+function tx(s, x, y, o = {}) {
+  ctx.font = `${o.it ? 'italic ' : ''}${o.b ? '600 ' : ''}${o.z || 15}px ${FONT}`; ctx.fillStyle = o.c || C.ink;
+  ctx.textAlign = o.al || 'left'; ctx.textBaseline = 'middle'; alpha(o.a ?? 1); ctx.fillText(s, x, y); ctx.globalAlpha = GA;
+}
+function tw(s, z, b) { ctx.font = `${b ? '600 ' : ''}${z}px ${FONT}`; return ctx.measureText(s).width; }
+function wrapT(s, z, maxw) { const out = []; let ln = ''; s.split(' ').forEach(w => { const tt = ln ? ln + ' ' + w : w; if (ln && tw(tt, z) > maxw) { out.push(ln); ln = w; } else ln = tt; }); if (ln) out.push(ln); return out; }
+function rbox(x, y, w, h, r, fill, stroke, lw = 1) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); } }
+
+/* the card in 3D: centre at the origin, width along ux, height along z, thickness along the normal */
+const TH = 4;
+function cardGeom(phi) {
+  const ux = [Math.cos(phi), Math.sin(phi), 0], n = [Math.sin(phi), -Math.cos(phi), 0], hw = FW / 2, hh = FH / 2;
+  const P3 = (a, b, c) => [a * ux[0] + c * n[0], a * ux[1] + c * n[1], b];                  // a along width, b up, c along normal
+  const ca = Math.cos(v.az), sa = Math.sin(v.az), ce = Math.cos(v.el), se = Math.sin(v.el);
+  const depth = d => (d[0] * sa + d[1] * ca) * ce - d[2] * se;
+  const front = depth(n) < 0;
+  const sgn = front ? 1 : -1;                         // the face we see and its left-to-right direction
+  const o = v.p(...P3(-sgn * hw, hh, sgn * TH / 2)), pu = v.p(...P3(-sgn * hw + sgn, hh, sgn * TH / 2)), pw = v.p(...P3(-sgn * hw, hh - 1, sgn * TH / 2));
+  const M = [pu[0] - o[0], pu[1] - o[1], pw[0] - o[0], pw[1] - o[1], o[0], o[1]];
+  const box = [];
+  [-1, 1].forEach(a => [-1, 1].forEach(b => [-1, 1].forEach(c => box.push(P3(a * hw, b * hh, c * TH / 2)))));
+  return { front, M, box, P3, depth, n, ux, hw, hh };
+}
+const toScr = (M, u, w) => [M[4] + M[0] * u + M[2] * w, M[5] + M[1] * u + M[3] * w];
+
+/* ---------- slider ---------- */
+const sl = $('cvd'), slv = $('cvdv'); let manual = false, lastSl = -1;
+sl.addEventListener('input', () => { manual = true; });
+
+/* ---------- one frame ---------- */
+let lastV = ['', '', ''];
+run(t => {
+  const W0 = G.cv.clientWidth, narrow = W0 < 560;
+  const PW = narrow ? W0 - 8 : clamp(Math.round(W0 * 0.27), 172, 212), CW = narrow ? W0 - 8 : W0 - PW - 18;
+  K = clamp(CW / (FW * 1.03), 0.8, 2.0);
+  const cardH = FH * K, top = 10, rulerH = 48;
+  const Hc = narrow ? top + cardH + rulerH + 8 * 30 + 70 : Math.max(top + cardH + rulerH, 330);
+  G.aspect = Hc / Math.max(200, W0);
+  const o = G.fit(); ctx = o.ctx; const W = o.W;
+
+  GA = ph(t, 0, 0.5) * (1 - ph(t, 31.35, 31.95));
+  const sci = sceneOf(t), p = [0];
+  for (let k = 1; k <= 6; k++) p.push(ph(t, MORPH[k][0], MORPH[k][1]));
+  const D = lerp(DEF_CM, 9.0, p[6]), sc = 9.0 / D;
+  const S = { p, sc, fm: ph(t, 20.9, 21.4) };            // the font family changes in half a second, mid-step
+  const autoSev = ph(t, 23.3, 24.4) * (1 - ph(t, 29.2, 30.2));
+  SEV = manual ? +sl.value : autoSev;
+  if (!manual && Math.abs(SEV - lastSl) > 0.004) { sl.value = SEV; lastSl = SEV; }
+  const sv = Math.round(SEV * 100) + ' %'; if (slv.textContent !== sv) slv.textContent = sv;
+
+  /* pose: tilted at first, straightens as the fixes land; turns round to show the old figure in the last scene */
+  const straight = ph(t, 0.3, 21.8), flip = ph(t, 24.6, 25.9) - ph(t, 27.9, 29.2);
+  if (!v.touched) { v.az = 0; v.el = lerp(0.3, 0.05, straight); }
+  const phi = lerp(-0.46, 0, straight) + Math.PI * flip;
+  v.s = K; v.cx = 4 + CW / 2; v.cy = top + cardH / 2 + 4; v.c = [0, 0, 0];
+  const cg = cardGeom(phi);
+
+  /* slab: side faces (lit grey), then the face we see (paper) */
+  const L3 = [-0.35, -0.75, 0.55];
+  const sides = [
+    { q: [0, 1, 3, 2], nn: cg.ux.map(x => -x) }, { q: [4, 5, 7, 6], nn: cg.ux },
+    { q: [0, 1, 5, 4], nn: [0, 0, -1] }, { q: [2, 3, 7, 6], nn: [0, 0, 1] }];
+  alpha(1);
+  sides.forEach(f => { if (cg.depth(f.nn) >= 0) return; const l = Math.max(0, f.nn[0] * L3[0] + f.nn[1] * L3[1] + f.nn[2] * L3[2]), g = Math.round(120 + 90 * l);
+    poly(ctx, f.q.map(i => v.p(...cg.box[i])), `rgb(${g},${g},${g + 4})`, `rgb(${g},${g},${g + 4})`, 0.6); });
+  const M = cg.M, face = [[0, 0], [FW, 0], [FW, FH], [0, FH]].map(([u, w]) => toScr(M, u, w));
+  poly(ctx, face, '#ffffff', 'rgba(0,0,0,0.25)', 0.6);
+  ctx.globalAlpha = GA;
+
+  /* the figure on the visible face: the makeover in front, the old defaults on the back */
+  ctx.save(); ctx.beginPath(); face.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); ctx.clip();
+  ctx.transform(M[0], M[1], M[2], M[3], M[4], M[5]);
+  const geo = figure(cg.front ? S : OLD);
+  if (!cg.front) {                                   /* the old rainbow under deuteranopia: two curves merge */
+    const ra = ph(t, 25.9, 26.3) * (1 - ph(t, 27.6, 27.95)) * clamp(SEV * 1.5);
+    if (ra > 0.01) { alpha(ra); ctx.beginPath(); ctx.ellipse(geo.X(168), geo.Y(51.5), 34, 25, 0, 0, 2 * Math.PI); ctx.strokeStyle = C.coral; ctx.lineWidth = 2.2 / K; ctx.stroke(); ctx.globalAlpha = GA; }
+  }
+  ctx.restore();
+  if (!cg.front) {
+    const ra = ph(t, 25.9, 26.3) * (1 - ph(t, 27.6, 27.95)) * clamp(SEV * 1.5), q = toScr(M, geo.X(168) - 30, geo.Y(51.5) - 22), lw_ = tw('43 or 120?', 15, true) + 16;
+    if (ra > 0.01) { rbox(q[0] - lw_ - 2, q[1] - 26, lw_, 24, 6, `rgba(19,19,19,${0.85 * ra})`, null); tx('43 or 120?', q[0] - lw_ + 6, q[1] - 14, { z: 15, b: true, c: C.coral, a: ra }); }
+  }
+
+  /* coral badges on the flaws of the default figure; each fades when its fix lands */
+  if (cg.front) {
+    const A = geo.A, X = geo.X, Y = geo.Y, s_ = geo.sc;
+    const BP = [[A.l + 12, A.t + 12], [X(150) + 17, A.b + 3.5 * s_ + geo.fT + 4 * s_ + geo.fL / 2], [X(105), Y(47)],
+      [geo.lx, geo.ly + geo.lgH / 2], [A.l, A.b], [X(225), A.b + 3.5 * s_ + geo.fT / 2]];
+    BP.forEach((b, k) => { const a = ph(t, 0.5 + 0.28 * k, 0.8 + 0.28 * k) * (1 - p[k + 1]); if (a < 0.01) return;
+      const q = toScr(M, b[0], b[1]); alpha(a); dot(ctx, q[0], q[1], 10.5, C.coral); ctx.globalAlpha = GA;
+      tx(String(k + 1), q[0], q[1] + 0.5, { z: 14, b: true, c: '#1a1212', al: 'center', a }); });
+  }
+
+  /* ruler under the card: the 9 cm column (from the size step on, when the card faces the reader) */
+  const bl = toScr(M, 0, FH), br = toScr(M, FW, FH), dy = 14;
+  const [lf, rt] = bl[0] <= br[0] ? [bl, br] : [br, bl], r0 = [lf[0], lf[1] + dy], r1 = [rt[0], rt[1] + dy];
+  const ru = ph(t, 19.4, 19.9);
+  if (r1[0] - r0[0] > 20 && ru > 0.01) {
+    alpha(0.9 * ru); line(ctx, [r0, r1], C.ink2, 1.2); line(ctx, [[r0[0], r0[1] - 5], [r0[0], r0[1] + 5]], C.ink2, 1.2); line(ctx, [[r1[0], r1[1] - 5], [r1[0], r1[1] + 5]], C.ink2, 1.2);
+    const Dshow = cg.front ? D : DEF_CM, ssh = 9.0 / Dshow;
+    const msg = `9 cm column · figure drawn at ${Dshow.toFixed(1)} cm, ×${ssh.toFixed(2)}`;
+    const mz = tw(msg, 15) > W - 12 ? 14 : 15;
+    tx(msg, clamp((r0[0] + r1[0]) / 2, tw(msg, mz) / 2 + 4, W - tw(msg, mz) / 2 - 4), Math.min(Math.max(r0[1], r1[1]) + 17, Hc - 11), { z: mz, c: ssh > 0.99 ? C.teal : C.ink2, al: 'center', a: ru });
+  }
+
+  /* checklist panel */
+  const px = narrow ? 6 : W - PW - 2, py = narrow ? top + cardH + rulerH + 4 : top + 2, pw = PW;
+  const done = DONE_T.map(d => ph(t, d - 0.1, d + 0.35)), nd = done.filter(d => d > 0.5).length;
+  tx('Checklist', px + 2, py + 11, { z: 15, b: true, c: C.ink2 });
+  tx(`${nd} / 7`, px + pw - 4, py + 11, { z: 15, b: true, c: C.gold, al: 'right' });
+  const rh = 31; let y = py + 32 + rh / 2;
+  STEPS.forEach((s, k) => {
+    const st = SC[k + 1], en = k < 6 ? SC[k + 2] : 31.3, act = ph(t, st, st + 0.4) * (1 - ph(t, en, en + 0.4)), d = done[k];
+    if (act > 0.01) rbox(px, y - rh / 2 + 2, pw, rh - 4, 6, C.tealA(0.10 * act), C.tealA(0.85 * act), 1.2);
+    const cx = px + 15, ring = k < 6 ? C.coral : C.inkA(0.7);
+    if (d < 0.99) { alpha(1 - d); ctx.beginPath(); ctx.arc(cx, y, 9.5, 0, 2 * Math.PI); ctx.strokeStyle = ring; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = GA;
+      tx(String(k + 1), cx, y + 0.5, { z: 14, b: true, c: ring, al: 'center', a: 1 - d }); }
+    if (d > 0.01) { alpha(d); dot(ctx, cx, y, 9.5 * (0.6 + 0.4 * d), C.teal); ctx.globalAlpha = GA;
+      seg([[cx - 4.5, y + 0.3], [cx - 1.2, y + 3.6], [cx + 4.8, y - 3.8]], '#0f1f1a', 2.2, d); }
+    tx(s, px + 32, y, { z: 15, c: d > 0.5 || act > 0.5 ? C.ink : C.ink2, b: act > 0.5 });
+    y += rh;
+  });
+  y += 6;
+  const pk = (sci + 7) % 8, da = ph(t, SC[sci], SC[sci] + 0.5);
+  [[pk, 1 - da], [sci, da]].forEach(([i, a]) => { if (a < 0.01) return; wrapT(DETAIL[i], 15, pw - 6).forEach((l, j) => tx(l, px + 2, y + 10 + j * 20, { z: 15, it: true, c: C.ink2, a })); });
+
+  /* boxes: highlight and live readouts */
+  const ON = [0, 0, 1, 2, 1, 0, 3, 2];
+  ['f1', 'f2', 'f3'].forEach((id, i) => $(id).classList.toggle('on', ON[sci] === i + 1));
+  const cur = SER.map(s => mixc(s.rb, s.oi, p[3])), pal = p[3] < 0.5 ? 'rainbow' : 'Okabe–Ito';
+  const vals = [
+    p[2] < 0.5 ? 'y: <b>force</b> · x: <b>time</b> · units: <b>none</b>' : 'y: <b>Force <i>F</i> (nN)</b> · x: <b>Time <i>t</i> (s)</b>',
+    `${pal}: normal <b>${minDE(cur, 0).toFixed(1)}</b> · deuteranopia <b>${minDE(cur, 1).toFixed(1)}</b>`,
+    `drawn <b>${D.toFixed(1)}</b> cm, ×<b>${sc.toFixed(2)}</b> → ticks <b>${(lerp(10, 8, p[6]) * sc).toFixed(1)}</b> pt, lines <b>${(1.5 * sc).toFixed(2)}</b> pt`];
+  vals.forEach((s, i) => { if (s !== lastV[i]) { lastV[i] = s; $('v' + (i + 1)).innerHTML = s; } });
+});
+</script></body></html>

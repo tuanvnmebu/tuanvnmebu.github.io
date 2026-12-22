@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anatomy of a sentence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="lib/reel.css">
+<style>.row.fxs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fx { gap: 3px; } .fx .hd { font-size: 16px; font-weight: 600; color: var(--ink); } .fx .say { font-size: 15px; } .val { font-size: 16px; }
+@media (max-width: 560px) { .row.fxs { grid-template-columns: minmax(0, 1fr); } }</style></head>
+<body>
+<div class="ttl"><b>Anatomy of a sentence:</b> old information first, the verb right after its subject, the news last.</div>
+<div class="reel">
+  <div class="row one"><div class="pic"><canvas id="cv" aria-label="Sentences shown as word blocks on a 3D track. Floor pads mark the topic position (start, teal) and the stress position (end, gold); block colour marks old information (teal), new information (gold), the verb (blue) and faults (coral). Scene 1: the same twelve words reorder so that old information sits in the topic position and the news in the stress position. Scene 2: a reader waits fifteen words between subject and verb; moving the interruption to the front cuts the wait to zero. Scene 3: three sentences whose stress positions fail to link to the next topic positions are rebuilt into an old-to-new chain with two links. Scene 4: zombie nouns with weak verbs collapse into verbs and the word count falls from 16 to 11."></canvas></div></div>
+  <div class="row fxs">
+    <div class="fx" id="f1"><div class="hd">Topic and stress</div><div class="say">start: old, whose story · end: the news</div><div class="val" id="v1"></div></div>
+    <div class="fx" id="f2"><div class="hd">Subject → verb</div><div class="say">verb soon after its subject (≈ 7 words)</div><div class="val" id="v2"></div></div>
+    <div class="fx" id="f3"><div class="hd">Old → new chain</div><div class="say">each stress feeds the next topic</div><div class="val" id="v3"></div></div>
+    <div class="fx" id="f4"><div class="hd">Action in the verb</div><div class="say">zombie noun + weak verb → one verb</div><div class="val" id="v4"></div></div>
+  </div>
+  <div id="bar"></div>
+</div>
+<script src="lib/reel.js"></script>
+<script>
+/* Anatomy of a sentence (chapter 7, "Sentences and paragraphs").
+   A sentence = word blocks on a 3D track; lanes wrap like lines of text and each sentence starts a new lane.
+   Floor pads mark the positions (Gopen and Swan 1990): topic position = the start up to the subject (teal pad),
+   stress position = the closing words (gold pad). Block colour = information: teal = old (already met),
+   gold = new and emphasised, blue = main verb, coral = a fault.
+   All numbers are computed live from the word lists below (FACT) and shown in the boxes; checked values,
+   quoted in the chapter:
+     scene 1: the same 12 words in both orders; pads whose content fits them (old in topic, new in stress):
+              0 of 2 before, 2 of 2 after.
+     scene 2: 20 words; between the subject "The clot permeability" and its verb "fell" the reader waits
+              15 words; with the interruption moved to the front, 0 words (house limit about 7).
+     scene 3: three sentences; stress → next-topic links that share an item: 0 of 2 before, 2 of 2 after.
+     scene 4: "performed an analysis of" → "analysed", "nucleation took place" → "nucleated":
+              16 words → 11 words (−31 %).
+   Words = blocks split at spaces ("grain-boundary" and "g/L" count as one word each).
+   All example sentences are invented for illustration; the numbers in them are not results. */
+const P = player({ period: 32, scenes: [[0, 'Topic and stress'], [8, 'Subject → verb'], [16, 'Old → new chain'], [24, 'Action in the verb']], shot: 22.9 });
+const G = canvas('cv', 0.55), v = view3d({ az: -0.07, el: 0.55, s: 1 });
+v.drag(G.cv, [0.3, 0.9]);
+const $ = id => document.getElementById(id);
+const MC = document.createElement('canvas').getContext('2d');
+
+/* ---------- geometry (world units = px at scale 1) ---------- */
+const FS = 15, PADW = 12, GAPW = 6, BD = 24, BH = 28, LY = 130, EL0 = 0.55;
+const ABOVE = 26, BELOW = 42, HUD = 64;
+const RGB = { teal: [92, 214, 180], gold: [244, 194, 91], blue: [127, 178, 255], coral: [240, 96, 90], ink: [237, 237, 237] };
+const KIND = { old: RGB.teal, new: RGB.gold, verb: RGB.blue, zom: RGB.coral, act: RGB.gold };
+const BASE = [60, 63, 70];
+
+/* ---------- the sentences: 'id|Text|kind' tokens; tp / st = tokens in the topic / stress pad; tk / sk = item that
+   the topic / stress position carries (a link holds when one sentence's sk equals the next one's tk) ---------- */
+function sen(str, tp, st, tk, sk) {
+  return { k: str.trim().split(/\s+/).map(x => { const [id, t, k] = x.split('|'); return { id, t, k: k || '' }; }), tp, st, tk, sk };
+}
+const SCN = [
+  { t0: 0, mt: [[2.7, 4.1]], sub: ['s1', 's2'], verb: 'v1',
+    A: [sen('e1|Even|new e2|at|new e3|the|new e4|smallest|new e5|time|new e6|step,|new s1|the|old s2|scheme|old v1|diverged|verb f1|for|old f2|light|old f3|walls.|old', 8, 3)],
+    B: [sen('f1|For|old f2|light|old f3|walls,|old s1|the|old s2|scheme|old v1|diverged|verb e1|even|new e2|at|new e3|the|new e4|smallest|new e5|time|new e6|step.|new', 5, 6)] },
+  { t0: 8, mt: [[12.3, 13.4]], sub: ['s1', 's2', 's3'], verb: 'v1',
+    A: [sen('s1|The|old s2|clot|old s3|permeability,|old i1|as|int i2|the|int i3|fibrin|int i4|density|int i5|in|int i6|the|int i7|lattice|int i8|Boltzmann|int i9|simulations|int i10|rose|int i11|from|int i12|1|int i13|to|int i14|4|int i15|g/L,|int v1|fell|verb n1|tenfold.|new')],
+    B: [sen('i1|As|int i2|the|int i3|fibrin|int i4|density|int i5|in|int i6|the|int i7|lattice|int i8|Boltzmann|int i9|simulations|int i10|rose|int i11|from|int i12|1|int i13|to|int i14|4|int i15|g/L,|int s1|the|old s2|clot|old s3|permeability|old v1|fell|verb n1|tenfold.|new')] },
+  { t0: 16, mt: [[19.4, 20.5], [19.6, 20.7], [19.8, 20.9]],
+    A: [sen('p1|Our|old p2|partitioned|old p3|scheme|old d1|diverged|verb w1|for|new w2|light|new w3|vessel|new w4|walls.|new', 3, 4, 'scheme', 'walls'),
+        sen('m1|The|new m2|added-mass|new m3|instability|new x1|explains|verb q1|this|old q2|divergence.|old', 3, 2, 'instability', 'divergence'),
+        sen('r1|Aitken|new r2|relaxation|new y1|removed|verb n1|the|old n2|instability.|old', 2, 2, 'relaxation', 'instability')],
+    B: [sen('w1|For|old w2|light|old w3|vessel|old w4|walls,|old p1|our|old p2|partitioned|old p3|scheme|old d1|diverged.|new', 7, 1, 'walls', 'divergence'),
+        sen('q1|This|old q2|divergence|old x1|is|verb m1|the|new m2|added-mass|new m3|instability.|new', 2, 3, 'divergence', 'instability'),
+        sen('n1|The|old n2|instability|old y1|vanished|verb z1|with|new r1|Aitken|new r2|relaxation.|new', 2, 3, 'instability', 'relaxation')] },
+  { t0: 24, mt: [[25.8, 26.9], [27.3, 28.4]], into: { pf: 'av', an: 'av', ay: 'av', of: 'av', nu: 'nd', tk: 'nd', pl: 'nd' },
+    A: [sen('we|We pf|performed|zom an|an|zom ay|analysis|zom of|of|zom th|the gb|grain-boundary fx|flux.'),
+        sen('vo|Void nu|nucleation|zom tk|took|zom pl|place|zom at|at t2|the ca|cathode en|end.')],
+    B: [sen('we|We av|analysed|act th|the gb|grain-boundary fx|flux.'),
+        sen('vo|Voids nd|nucleated|act at|at t2|the ca|cathode en|end.')] }
+];
+
+/* ---------- facts, computed from the word lists ---------- */
+const toks = ver => ver.flatMap(s => s.k);
+const nw = s => s.trim().split(/\s+/).length;
+const words = ver => toks(ver).reduce((n, k) => n + nw(k.t), 0);
+function gapOf(ver, sub, verb) {
+  const o = toks(ver).map(k => k.id), i0 = Math.max(...sub.map(id => o.indexOf(id))), i1 = o.indexOf(verb);
+  return toks(ver).slice(i0 + 1, i1).reduce((n, k) => n + nw(k.t), 0);
+}
+const linkOk = ver => ver.slice(0, -1).map((s, i) => s.sk === ver[i + 1].tk);
+function padsOf(ver) {
+  let n = 0, m = 0;
+  ver.forEach(s => { if (!s.tp) return; const T = s.k.slice(0, s.tp), S = s.k.slice(s.k.length - s.st);
+    const maj = (a, kd) => a.filter(k => k.k === kd).length * 2 > a.length; m += 2; n += maj(T, 'old') + maj(S, 'new'); });
+  return [n, m];
+}
+const FACT = {
+  w0: words(SCN[0].A), pad0: [padsOf(SCN[0].A), padsOf(SCN[0].B)],
+  gap: [gapOf(SCN[1].A, SCN[1].sub, SCN[1].verb), gapOf(SCN[1].B, SCN[1].sub, SCN[1].verb)], w1: words(SCN[1].A),
+  okA: linkOk(SCN[2].A), okB: linkOk(SCN[2].B),
+  w3: [words(SCN[3].A), words(SCN[3].B)]
+};
+FACT.links = [FACT.okA.filter(Boolean).length, FACT.okB.filter(Boolean).length];
+FACT.cut = Math.round(100 * (1 - FACT.w3[1] / FACT.w3[0]));
+
+/* ---------- layout: wrap the blocks into lanes ---------- */
+const measure = s => { MC.font = `${FS}px ${FONT}`; return MC.measureText(s).width + PADW; };
+function lay(ver, Wt) {
+  const pos = {}, lw = []; let lane = 0;
+  ver.forEach((s, si) => {
+    let x = 0;
+    s.k.forEach((tk, i) => {
+      const w = measure(tk.t);
+      if (x > 0 && x + w > Wt) { lw[lane] = x - GAPW; lane++; x = 0; }
+      pos[tk.id] = { x: x + w / 2, w, lane, si, i, t: tk.t, k: tk.k };
+      x += w + GAPW;
+    });
+    lw[lane] = x - GAPW; lane++;
+  });
+  const sh = (Wt - Math.max(...lw)) / 2;
+  Object.values(pos).forEach(p => { p.x += sh; });
+  return { pos, nL: lane, order: toks(ver).map(k => k.id) };
+}
+let LC = { W: -1 };
+function relayout(W) {
+  const narrow = W < 560, Wt = Math.min(W - 30, 700), se0 = Math.sin(EL0), ce0 = Math.cos(EL0);
+  const L = SCN.map(sc => ({ A: lay(sc.A, Wt), B: lay(sc.B, Wt) })), nL = L.map(l => Math.max(l.A.nL, l.B.nL)), nMax = Math.max(...nL);
+  const TOP = narrow ? 84 : 62, region = (nMax - 1) * LY * se0 + BH * ce0 + BD * se0;
+  LC = { W, Wt, L, nL, nMax, TOP, region, narrow, H: Math.round(TOP + ABOVE + region + BELOW + HUD) };
+}
+if (document.fonts) document.fonts.ready.then(() => { LC.W = -1; });
+
+/* ---------- blocks at time t: glide between the two versions, drop in, leave ---------- */
+function mixK(ka, kb, s) {
+  const A = KIND[ka], B = KIND[kb];
+  if (A && B) return { rgb: A.map((c, i) => lerp(c, B[i], s)), a: 1 };
+  if (A) return { rgb: A, a: 1 - s };
+  if (B) return { rgb: B, a: s };
+  return { rgb: RGB.ink, a: 0 };
+}
+function blocks(sc, LL, t) {
+  const { A, B } = LL, out = {}, list = [];
+  const ids = A.order.concat(B.order.filter(id => !(id in A.pos)));
+  ids.forEach((id, n) => {
+    const a = A.pos[id], b = B.pos[id], si = (a || b).si, m = sc.mt[Math.min(si, sc.mt.length - 1)], s = ph(t, m[0], m[1]);
+    const o = { id, si, s, hl: 0, hc: RGB.ink };
+    if (a && b) {
+      o.x = lerp(a.x, b.x, s); o.y = -lerp(a.lane, b.lane, s) * LY; o.w = lerp(a.w, b.w, s);
+      o.z = Math.sin(Math.PI * s) * Math.min(48, 8 + 0.14 * Math.hypot(b.x - a.x, (b.lane - a.lane) * LY)); o.am = 1;
+      o.ta = a.t; o.tb = b.t; o.col = mixK(a.k, b.k, s); o.cnt = s < 0.5 ? nw(a.t) : nw(b.t); o.cw = nw(a.t);
+    } else if (a) {
+      const g = sc.into && sc.into[id] ? B.pos[sc.into[id]] : null, p = ph(s, 0.55, 0.75);
+      if (g) { o.x = lerp(a.x, g.x, s); o.y = -lerp(a.lane, g.lane, s) * LY; o.w = lerp(a.w, a.w * 0.3, s); o.am = 1 - ph(s, 0.55, 0.85); }
+      else { o.x = a.x; o.y = -a.lane * LY; o.w = a.w; o.am = 1 - ph(s, 0.1, 0.5); }
+      o.z = 0; o.ta = o.tb = a.t; o.col = mixK(a.k, a.k, 0); o.cw = nw(a.t) * (1 - p);
+    } else {
+      const p = ph(s, 0.55, 0.75);
+      o.x = b.x; o.y = -b.lane * LY; o.w = lerp(b.w * 0.3, b.w, ph(s, 0.45, 0.9)); o.am = ph(s, 0.45, 0.8); o.z = 0;
+      o.ta = o.tb = b.t; o.col = mixK(b.k, b.k, 1); o.cw = nw(b.t) * p;
+    }
+    const d0 = sc.t0 + 0.05 + 0.035 * n, di = ph(t, d0, d0 + 0.4), ex = ph(t, sc.t0 + 7.35, sc.t0 + 7.85);
+    o.z += 80 * (1 - di) + 50 * ex; o.al = o.am * di * (1 - ex);
+    out[id] = o; list.push(o);
+  });
+  return { by: out, list };
+}
+
+/* ---------- drawing ---------- */
+let ctx, sa, ca, se, ce;
+const P3 = p => v.p(p[0], p[1], p[2]);
+const rgba = (c, a) => `rgba(${c.map(Math.round).join(',')},${a})`;
+const mixc = (a, b, s) => a.map((x, i) => lerp(x, b[i], s));
+const shade = (c, k) => `rgb(${c.map(x => Math.round(Math.min(255, x * k))).join(',')})`;
+function tx(s, x, y, o = {}) {
+  ctx.font = `${o.it ? 'italic ' : ''}${o.b ? '600 ' : ''}${o.z || 15}px ${FONT}`; ctx.fillStyle = o.c || C.ink;
+  ctx.textAlign = o.al || 'left'; ctx.textBaseline = 'middle';
+  const g = ctx.globalAlpha; ctx.globalAlpha = g * (o.a ?? 1); ctx.fillText(s, x, y); ctx.globalAlpha = g;
+}
+function tw(s, z = 15, b, it) { ctx.font = `${it ? 'italic ' : ''}${b ? '600 ' : ''}${z}px ${FONT}`; return ctx.measureText(s).width; }
+function rbox(x, y, w, h, r, fill, stroke, lw = 1) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); } }
+
+function floor(nL, al) {
+  if (al < 0.01) return;
+  const xL = -18, xR = LC.Wt + 18, yB = BD / 2 + 26, yF = -(nL - 1) * LY - BD / 2 - 46;
+  ctx.globalAlpha = al;
+  poly(ctx, [[xL, yF, 0], [xR, yF, 0], [xR, yB, 0], [xL, yB, 0]].map(P3), 'rgba(255,255,255,0.035)', 'rgba(237,237,237,0.2)', 1);
+  poly(ctx, [[xL, yF, 0], [xR, yF, 0], [xR, yF, -8], [xL, yF, -8]].map(P3), 'rgba(255,255,255,0.08)', null);
+  const xs = sa < 0 ? xR : xL;
+  poly(ctx, [[xs, yF, 0], [xs, yB, 0], [xs, yB, -8], [xs, yF, -8]].map(P3), 'rgba(255,255,255,0.05)', null);
+  for (let k = 0; k < nL; k++) line3(ctx, v, [[xL + 8, -k * LY - BD / 2 - 9, 0], [xR - 8, -k * LY - BD / 2 - 9, 0]], C.inkA(0.09), 1);
+  ctx.globalAlpha = 1;
+}
+/* pads under groups of blocks, one rectangle per lane */
+function byLane(bs) { const g = {}; bs.forEach(b => { const k = Math.round(-b.y / LY); (g[k] = g[k] || []).push(b); }); return Object.values(g); }
+function pad(bs, rgb, al) {
+  if (al < 0.01) return;
+  byLane(bs).forEach(g => {
+    const x0 = Math.min(...g.map(b => b.x - b.w / 2)) - 6, x1 = Math.max(...g.map(b => b.x + b.w / 2)) + 6, y = g.reduce((s, b) => s + b.y, 0) / g.length;
+    poly(ctx, [[x0, y - BD / 2 - 9, 0.4], [x1, y - BD / 2 - 9, 0.4], [x1, y + BD / 2 + 6, 0.4], [x0, y + BD / 2 + 6, 0.4]].map(P3), rgba(rgb, 0.2 * al), rgba(rgb, 0.85 * al), 1.6);
+  });
+}
+function pads(ver, BB, al) {
+  ver.forEach(s => { if (!s.tp) return; const ids = s.k.map(k => k.id);
+    pad(ids.slice(0, s.tp).map(id => BB.by[id]), RGB.teal, al); pad(ids.slice(ids.length - s.st).map(id => BB.by[id]), RGB.gold, al); });
+}
+function shadow(o) {
+  if (o.al < 0.01 || o.z < 1) return;
+  const x0 = o.x - o.w / 2, x1 = o.x + o.w / 2, y0 = o.y - BD / 2, y1 = o.y + BD / 2;
+  poly(ctx, [[x0, y0, 0.5], [x1, y0, 0.5], [x1, y1, 0.5], [x0, y1, 0.5]].map(P3), `rgba(0,0,0,${0.35 * o.al * clamp(1 - o.z / 90)})`, null);
+}
+function block(o) {
+  if (o.al < 0.01 || o.w < 1) return;
+  const x0 = o.x - o.w / 2, x1 = o.x + o.w / 2, y0 = o.y - BD / 2, y1 = o.y + BD / 2, z0 = o.z, z1 = o.z + BH;
+  const fc = BASE.map((c, i) => lerp(c, o.col.rgb[i], 0.4 * o.col.a));
+  const edge = o.col.a > 0.01 ? rgba(o.col.rgb, 0.3 + 0.65 * o.col.a) : C.inkA(0.32);
+  const xs = sa < 0 ? x1 : x0;
+  const front = [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]].map(P3);
+  ctx.globalAlpha = o.al;
+  poly(ctx, [[xs, y0, z0], [xs, y1, z0], [xs, y1, z1], [xs, y0, z1]].map(P3), shade(fc, 0.62), edge, 1);
+  poly(ctx, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]].map(P3), shade(fc, 1.32), edge, 1);
+  poly(ctx, front, shade(fc, 1), edge, 1.2);
+  if (o.hl > 0.01) { ctx.globalAlpha = o.al * o.hl; poly(ctx, front, null, rgba(o.hc, 0.95), 2.6); ctx.globalAlpha = o.al; }
+  /* the word, clipped to the front face; crossfade when it changes */
+  const c = v.p(o.x, y0, z0 + BH / 2), sT = ph(o.s, 0.35, 0.65);
+  ctx.save(); ctx.beginPath(); front.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.clip();
+  if (o.ta === o.tb) tx(o.ta, c[0], c[1] + 0.5, { z: FS, c: '#f6f6f6', al: 'center' });
+  else { tx(o.ta, c[0], c[1] + 0.5, { z: FS, c: '#f6f6f6', al: 'center', a: 1 - sT }); tx(o.tb, c[0], c[1] + 0.5, { z: FS, c: '#f6f6f6', al: 'center', a: sT }); }
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+/* label under or above a group of blocks (main lane of the group) */
+function label(bs, s, col, al, above) {
+  if (al < 0.01 || !bs.length) return;
+  const g = byLane(bs).sort((a, b) => b.length - a.length)[0];
+  const xc = (Math.min(...g.map(b => b.x - b.w / 2)) + Math.max(...g.map(b => b.x + b.w / 2))) / 2, y = g[0].y, z = Math.max(...g.map(b => b.z));
+  const p = above ? v.p(xc, y + BD / 2, z + BH) : v.p(xc, y - BD / 2 - 22, 0);
+  const W = tw(s, 14.5), X = clamp(p[0], W / 2 + 6, LC.W - W / 2 - 6);
+  ctx.globalAlpha = al; tx(s, X, above ? p[1] - 12 : p[1], { z: 14.5, c: col, al: 'center' }); ctx.globalAlpha = 1;
+}
+/* 3D arc between two points, lifted by hz at the middle */
+function arc3(a, b, hz, n = 28) {
+  const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2 + hz], out = [];
+  for (let i = 0; i <= n; i++) { const u = i / n, q = [0, 1, 2].map(j => (1 - u) * (1 - u) * a[j] + 2 * u * (1 - u) * c[j] + u * u * b[j]); out.push(P3(q)); }
+  return out;
+}
+const topOf = bs => [bs.reduce((s, b) => s + b.x, 0) / bs.length, bs[0].y, Math.max(...bs.map(b => b.z)) + BH];
+/* polyline drawn up to fraction g of its length; returns the end point and direction */
+function partial(pts, g, col, w, dash) {
+  const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const target = g * L[L.length - 1], out = [pts[0]]; let end = pts[0], dir = [1, 0];
+  for (let i = 1; i < pts.length; i++) {
+    if (L[i] <= target) { out.push(pts[i]); end = pts[i]; dir = [pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]]; continue; }
+    const u = (target - L[i - 1]) / Math.max(1e-6, L[i] - L[i - 1]); end = [lerp(pts[i - 1][0], pts[i][0], u), lerp(pts[i - 1][1], pts[i][1], u)];
+    dir = [pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]]; out.push(end); break;
+  }
+  line(ctx, out, col, w, dash);
+  return { end, dir, len: L[L.length - 1], L };
+}
+function pointAt(pts, L, d) {
+  for (let i = 1; i < pts.length; i++) if (L[i] >= d) { const u = (d - L[i - 1]) / Math.max(1e-6, L[i] - L[i - 1]); return [lerp(pts[i - 1][0], pts[i][0], u), lerp(pts[i - 1][1], pts[i][1], u)]; }
+  return pts[pts.length - 1];
+}
+
+/* reading cursor: float index into the reading order */
+function readR(t, t0, durs) {
+  if (t < t0) return -1; let acc = t0;
+  for (let i = 0; i < durs.length; i++) { if (t < acc + durs[i]) return i + (t - acc) / durs[i]; acc += durs[i]; }
+  return durs.length;
+}
+const DUR_A = SCN[1].A[0].k.map(k => k.k === 'old' ? 0.15 : k.k === 'int' ? 0.14 : 0.3);
+const DUR_B = SCN[1].B[0].k.map(k => k.k === 'old' ? 0.12 : k.k === 'int' ? 0.05 : 0.25);
+
+/* captions (before → after), HUD cells */
+function caption(pair, c, y) {
+  [[0, 1 - ph(c, 0, 0.45)], [1, ph(c, 0.55, 1)]].forEach(([k, a]) => { if (a < 0.01) return;   /* one fades out, then the other in */ const [tag, s] = pair[k], col = k ? C.teal : C.coral;
+    tx(tag, 14, y, { z: 15.5, b: true, c: col, a }); tx(s, 14 + tw(tag, 15.5, true) + 7, y, { z: 15.5, a }); });
+}
+function cells(x, y, n, fill, colOf, al) {
+  for (let j = 0; j < n; j++) {
+    const f = clamp(fill - j), X = x + j * 19;
+    rbox(X, y - 7, 15, 15, 3, null, C.inkA(0.35 * al), 1);
+    if (f > 0.01) rbox(X, y - 7, 15, 15, 3, rgba(colOf(j), 0.9 * f * al), null);
+  }
+}
+
+/* ---------- one frame ---------- */
+let lastV = ['', '', '', ''];
+run(t => {
+  const Wc = G.cv.clientWidth || 700;
+  if (Wc !== LC.W) relayout(Wc);
+  G.aspect = LC.H / Wc;
+  const o = G.fit(); ctx = o.ctx; const W = o.W, H = o.H;
+  if (!v.touched) v.az = -0.07 + 0.04 * Math.sin(2 * Math.PI * t / 32);
+  sa = Math.sin(v.az); ca = Math.cos(v.az); se = Math.sin(v.el); ce = Math.cos(v.el);
+  const si = t < 8 ? 0 : t < 16 ? 1 : t < 24 ? 2 : 3, sc = SCN[si], LL = LC.L[si], nL = LC.nL[si], T0 = sc.t0;
+  v.s = 1; v.c = [LC.Wt / 2, -(nL - 1) * LY / 2, 0]; v.cx = W / 2;
+  v.cy = LC.TOP + ABOVE + LC.region / 2 + BH * ce / 2;
+  const pres = ph(t, T0, T0 + 0.5) * (1 - ph(t, T0 + 7.4, T0 + 7.9));
+  const BB = blocks(sc, LL, t), by = BB.by, ids = a => a.map(id => by[id]).filter(Boolean);
+  const m0 = sc.mt[0][0], m1 = sc.mt[sc.mt.length - 1][1], sAll = ph(t, m0, m1), cap = ph(t, lerp(m0, m1, 0.35), lerp(m0, m1, 0.65));
+  const bump = s => ph(s, 0, 0.2) * (1 - ph(s, 0.8, 1));
+  let readA = -1, readB = -1, waitN = 0;
+
+  /* scene-specific colours and lifts, before drawing */
+  if (si === 0) {
+    const tint = ph(t, 0.9, 1.4); BB.list.forEach(b => { b.col = { rgb: b.col.rgb, a: b.col.a * tint }; });
+    const rr = (t - 4.7) / 0.115, ord = LL.B.order;           /* a reader's sweep, then emphasis lands on the stress */
+    if (t > 4.7 && t < 6.4) ord.forEach((id, i) => { by[id].hl = clamp(1 - Math.abs(rr - i - 0.5) / 0.9); });
+    const gl = ph(t, 6.0, 6.3); if (gl > 0) ['e1', 'e2', 'e3', 'e4', 'e5', 'e6'].forEach(id => { by[id].hl = Math.max(by[id].hl, gl); by[id].hc = RGB.gold; });
+  } else if (si === 1) {
+    readA = t < 12.3 ? readR(t, 9.0, DUR_A) : -1; readB = readR(t, 13.6, DUR_B);
+    const ordA = LL.A.order, ordB = LL.B.order, iSub = 2, iVerb = ordA.indexOf('v1');
+    const rA = t < 12.3 ? readA : DUR_A.length, fadeA = 1 - ph(t, 12.3, 12.8);
+    if (readA >= 0 && readA < DUR_A.length) ordA.forEach((id, i) => { by[id].hl = clamp(1 - Math.abs(readA - i - 0.5) / 0.9); });
+    if (readB >= 0 && readB < DUR_B.length) ordB.forEach((id, i) => { by[id].hl = clamp(1 - Math.abs(readB - i - 0.5) / 0.9); });
+    ordA.forEach((id, i) => { const b = by[id]; if (b && LL.A.pos[id].k === 'int' && rA >= 0) { const a = ph(rA - i, 0, 0.5) * fadeA; b.col = { rgb: RGB.coral, a }; } });
+    const lift = 18 * ph(rA, iSub + 0.85, iSub + 1.15) * (1 - ph(rA, iVerb, iVerb + 0.35)) * (t < 12.3 ? 1 : 0);
+    SCN[1].sub.forEach(id => { by[id].z += lift; if (lift > 0.5) { by[id].hl = Math.max(by[id].hl, lift / 18); by[id].hc = RGB.teal; } });
+    waitN = rA < iSub + 1 ? 0 : clamp(rA - iSub - 1, 0, FACT.gap[0]);
+    if (t >= 13.4) waitN = 0;
+  } else if (si === 3) {
+    const sel = ph(t, 24.9, 25.4); BB.list.forEach(b => { b.col = { rgb: b.col.rgb, a: b.col.a * (LL.B.pos[b.id] && !LL.A.pos[b.id] ? 1 : sel) }; });
+  }
+
+  /* floor, pads, links */
+  floor(nL, pres);
+  if (si === 0 || si === 2) {
+    const pin = si === 0 ? ph(t, 1.6, 2.1) : ph(t, 16.9, 17.3);
+    sc.A.forEach((s, k) => { const sk = ph(t, sc.mt[k][0], sc.mt[k][1]); pads([s], BB, pres * pin * (1 - ph(sk, 0, 0.2))); });
+    sc.B.forEach((s, k) => { const sk = ph(t, sc.mt[k][0], sc.mt[k][1]); pads([s], BB, pres * ph(sk, 0.85, 1)); });
+  }
+  let linksNow = 0, tested = 0;
+  if (si === 2) {
+    const before = t < 19.4;
+    [sc.A, sc.B].forEach((ver, vi) => {
+      for (let k = 0; k + 1 < ver.length; k++) {
+        const g = vi === 0 ? ph(t, 17.5 + 0.9 * k, 18.2 + 0.9 * k) : ph(t, 20.9 + 0.8 * k, 21.6 + 0.8 * k);
+        const al = pres * (vi === 0 ? 1 - ph(t, 19.2, 19.5) : 1);
+        if (g < 0.01 || al < 0.01) continue;
+        const S = ver[k].k.slice(ver[k].k.length - ver[k].st).map(x => by[x.id]), Tk = ver[k + 1].k.slice(0, ver[k + 1].tp).map(x => by[x.id]);
+        const xs = S.reduce((a, b) => a + b.x, 0) / S.length, xt = Tk.reduce((a, b) => a + b.x, 0) / Tk.length;
+        const ys = Math.min(...S.map(b => b.y)), yt = Math.max(...Tk.map(b => b.y)), ym = ys - 40;
+        const pts = [[xs, ys - BD / 2 - 2, 0.6], [xs, ym + 8, 0.6], [xs - 8, ym, 0.6], [xt + 8, ym, 0.6], [xt, ym - 8, 0.6], [xt, yt + BD / 2 + 28, 0.6]].map(P3);
+        const ok = (vi === 0 ? FACT.okA : FACT.okB)[k];
+        ctx.globalAlpha = al;
+        if (ok) {
+          const r = partial(pts, g, C.gold, 2.4);
+          if (g > 0.98) { const dl = Math.hypot(r.dir[0], r.dir[1]) || 1; arrow(ctx, r.end[0] - 12 * r.dir[0] / dl, r.end[1] - 12 * r.dir[1] / dl, r.end[0], r.end[1], C.gold, 2.4, 10);
+            for (let q = 0; q < 3; q++) { const d = ((t * 90 + q * r.len / 3) % r.len); const p = pointAt(pts, r.L, d); dot(ctx, p[0], p[1], 3.2, C.goldA(0.95)); } }
+          if (g > 0.98 && vi === 1) linksNow++;
+        } else {
+          const r = partial(pts, 0.55 * g, C.coral, 2.2, [6, 5]);
+          const x = ph(t, (vi === 0 ? 18.2 : 21.6) + 0.9 * k, (vi === 0 ? 18.4 : 21.8) + 0.9 * k);
+          if (x > 0.01) { ctx.globalAlpha = al * x; const [ex, ey] = r.end, q = 7;
+            line(ctx, [[ex - q, ey - q], [ex + q, ey + q]], C.coral, 2.6); line(ctx, [[ex - q, ey + q], [ex + q, ey - q]], C.coral, 2.6); if (vi === 0) tested++; }
+        }
+        ctx.globalAlpha = 1;
+      }
+    });
+    if (!before) tested = 0;
+  }
+
+  /* blocks: shadows, then far to near */
+  BB.list.forEach(shadow);
+  BB.list.map(b => ({ b, d: v.p(b.x, b.y, b.z + BH / 2)[2] })).sort((p, q) => q.d - p.d).forEach(p => block(p.b));
+
+  /* overlays and labels */
+  if (si === 0) {
+    const sA = ph(t, 2.7, 4.1), la = pres * ph(t, 1.9, 2.3) * (1 - ph(sA, 0, 0.2)), lb = pres * ph(sA, 0.85, 1);
+    const A = sc.A[0], Bv = sc.B[0], idA = A.k.map(k => k.id), idB = Bv.k.map(k => k.id);
+    label(ids(idA.slice(0, A.tp)), 'topic position: new', C.coral, la); label(ids(idA.slice(idA.length - A.st)), 'stress position: old', C.coral, la);
+    label(ids(idB.slice(0, Bv.tp)), 'topic position: old', C.teal, lb); label(ids(idB.slice(idB.length - Bv.st)), 'stress position: new, emphasised', C.gold, lb);
+    const lv = pres * ph(t, 1.0, 1.4) * (1 - bump(sA));
+    label(ids(sc.sub), 'subject', C.ink2, lv, true); label(ids([sc.verb]), 'verb', C.blue, lv, true);
+  } else if (si === 1) {
+    const sub = ids(sc.sub), vb = ids([sc.verb]), cur = readA >= 0 && readA < DUR_A.length ? by[LL.A.order[Math.floor(readA)]] : null;
+    if (cur && readA >= 3 && readA < LL.A.order.indexOf('v1')) {
+      const c = mixc(RGB.teal, RGB.coral, ph(waitN, 6.5, 7.5));
+      line(ctx, arc3(topOf(sub), topOf([cur]), 46), rgba(c, 0.9), 2, [5, 4]);
+    }
+    const aA = pres * ph(readA < 0 ? (t < 12.3 ? -1 : 99) : readA, 18, 18.4) * (1 - ph(t, 12.25, 12.6));
+    if (aA > 0.01) { ctx.globalAlpha = aA; const p = arc3(topOf(sub), topOf(vb), 52); line(ctx, p, C.coralA(0.3), 7); line(ctx, p, C.coral, 2.4); ctx.globalAlpha = 1; }
+    const aB = pres * ph(readB, 18, 18.4);
+    if (aB > 0.01) { ctx.globalAlpha = aB; const p = arc3(topOf(sub), topOf(vb), 30); line(ctx, p, C.tealA(0.3), 7); line(ctx, p, C.teal, 2.4); ctx.globalAlpha = 1; }
+    const sM = ph(t, 12.3, 13.4), la = pres * ph(t, 8.9, 9.3) * (1 - bump(sM));
+    const ints = ids(LL.A.order.filter(id => LL.A.pos[id].k === 'int'));
+    label(sub, 'subject', C.teal, la); label(vb, 'verb', C.blue, la);
+    label(ints, 'interruption: read as an aside', C.coral, pres * ph(readA, 4, 5) * (1 - ph(sM, 0, 0.2)));
+    label(ints, 'context first', C.ink2, pres * ph(sM, 0.85, 1));
+  } else if (si === 3) {
+    const s1 = ph(t, 25.8, 26.9), s2 = ph(t, 27.3, 28.4), sel = pres * ph(t, 24.9, 25.4);
+    label(ids(['pf']), 'weak verb', C.coral, sel * (1 - ph(s1, 0, 0.3))); label(ids(['ay']), 'zombie noun', C.coral, sel * (1 - ph(s1, 0, 0.3)));
+    label(ids(['nu']), 'zombie noun', C.coral, sel * (1 - ph(s2, 0, 0.3))); label(ids(['tk', 'pl']), 'weak verb', C.coral, sel * (1 - ph(s2, 0, 0.3)));
+    label(ids(['av']), 'action in the verb', C.gold, pres * ph(s1, 0.8, 1)); label(ids(['nd']), 'action in the verb', C.gold, pres * ph(s2, 0.8, 1));
+  }
+
+  /* top band: before → after caption; previous sentence in scene 1 */
+  const capAl = ph(t, T0 + 0.1, T0 + 0.6) * (1 - ph(t, T0 + 7.5, T0 + 7.95));
+  const wNow = Math.round(BB.list.reduce((n, b) => n + (b.cw ?? 0), 0) * 1000) / 1000;
+  ctx.globalAlpha = capAl;
+  const CAP = [
+    [['Before:', 'the new item opens the sentence, the old one closes it'], ['After:', `the same ${FACT.w0} words; old first, new last`]],
+    [['Before:', `${FACT.gap[0]} words between the subject and its verb`], ['After:', 'interruption moved to the front']],
+    [['Before:', 'a new topic in every sentence'], ['After:', 'each topic picks up the last stress']],
+    [['Before:', 'the actions hide in nouns'], ['After:', `the actions sit in the verbs: ${FACT.w3[0]} → ${FACT.w3[1]} words`]]];
+  caption(CAP[si], cap, 16);
+  if (si === 0) {
+    const s = 'We ran the partitioned scheme with light and with heavy walls.', head = 'Previous sentence:';
+    if (!LC.narrow) { tx(head, 14, 42, { z: 15, c: C.ink2 }); tx(s, 14 + tw(head, 15) + 6, 42, { z: 15, it: true }); }
+    else { tx(head, 14, 42, { z: 15, c: C.ink2 }); tx(s, 14, 64, { z: 14, it: true }); }
+  }
+  ctx.globalAlpha = 1;
+
+  /* bottom band: the meter of the scene */
+  const y1 = H - HUD + 16, y2 = H - HUD + 44, x0 = 14;
+  ctx.globalAlpha = capAl;
+  line(ctx, [[10, H - HUD + 1], [W - 10, H - HUD + 1]], C.inkA(0.14), 1);
+  if (si === 0) {
+    tx('Colour = information:', x0, y1, { z: 14.5, c: C.ink2 });
+    let x = x0 + tw('Colour = information:', 14.5) + 12;
+    [[RGB.teal, 'old (met before)'], [RGB.gold, 'new'], [RGB.blue, 'verb']].forEach(([c, s]) => { rbox(x, y1 - 7, 14, 14, 3, rgba(c, 0.85), null); tx(s, x + 20, y1, { z: 14.5 }); x += 20 + tw(s, 14.5) + 18; });
+    tx('Floor pad = position:', x0, y2, { z: 14.5, c: C.ink2 });
+    x = x0 + tw('Floor pad = position:', 14.5) + 12;
+    [[RGB.teal, 'topic (start)'], [RGB.gold, 'stress (end)']].forEach(([c, s]) => { rbox(x, y2 - 7, 22, 14, 3, rgba(c, 0.22), rgba(c, 0.9), 1.4); tx(s, x + 28, y2, { z: 14.5 }); x += 28 + tw(s, 14.5) + 18; });
+  } else if (si === 1) {
+    const g = readB >= 0 || t >= 13.4 ? FACT.gap[1] : Math.ceil(waitN - 1e-9);
+    tx('Reader waits for the verb:', x0, y1, { z: 14.5, c: C.ink2 });
+    tx(`${g} word${g === 1 ? '' : 's'}`, x0 + tw('Reader waits for the verb:', 14.5) + 10, y1, { z: 15, b: true, c: g > 7 ? C.coral : C.teal });
+    if (t >= 13.4) tx(`(was ${FACT.gap[0]})`, x0 + tw('Reader waits for the verb:', 14.5) + 10 + tw(`${g} words`, 15, true) + 8, y1, { z: 14.5, c: C.ink2 });
+    const n = FACT.gap[0] + 1, cx = x0;
+    cells(cx, y2, n, t >= 13.4 ? 0 : waitN, j => j < 7 ? RGB.teal : RGB.coral, 1);
+    const xt = cx + 7 * 19 - 2.5; line(ctx, [[xt, y2 - 12], [xt, y2 + 12]], C.ink, 1.6);
+    tx('≈ 7: limit', cx + n * 19 + 8, y2, { z: 14.5, c: C.ink2 });
+  } else if (si === 2) {
+    const nOk = t < 19.4 ? 0 : linksNow, k = t < 19.4 ? FACT.links[0] : FACT.links[1];
+    tx('Links stress → next topic that share an item:', x0, y1, { z: 14.5, c: C.ink2 });
+    tx(`${t < 19.4 ? (tested >= 1 ? FACT.links[0] : 0) : nOk} of ${FACT.okA.length}`, x0 + tw('Links stress → next topic that share an item:', 14.5) + 10, y1, { z: 15, b: true, c: t < 19.4 ? C.coral : C.gold });
+    let x = x0;
+    for (let j = 0; j < FACT.okA.length; j++) {
+      const good = t >= 19.4 && j < nOk, bad = t < 19.4 && j < tested;
+      rbox(x, y2 - 9, 86, 18, 9, good ? C.goldA(0.18) : bad ? C.coralA(0.14) : null, good ? C.gold : bad ? C.coral : C.inkA(0.35), 1.3);
+      tx(`${j + 1} → ${j + 2}`, x + 43, y2, { z: 14.5, c: good ? C.gold : bad ? C.coral : C.ink2, al: 'center' });
+      x += 98;
+    }
+    tx(t < 19.4 ? 'new item in each topic position' : 'stress item becomes the next topic', x + 6, y2, { z: 14.5, c: C.ink2 });
+  } else {
+    tx('Words in the two sentences:', x0, y1, { z: 14.5, c: C.ink2 });
+    const wr = Math.round(wNow), wx = x0 + tw('Words in the two sentences:', 14.5) + 10;
+    tx(String(wr), wx, y1, { z: 15, b: true, c: wr < FACT.w3[0] ? C.gold : C.ink });
+    if (wr < FACT.w3[0]) tx(`(was ${FACT.w3[0]}; −${Math.round(100 * (1 - wr / FACT.w3[0]))} %)`, wx + tw(String(wr), 15, true) + 8, y1, { z: 14.5, c: C.ink2 });
+    cells(x0, y2, FACT.w3[0], wNow, j => j < FACT.w3[1] ? RGB.gold : RGB.coral, 1);
+  }
+  ctx.globalAlpha = 1;
+
+  /* formula boxes */
+  ['f1', 'f2', 'f3', 'f4'].forEach((id, i) => $(id).classList.toggle('on', i === si));
+  const pd = FACT.pad0;
+  const vals = [
+    si === 0 ? (cap < 0.5 ? `topic <b>new</b>, stress <b>old</b>: <b>${pd[0][0]}</b> of ${pd[0][1]} fit` : `topic <b>old</b>, stress <b>new</b>: <b>${pd[1][0]}</b> of ${pd[1][1]} fit`) : `${FACT.w0} words: ${pd[0][0]} → ${pd[1][0]} of ${pd[1][1]} pads fit`,
+    si === 1 ? (t < 13.4 ? `reader waits <b>${Math.ceil(waitN - 1e-9)}</b> of ${FACT.gap[0]} words` : `waits <b>${FACT.gap[1]}</b> words (was ${FACT.gap[0]})`) : `gap: ${FACT.gap[0]} → ${FACT.gap[1]} words`,
+    si === 2 ? (t < 19.4 ? `links sharing an item: <b>${FACT.links[0]}</b> of ${FACT.okA.length}` : `links sharing an item: <b>${linksNow}</b> of ${FACT.okB.length}`) : `links: ${FACT.links[0]} → ${FACT.links[1]} of ${FACT.okA.length}`,
+    si === 3 ? `words: <b>${Math.round(wNow)}</b>${Math.round(wNow) < FACT.w3[0] ? ` (was ${FACT.w3[0]})` : ''}` : `words: ${FACT.w3[0]} → ${FACT.w3[1]} (−${FACT.cut} %)`];
+  vals.forEach((s, i) => { if (s !== lastV[i]) { lastV[i] = s; $('v' + (i + 1)).innerHTML = s; } });
+});
+</script></body></html>

@@ -1,0 +1,7 @@
+- **H1** Never invent data, numbers, results, citations or references; where one is missing, insert `[TODO: …]` at that spot.
+- **H2** Never change a technical term, symbol or unit without saying so in the change log.
+- **H3** Keep the author's meaning; change the strength of a claim only to match the evidence in the draft, and log the change.
+- **H4** When a fix needs a guess (the intended emphasis, a missing step, a value), insert `[CHECK: …]` instead of guessing.
+- **H5** Name the rule behind every change in the change log (its rule ID, or "typo" for a plain slip).
+- **H6** Where the target journal's guide for authors differs from a rule, follow the journal and say so.
+- **H7** Change only what the task covers (mode, section, level); list other problems without fixing them.

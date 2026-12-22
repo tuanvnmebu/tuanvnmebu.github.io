@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The hourglass of a paper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="lib/reel.css">
+<style>.row.fxs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fx { gap: 3px; } .fx .hd { font-size: 16px; font-weight: 600; color: var(--ink); } .fx .say { font-size: 15px; } .val { font-size: 16px; }
+@media (max-width: 560px) { .row.fxs { grid-template-columns: minmax(0, 1fr); } }</style></head>
+<body>
+<div class="ttl"><b>The hourglass of a paper:</b> one message, broad → narrow → broad, from title to conclusion.</div>
+<div class="reel">
+  <div class="row one"><div class="pic"><canvas id="cv" aria-label="A 3D hourglass made of the seven parts of a paper: title as the lid, abstract, introduction narrowing to a waist of methods and results, discussion widening to the conclusion. The parts fill from top to bottom; a gold thread (the one message) winds through all of them and four gold rings mark where the message must be stated; the parts then refill in drafting order; finally a reader marker stops at the title, abstract, figures and conclusion. A side panel shows the message and what each part does."></canvas></div></div>
+  <div class="row fxs">
+    <div class="fx" id="f1"><div class="hd">Hourglass</div><div class="say">context → content → conclusion</div><div class="val" id="v1"></div></div>
+    <div class="fx" id="f2"><div class="hd">One message</div><div class="say">one claim, ≤ 2 sentences, in every part</div><div class="val" id="v2"></div></div>
+    <div class="fx" id="f3"><div class="hd">Process</div><div class="say">message → outline → figures → draft → revise</div><div class="val" id="v3"></div></div>
+    <div class="fx" id="f4"><div class="hd">Reader's path</div><div class="say">title → abstract → figures → conclusion</div><div class="val" id="v4"></div></div>
+  </div>
+  <div id="bar"></div>
+</div>
+<script src="lib/reel.js"></script>
+<script>
+/* The hourglass of a paper (chapter 1, "The paper as one argument").
+   One 3D hourglass = one paper. Height runs from the title (lid) to the conclusion; width = breadth of scope
+   (Schimel 2012): abstract full width, introduction narrows, methods + results form the waist, discussion widens,
+   conclusion full width. Bulb radius 1.2, waist radius 0.22 -> broad / narrow width ratio 5.5.
+   The example message (clot permeability, lattice Boltzmann) is invented for illustration; it is not a result.
+   Checked counts, shown live in the boxes and quoted in the chapter:
+     7 parts;
+     alignment test: the message is stated in 4 of 4 places (title, last sentence of the abstract,
+       last paragraph of the introduction, first paragraph of the discussion);
+     drafting order: 8 steps (1 message + working title, 2 outline + figures, 3 results, 4 methods,
+       5 discussion, 6 introduction, 7 conclusion, 8 final abstract + title);
+     reader's path: 4 stops (title, abstract, figures, conclusion); methods read least. */
+const P = player({ period: 30, scenes: [[0, 'Hourglass'], [9, 'Message threaded'], [17, 'Outline → draft'], [24, "Reader's path"]], shot: 16.2 });
+const G = canvas('cv', 0.58), v = view3d({ az: -0.5, el: 0.3 });
+v.drag(G.cv, [0.06, 0.85]);
+const $ = id => document.getElementById(id);
+
+/* ---------- the seven parts: s = distance down from the top of the glass ---------- */
+const R = 1.2, RN = 0.22, RC = 1.5, CAP = 0.24, S = 5.2, RP = 1.36;
+const MSG = 'Pore size, not fibrin density, sets how easily plasma flows through a clot.';
+const SEC = [
+  { name: 'Title',        rgb: [244, 194, 91],  s0: -CAP, s1: 0,   scope: 'broad',     ph: ['the claim, for everyone',    'pore size sets clot flow',   'final wording, last',    'is this for me?'] },
+  { name: 'Abstract',     rgb: [222, 222, 222], s0: 0,    s1: 0.5, scope: 'broad',     ph: ['whole story in miniature',   'ends on pore size',          'final version, last',    'what was found?'] },
+  { name: 'Introduction', rgb: [127, 178, 255], s0: 0.5,  s1: 2.0, scope: 'narrowing', ph: ['broad field → the gap',      'gap: what sets the flow?',   'funnel to the real gap', 'only if hooked'] },
+  { name: 'Methods',      rgb: [70, 176, 148],  s0: 2.0,  s1: 2.5, scope: 'narrow',    ph: ['checkable, repeatable',      'LBM flow in imaged clots',   'in Results order',       'read least'] },
+  { name: 'Results',      rgb: [92, 214, 180],  s0: 2.5,  s1: 3.2, scope: 'narrow',    ph: ['evidence, key result first', 'flow vs pore size, density', 'from the figure claims', 'the figures: show me'] },
+  { name: 'Discussion',   rgb: [182, 156, 255], s0: 3.2,  s1: 4.7, scope: 'widening',  ph: ['answer → limits → meaning',  'opens with the answer',      'answer the gap first',   'only if hooked'] },
+  { name: 'Conclusion',   rgb: [150, 126, 232], s0: 4.7,  s1: 5.2, scope: 'broad',     ph: ['what changes, broadly',      'lysis models need pore size', 'meaning, once clear',   'what do I take away?'] }
+];
+const MID = SEC.map((b, i) => i === 3 ? 2.25 : (b.s0 + b.s1) / 2);
+const DRAFT = [8, 8, 6, 4, 3, 5, 7];                         // drafting step of each part (1 = message, 2 = outline + figures)
+const DRAFT_ORDER = [4, 3, 5, 2, 6, 1, 0];                   // rows sorted by drafting step
+const STEP_NAME = ['', 'message + working title', 'outline + figures', 'results', 'methods', 'discussion', 'introduction', 'conclusion', 'final abstract + title'];
+const RING_T = [12.8, 13.6, 14.4, 15.2], RING_SEC = [0, 1, 2, 5], RING_S = [-0.12, 0.47, 1.94, 3.26];
+const RING_NAME = ['title', 'end of abstract', 'end of introduction', 'start of discussion'];
+const STOP_T = [24.7, 25.7, 26.9, 28.1], STOP_SEC = [0, 1, 4, 6], STOP_NAME = ['title', 'abstract', 'figures', 'conclusion'];
+const STEP_T = k => 17.7 + 0.8 * (k - 1);
+const T0 = [0, 9, 17, 24];
+const HEAD = ['Top to bottom: each part and its job', 'How each part serves the message', 'Draft: 1 message, 2 outline + figures, then', "The reader's path: four stops"];
+const FOOT = ['width = scope: broad → narrow → broad', 'gold rings: same key terms, 4 places', 'draft order ≠ reading order', 'most readers: title, abstract, figures'];
+
+/* profile of the glass: radius at depth s */
+function rad(s) {
+  if (s < 0.5) return R - 0.14 * Math.max(0, 1 - s / 0.18) ** 2;
+  if (s < 2.0) return RN + (R - RN) * (1 + Math.cos(Math.PI * (s - 0.5) / 1.5)) / 2;
+  if (s < 3.2) return RN;
+  if (s < 4.7) return RN + (R - RN) * (1 - Math.cos(Math.PI * (s - 3.2) / 1.5)) / 2;
+  return R - 0.14 * Math.max(0, 1 - (S - s) / 0.18) ** 2;
+}
+const zOf = s => S / 2 - s;
+/* mesh rows (band boundaries are rows) and quad normals */
+const ROWS = [];
+SEC.forEach((b, i) => { if (!i) return; const n = Math.max(5, Math.round((b.s1 - b.s0) / 0.08)); for (let k = 0; k < n; k++) ROWS.push({ s: b.s0 + (b.s1 - b.s0) * k / n, b: i }); });
+ROWS.push({ s: S, b: 6 });
+ROWS.forEach(r => { r.r = rad(r.s); r.z = zOf(r.s); });
+const NA = 40, CS = [], SN = [], CM = [], SM = [];
+for (let k = 0; k <= NA; k++) { CS.push(Math.cos(2 * Math.PI * k / NA)); SN.push(Math.sin(2 * Math.PI * k / NA)); CM.push(Math.cos(2 * Math.PI * (k + 0.5) / NA)); SM.push(Math.sin(2 * Math.PI * (k + 0.5) / NA)); }
+const QN = ROWS.slice(0, -1).map((r, j) => { const d = (ROWS[j + 1].r - r.r) / (ROWS[j + 1].s - r.s), q = Math.hypot(1, d); return { sm: (r.s + ROWS[j + 1].s) / 2, b: r.b, c: 1 / q, d: d / q }; });
+const BOUND = [0.5, 2.0, 2.5, 3.2, 4.7];
+const PIL = [0, 1, 2].map(k => { const th = 0.35 + 2 * Math.PI * k / 3; return [RP * Math.cos(th), RP * Math.sin(th)]; });
+
+/* ---------- what happens when ---------- */
+function core(t) {
+  const sc = t < 9 ? 0 : t < 17 ? 1 : t < 24 ? 2 : 3;
+  const st = { sc, front: null, fill: Array(7).fill(0), mult: Array(7).fill(1), thread: 0, tip: -0.05, glow: 0, rings: [0, 0, 0, 0],
+    cards: 0, cglow: 0, act: Array(7).fill(0), order: 0, reader: 0, N: 0, step: 0, stop: 0 };
+  const band = (x, i) => ph(x, SEC[i].s0 - 0.08, SEC[i].s0 + 0.08) * (1 - ph(x, SEC[i].s1 - 0.08, SEC[i].s1 + 0.08));
+  if (sc === 0) {                                          /* the parts fill from the title down */
+    st.front = lerp(-0.4, 5.65, clamp((t - 0.4) / 8.0));
+    SEC.forEach((b, i) => { st.fill[i] = clamp((st.front - MID[i]) / 0.3 + 0.5); st.act[i] = band(Math.min(st.front, 4.95), i); });
+  } else if (sc === 1) {                                   /* the message threads through; four rings */
+    st.fill.fill(1); st.thread = ph(t, 9.1, 9.5); st.tip = lerp(-0.05, 5.25, ph(t, 9.3, 12.6));
+    st.rings = RING_T.map(r => ph(t, r, r + 0.55)); st.N = st.rings.filter(r => r > 0.5).length;
+    const wt = 1 - ph(t, 12.55, 12.85);
+    SEC.forEach((b, i) => { st.act[i] = wt * band(st.tip, i); });
+    st.rings.forEach((r, k) => { st.act[RING_SEC[k]] += r - (k < 3 ? st.rings[k + 1] : 0); });
+  } else if (sc === 2) {                                   /* rebuilt in drafting order */
+    const out = 1 - ph(t, 17.0, 17.6);
+    SEC.forEach((b, i) => { const tk = STEP_T(DRAFT[i]); st.fill[i] = clamp(out + ph(t, tk, tk + 0.6));
+      st.act[i] = ph(t, tk, tk + 0.3) * (DRAFT[i] < 8 ? 1 - ph(t, tk + 0.8, tk + 1.1) : 1); });
+    st.thread = 1; st.tip = 5.25; st.glow = ph(t, 17.6, 17.9) * (1 - ph(t, 18.4, 18.9));
+    st.rings = st.rings.map(() => out); st.N = 4;
+    st.cards = ph(t, 18.5, 19.0); st.cglow = ph(t, 18.5, 18.8) * (1 - ph(t, 19.1, 19.5));
+    st.order = ph(t, 17.0, 17.9); st.step = clamp(Math.floor((t - 17.7) / 0.8) + 1, 0, 8);
+  } else {                                                 /* the reader's path */
+    const end = 1 - ph(t, 28.9, 29.8), dim = ph(t, 24.0, 24.6);
+    st.fill.fill(end); st.thread = lerp(1, 0.55, dim) * end; st.tip = 5.25; st.cards = end; st.N = 4;
+    SEC.forEach((b, i) => { const k = STOP_SEC.indexOf(i);
+      st.mult[i] = k < 0 ? lerp(1, 0.3, dim) : lerp(1, 0.5, dim) + 0.5 * ph(t, STOP_T[k], STOP_T[k] + 0.4); });
+    st.cglow = ph(t, STOP_T[2], STOP_T[2] + 0.4) * (1 - 0.6 * ph(t, STOP_T[3], STOP_T[3] + 0.4));
+    st.order = 1 - ph(t, 24.0, 24.8); st.reader = ph(t, 24.2, 24.7) * end;
+    st.stop = STOP_T.filter(x => t >= x).length;
+    STOP_SEC.forEach((i, k) => { st.act[i] = ph(t, STOP_T[k], STOP_T[k] + 0.3) * (k < 3 ? 1 - ph(t, STOP_T[k + 1], STOP_T[k + 1] + 0.3) : end); });
+  }
+  return st;
+}
+function state(t) {                                        /* the highlighted row crossfades into each scene */
+  const st = core(t), a = ph(t, T0[st.sc], T0[st.sc] + 0.4);
+  if (a < 1) { const pv = core(st.sc ? T0[st.sc] - 1e-3 : 29.999); st.act = st.act.map((x, i) => a * x + (1 - a) * pv.act[i]); }
+  return st;
+}
+
+/* ---------- drawing helpers ---------- */
+let ctx, sc = 50, ca, sa, ce, se;
+const LV = (() => { const l = [-0.42, 0.62, -0.66], n = Math.hypot(...l); return l.map(x => x / n); })();
+const HV = (() => { const h = [LV[0], LV[1], LV[2] - 1], n = Math.hypot(...h); return h.map(x => x / n); })();
+const toView = (x, y, z) => { const x1 = x * ca - y * sa, y1 = x * sa + y * ca; return [x1, z * ce + y1 * se, y1 * ce - z * se]; };
+function lit(rgb, n, m) {
+  const l = Math.max(0, n[0] * LV[0] + n[1] * LV[1] + n[2] * LV[2]), h = Math.max(0, n[0] * HV[0] + n[1] * HV[1] + n[2] * HV[2]);
+  const k = (0.24 + 0.8 * l) * m, sp = 0.45 * Math.pow(h, 28) * m;
+  return `rgb(${rgb.map(c => Math.round(Math.min(255, c * k + 255 * sp))).join(',')})`;
+}
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const mixc = (a, b, s) => a.map((x, i) => Math.round(lerp(x, b[i], s)));
+function tx(s, x, y, o = {}) {
+  ctx.font = `${o.it ? 'italic ' : ''}${o.b ? '600 ' : ''}${o.z || 15}px ${FONT}`; ctx.fillStyle = o.c || C.ink;
+  ctx.textAlign = o.al || 'left'; ctx.textBaseline = 'middle'; ctx.globalAlpha = o.a ?? 1; ctx.fillText(s, x, y); ctx.globalAlpha = 1;
+}
+function tw(s, size, bold, it) { ctx.font = `${it ? 'italic ' : ''}${bold ? '600 ' : ''}${size}px ${FONT}`; return ctx.measureText(s).width; }
+function wrapT(s, size, maxw, it) { const out = []; let ln = ''; s.split(' ').forEach(w => { const tt = ln ? ln + ' ' + w : w; if (ln && tw(tt, size, false, it) > maxw) { out.push(ln); ln = w; } else ln = tt; }); if (ln) out.push(ln); return out; }
+function rbox(x, y, w, h, r, fill, stroke, lw = 1) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); } }
+const front = (x, y) => x * sa + y * ca < 0;               /* nearer than the axis */
+
+/* a cylinder (lid or base) between depths s0 (top) and s1 */
+function cap(s0, s1, rgb, m) {
+  const zt = zOf(s0), zb = zOf(s1);
+  const top = CS.map((c, k) => v.p(RC * c, RC * SN[k], zt)), bot = CS.map((c, k) => v.p(RC * c, RC * SN[k], zb)), Q = [];
+  for (let k = 0; k < NA; k++) { const n = toView(CM[k], SM[k], 0); if (n[2] > 0.03) continue;
+    Q.push({ q: [top[k], top[k + 1], bot[k + 1], bot[k]], d: (top[k][2] + bot[k][2]) / 2, col: lit(rgb, n, m) }); }
+  Q.sort((a, b) => b.d - a.d).forEach(o => poly(ctx, o.q, o.col, o.col, 0.7));
+  poly(ctx, top, lit(rgb, toView(0, 0, 1), m), C.inkA(0.22), 1);
+}
+function pillar(p) {
+  const a = v.p(p[0], p[1], S / 2), b = v.p(p[0], p[1], -S / 2), w = Math.max(3, 0.085 * sc);
+  line(ctx, [a, b], 'rgb(98,98,104)', w); line(ctx, [[a[0] - w * 0.2, a[1]], [b[0] - w * 0.2, b[1]]], 'rgba(225,225,230,0.5)', 1.1);
+}
+/* ellipse of a ring at depth s, radius r: front or back half */
+function ring(s, r, half) {
+  const P_ = [], z = zOf(s);
+  for (let k = 0; k <= 64; k++) { const th = 2 * Math.PI * k / 64, x = r * Math.cos(th), y = r * Math.sin(th); P_.push({ p: v.p(x, y, z), f: front(x, y) }); }
+  const segs = []; let cur = [];
+  P_.forEach(q => { if (q.f === (half === 'front')) cur.push(q.p); else if (cur.length) { segs.push(cur); cur = []; } });
+  if (cur.length) segs.push(cur);
+  if (segs.length > 1 && P_[0].f === (half === 'front') && P_[64].f === (half === 'front')) { segs[0] = segs.pop().concat(segs[0]); }
+  return segs;
+}
+/* the message thread: a helix on the glass */
+function helix(tip) {
+  const out = { front: [], back: [] }; let cur = null, side = null;
+  for (let s = 0.02; s <= Math.min(tip, S - 0.02) + 1e-9; s += 0.025) {
+    const th = 1.2 + 2 * Math.PI * 2.25 * s / S, r = rad(s) + 0.08, x = r * Math.cos(th), y = r * Math.sin(th), f = front(x, y), p = v.p(x, y, zOf(s));
+    if (f !== side) { if (cur) cur.push(p); cur = [p]; (f ? out.front : out.back).push(cur); side = f; } else cur.push(p);
+  }
+  return out;
+}
+/* the figure cards orbiting the results */
+function card(th, alpha, glow, k) {
+  const rc = 0.95, w = 0.6, h = 0.44, z = zOf(2.85), cx = rc * Math.cos(th), cy = rc * Math.sin(th), tx_ = -Math.sin(th), ty_ = Math.cos(th);
+  const at = (u, vv) => v.p(cx + tx_ * u * w, cy + ty_ * u * w, z + vv * h);
+  const Q = [at(-0.5, -0.5), at(0.5, -0.5), at(0.5, 0.5), at(-0.5, 0.5)];
+  ctx.globalAlpha = alpha;
+  poly(ctx, Q, 'rgba(26,28,30,0.95)', glow > 0.01 ? rgba([244, 194, 91], 0.5 + 0.5 * glow) : C.tealA(0.85), 1.4 + 1.2 * glow);
+  line(ctx, [at(-0.36, 0.36), at(-0.36, -0.34), at(0.4, -0.34)], C.inkA(0.7), 1);
+  const f = [u => 0.3 - 0.55 * Math.exp(-3 * (u + 0.3)) + 0.25, u => -0.3 + 0.6 * (u + 0.36) / 0.76, u => -0.28 + 0.55 * Math.exp(-(((u - 0.02) / 0.18) ** 2))][k % 3];
+  const pts = []; for (let i = 0; i <= 16; i++) { const u = -0.32 + 0.7 * i / 16; pts.push(at(u, clamp(f(u), -0.32, 0.36))); }
+  line(ctx, pts, C.gold, 1.6);
+  ctx.globalAlpha = 1;
+}
+
+/* ---------- layout ---------- */
+function layout(W, H) {
+  const narrow = W < 560, hgH = narrow ? 300 : H;
+  const ext = (S + 2 * CAP) * ce + 2 * RC * se + 0.15, labW = narrow ? 92 : 88;
+  sc = (hgH - 26) / ext;
+  if (!narrow) sc = Math.min(sc, (W * 0.48 - labW - 12) / (2 * RC + 0.6));
+  const cx = narrow ? Math.max(labW + RC * sc + 14, W / 2 + 20) : labW + RC * sc + 12;
+  v.s = sc; v.cx = cx; v.cy = 13 + ((S / 2 + CAP) * ce + RC * se) * sc; v.c = [0, 0, 0];
+  const px = narrow ? 10 : cx + (RC + 0.6) * sc;
+  return { narrow, labX: cx - RC * sc - 14, px, py: narrow ? hgH + 4 : 8, pw: narrow ? W - 20 : W - px - 4 };
+}
+
+/* ---------- the side panel ---------- */
+function panel(L, st, t) {
+  const { px, py, pw } = L, k = st.sc, a = ph(t, T0[k], T0[k] + 0.6), pk = (k + 3) % 4;
+  /* the message */
+  const ml = wrapT(MSG, 16, pw - 22, true), bh = 32 + ml.length * 21;
+  rbox(px, py, pw, bh, 8, rgba([244, 194, 91], 0.06 + 0.12 * st.glow), rgba([244, 194, 91], 0.45 + 0.55 * st.glow), 1 + st.glow);
+  tx('ONE MESSAGE', px + 11, py + 15, { z: 14, b: true, c: C.gold });
+  tx('(invented example)', px + 16 + tw('ONE MESSAGE', 14, true), py + 15, { z: 14, c: C.ink2, it: true });
+  ml.forEach((l, i) => tx(l, px + 11, py + 37 + i * 21, { z: 16, it: true }));
+  let y = py + bh + 18;
+  /* scene heading */
+  tx(HEAD[pk], px + 2, y, { z: 15, b: true, c: C.ink2, a: 1 - a }); tx(HEAD[k], px + 2, y, { z: 15, b: true, c: C.ink2, a });
+  y += 22;
+  /* rows */
+  const rh = 27, nameW = Math.max(...SEC.map(b => tw(b.name, 15, true))) + 14, x1 = px + 26, x2 = x1 + nameW, maxw = px + pw - 6 - x2;
+  SEC.forEach((b, i) => {
+    const pos = lerp(i, DRAFT_ORDER.indexOf(i), st.order), yy = y + pos * rh, w = clamp(st.act[i]), f = clamp(st.fill[i]);
+    if (w > 0.01) rbox(px, yy - rh / 2 + 1, pw, rh - 2, 6, rgba(b.rgb, 0.16 * w), rgba(b.rgb, 0.75 * w), 1.2);
+    /* badge: dot / '=' / draft step / stop number, crossfaded between scenes */
+    [[pk, 1 - a], [k, a]].forEach(([s_, al]) => { if (al < 0.01) return; ctx.globalAlpha = al; badge(s_, i, px + 13, yy, f, st, t); ctx.globalAlpha = 1; });
+    tx(b.name, x1, yy, { z: 15, b: true, c: C.ink2 }); tx(b.name, x1, yy, { z: 15, b: true, c: rgba(b.rgb, 1), a: Math.max(f, w) });
+    [[pk, 1 - a], [k, a]].forEach(([s_, al]) => { if (al < 0.01) return; const s = b.ph[s_], z = tw(s, 14.5) > maxw ? 14 : 14.5;
+      tx(s, x2, yy, { z, c: w > 0.5 ? C.ink : C.ink2, a: al }); });
+  });
+  y += 7 * rh + 6;
+  tx(FOOT[pk], px + 2, y, { z: 14.5, it: true, c: C.ink2, a: 1 - a }); tx(FOOT[k], px + 2, y, { z: 14.5, it: true, c: C.ink2, a });
+}
+function badge(s_, i, x, y, f, st, t) {
+  const b = SEC[i];
+  if (s_ === 0) { ctx.beginPath(); ctx.arc(x, y, 5.5, 0, 2 * Math.PI); ctx.strokeStyle = rgba(b.rgb, 0.9); ctx.lineWidth = 1.3; ctx.stroke(); dot(ctx, x, y, 5.5 * clamp(f), rgba(b.rgb, 1)); }
+  else if (s_ === 1) { const k = RING_SEC.indexOf(i), r = k < 0 ? 0 : (st.sc === 1 ? st.rings[k] : 1);
+    dot(ctx, x, y, 5.5 * (1 - r), rgba(b.rgb, 1));
+    if (r > 0.01) { ctx.globalAlpha *= r; ctx.beginPath(); ctx.arc(x, y, 8, 0, 2 * Math.PI); ctx.strokeStyle = C.gold; ctx.lineWidth = 1.6; ctx.stroke(); tx('=', x, y + 0.5, { z: 15, b: true, c: C.gold, al: 'center', a: ctx.globalAlpha }); ctx.globalAlpha = 1; } }
+  else if (s_ === 2) { tx(String(DRAFT[i]), x, y, { z: 15, b: true, c: rgba(b.rgb, 1), al: 'center', a: ctx.globalAlpha }); }
+  else { const k = STOP_SEC.indexOf(i);
+    if (k < 0) tx('–', x, y, { z: 15, c: C.ink2, al: 'center', a: ctx.globalAlpha });
+    else { const al0 = ctx.globalAlpha; ctx.beginPath(); ctx.arc(x, y, 8.5, 0, 2 * Math.PI); ctx.fillStyle = rgba([244, 194, 91], st.sc === 3 && t >= STOP_T[k] ? 0.95 : 0.18); ctx.fill();
+      tx(String(k + 1), x, y + 0.5, { z: 14, b: true, c: st.sc === 3 && t >= STOP_T[k] ? '#1a1a1a' : C.gold, al: 'center', a: al0 }); } }
+}
+
+/* ---------- one frame ---------- */
+let lastV = ['', '', '', ''];
+run(t => {
+  const narrow = G.cv.clientWidth < 560; G.aspect = narrow ? 630 / Math.max(300, G.cv.clientWidth) : 0.58;
+  const o = G.fit(); ctx = o.ctx; const W = o.W, H = o.H;
+  if (!v.touched) { v.az = -0.5 + 0.3 * Math.sin(2 * Math.PI * t / 30); }
+  ca = Math.cos(v.az); sa = Math.sin(v.az); ce = Math.cos(v.el); se = Math.sin(v.el);
+  const L = layout(W, H), st = state(t);
+  const fq = (b, s) => st.front !== null ? clamp((st.front - s) / 0.3) : st.fill[b];
+  const fTitle = st.front !== null ? clamp((st.front + 0.12) / 0.3) : st.fill[0];
+  const FRAME = [86, 86, 92];
+
+  /* base, back pillars, back cards */
+  cap(S, S + CAP, FRAME, 1);
+  PIL.filter(p => !front(p[0], p[1])).forEach(pillar);
+  const cth = [0, 1, 2].map(k => 0.35 * t + 2 * Math.PI * k / 3);
+  if (st.cards > 0.01) cth.forEach((th, k) => { if (!front(Math.cos(th), Math.sin(th))) card(th, st.cards, st.cglow, k); });
+
+  /* empty glass: faint body */
+  const sil = ROWS.map(r => [v.cx - sc * r.r, v.cy - sc * r.z * ce]), sir = ROWS.map(r => [v.cx + sc * r.r, v.cy - sc * r.z * ce]);
+  poly(ctx, sil.concat(sir.slice().reverse()), 'rgba(190,210,240,0.05)', null);
+  BOUND.forEach(s => ring(s, rad(s), 'back').forEach(g => line(ctx, g, C.inkA(0.12), 1)));
+  /* back halves of the thread and the rings */
+  const HX = st.thread > 0.01 ? helix(st.tip) : { front: [], back: [] };
+  HX.back.forEach(g => line(ctx, g, C.goldA(0.4 * st.thread), 1.4));
+  st.rings.forEach((r, k) => { if (r < 0.01 || k === 0) return; ring(RING_S[k], rad(RING_S[k]) + 0.1, 'back').forEach(g => line(ctx, g, C.goldA(0.35 * r), 1.4)); });
+
+  /* the filled parts: lit quads, far to near */
+  const PT = ROWS.map(r => CS.map((c, k) => v.p(r.r * c, r.r * SN[k], r.z))), F = [];
+  QN.forEach((q, j) => { const f = fq(q.b, q.sm); if (f < 0.01) return; const m = st.mult[q.b];
+    for (let k = 0; k < NA; k++) { const n = toView(q.c * CM[k], q.c * SM[k], q.d); if (n[2] > 0.03) continue;
+      const A = PT[j][k], B = PT[j][k + 1], Cc = PT[j + 1][k + 1], D = PT[j + 1][k];
+      F.push({ q: [A, B, Cc, D], d: (A[2] + B[2] + Cc[2] + D[2]) / 4, col: lit(SEC[q.b].rgb, n, m), f }); } });
+  F.sort((x, y) => y.d - x.d).forEach(o => { ctx.globalAlpha = o.f; poly(ctx, o.q, o.col, o.col, 0.7); });
+  ctx.globalAlpha = 1;
+  /* top of a part whose upper neighbour is still empty (drafting order) */
+  if (st.front === null) for (let i = 2; i < 7; i++) { const al = st.fill[i] * (1 - st.fill[i - 1]); if (al < 0.02) continue;
+    const s = SEC[i].s0, r = rad(s); ctx.globalAlpha = al; poly(ctx, CS.map((c, k) => v.p(r * c, r * SN[k], zOf(s))), lit(SEC[i].rgb.map(x => Math.min(255, x * 1.08)), toView(0, 0, 1), st.mult[i]), null); ctx.globalAlpha = 1; }
+  /* seams between parts, outline of the glass */
+  BOUND.forEach((s, k) => { const fa = fq(k + 1, s - 0.05), fb = fq(k + 2, s + 0.05), both = Math.min(fa, fb);
+    ring(s, rad(s), 'front').forEach(g => { if (both > 0.02) line(ctx, g, `rgba(12,12,12,${0.6 * both})`, 1.6); line(ctx, g, C.inkA(0.2 * (1 - Math.max(fa, fb))), 1); }); });
+  line(ctx, sil, C.inkA(0.42), 1.2); line(ctx, sir, C.inkA(0.42), 1.2);
+  /* front halves of the thread */
+  HX.front.forEach(g => { line(ctx, g, C.goldA((0.22 + 0.3 * st.glow) * st.thread), 6 + 4 * st.glow); line(ctx, g, C.goldA(0.95 * st.thread), 2.2); });
+  if (st.sc === 1 && st.tip < 5.2 && st.thread > 0.5) { const s = st.tip, th = 1.2 + 2 * Math.PI * 2.25 * s / S, r = rad(s) + 0.08, p = v.p(r * Math.cos(th), r * Math.sin(th), zOf(s));
+    dot(ctx, p[0], p[1], 8, C.goldA(0.3)); dot(ctx, p[0], p[1], 4, C.gold); }
+  /* front cards, front pillars, the lid (title) */
+  if (st.cards > 0.01) cth.forEach((th, k) => { if (front(Math.cos(th), Math.sin(th))) card(th, st.cards, st.cglow, k); });
+  PIL.filter(p => front(p[0], p[1])).forEach(pillar);
+  cap(-CAP, 0, mixc(FRAME, SEC[0].rgb, fTitle), fTitle > 0.5 ? st.mult[0] : 1);
+  /* gold rings: the four places that state the message */
+  st.rings.forEach((r, k) => { if (r < 0.01) return; const s = RING_S[k], rr = (k === 0 ? RC + 0.1 : rad(s) + 0.1) * (1 + 0.6 * (1 - r));
+    ring(s, rr, 'front').forEach(g => { line(ctx, g, C.goldA(0.28 * r), 7); line(ctx, g, C.goldA(r), 2.4); });
+    if (k === 0) ring(s, rr, 'back').forEach(g => line(ctx, g, C.goldA(0.6 * r), 1.6)); });
+
+  /* labels on the left */
+  SEC.forEach((b, i) => {
+    const s = i === 0 ? -CAP / 2 : MID[i], r = i === 0 ? RC : rad(s), y = v.cy - sc * zOf(s) * ce, xs = v.cx - sc * r;
+    const f = i === 0 ? fTitle : st.fill[i], w = clamp(st.act[i]), m = st.mult[i];
+    line(ctx, [[L.labX + 5, y], [xs - 5, y]], C.inkA(0.3), 1);
+    tx(b.name, L.labX, y, { z: 14.5, b: w > 0.5, c: C.ink2, al: 'right' });
+    tx(b.name, L.labX, y, { z: 14.5, b: w > 0.5, c: rgba(b.rgb, 1), al: 'right', a: clamp(Math.max(f * (0.4 + 0.6 * m), w)) });
+  });
+
+  /* the reader */
+  if (st.reader > 0.01) {
+    const an = STOP_SEC.map((i, k) => { const s = [-0.12, 0.25, 2.85, 4.95][k], r = [RC + 0.2, R + 0.22, 1.28, R + 0.22][k]; return [v.cx + sc * r, v.cy - sc * zOf(s) * ce]; });
+    let pos = an[0]; const trail = [an[0]];
+    for (let k = 0; k < 3; k++) { const u = ph(t, STOP_T[k] + 0.25, STOP_T[k + 1]); if (u <= 0) break;
+      const A = an[k], B = an[k + 1], q = [], n = 16;
+      for (let j = 1; j <= n; j++) { const uu = u * j / n; q.push([lerp(A[0], B[0], uu) + 22 * Math.sin(Math.PI * uu), lerp(A[1], B[1], uu)]); }
+      trail.push(...q); pos = q[q.length - 1]; }
+    ctx.globalAlpha = st.reader;
+    line(ctx, trail, C.goldA(0.55), 1.5, [4, 4]);
+    const kk = STOP_T.filter(x => t >= x).length - 1, pulse = kk >= 0 ? 1 - clamp((t - STOP_T[kk]) / 0.7) : 0;
+    if (pulse > 0) { ctx.beginPath(); ctx.arc(pos[0], pos[1], 10 + 12 * (1 - pulse), 0, 2 * Math.PI); ctx.strokeStyle = C.goldA(pulse); ctx.lineWidth = 2; ctx.stroke(); }
+    dot(ctx, pos[0], pos[1], 10, C.goldA(0.25)); dot(ctx, pos[0], pos[1], 5.5, C.gold);
+    ctx.globalAlpha = 1;
+  }
+
+  panel(L, st, t);
+
+  /* formula boxes: highlight the scene, live readouts */
+  ['f1', 'f2', 'f3', 'f4'].forEach((id, i) => $(id).classList.toggle('on', i === st.sc));
+  let cur = 0; st.act.forEach((x, i) => { if (x > st.act[cur]) cur = i; });
+  const vals = [
+    st.sc === 0 ? `now: <b>${SEC[cur].name}</b>, scope <b>${SEC[cur].scope}</b>` : `7 parts: broad → narrow → broad`,
+    st.sc === 1 ? `stated in <b>${st.N}</b> of 4 places${st.N ? ': ' + RING_NAME[st.N - 1] : ''}` : st.sc === 0 ? `title · abstract · introduction · discussion` : `stated in <b>4</b> of 4 places`,
+    st.sc === 2 ? (st.step ? `draft step <b>${st.step}</b> of 8: ${STEP_NAME[st.step]}` : `draft order ≠ reading order`) : `8 steps; results before introduction`,
+    st.sc === 3 ? (st.stop ? `stop <b>${st.stop}</b> of 4: ${STOP_NAME[st.stop - 1]}` : `the reader arrives at the title`) : `4 stops; methods read least`];
+  vals.forEach((s, i) => { if (s !== lastV[i]) { lastV[i] = s; $('v' + (i + 1)).innerHTML = s; } });
+});
+</script></body></html>
