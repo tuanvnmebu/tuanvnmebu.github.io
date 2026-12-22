@@ -2,7 +2,7 @@
 
 ## What it is {#sec-wa-what}
 
-- Every rule of chapters 1–12 → one numbered set → **294 rules**, W1.1 … W12.23; imperative, one line, checkable.
+- Every rule of chapters 1–12 → one numbered set → **<<N>> rules**, W1.1 … <<LAST>>; imperative, one line, checkable.
 - **Agent** = AI assistant + 7 hard constraints + 9 modes + these rules → plans, drafts, revises, checks → **you** keep the science and every decision.
 - Three forms, same rules → this appendix (website, PDF) · [WRITING-AGENT.md](agent/WRITING-AGENT.md) (one Markdown prompt) · Claude Code skill `paper-writer`.
 
@@ -73,7 +73,7 @@ Before every rule, in every mode → no rule overrides them.
 
 ## All rules {#sec-wa-rules}
 
-- 294 rules → ID W5.12 = chapter 5, rule 12 → wording = the chapter's, verbatim.
+- <<N>> rules → ID W5.12 = chapter 5, rule 12 → wording = the chapter's, verbatim.
 - "(= W5.12)" after a rule → repeats an earlier rule, fully or in part → apply both, log either ID.
 
 <<RULES>>

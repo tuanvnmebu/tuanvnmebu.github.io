@@ -40,6 +40,6 @@ for f in files:
     print(f"{os.path.relpath(f, BOOK)}: bold IDs {len(bold)}, unique {len(counts)}, "
           f"missing {missing}, extra {extra}, not-once {multi}, text mismatch {mismatch}, "
           f"'(= ...)' marks {dups}")
-    ok &= not (missing or extra or multi or mismatch) and len(bold) == 294
+    ok &= not (missing or extra or multi or mismatch) and len(bold) == len(src)
 print("ALL OK" if ok else "FAILED")
 sys.exit(0 if ok else 1)

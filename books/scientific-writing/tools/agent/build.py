@@ -76,7 +76,8 @@ def main():
     ]:
         s = open(os.path.join(HERE, tpl), encoding="utf-8").read()
         assert s.count("<<RULES>>") == 1 and s.count("<<HARD>>") == 1
-        s = s.replace("<<HARD>>", hard).replace("<<RULES>>", rules_block(chapters, flavour))
+        n_rules = sum(len(c["rules"]) for c in chapters); last = max((r["id"] for c in chapters for r in c["rules"]), key=key)
+        s = s.replace("<<HARD>>", hard).replace("<<RULES>>", rules_block(chapters, flavour)).replace("<<N>>", str(n_rules)).replace("<<LAST>>", last)
         os.makedirs(os.path.dirname(out), exist_ok=True)
         open(out, "w", encoding="utf-8").write(s)
         print("wrote", out, len(s), "chars")
