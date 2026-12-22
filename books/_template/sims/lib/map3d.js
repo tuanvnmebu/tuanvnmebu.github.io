@@ -241,15 +241,16 @@ function map3dBuild(id, M) {
     path(Q); ctx.strokeStyle = rgba(col, 0.10 * al); ctx.lineWidth = (lit ? 9 : 6) * cam.S; ctx.setLineDash([]); ctx.stroke();
     path(Q); ctx.strokeStyle = rgba(col, (lit ? 0.95 : 0.55) * al); ctx.lineWidth = (lit ? 2.2 : 1.5) * cam.S;
     ctx.setLineDash(e.kind === 'link' ? [6 * cam.S, 5 * cam.S] : []); ctx.stroke(); ctx.setLineDash([]);
-    if (show < 1 || calm) { if (e.kind === 'link' && e.t && show >= 1) chip(e, col, al); return; }
+    if (show < 1 || calm) { if (e.kind === 'link' && e.t && show >= 1) CHIPS.push([e, col, al]); return; }
     const per = e.kind === 'link' ? 3.2 : 2.4, ph = ((T / per) + e.a.idx * 0.137 + e.b.idx * 0.071) % 1;   // a light pulse runs from parent to child
     const s = ph * e.len; let i = 1; while (i < e.S.length - 1 && e.S[i] < s) i++;
     const u = (s - e.S[i - 1]) / ((e.S[i] - e.S[i - 1]) || 1), X = e.P[i - 1][0] + (e.P[i][0] - e.P[i - 1][0]) * u, Y = e.P[i - 1][1] + (e.P[i][1] - e.P[i - 1][1]) * u;
     const p = proj(X, Y, depth), r = (lit ? 7 : 5) * cam.S, g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
     g.addColorStop(0, rgba([255, 255, 255], 0.95 * al)); g.addColorStop(0.35, rgba(col, 0.8 * al)); g.addColorStop(1, rgba(col, 0));
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 2 * Math.PI); ctx.fill();
-    if (e.kind === 'link' && e.t) chip(e, col, al);
+    if (e.kind === 'link' && e.t) CHIPS.push([e, col, al]);
   }
+  const CHIPS = [];                                     // link labels: drawn last, on top of the boxes
   function chip(e, col, al) {
     const m = e.P[Math.floor(e.P.length / 2)], p = proj(m[0], m[1], DEP * 0.5), fs = 15 * cam.S * p[3];
     ctx.font = `italic ${fs}px ${SERIF}`; const w = ctx.measureText(e.t).width + 14 * cam.S, h = fs + 8 * cam.S;
@@ -344,9 +345,11 @@ function map3dBuild(id, M) {
     const sub = new Set(); const walk = n => { sub.add(n); n.kids.forEach(walk); }; if (hover) walk(hover);
     const focus = n => !hover || path2root.has(n) || sub.has(n);
     backdrop(T);
+    CHIPS.length = 0;
     EDGES.forEach(e => edge(e, still ? 0.35 : T, hover && path2root.has(e.b) && path2root.has(e.a), hover && !(focus(e.a) && focus(e.b))));
     NODES.slice().sort((a, b) => proj(cxN(b), b.y + b.bh / 2, DEP / 2)[2] - proj(cxN(a), a.y + a.bh / 2, DEP / 2)[2])
       .forEach(n => slab(n, hover && path2root.has(n), hover && !focus(n)));
+    CHIPS.forEach(c => chip(c[0], c[1], c[2]));
   }
   requestAnimationFrame(t => { frame(t); window.MAP_READY = true; });
 }
