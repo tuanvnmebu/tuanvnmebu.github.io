@@ -14,13 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SIMS = ROOT / "sims"
 
 # Clicks to perform before the screenshot, so the picture shows the simulation in action.
-ACTIONS = {
-    "pulling-spring-dashpot": [("#bs", 7200), ("#bf", 4300)],
-    "time-temperature": [("#shift", 1600)],
-    "creep-relaxation": [("#bb", 300)],
-    "stress-strain": [("#mSoft", 300)],
-    "elastic-viscous-lab": [("#go1", 6600)],
-}
+ACTIONS = {}  # reels and maps pick their own still frame (shot:); no clicks needed
 WIDTH = {"overview-map": 1000}
 
 
@@ -44,10 +38,6 @@ def shoot_sim(browser, name):
     except Exception:
         errors.append("map not ready after 8 s")
     page.wait_for_timeout(800)
-    if name == "model-fits":
-        page.fill("#n", "6")
-        page.dispatch_event("#n", "input")
-        page.wait_for_timeout(200)
     for selector, wait in ([] if page.evaluate("!!document.getElementById('bar') || !!document.querySelector('canvas#map')") else ACTIONS.get(name, [])):
         try:   # reels have no buttons: clicks listed for an older simulation are skipped
             page.click(selector, timeout=2000)
