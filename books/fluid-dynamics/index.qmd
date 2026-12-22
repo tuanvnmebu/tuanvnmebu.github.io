@@ -1,40 +1,57 @@
 # Overview {.unnumbered}
 
-**Fluid dynamics** is the mechanics of materials that flow: they keep deforming as long as a shear stress acts on them. Blood is pushed through the aorta at about a metre per second in systole and creeps through capillaries at a millimetre per second; the same equations describe both, but different terms win. Behind a narrowing (a stenosis) the jet can separate from the wall, form a recirculation zone where slow blood lingers and clots grow, and break down into turbulence. Air over a wing, water in a pipe and plasma seeping through a clot are other examples. **Computational fluid dynamics** (CFD) replaces the continuous flow by finitely many numbers on a grid and solves for them; the art is to do this so that the numbers keep the physics, above all the conservation of mass and momentum, and to know how wrong they are.
-
-These notes are for a reader who directs a CFD code rather than writes one: someone who must understand the physics and the mathematics well enough to set up a blood-flow simulation, ask a coding assistant for the right method, and judge whether the result is right. Part A derives the equations of fluid motion and studies them in the limits where they can be solved by hand; Parts B and C build the two classical discretisations, finite differences and finite volumes, up to a working incompressible solver and its verification. Every chapter ends with a section **How to check it**. The book is part of a small library and links to it rather than repeating it: the balance laws and stress are derived in [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/), viscosity as a dashpot in [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/), finite elements for flow, inf–sup stability and SUPG in [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/), moving walls, lattice Boltzmann and cardiovascular boundary conditions in [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/), and fast Poisson solvers and parallel scaling in [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/).
+- **Fluid dynamics** → materials that **flow**: keep deforming while sheared.
+- Blood: aorta ~1 m/s, capillary ~1 mm/s → same equations, different terms win.
+- Stenosis → jet separates → recirculation, clots grow → turbulence.
+- **CFD** → flow as numbers on a grid → keep mass, momentum + know the error.
+- For → readers who **direct** a CFD code → **understanding, not code**.
+- Right vs wrong result → **How to check it**.
+- Links to the library, not repeats:
+  - [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/) → balance laws, stress.
+  - [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/) → viscosity as a dashpot.
+  - [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/) → FE for flow, inf–sup, SUPG.
+  - [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/) → moving walls, LBM, cardiovascular BCs.
+  - [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/) → fast Poisson solvers, scaling.
 
 ## Map of the notes
 
-{{< sim file="overview-map" height="540" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+{{< sim file="overview-map" height="832" caption="Map of the notes. On the website, click a box to open its chapter; drag to turn the map." >}}
 
-**Part A. Physics of fluids.** What makes a material a fluid and how viscosity is measured and modelled, including the shear-thinning of blood; how flow is described (Eulerian and Lagrangian views, streamlines, vorticity); the conservation laws and the Navier–Stokes equations; the dimensionless numbers that decide which terms matter; the exact viscous solutions (Poiseuille, Womersley) that every code must reproduce; inviscid flow and vorticity; boundary layers and separation; and turbulence, with what it costs to simulate.
-
-**Part B. Finite differences.** Derivatives replaced by differences on a grid and the error that this makes; the model equations of advection and diffusion, with stability, the CFL condition and the numerical diffusion and dispersion that every scheme adds; and the first incompressible solver: the staggered grid and the projection method.
-
-**Part C. Finite volumes and application.** The integral form of the conservation laws on cells, which conserves mass exactly; convection schemes that stay bounded (TVD limiters); the pressure–velocity coupling of industrial codes (Rhie–Chow, SIMPLE, PISO); boundary conditions, mesh quality and grid-convergence studies; and the whole workflow of a blood-flow simulation, from the medical image to wall shear stress.
+- **A. Physics of fluids** → viscosity, shear-thinning blood → Eulerian vs Lagrangian → Navier–Stokes → Re, St, Wo → Poiseuille, Womersley → inviscid flow → separation → turbulence.
+- **B. Finite differences** → grid derivatives + error → CFL, numerical diffusion → staggered grid + projection.
+- **C. Finite volumes and application** → mass exact → TVD limiters → SIMPLE, PISO → grid convergence → blood flow → wall shear stress.
 
 ## The big picture
 
-{{< sim file="map-big-picture" height="690" caption="Concept map: the whole subject in one tree. Fluid and solid share the balance laws and differ in the constitutive law; the Navier-Stokes equations are understood through physical limits and solved by four families of methods, which differ in what they conserve exactly and where their error sits. On the website, click a box to open its chapter or the companion book." >}}
+{{< sim file="map-big-picture" height="859" caption="Concept map: same balance laws, fluid and solid differ only in the constitutive law. Navier-Stokes is understood by limits and solved by four method families. Click a box to open its chapter or the companion book." >}}
 
-Every continuum, fluid or solid, obeys **the same balance laws**: mass is conserved, and the rate of change of momentum of any piece of material equals the forces on it, $\rho\,\mathrm{D}\boldsymbol u/\mathrm{D}t = \nabla\cdot\boldsymbol\sigma + \rho\boldsymbol b$. A fluid differs from a solid only in its **constitutive law**: its stress depends on how fast it deforms, not on how far. Put the Newtonian law $\boldsymbol\sigma = -p\boldsymbol I + 2\mu\boldsymbol D$ into the momentum balance and the result is the Navier–Stokes equations, the subject of this book.
-
-Part A studies these equations by their limits: very viscous (exact solutions, Stokes flow), very little viscosity (inviscid and potential flow), the thin layer where both matter (boundary layers), and the state where nothing is steady (turbulence). Parts B and C solve them numerically. Here the book has one message: **every method discretises the same conservation laws**. Finite differences approximate derivatives at grid points; finite volumes balance the fluxes through the faces of cells, so whatever leaves one cell enters its neighbour and mass is conserved exactly; finite elements project the equations onto a space of functions (the [finite element book](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html)); lattice Boltzmann methods go down to the kinetic level of particle populations and recover Navier–Stokes as a limit (the [FSI book, chapter 10](https://tuanvnmebu.github.io/fsi/10-immersed.html)). They differ in **what is conserved exactly and where the error sits**, and those differences are what you must know to judge a result.
+- Fluid + solid → **same balance laws**: $\rho\,\mathrm{D}\boldsymbol u/\mathrm{D}t = \nabla\cdot\boldsymbol\sigma + \rho\boldsymbol b$.
+- Differ only in **constitutive law** → fluid stress from deformation **rate**.
+- Newtonian $\boldsymbol\sigma = -p\boldsymbol I + 2\mu\boldsymbol D$ + momentum balance → **Navier–Stokes**.
+- Part A → limits: viscous, inviscid, boundary layer, turbulence.
+- Parts B, C → **every method discretises the same conservation laws**:
+  - Finite differences → derivatives at grid points.
+  - Finite volumes → face fluxes: out of one cell = into next → mass exact.
+  - Finite elements → projection onto a function space ([finite element book](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html)).
+  - Lattice Boltzmann → kinetic populations → Navier–Stokes as a limit ([FSI book, chapter 10](https://tuanvnmebu.github.io/fsi/10-immersed.html)).
+- Differ in **what is exact + where the error sits** → key to judging results.
 
 ## How to use these notes
 
 ::: {.callout-note}
 ## Website and PDF
-- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action. Concept maps link to the chapters.
-- **PDF** (download button in the sidebar): each simulation is replaced by a screenshot, for printing.
+- **Website:** reels run live → play, drag; maps → click to open a chapter.
+- **PDF** (sidebar download) → screenshots, for printing.
 :::
 
-Each chapter opens with its key question, a concept map and a one-sentence **Same or different?** note that names what its ideas share. It derives the main equations (long derivations are folded; click to open), runs one simulation, and then lists **how to check** a computation on that topic: limits to recover, balances to close, rates to measure, and the symptoms of typical mistakes. It ends with a summary table, three ideas to **remember**, a table of **key terms** and a **check yourself** question with a hidden answer. No code is given: the aim is to understand the physics and the mathematics well enough to direct a coding assistant and to judge its results. When a topic is already treated in another book of the library, the chapter gives a short recap and links to it.
+- Chapter → key question, map, **Same or different?**, equations, reel, **How to check it**.
+- Ends → summary, **remember**, **key terms**, **check yourself**.
+- **No code** → direct a coding assistant, judge results.
 
 ## Notation
 
-Vectors and tensors are bold italic ($\boldsymbol u$, $\boldsymbol\sigma$), scalars italic; dimensionless numbers are upright ($\mathrm{Re}$). The velocity is $\boldsymbol u$, as in the [FSI book](https://tuanvnmebu.github.io/fsi/); the Continuum Mechanics and finite element books write $\boldsymbol v$ for it. SI units throughout.
+- Vectors, tensors → bold italic ($\boldsymbol u$, $\boldsymbol\sigma$); dimensionless numbers upright ($\mathrm{Re}$); SI units.
+- Velocity $\boldsymbol u$, as in the [FSI book](https://tuanvnmebu.github.io/fsi/); Continuum Mechanics + finite element books → $\boldsymbol v$.
 
 | Symbol | Meaning | Units |
 |:---:|---|---|
@@ -62,7 +79,7 @@ Vectors and tensors are bold italic ($\boldsymbol u$, $\boldsymbol\sigma$), scal
 
 ## Sources and further reading
 
-The notes are written in the author's own words from standard texts and papers. The main ones are:
+Author's own words, from standard texts and papers. Main ones:
 
 **Fluid mechanics.**
 
