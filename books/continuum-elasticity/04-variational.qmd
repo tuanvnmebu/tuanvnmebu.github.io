@@ -1,34 +1,48 @@
 # Variational calculus and the weak form {#sec-variational}
 
-Mechanics can be stated in two equivalent ways: as a differential equation that holds at every point (the **strong form**), or as the statement that some energy is stationary (the **variational form**). The first is how we derive and understand; the second is how we approximate and compute. This chapter shows how to pass from one to the other, and what kind of PDE we face before we try to solve it. **How can an equation be stated as "make an energy stationary", and why does FEM prefer that form?**
+**Key question: how does an equation become "make an energy stationary", and why does FEM prefer that form?**
+
+{{< sim file="map-variational" height="514" caption="Concept map: one problem, three statements, one solution. Weak form + finite basis = Galerkin, K u = f; energy form → natural BCs, stability." >}}
+
+::: {.callout-tip}
+## Same or different?
+- **Same:** strong, weak, $\delta\Pi=0$ → one solution; Galerkin = Ritz.
+- **Different:** two derivatives vs one; advection, friction → no energy, weak form only.
+:::
 
 ## Functionals and their variation
 
-A **functional** takes a whole function and returns a number. The running example of this chapter is a clot anchored at its upstream end inside a vessel, stretched by the drag of plasma seeping through it and pulled at its free end. Treat it as an elastic bar of axial stiffness $EA$ and length $L$, under a distributed load $f(x)$ (force per length) and an end force $P$. Its potential energy is
+- **Functional** → function in, number out.
+- Clot anchored upstream → bar ($EA$, $L$), plasma drag $f(x)$ + end pull $P$:
+
 $$
 \Pi[u]=\int_0^L\Big(\tfrac12EA\,u'^2-f\,u\Big)\mathrm dx-P\,u(L) .
 $$ {#eq-var-bar-energy}
-The first term is the strain energy stored in the clot; the other two are the work the loads can do. Among all displacement fields that respect the anchor, $u(0)=0$, the equilibrium one makes $\Pi$ stationary (in fact a minimum). To find it, perturb $u$ by a small amount $\epsilon\,\delta u$ and require that the first-order change vanish.
+
+- Strain energy − load work → equilibrium = **minimum** over fields with $u(0)=0$:
 
 ::: {.callout-important}
 ## Key result: first variation
 $$
 \boxed{\delta\Pi=\frac{\mathrm d}{\mathrm d\epsilon}\Pi[u+\epsilon\,\delta u]\Big|_{\epsilon=0}=0\quad\text{for every admissible }\delta u}
 $$ {#eq-var-first}
-The variation $\delta u$ plays exactly the role of the virtual displacement in the principle of virtual work (@sec-balance): it must vanish where $u$ is prescribed.
+
+- $\delta u$ = **virtual displacement** (@sec-balance) → zero where $u$ prescribed.
 :::
 
 ## The Euler–Lagrange equation
 
-For a general functional $\Pi[u]=\int_a^bF(x,u,u')\,\mathrm dx$, the first variation can be turned into a pointwise equation by one integration by parts (@sec-calculus).
+- $\Pi[u]=\int_a^bF(x,u,u')\,\mathrm dx$ → by parts (@sec-calculus) → pointwise equation.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: from $\delta\Pi=0$ to the Euler–Lagrange equation
+1. Vary $F$, integrate the $\delta u'$ term by parts:
 $$
 \delta\Pi=\int_a^b\Big(\frac{\partial F}{\partial u}\delta u+\frac{\partial F}{\partial u'}\delta u'\Big)\mathrm dx
 =\int_a^b\Big(\frac{\partial F}{\partial u}-\frac{\mathrm d}{\mathrm dx}\frac{\partial F}{\partial u'}\Big)\delta u\,\mathrm dx+\Big[\frac{\partial F}{\partial u'}\,\delta u\Big]_a^b .
 $$
-Since $\delta u$ is arbitrary inside the interval, the bracket in the integral must vanish at every point (the fundamental lemma of the calculus of variations). At each end, either $u$ is prescribed, so $\delta u=0$ there, or the boundary term itself must vanish.
+2. $\delta u$ arbitrary inside → bracket in the integral = 0 at every point (fundamental lemma).
+3. Each end: $u$ prescribed ($\delta u=0$) **or** boundary term = 0.
 :::
 
 ::: {.callout-important}
@@ -38,10 +52,11 @@ $$
 \qquad\text{at each end:}\quad
 \underbrace{u\ \text{given}}_{\text{essential}}\quad\text{or}\quad\underbrace{\frac{\partial F}{\partial u'}=\text{applied load}}_{\text{natural}}
 $$ {#eq-var-euler-lagrange}
-If $F$ contains $u''$ (beams), add $+\dfrac{\mathrm d^2}{\mathrm dx^2}\dfrac{\partial F}{\partial u''}$ to the equation, and impose two conditions at each end.
+
+- $u''$ in $F$ (beams) → add $+\dfrac{\mathrm d^2}{\mathrm dx^2}\dfrac{\partial F}{\partial u''}$; two conditions per end.
 :::
 
-For the clot of @eq-var-bar-energy, $F=\tfrac12EAu'^2-fu$, so $\partial F/\partial u=-f$ and $\partial F/\partial u'=EAu'$. The Euler–Lagrange equation is $(EAu')'+f=0$, the anchor gives $u(0)=0$, and the boundary term at the free end gives $EA\,u'(L)=P$: the axial force there equals the applied pull.
+- Clot (@eq-var-bar-energy): $\partial F/\partial u=-f$, $\partial F/\partial u'=EAu'$ → $(EAu')'+f=0$, $u(0)=0$, $EA\,u'(L)=P$.
 
 | System | Energy density $F$ | Euler–Lagrange equation | Natural boundary condition |
 |---|---|---|---|
@@ -56,31 +71,38 @@ For the clot of @eq-var-bar-energy, $F=\tfrac12EAu'^2-fu$, so $\partial F/\parti
 
 ::: {.callout-tip}
 ## Physical meaning: natural boundary conditions come for free
-We never imposed "the force at the free end is $P$": it came out of the boundary term. **Essential** conditions (on $u$ itself) must be built into the trial functions. **Natural** conditions (on forces, tractions, fluxes) are satisfied automatically at the stationary point. This is why a finite element code asks you to *constrain* displacements but lets you simply *apply* a traction.
+- $EA\,u'(L)=P$ from the boundary term → **natural**: automatic; **essential** (on $u$): in trial functions.
+- → FE codes: *constrain* $u$, *apply* tractions.
 :::
 
-**Equations that have no energy.** Only problems with a symmetric operator come from a functional. Viscous dissipation, friction and advection (the term $\boldsymbol v\cdot\nabla c$ that carries a drug along with the blood) have none. Their weak forms are obtained directly from the PDE, by multiplying with a test function and integrating; the finite element method still works, but the matrices are no longer symmetric ([Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)).
+- **No energy** (friction, advection $\boldsymbol v\cdot\nabla c$) → weak form only, non-symmetric ([Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)).
 
 ## Constraints and Lagrange multipliers
 
-To make $\Pi[u]$ stationary subject to a constraint $g(u)=0$, add the constraint with an unknown multiplier $\lambda$, and make the new functional stationary with respect to both:
+- Constraint $g(u)=0$ → × multiplier $\lambda$ → stationary in both:
+
 $$
 \boxed{\mathcal L[u,\lambda]=\Pi[u]+\int\lambda\,g(u)\,\mathrm dV},\qquad \delta_u\mathcal L=0,\quad\delta_\lambda\mathcal L=0 .
 $$ {#eq-var-lagrange}
 
 ::: {.callout-note .app}
 ## Application: pressure is the multiplier of incompressibility
-Blood, soft tissue and a fresh clot are nearly incompressible. For an incompressible material the constraint is $\nabla\cdot\boldsymbol u=0$ (small strain), and its multiplier turns out to be the pressure: $\mathcal L=\int\big(W(\boldsymbol\varepsilon)-p\,\nabla\cdot\boldsymbol u\big)\mathrm dV$. Stationarity in $p$ enforces the constraint; stationarity in $\boldsymbol u$ gives the stress $\boldsymbol\sigma=\partial W/\partial\boldsymbol\varepsilon-p\boldsymbol I$. The pressure is not set by the deformation; it is whatever reaction is needed to keep the volume, exactly like a support reaction. This is the origin of mixed displacement–pressure elements ([Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html)) and of the pressure equation in incompressible flow ([Fluid Dynamics and CFD, Conservation laws and the Navier–Stokes equations](https://tuanvnmebu.github.io/fluid-dynamics/03-conservation-laws.html)).
+- Blood, tissue, clot → $\nabla\cdot\boldsymbol u=0$ → $\mathcal L=\int\big(W(\boldsymbol\varepsilon)-p\,\nabla\cdot\boldsymbol u\big)\mathrm dV$.
+- $\delta_p$ → constraint; $\delta_{\boldsymbol u}$ → $\boldsymbol\sigma=\partial W/\partial\boldsymbol\varepsilon-p\boldsymbol I$.
+- $p$ = volume-keeping reaction.
+- → mixed elements ([Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html)); incompressible flow ([Fluid Dynamics and CFD, Conservation laws and the Navier–Stokes equations](https://tuanvnmebu.github.io/fluid-dynamics/03-conservation-laws.html)).
 :::
 
 ::: {.callout-warning}
 ## Pitfall: penalty versus multiplier
-A penalty replaces the constraint by a stiff spring, $\tfrac12\kappa\,(\nabla\cdot\boldsymbol u)^2$. It needs no extra unknown, but makes the system ill-conditioned as $\kappa\to\infty$ (@sec-linalg). A "nearly incompressible" clot with $K/G=10^4$ in a displacement-only element is a penalty method in disguise, and it locks: the computed displacements are far too small.
+- Penalty $\tfrac12\kappa\,(\nabla\cdot\boldsymbol u)^2$ → no unknown, ill-conditioned as $\kappa\to\infty$ (@sec-linalg).
+- $K/G=10^4$, displacement-only element → hidden penalty → **locks**.
 :::
 
 ## The second variation and stability
 
-Stationarity gives equilibrium; it does not say whether the equilibrium is stable. Expand $\Pi$ to second order:
+- Equilibrium ≠ stability → second order:
+
 $$
 \Pi[u+\epsilon\,\delta u]=\Pi[u]+\epsilon\,\delta\Pi+\tfrac12\epsilon^2\,\delta^2\Pi+O(\epsilon^3) .
 $$
@@ -91,65 +113,75 @@ At an equilibrium ($\delta\Pi=0$):
 $$
 \boxed{\delta^2\Pi>0\ \text{for all}\ \delta u\neq0\ \Rightarrow\ \text{stable (local minimum)}},\qquad \delta^2\Pi<0\ \text{for some}\ \delta u\ \Rightarrow\ \text{unstable.}
 $$ {#eq-var-second}
-In discrete form $\delta^2\Pi=\delta\mathbf u^T\mathbf K_T\,\delta\mathbf u$: stability is the positive definiteness of the tangent stiffness $\mathbf K_T$ (@sec-linalg).
+
+- $\delta^2\Pi=\delta\mathbf u^T\mathbf K_T\,\delta\mathbf u$ → stable ⇔ $\mathbf K_T$ positive definite (@sec-linalg).
 :::
 
 ::: {.callout-note .app}
 ## Application: Euler buckling from the second variation
-A column (or a fibrin fibre) under a compressive load $P$ has $\Pi=\int_0^L\big(\tfrac12EIw''^2-\tfrac12Pw'^2\big)\mathrm dx$. Stability is lost when $\int EIw''^2\,\mathrm dx=P\int w'^2\,\mathrm dx$ first has a non-zero solution. For pinned ends, $w=\sin(\pi x/L)$ gives $P_{\mathrm{cr}}=\pi^2EI/L^2$. The term $-\tfrac12Pw'^2$ is the geometric stiffness: compression lowers the stiffness, tension raises it (@sec-beams).
+- Fibre under compression $P$: $\Pi=\int_0^L\big(\tfrac12EIw''^2-\tfrac12Pw'^2\big)\mathrm dx$.
+- $\int EIw''^2\,\mathrm dx=P\int w'^2\,\mathrm dx$, $w\ne0$ → pinned: $P_{\mathrm{cr}}=\pi^2EI/L^2$.
+- $-\tfrac12Pw'^2$ = **geometric stiffness** (@sec-beams).
 :::
 
 ## Strong form, weak form, Galerkin and Ritz
 
-There is a path from the PDE to the matrix system that a computer solves (worked out step by step in [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html)):
+- PDE → matrix system ([Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html)):
 
-1. **Strong form:** the PDE at every point, plus all boundary conditions.
-2. **Weak form:** multiply by any test function $v$, integrate, and integrate by parts. It exists for every PDE.
-3. **Variational form:** $\delta\Pi=0$. It exists only when there is an energy; then the weak form *is* $\delta\Pi=0$ with $v=\delta u$.
-4. **Galerkin or Ritz:** restrict $u$ and $v$ to a finite set of functions. The result is $\mathbf K\mathbf u=\mathbf f$.
+1. **Strong** → PDE + all BCs at every point.
+2. **Weak** → × $v$, integrate by parts → always exists.
+3. **Variational** → $\delta\Pi=0$ = weak form, $v=\delta u$ → needs energy.
+4. **Galerkin / Ritz** → finite basis → $\mathbf K\mathbf u=\mathbf f$.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: weak form of $-(EA\,u')'=f$ with $u(0)=0$, $EA\,u'(L)=P$
-Multiply by any $v$ with $v(0)=0$ and integrate over the bar:
+1. × any $v$ with $v(0)=0$, integrate over the bar:
 $$
 -\int_0^L(EAu')'\,v\,\mathrm dx=\int_0^Lf\,v\,\mathrm dx .
 $$
-Integrate the left side by parts: $-\big[EAu'\,v\big]_0^L+\int_0^LEAu'v'\,\mathrm dx$. At $x=0$ the term vanishes because $v(0)=0$; at $x=L$ it equals $-P\,v(L)$. Hence
+2. By parts → left side $=-\big[EAu'\,v\big]_0^L+\int_0^LEAu'v'\,\mathrm dx$.
+3. $x=0$: term vanishes ($v(0)=0$); $x=L$: equals $-P\,v(L)$ →
 $$
 \boxed{\int_0^LEA\,u'v'\,\mathrm dx=\int_0^Lf\,v\,\mathrm dx+P\,v(L)\qquad\text{for all }v\text{ with }v(0)=0 .}
 $$
-Only first derivatives remain, so $u$ and $v$ need only be continuous with square-integrable slopes. The natural condition $EAu'(L)=P$ sits on the right side; the essential one, $u(0)=0$, sits in the choice of functions.
+4. First derivatives only → $u$, $v$ continuous, square-integrable slopes; natural $EAu'(L)=P$ → right side; essential $u(0)=0$ → choice of functions.
 :::
 
 ::: {.callout-important}
 ## Key result: Galerkin's method
-Approximate $u_h=\sum_aN_a(x)\,u_a$ and use the same functions as tests, $v_h=N_b$:
+$u_h=\sum_aN_a(x)\,u_a$, tests $v_h=N_b$:
 $$
 \boxed{\sum_a\Big(\int_0^LEA\,N_a'N_b'\,\mathrm dx\Big)u_a=\int_0^Lf\,N_b\,\mathrm dx+P\,N_b(L)}
 \quad\Longleftrightarrow\quad
 K_{ba}u_a=f_b\quad(\mathbf K\mathbf u=\mathbf f).
 $$ {#eq-var-galerkin}
-With piecewise-linear "hat" functions $N_a$ this is the finite element method. When an energy exists, Galerkin is identical to minimising $\Pi$ over the trial functions (the **Rayleigh–Ritz** method), so the finite element solution is the best possible approximation in the energy norm.
+
+- Linear **hats** $N_a$ → FEM.
+- Galerkin = min $\Pi$ (**Rayleigh–Ritz**) → best in energy norm.
 :::
 
 ::: {.callout-tip}
 ## Physical meaning: why the finite element solution is too stiff
-Ritz minimises the energy over a restricted set of shapes. Restricting the shapes can only raise the minimum: $\Pi_h\ge\Pi$. At the solution $\Pi=-\tfrac12(\text{work of the loads})$, so a higher $\Pi_h$ means less work, hence smaller displacements on average. A displacement-based finite element model is always stiffer than the real structure, and converges from the stiff side as the mesh is refined.
+- Minimum over **fewer** shapes → $\Pi_h\ge\Pi$.
+- $\Pi=-\tfrac12(\text{load work})$ → less work → **too stiff**, converges from above.
 :::
 
 ## Explore: Galerkin's method for a bar
 
-The simulation solves the anchored clot of @eq-var-bar-energy with $n$ linear elements ($EA=L=1$). Choose the load: a uniform drag $f_0$ from plasma seeping through the clot, a drag growing along it, or only a pull on the free end. Compare the exact solution (blue) with the finite element one (orange).
+{{< sim file="galerkin-bar" height="806" caption="Reel: anchored clot as an elastic bar (EA = L = 1), uniform drag. Scenes: one trial shape, energy landscape over two nodal values, virtual work at the bottom, more elements. Slider: drag to end pull P." >}}
 
-{{< sim file="galerkin-bar" height="740" caption="A clot anchored at the upstream end of a vessel, dragged by the plasma flowing through it, solved with n linear finite elements. Compare displacement, axial force and potential energy with the exact solution." >}}
+What to look for:
 
-1. **Uniform drag, $n=1$.** One element gives the exact tip displacement $u(L)=\tfrac12$, but a constant force $N=\tfrac12$ instead of the exact $N=1-x$. $\Pi_h=-0.125$ against $\Pi=-\tfrac16=-0.167$: the energy is too high by exactly $1/24$.
-2. **Refine.** The nodal values stay exact (a special property of 1D bars), the force error falls as $1/(2n)$, and $\Pi_h-\Pi=1/(24n^2)$ falls as $1/n^2$. The energy converges twice as fast as the force, always from above.
-3. **End pull only.** The exact displacement is linear, so one element reproduces it: $\Pi_h=\Pi=-\tfrac12$ and the force is exact. When the exact solution is in the trial space, Galerkin finds it.
+1. **Scene 1** → $u=a\,x$ → min at $a=0.5$: $U=0.125$, $W=0.25$, $\Pi_1=-0.125$.
+2. **Scene 2** → one element = line $u_1=u_2/2$; there $\mathbf K\mathbf u-\mathbf f=(-0.50,\ 0.25)$.
+3. **Scene 2** → bottom: $u_1=0.375$, $u_2=0.5$ (exact) → $\Pi_2=-0.15625<-0.125$.
+4. **Scene 3** → $a(u_h,N_1)=\ell(N_1)=0.5$, $a(u_h,N_2)=\ell(N_2)=0.25$ → $\Delta\Pi=\tfrac12\epsilon^2a(v,v)$.
+5. **Scene 4** → $\Pi_h=-0.16204$ ($n=3$), $-0.16602$ ($n=8$) → $-1/6$, gap $1/(24n^2)$.
+6. **Slider** pull only → $u=x$ → $\Pi_h=\Pi=-0.5$, ball stays (patch test).
 
 ## Classifying PDEs and well-posedness
 
-A second-order PDE $a\,u_{xx}+2b\,u_{xy}+c\,u_{yy}+(\text{lower order})=0$ is classified by the sign of $b^2-ac$, like a conic section. The type decides how information travels, which boundary and initial conditions are needed, and which numerical methods work.
+- $a\,u_{xx}+2b\,u_{xy}+c\,u_{yy}+(\text{lower order})=0$ → sign of $b^2-ac$ → type → conditions, methods.
 
 | Type | Prototype | Information | Needs | In mechanics |
 |---|---|---|---|---|
@@ -161,34 +193,35 @@ A second-order PDE $a\,u_{xx}+2b\,u_{xy}+c\,u_{yy}+(\text{lower order})=0$ is cl
 
 ::: {.callout-important}
 ## Key result: Hadamard's conditions
-A problem is **well-posed** if a solution (1) exists, (2) is unique, and (3) depends continuously on the data: a small change in the loads or boundary conditions gives a small change in the solution. Otherwise it is **ill-posed**.
+- **Well-posed** → exists, unique, continuous in the data; else **ill-posed**.
 :::
 
-Ill-posed problems are common: a pure traction problem fails uniqueness (rigid modes, @sec-linalg); the backward heat equation fails stability (tiny noise grows exponentially); a material model with strain softening gives results that depend on the element size; identifying material parameters from noisy data needs regularisation.
+- Ill-posed → pure traction (@sec-linalg), backward heat, softening, noisy fits.
 
 ::: {.callout-note .app}
 ## Application: diffusion out of a slab
-A clot slab of thickness $L$, initially at pore pressure (or drug concentration) $u_0$, drains through both faces where $u=0$. Separation of variables, $u=X(x)\,T(t)$, solves $u_t=D\,u_{xx}$:
+- Clot slab $L$, drained faces → $u=X(x)\,T(t)$:
 $$
 u(x,t)=\sum_{n\ \text{odd}}\frac{4u_0}{n\pi}\sin\frac{n\pi x}{L}\,\exp\!\Big(-\frac{n^2\pi^2Dt}{L^2}\Big) .
 $$
-Every mode decays exponentially, the slowest with time constant $\tau_1=L^2/(\pi^2D)$. The $L^2$ scaling is the signature of diffusion: half the thickness, a quarter of the time ([Heat and Mass Transfer, Diffusion](https://tuanvnmebu.github.io/heat-mass-transfer/06-diffusion.html)). The same solution describes the consolidation of a clot squeezed in @sec-poro.
+- $\tau_1=L^2/(\pi^2D)$ → half thickness, quarter time ([Heat and Mass Transfer, Diffusion](https://tuanvnmebu.github.io/heat-mass-transfer/06-diffusion.html)); consolidation (@sec-poro).
 :::
 
 ## Worked example: boundary conditions of a cantilever
 
 ::: {.callout-note .example}
 ## Worked example: a cantilever, which boundary conditions and why
-A beam of length $L$ and bending stiffness $EI$ is clamped at $x=0$ and carries a transverse load $P$ at its free end $x=L$ (think of a thrombus attached to a stent strut and pushed sideways by the flow). Write the boundary conditions, explain where each comes from, and give the tip deflection.
+Clamped beam ($L$, $EI$), tip load $P$ (thrombus on a strut): BCs, origin, tip deflection?
 :::
 
-**Set-up.** The potential energy is $\Pi=\int_0^L\tfrac12EI\,w''^2\,\mathrm dx-P\,w(L)$, with $w$ positive in the direction of $P$.
+**Set-up.** $\Pi=\int_0^L\tfrac12EI\,w''^2\,\mathrm dx-P\,w(L)$.
 
-**Where the boundary conditions come from.** Vary $w$ and integrate by parts twice:
+**BCs.** Vary, by parts twice:
 $$
 \delta\Pi=\int_0^LEI\,w''''\,\delta w\,\mathrm dx+\Big[EI\,w''\,\delta w'\Big]_0^L-\Big[EI\,w'''\,\delta w\Big]_0^L-P\,\delta w(L)=0 .
 $$
-The integral gives the field equation $EI\,w''''=0$. Each bracket gives one condition at each end: *either* the kinematic quantity is prescribed (so its variation is zero), *or* its coefficient must vanish.
+
+- Integral → $EI\,w''''=0$; bracket → prescribed **or** coefficient 0.
 
 | Support | Essential (kinematic) | Natural (force) | Picture |
 |---|---|---|---|
@@ -199,31 +232,25 @@ The integral gives the field equation $EI\,w''''=0$. Each bracket gives one cond
 
 : Each end needs exactly two conditions: one from the pair ($w$ or $V$) and one from ($w'$ or $M$) {#tbl-var-beam-bc}
 
-**Solve.** $w$ is a cubic. With $w(0)=w'(0)=0$, $w''(L)=0$ and $-EIw'''(L)=P$:
+**Solve.** Cubic, $w(0)=w'(0)=0$, $w''(L)=0$, $-EIw'''(L)=P$:
 $$
 \boxed{w(x)=\frac{P\,x^2(3L-x)}{6EI}},\qquad \delta=w(L)=\frac{PL^3}{3EI},\qquad M_{\max}=PL\ \text{at the clamp}.
 $$ {#eq-var-cantilever}
 
-**Numbers.** A steel bar ($E=200$ GPa), $L=1$ m, square section 20 × 20 mm ($I=bh^3/12=1.33\times10^{-8}$ m⁴), $P=100$ N: $\delta=12.5$ mm, and the largest bending stress $\sigma=M_{\max}c/I=75$ MPa, at the top and bottom fibres next to the clamp.
+**Numbers.** Steel, 1 m, 20 × 20 mm, 100 N → $\delta=12.5$ mm ($\delta/L=1.25\,\%$, linear, @sec-beams), $\sigma=75$ MPa at the clamp.
 
-**Check.** Units: N·m³/(N·m²) = m. Doubling $L$ multiplies $\delta$ by 8. $\delta/L=1.25\,\%$: small, so linear beam theory applies (@sec-beams).
-
-**What to remember.** The beam equation is of fourth order, so there are two conditions per end. Displacement and slope are essential (imposed on the trial function); moment and shear are natural (they come out of the energy). The list of supports need not be memorised: it is the boundary term of $\delta\Pi$.
+**What to remember.** Supports = boundary terms of $\delta\Pi$.
 
 ## How to check it
 
-- **Count the boundary conditions.** A second-order equation (bar, string, membrane) needs one condition per end; a fourth-order one (beam) needs two. One essential *or* one natural per pair, never both on the same quantity.
-- **Energy from above.** In a displacement-based model, $\Pi_h$ must decrease (towards $\Pi$) as the mesh is refined, and the tip displacement must grow. For the uniformly dragged clot, $\Pi_h-\Pi=1/(24n^2)$: from 0.042 at $n=1$ to 0.0046 at $n=3$.
-- **Patch test.** A load case whose exact solution is in the trial space (here, an end pull: linear $u$) must be reproduced exactly by any mesh. If it is not, the elements or the load vector are wrong.
-- **Reaction at the anchor.** The force at $x=0$ must equal the total load: $f_0L+P$. For a clot of 1 cm under a drag of 0.1 N/m that is 1 mN, whatever the mesh.
-- **Stresses converge slower than displacements.** Expect the derivative quantities (force, stress, strain) to converge one order slower than the displacement. Report stresses only after checking they change little under refinement.
-- **Locking symptom.** If a nearly incompressible clot ($\nu=0.499$) deforms ten times less than an estimate with $E$ predicts, suspect volumetric locking, not a stiff material.
+- **Count BCs** → bar: one per end; beam: two.
+- **Energy from above** → $\Pi_h-\Pi=1/(24n^2)$: 0.042 ($n=1$) → 0.0046 ($n=3$) → rises: bug.
+- **Patch test** → end pull exact on any mesh → else bug.
+- **Anchor reaction** → $f_0L+P$ on any mesh (1 mN).
+- **Stresses** → converge one order slower.
+- **Locking** → $\nu=0.499$ → 10 × too stiff.
 
 ## Summary
-
-The tree shows one problem stated in three ways, and how the weak form leads to the matrix system.
-
-{{< sim file="map-variational" height="470" caption="How the ideas of this chapter connect: the strong, weak and energy forms describe the same solution; Galerkin and Ritz turn the weak form into K u = f." >}}
 
 |  | **Strong form** | **Weak form** | **Energy form** |
 |---|---|---|---|
@@ -238,33 +265,33 @@ The tree shows one problem stated in three ways, and how the weak form leads to 
 
 ::: {.callout-important}
 ## Remember
-1. **Equilibrium is a stationary energy.** $\delta\Pi=0$ for every admissible variation gives the field equation and, from the boundary terms, the natural boundary conditions.
-2. **The weak form moves one derivative onto a test function.** Essential conditions go into the functions; natural ones into the right-hand side. Galerkin's method with local functions is FEM.
-3. **Ritz is too stiff.** $\Pi_h\ge\Pi$: displacement-based finite elements underestimate deflections and converge from above in energy.
+1. **Equilibrium = stationary energy** → field equation + natural BCs.
+2. **Weak form** + hats = FEM; essential → space, natural → load.
+3. **Ritz too stiff** → $\Pi_h\ge\Pi$ → converges from above.
 :::
 
 ## Key terms
 
 | Term | Meaning |
 |---|---|
-| functional | a map from a whole function to a number, such as the potential energy $\Pi[u]$ |
-| first variation | $\delta\Pi$: the first-order change of $\Pi$ for a small change $\epsilon\,\delta u$ |
-| Euler–Lagrange equation | the pointwise equation that makes $\Pi$ stationary |
-| essential boundary condition | a condition on $u$ itself; imposed on the trial functions |
-| natural boundary condition | a condition on a force or flux; satisfied automatically at the stationary point |
-| weak form | $\int$(PDE × test function), with one derivative moved onto the test function |
-| Galerkin method | the same finite set of functions used for trial and test, giving $\mathbf K\mathbf u=\mathbf f$ |
-| well-posed | a solution exists, is unique, and depends continuously on the data |
+| functional | function in, number out; e.g. $\Pi[u]$ |
+| first variation | $\delta\Pi$: first-order change for $\epsilon\,\delta u$ |
+| Euler–Lagrange equation | pointwise equation of stationary $\Pi$ |
+| essential boundary condition | on $u$; built into trial functions |
+| natural boundary condition | on force or flux; automatic |
+| weak form | PDE × test function, one derivative moved |
+| Galerkin method | same functions for trial and test |
+| well-posed | exists, unique, continuous in the data |
 
 ## Further reading
 
-Variational principles and weak forms for engineers: @reddy2017. The finite element method as Galerkin's method, with convergence and the patch test: @hughes2000. Variational principles in nonlinear solid mechanics: @holzapfel2000 [ch. 8]. Energy bounds and stability of columns: @timoshenko1961.
+Weak forms: @reddy2017. Galerkin FEM, patch test: @hughes2000. Nonlinear: @holzapfel2000 [ch. 8]. Stability: @timoshenko1961.
 
 ## Check yourself
 
-Why does a displacement-based finite element model converge to the exact solution from the stiff side?
+Why does a displacement-based FE model converge from the stiff side?
 
 ::: {.callout-tip .answer collapse="true"}
 ## Show answer
-The finite element solution minimises the potential energy $\Pi$ over a restricted set of displacement fields (the trial space). The exact solution minimises $\Pi$ over all admissible fields, a larger set, so $\Pi_h\ge\Pi$. At equilibrium $\Pi=-\tfrac12W$, where $W$ is the work done by the loads (Clapeyron's theorem, @sec-energy). Hence $W_h\le W$: for given loads, the model moves less than the real structure, so it is too stiff. Refining the mesh enlarges the trial space, $\Pi_h$ decreases monotonically towards $\Pi$, and the displacements grow towards the exact ones. In the simulation (uniform drag), $\Pi_h=-0.125$, $-0.156$ and $-0.162$ for $n=1,2,3$ approach $\Pi=-0.1667$ from above.
+Smaller space → $\Pi_h\ge\Pi=-\tfrac12W$ (@sec-energy) → $W_h\le W$ → too stiff; $\Pi_h=-0.125$, $-0.156$, $-0.162$ → $-0.1667$.
 :::
