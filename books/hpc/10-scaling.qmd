@@ -1,139 +1,146 @@
 # Measuring and scaling {#sec-scaling}
 
-The last step is to judge a parallel run: is it efficient, and are its numbers believable? The key question of this chapter is: **how do we measure whether adding workers helps, and what do plausible scaling curves look like?** Two experiments answer it, strong and weak scaling, and two laws, Amdahl's and Gustafson's, say what to expect. The rest is careful timing, profiling, and knowing which differences in the results are normal.
+**Key question: how do we measure whether adding workers helps, and what do plausible scaling curves look like?**
 
-{{< sim file="map-scaling" height="405" caption="Concept map: strong and weak scaling ask the same question with a different fixed quantity. Each has its own ideal, its own limits and its own measure; timing, profiling and checking the answer apply to both." >}}
+{{< sim file="map-scaling" height="513" caption="Concept map: strong and weak scaling, same question with a different fixed quantity; the limits and measures of each; timing, profiling and checking for both." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-Strong and weak scaling are the **same** speedup question: how does time change with $N$? They differ only in what is held fixed: the **total problem** (strong) or the **problem per worker** (weak). Amdahl's and Gustafson's laws are the same model seen from these two sides.
+- **Same:** time vs $N$ → speedup; Amdahl, Gustafson = one model.
+- **Different:** fixed **total problem** (strong) vs **problem per worker** (weak).
 :::
 
 ## Strong scaling
 
-In a **strong-scaling** study the total problem is fixed and the number of workers $N$ (cores, ranks or GPUs) grows. The **speedup** and **parallel efficiency** are
+- Fixed problem, more workers $N$ → **speedup**, **efficiency**:
 
 $$
 S(N) = \frac{T_1}{T_N}, \qquad E(N) = \frac{S(N)}{N} = \frac{T_1}{N\,T_N}.
 $$ {#eq-speedup}
 
-Ideally $S = N$ and $E = 1$. @sec-openmp derived Amdahl's law (@eq-amdahl): a serial fraction $s$ caps the speedup at $1/s$. Communication adds more. With domain decomposition in 3D, each worker's halo shrinks only like $(n/N)^{2/3}$ while its compute shrinks like $n/N$ (@eq-surface-3d), and each global reduction costs about $\alpha \log_2 N$ (@eq-allreduce). A simple model collecting these terms is
+- Ideal → $S=N$, $E=1$.
+- Serial fraction $s$ → $S\le 1/s$ (@eq-amdahl, @sec-openmp).
+- Halo ∝ $(n/N)^{2/3}$, compute ∝ $n/N$ (@eq-surface-3d) → halo/compute ∝ $N^{1/3}$.
+- Reduction ≈ $\alpha\log_2 N$ (@eq-allreduce). Together:
 
 $$
 T_N = s\,T_1 + \frac{(1-s)\,T_1}{N} + c_h \left(\frac{n}{N}\right)^{2/3} + n_{\text{red}}\,\alpha\,\lceil\log_2 N\rceil,
 $$ {#eq-scaling-model}
 
-where $c_h$ is a halo cost per surface cell and $n_{\text{red}}$ the number of global reductions in the run. Each term leaves a fingerprint on the curve: the serial term flattens it, the halo term bends it gradually, and the reduction term eventually makes the time **increase** with $N$.
-
-Strong scaling answers a practical question: **how fast can I get this particular result?** It always ends: at some $N$ the work per worker becomes too small. Where that happens depends on the code and the hardware; for implicit finite element solvers with AMG on CPUs it is typically around $10^4$ unknowns per core, and for GPUs around $10^5$–$10^6$ unknowns per GPU (@sec-build-run).
-
-**Superlinear speedup.** Sometimes $S(N) > N$ for moderate $N$. This is not a miracle: the pieces have become small enough to fit in cache (@sec-cpu), so each worker runs faster than the single worker did. It means the one-worker baseline was memory-bound in DRAM, not that the parallel code is exceptional.
+- $c_h$: halo cost per surface cell; $n_{\text{red}}$: reductions per run.
+- Serial → **flattens**; halo → **bends**; reductions → time finally **rises**.
+- Ends near $10^4$ unknowns per core (CPU + AMG), $10^5$–$10^6$ per GPU (@sec-build-run).
+- **Superlinear** $S>N$ → pieces fit in cache (@sec-cpu), baseline DRAM-bound.
 
 ## Weak scaling and Gustafson's law
 
-In a **weak-scaling** study the problem grows with $N$ so that each worker always has the same amount of work, for example $10^5$ unknowns per rank. Ideally the time stays constant, and the **weak efficiency** is
+- Fixed work per worker ($10^5$ unknowns per rank) → ideal $T_N=T_1$:
 
 $$
 E_w(N) = \frac{T_1}{T_N}.
 $$ {#eq-weak-efficiency}
 
-Gustafson pointed out that this changes the meaning of the serial fraction. Normalize the parallel run to $T_N = 1$, and let $s'$ be the fraction of **that** run spent in serial work, $1 - s'$ in parallel work. Doing the same, larger, job on one worker would take $s' + (1 - s')N$, since the parallel part was spread over $N$ workers. The **scaled speedup** is therefore
+- Gustafson: $s'$ = serial share of the **parallel** run → **scaled speedup**:
 
 $$
 S_{\text{scaled}}(N) = \frac{s' + (1 - s')\,N}{1} = s' + (1 - s')\,N.
 $$ {#eq-gustafson}
 
-It grows linearly with $N$, with slope $1 - s'$: if the serial part does not grow with the problem, large machines are useful, as long as the problem grows with them. The two laws do not contradict each other; Amdahl fixes the problem, Gustafson fixes the time per worker.
+::: {.callout-note collapse="true"}
+## Derivation: Gustafson's scaled speedup
+1. Normalize the parallel run: $T_N=1=s'+(1-s')$, serial plus parallel work.
+2. Same, larger job on one worker → parallel part was spread over $N$ workers → $T_1=s'+(1-s')\,N$.
+3. $S_{\text{scaled}}=T_1/T_N$ → @eq-gustafson.
+:::
 
-Weak scaling answers a different question: **can I solve a bigger problem in the same time?** And it exposes a property strong scaling hides: **algorithmic scalability**. In a weak-scaling study the mesh gets finer as $N$ grows. If the solver's iteration count grows with refinement (CG with Jacobi or ILU, @sec-solvers), the time grows even if every iteration scales perfectly. With multigrid the iteration count stays constant and the curve stays flat. Always record the **iteration count** with the time, so that the two effects can be separated.
+- Linear, slope $1-s'$ → big machines pay off **if the problem grows**.
+- Amdahl: fixed problem; Gustafson: fixed time per worker.
+- Exposes **algorithmic scalability** (mesh refined as $N$ grows):
+  - CG + Jacobi or ILU (@sec-solvers) → information crosses one piece per iteration → iterations ∝ $N^{1/3}$.
+  - Multigrid → constant iterations → flat.
+- Record **iteration counts** with times.
 
 ## What plausible curves look like
 
 | What you see | Likely reason | What to do |
 |---|---|---|
-| Strong: speedup close to $N$, then flattening | serial part and communication take over: normal | stop adding workers where efficiency drops below about 50–70% |
-| Strong: speedup above $N$ at moderate $N$ | the pieces now fit in cache | quote it, but do not call the code superlinear |
-| Strong: time increases beyond some $N$ | reductions and halos dominate; too little work per worker | use fewer workers, or fewer reductions (better preconditioner) |
-| Strong: jumps when going from one node to two | communication moves from shared memory to the network | take the one-node run as the baseline for multi-node studies |
-| Strong: perfect linear speedup to $10^4$ ranks for an implicit solve | suspicious: probably only the local part was timed, or setup excluded and solve trivial | check what the timer covers |
+| Strong: speedup close to $N$, then flattening | serial part and communication take over: normal | stop where efficiency drops below about 50–70% |
+| Strong: speedup above $N$ at moderate $N$ | pieces now fit in cache | quote it; do not call the code superlinear |
+| Strong: time increases beyond some $N$ | reductions and halos dominate; too little work per worker | fewer workers, or fewer reductions (better preconditioner) |
+| Strong: jump from one node to two | communication moves from shared memory to the network | one-node run as baseline for multi-node studies |
+| Strong: perfect linear speedup to $10^4$ ranks, implicit solve | suspicious: only the local part timed, or setup excluded | check what the timer covers |
 | Weak: flat, slowly rising | $\log_2 N$ reductions: healthy | – |
-| Weak: rising like $N^{1/3}$ | iteration count growing: algorithmic, not parallel | check the iteration counts; use multigrid |
-| Weak: large run-to-run spread | imbalance, system noise, other jobs on the network | repeat runs; report median and spread |
-| Memory-bound code, one node: speedup flattens at a fraction of the cores | memory bandwidth saturation (@eq-bw-saturation) | expected; start the multi-node study from full nodes |
+| Weak: rising like $N^{1/3}$ | iteration count growing: algorithmic, not parallel | check iteration counts; use multigrid |
+| Weak: large run-to-run spread | imbalance, system noise, other jobs on the network | repeat; report median and spread |
+| Memory-bound code, one node: flattens at a fraction of the cores | bandwidth saturation (@eq-bw-saturation) | expected; start multi-node study from full nodes |
 
 : Reading scaling curves {#tbl-scaling-patterns}
 
-A practical point about **baselines**: for memory-bound codes, a one-core baseline makes the first node look bad (bandwidth saturation) and multi-node scaling look too good. Use one full node (or one GPU) as the reference, and say so.
+- **Baseline** → memory-bound code: one-core baseline flatters multi-node → use one full node (or GPU).
 
 ## Timing correctly
 
-A performance number is only as good as the timer behind it.
-
-- **Wall-clock time**, not CPU time: parallel runs care about elapsed time.
-- **Say which phase**: setup (mesh, partitioning, assembly, AMG setup), solve, output. Report them separately; setup can dominate short runs.
-- **Warm up**: exclude the first iteration or call (page faults, GPU context creation, just-in-time compilation, first MPI connections).
-- **Synchronize**: put a barrier before starting and stopping a timer in MPI codes; on GPUs, wait for the device before reading the clock, because kernels run asynchronously.
-- **Repeat**: run several times and report the median and the spread; clusters are noisy.
-- **Record the context**: code version, library versions, build options, modules, node type, job layout and input. Without it a number cannot be reproduced or compared.
+- **Wall-clock**, not CPU time.
+- **Phases** → setup (partitioning, assembly, AMG), solve, output, separately.
+- **Warm up** → drop first call (page faults, GPU context, JIT).
+- **Synchronize** → MPI barrier; GPU → wait for the device.
+- **Repeat** → median + spread.
+- **Record context** → versions, build options, modules, job layout.
 
 ## Profilers and timers
 
 | Tool | What it shows | Use it for |
 |---|---|---|
-| `perf`, LIKWID, Intel VTune | sampling of hot functions; hardware counters (cache misses, bandwidth, vectorization) | CPU kernels: are they at the memory roof? |
+| `perf`, LIKWID, Intel VTune | hot functions; hardware counters (cache misses, bandwidth, vectorization) | CPU kernels: at the memory roof? |
 | Nsight Systems; rocprof / Omnitrace (AMD) | timeline of CPU work, GPU kernels, host–device copies, MPI calls | GPU runs: where is the GPU idle, where are the copies? |
 | Nsight Compute; Omniperf (AMD) | per-kernel bandwidth, occupancy, coalescing | one slow GPU kernel |
-| Caliper, TAU, Score-P, HPCToolkit | time per annotated region across ranks; MPI tracing | large parallel runs; MFEM can be built with Caliper support |
-| PETSc `-log_view` | time, flop rate, messages, reductions and GPU copies per operation (SpMV, preconditioner, KSP solve) | PETSc-based solvers: the first thing to look at |
+| Caliper, TAU, Score-P, HPCToolkit | time per annotated region across ranks; MPI tracing | large parallel runs; MFEM can be built with Caliper |
+| PETSc `-log_view` | time, flop rate, messages, reductions, GPU copies per operation (SpMV, preconditioner, KSP solve) | PETSc solvers: the first thing to look at |
 | hypre print level | AMG levels, complexities, setup and solve times | AMG set-up and cost |
-| LAMMPS timing breakdown (end of the log) | share of time in Pair, Bond, Kspace, Neigh, Comm, Output, Modify, Other | MD runs: is it force-bound, communication-bound or slowed by fixes and output? |
+| LAMMPS timing breakdown (end of the log) | share of time in Pair, Bond, Kspace, Neigh, Comm, Output, Modify, Other | MD runs: force-, communication- or output-bound? |
 
 : Profilers and built-in timers {#tbl-profilers}
 
 ## Parallel I/O and visualization
 
-At scale, **writing results** can take longer than computing them.
-
-- **File per process** (each rank writes its own file) is simple and fast for small runs, but $10^4$ ranks writing $10^4$ files every output step overwhelm the file system's metadata servers.
-- **Shared files** through MPI-IO, usually via **HDF5** (with its parallel mode) or **ADIOS2** (buffered, can write asynchronously or stream to analysis), scale much better.
-- Parallel file systems such as Lustre split each file over several storage targets ("striping"); large shared files benefit from more stripes.
-- **Output frequency** is a choice: every step is rarely needed. Restart files and visualization files have different needs.
-
-MFEM offers data collections for ParaView (one piece per rank plus an index file) and for ADIOS2; LAMMPS writes dump files at a chosen interval, and can write some formats in parallel. For **visualization** of large results, run ParaView in client–server mode or in batch on the cluster, rather than copying terabytes to a laptop; in-situ tools (ParaView Catalyst, Ascent) analyse data while the simulation runs.
+- At scale → **writing** may outlast computing; **file per process** → $10^4$ ranks × $10^4$ files per step → metadata servers choke.
+- **Shared files** (MPI-IO) → **HDF5**, **ADIOS2** (buffered; MFEM) → scale.
+- Lustre **striping** → large files over more targets; **output frequency** = a choice.
+- Visualize **on the cluster** → ParaView client–server, in situ (Catalyst, Ascent).
 
 ## Reproducibility: same answer, not the same bits
 
-Floating-point addition is **not associative** ([Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html)). In double precision, $(10^{16} + 1) - 10^{16} = 0$ while $(10^{16} - 10^{16}) + 1 = 1$: the 1 is lost when added to $10^{16}$ first, because the spacing of doubles near $10^{16}$ is 2. A parallel sum adds numbers in an order that depends on the number of ranks and threads, on the reduction algorithm, and on GPU scheduling (atomics). Consequences:
-
-- Results differ in the **last digits** between runs with different $N$, and sometimes between identical runs.
-- **Iterative solvers** may need one iteration more or less; Newton iterations may differ slightly.
-- **Chaotic systems** amplify these differences exponentially: two molecular dynamics runs that differ in the last bit of one force have completely different trajectories after a few thousand steps, while their averages (temperature, diffusion coefficients, stress) agree within statistical error ([Molecular Dynamics with LAMMPS, Measuring properties](https://tuanvnmebu.github.io/molecular-dynamics/06-measuring.html)). The same holds for turbulent flow ([Fluid Dynamics and CFD, Instability and turbulence](https://tuanvnmebu.github.io/fluid-dynamics/08-turbulence.html)).
-
-So the right test is agreement **within solver tolerance, discretization error or statistical error**, not bitwise identity. Bitwise reproducibility is possible with fixed reduction orders, at a cost, and is rarely needed.
+- Floating-point addition **not associative** ([Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html)): $(10^{16}+1)-10^{16}=0$, $(10^{16}-10^{16})+1=1$.
+- Sum order depends on $N$, threads, GPU atomics →
+  - **last digits** differ; solvers → one iteration more or less;
+  - **chaos** amplifies → MD trajectories diverge, averages agree ([Molecular Dynamics with LAMMPS, Measuring properties](https://tuanvnmebu.github.io/molecular-dynamics/06-measuring.html)); turbulence too ([Fluid Dynamics and CFD, Instability and turbulence](https://tuanvnmebu.github.io/fluid-dynamics/08-turbulence.html)).
+- Test → agreement within **tolerance, discretization or statistical error**, not bits.
 
 ## Explore: strong and weak scaling
 
-{{< sim file="scaling" height="865" caption="Scaling explorer. A model solve of 100 s on one worker, with a serial fraction, a halo exchange and global reductions. Watch the strong-scaling speedup and the weak-scaling efficiency, and the breakdown of the time at the chosen N; switch the solver between multigrid and a single-level method; press Run scaling study to see the points appear one by one." >}}
+{{< sim file="scaling" height="956" caption="Reel: a fixed block split over more and more ranks (strong), then grown with them (weak). One-rank solve 100 s, 200 reductions of 2 microseconds. Sliders: serial fraction, halo/compute at 64 ranks." >}}
 
 What to look for:
 
-1. **Serial fraction.** At 0.2%, the strong-scaling curve flattens towards $1/s = 500$; at 1024 workers the serial part already takes most of the time (purple bar).
-2. **Halo and latency.** Set the serial fraction to zero: the curve still bends, now because of the halo, and at the largest $N$ the reductions (red) grow as large as the compute.
-3. **Weak scaling, multigrid.** Nearly flat: about 98% efficiency at 1024 workers.
-4. **Weak scaling, single-level solver.** Efficiency falls to about 10% at 1024 workers, with the same parallel implementation: the iteration count, not the parallel code, is to blame.
+1. **Scene 1** → pieces shrink, gold shells stay → halo/compute 10% at 64, 25% at 1024.
+2. **Scene 2** → $N=1024$: $S=307$, $E=30\%$; serial = 61% of 326 ms.
+3. **Ceiling** $1/s=500$ → $S=464$, $E=2.8\%$ at 16384.
+4. **Slider** $s=0$ → still bends (halo): $S=792$ at 1024.
+5. **Scene 3** → multigrid: $E_w=97.6\%$ at every $N$; $NE_w=999$ ≈ Gustafson 1022.
+6. **Scene 4** → single-level: iterations × 10.1 → $E_w=9.7\%$, same parallel code.
 
 ## How to check it
 
 | Check | How | What to expect | Symptom of a mistake |
 |---|---|---|---|
-| Baseline | One full node (or one GPU) as reference for multi-node studies | Clear, stated baseline | Speedups that look too good (one-core baseline of a memory-bound code) |
-| What is timed | Timers around setup, solve and output separately | Setup and solve both reported | Only the solve timed, while setup takes most of the time |
-| Honest timers | Barriers and device synchronization; warm-up excluded; median of repeats | Repeatable to a few percent | Impossible speedups; large spread |
-| Strong-scaling limit | Unknowns (or atoms) per worker at the point where efficiency drops | Consistent with the rules of thumb of @sec-build-run | Efficiency already poor with plenty of work per worker: imbalance, binding or communication problem |
-| Weak scaling | Record iteration counts with times | Iterations constant with multigrid | Iterations growing: the solver, not the parallel code, does not scale |
-| Where the time goes | Profiler or built-in breakdown (PETSc `-log_view`, LAMMPS timing) | Compute-dominated with healthy loads | MPI time above about 50%; output dominating; host–device copies |
-| Output cost | Time with and without output | Output a small fraction | Thousands of small files per step; output every step |
-| Reproducibility | Compare runs with different $N$ | Agreement within tolerance or statistical error | Differences far above that: a bug, not round-off |
+| Baseline | one full node (or one GPU) as reference for multi-node studies | clear, stated baseline | speedups too good (one-core baseline, memory-bound code) |
+| What is timed | timers around setup, solve, output separately | setup and solve both reported | only the solve timed, setup takes most of the time |
+| Honest timers | barriers, device synchronization; warm-up excluded; median of repeats | repeatable to a few percent | impossible speedups; large spread |
+| Strong-scaling limit | unknowns (or atoms) per worker where efficiency drops | rules of thumb of @sec-build-run | poor efficiency with plenty of work: imbalance, binding, communication |
+| Weak scaling | iteration counts recorded with times | constant iterations with multigrid | iterations growing: the solver, not the parallel code |
+| Where the time goes | profiler or built-in breakdown (PETSc `-log_view`, LAMMPS timing) | compute-dominated, healthy loads | MPI above about 50%; output dominating; host–device copies |
+| Output cost | time with and without output | output a small fraction | thousands of small files per step; output every step |
+| Reproducibility | compare runs with different $N$ | agreement within tolerance or statistics | far larger differences: a bug, not round-off |
 
 : Checks for scaling studies {#tbl-check-scaling}
 
@@ -144,18 +151,18 @@ What to look for:
 | Held fixed | total problem size $n$ | problem size per worker $n/N$ |
 | Ideal | $T_N = T_1/N$, $S = N$ | $T_N = T_1$, $E_w = 1$ |
 | Law | Amdahl: $S \le 1/s$ | Gustafson: $S_{\text{scaled}} = s' + (1-s')N$ |
-| Main limits | serial part; halo grows relative to compute ($N^{1/3}$); reductions | $\log_2 N$ reductions; growing iteration counts; imbalance |
-| Answers | how fast can I get this result? | can I solve a bigger problem in the same time? |
-| Typical healthy result | $E \gtrsim 50$–70% down to about $10^4$ unknowns per core | flat time, constant iterations |
+| Main limits | serial part; halo/compute grows like $N^{1/3}$; reductions | $\log_2 N$ reductions; growing iteration counts; imbalance |
+| Answers | how fast for this result? | bigger problem, same time? |
+| Healthy result | $E \gtrsim 50$–70% down to about $10^4$ unknowns per core | flat time, constant iterations |
 | Typical trap | one-core baseline; superlinear cache effects | ignoring iteration counts |
 
 : Strong and weak scaling compared {#tbl-scaling-summary}
 
 ::: {.callout-important}
 ## Remember
-1. **Strong** scaling fixes the problem (Amdahl: $S \le 1/s$, and communication grows relative to compute); **weak** scaling fixes the work per worker (Gustafson: scaled speedup grows like $N$).
-2. Weak scaling exposes **algorithmic** scalability: record iteration counts, and use solvers whose counts do not grow.
-3. Time honestly (phases, synchronization, warm-up, repeats), profile before optimizing, and expect results to agree to **round-off or statistics**, not bit for bit.
+1. **Strong** → Amdahl $S\le 1/s$ + communication; **weak** → scaled speedup ∝ $N$.
+2. Weak exposes **algorithmic** scalability → record iteration counts.
+3. Time honestly, profile first → expect **round-off or statistical** agreement, not bits.
 :::
 
 ## Key terms
@@ -165,23 +172,23 @@ What to look for:
 | strong scaling | fixed total problem, more workers |
 | weak scaling | fixed problem per worker, more workers |
 | speedup $S$, efficiency $E$ | $T_1/T_N$; $S/N$ |
-| Amdahl's law | $S \le 1/(s + (1-s)/N) \le 1/s$ for a fixed problem |
-| Gustafson's law | scaled speedup $s' + (1-s')N$ for a growing problem |
+| Amdahl's law | fixed problem: $S \le 1/(s + (1-s)/N) \le 1/s$ |
+| Gustafson's law | growing problem: scaled speedup $s' + (1-s')N$ |
 | algorithmic scalability | iteration count independent of problem size |
 | superlinear speedup | $S > N$, usually from cache effects |
-| baseline | the reference run for speedup and efficiency |
+| baseline | reference run for speedup and efficiency |
 | profiler | tool showing where time goes |
-| parallel I/O, HDF5, ADIOS2 | writing from many ranks to shared files; libraries for it |
+| parallel I/O, HDF5, ADIOS2 | many ranks writing shared files; libraries for it |
 | non-associativity | $(a + b) + c \ne a + (b + c)$ in floating point |
-| reproducibility | same answer within tolerance; bitwise only with fixed reduction order |
+| reproducibility | same answer within tolerance; bitwise needs fixed order |
 
 ## Check yourself
 
-A weak-scaling study of an FSI solver uses $2\times 10^5$ unknowns per rank. On 8 ranks one time step takes 10 s with 12 Krylov iterations; on 4096 ranks it takes 21 s with 25 iterations. Is the parallel implementation at fault? What would you change, and what time per step do you expect after the change?
+Weak scaling, FSI, $2\times 10^5$ unknowns per rank: 8 ranks → 10 s per step, 12 iterations; 4096 ranks → 21 s, 25 iterations. Parallel code at fault? Fix? Time after?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-Compute the time per iteration: $10/12 \approx 0.83$ s on 8 ranks, $21/25 = 0.84$ s on 4096 ranks. Per iteration the code scales almost perfectly (about 99% weak efficiency); the whole loss comes from the iteration count, which doubled when the mesh was refined. That is an **algorithmic** problem: the preconditioner is not scalable (for example block Jacobi or ILU per rank, or AMG without the right options for one of the physics blocks).
+Per iteration → $10/12\approx 0.83$ s (8 ranks) vs $21/25=0.84$ s (4096 ranks) → about 99% weak efficiency per iteration → loss = iteration count, doubled with mesh refinement → **algorithmic**: preconditioner not scalable (block Jacobi or ILU per rank, or AMG without the right options for one physics block).
 
-Use a scalable preconditioner: AMG with the proper options on each block of a block preconditioner (@sec-solvers; [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)). If the iteration count then stays near 12, the expected time on 4096 ranks is about $12 \times 0.84 \approx 10$ s per step, the same as on 8 ranks: ideal weak scaling.
+Fix → scalable preconditioner: AMG with proper options on each block of a block preconditioner (@sec-solvers; [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)) → iterations near 12 → $12\times 0.84\approx 10$ s per step on 4096 ranks, same as on 8: ideal weak scaling.
 :::

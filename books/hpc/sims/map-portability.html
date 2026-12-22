@@ -3,34 +3,22 @@
 <title>Concept map: performance portability</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
-<style>
-  body { margin: 0; padding: 6px 4px; background: #fff; }
-  svg { display: block; width: 100%; height: auto; font-family: "STIX Two Text", "Times New Roman", Times, serif; }
-  a .box { transition: stroke-width .15s; } a:hover .box { stroke-width: 2.4; } a { cursor: pointer; }
-</style></head>
+<link rel="stylesheet" href="lib/map3d.css"></head>
 <body>
-<svg id="map" role="img" aria-label="Concept map: applications on top, portability layers, native programming models and hardware below; one source compiled for several backends"></svg>
-<script src="lib/cmap.js"></script>
+<canvas id="map" role="img" aria-label="Concept map: one application source goes through a portability layer to the native models CUDA, HIP, SYCL and OpenMP and their hardware; the backend is chosen at build time; the data must live in the matching memory, managed by MFEM's memory manager, Kokkos Views or PETSc vector types, and copies every step cost more than the computation"></canvas>
+<div class="texlib" aria-hidden="true"></div><!-- /texlib -->
+<script src="lib/map3d.js"></script>
 <script>
-/* ===== Content: edit labels, positions or links here (see lib/cmap.js) ===== */
-
-const LX = 8, LW = 150, X = 172, W = 716, row = [8, 92, 176, 260];
-const cells = (r, k, labels) => { const w = (W - 12 * (labels.length - 1)) / labels.length;
-  return labels.map((t, i) => ({ id: 'r' + r + i, k, x: X + i * (w + 12), y: row[r], w, t: Array.isArray(t) ? t : [t], fs: 16.5 })); };
-cmap('map', { W: 900,
-  nodes: [
-    { id: 'L0', k: 'note', x: LX, y: row[0], w: LW, t: ['Applications'], h: 60 },
-    { id: 'L1', k: 'note', x: LX, y: row[1], w: LW, t: ['Portability', 'layers'], h: 60 },
-    { id: 'L2', k: 'note', x: LX, y: row[2], w: LW, t: ['Native models'], h: 60 },
-    { id: 'L3', k: 'note', x: LX, y: row[3], w: LW, t: ['Hardware'], h: 60 },
-    ...cells(0, 'A', [['MFEM', '(FSI solver)'], ['PETSc, hypre', '(solvers)'], ['LAMMPS', '(MD)']]).map(n => ({ ...n, h: 60 })),
-    ...cells(1, 'B', [['mfem::forall', '+ backends'], ['Kokkos'], ['RAJA, OCCA'], ['OpenMP offload', 'OpenACC']]).map(n => ({ ...n, h: 60 })),
-    ...cells(2, 'C', [['CUDA'], ['HIP'], ['SYCL'], ['OpenMP threads']]).map(n => ({ ...n, h: 60 })),
-    ...cells(3, 'D', [['NVIDIA GPU'], ['AMD GPU'], ['Intel GPU'], ['CPU cores']]).map(n => ({ ...n, h: 60 })),
-    { id: 'S', k: 'same', x: 8, y: 350, w: 880, t: ['Same source code; the backend is chosen when building (and sometimes at run time)'] },
-    { id: 'N', k: 'note', x: 8, y: 400, w: 880, t: ['The data must live in the matching memory too: MFEM memory manager, Kokkos views, PETSc vector types'] } ],
-  edges: [
-    ...[0, 1, 2, 3].map(i => ({ a: 'r2' + i, b: 'r3' + i })),
-    { a: 'L0', b: 'L1', arrow: true }, { a: 'L1', b: 'L2', arrow: true }, { a: 'L2', b: 'L3', arrow: true } ] });
-
+map3d('map', {
+  root: { t: 'Performance portability', s: ['MFEM · PETSc, hypre · LAMMPS', 'one source → NVIDIA, AMD, Intel GPUs, CPUs', '→ fast only if its data follows'], kids: [
+    { id: 'pl', t: 'Portability layer', k: 'violet', stack: true, s: ['mfem::forall · Kokkos · RAJA · OCCA', 'loop body once, as a lambda', '→ backend chosen at build'], kids: [
+      { t: 'CUDA', s: ['→ NVIDIA GPUs only'] },
+      { t: 'HIP', s: ['→ AMD GPUs; CUDA-like API'] },
+      { t: 'SYCL', s: ['→ Intel GPUs; standard C++'] },
+      { t: 'OpenMP', s: ['threads → CPU cores', 'target offload → any GPU'] } ] },
+    { id: 'dat', t: 'Data in the right memory', k: 'coral', stack: true, s: ['host copy ↔ device copy', 'link 25 GB/s ≪ HBM 2 TB/s'], kids: [
+      { t: 'Memory managers', k: 'teal', s: ['MFEM Read / Write → lazy copies', 'Kokkos Views · PETSc vec types', '→ data resident: 4.5× the CPU node'] },
+      { t: 'Copies every step', s: ['one host-only op in the loop', '→ 4.5× falls to 2.4×'] },
+      { t: 'Find them', k: 'gold', s: ['profiler copy events', 'MFEM debug device · PETSc -log_view'] } ] } ] }
+});
 </script></body></html>

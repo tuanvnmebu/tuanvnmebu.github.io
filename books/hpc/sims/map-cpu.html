@@ -3,34 +3,25 @@
 <title>Concept map: inside a CPU node</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
-<style>
-  body { margin: 0; padding: 6px 4px; background: #fff; }
-  svg { display: block; width: 100%; height: auto; font-family: "STIX Two Text", "Times New Roman", Times, serif; }
-  a .box { transition: stroke-width .15s; } a:hover .box { stroke-width: 2.4; } a { cursor: pointer; }
-</style></head>
+<link rel="stylesheet" href="lib/map3d.css"></head>
 <body>
-<svg id="map" role="img" aria-label="Concept map: parallel units of a CPU node, from node to SIMD lane, side by side with the memory level each one uses"></svg>
-<script src="lib/cmap.js"></script>
+<canvas id="map" role="img" aria-label="Concept map: a CPU node repeats one pattern at every level; the parallel units from node to SIMD lane stand side by side with the memory each level uses, from DRAM to registers; data moves between levels in 64-byte cache lines"></canvas>
+<div class="texlib" aria-hidden="true"><span class="lbl" data-tex="w" data-inline><svg style="vertical-align: -0.025ex;" xmlns="http://www.w3.org/2000/svg" width="1.62ex" height="1.027ex" aria-hidden="true" viewBox="0 -443 716 454" xmlns:xlink="http://www.w3.org/1999/xlink"><defs><path id="MJX-7-TEX-I-1D464" d="M580 385Q580 406 599 424T641 443Q659 443 674 425T690 368Q690 339 671 253Q656 197 644 161T609 80T554 12T482 -11Q438 -11 404 5T355 48Q354 47 352 44Q311 -11 252 -11Q226 -11 202 -5T155 14T118 53T104 116Q104 170 138 262T173 379Q173 380 173 381Q173 390 173 393T169 400T158 404H154Q131 404 112 385T82 344T65 302T57 280Q55 278 41 278H27Q21 284 21 287Q21 293 29 315T52 366T96 418T161 441Q204 441 227 416T250 358Q250 340 217 250T184 111Q184 65 205 46T258 26Q301 26 334 87L339 96V119Q339 122 339 128T340 136T341 143T342 152T345 165T348 182T354 206T362 238T373 281Q402 395 406 404Q419 431 449 431Q468 431 475 421T483 402Q483 389 454 274T422 142Q420 131 420 107V100Q420 85 423 71T442 42T487 26Q558 26 600 148Q609 171 620 213T632 273Q632 306 619 325T593 357T580 385Z"></path></defs><g stroke="currentColor" fill="currentColor" stroke-width="0" transform="scale(1,-1)"><g data-mml-node="math"><g data-mml-node="mi"><use data-c="1D464" xlink:href="#MJX-7-TEX-I-1D464"></use></g></g></g></svg></span></div><!-- /texlib -->
+<script src="lib/map3d.js"></script>
 <script>
-/* ===== Content: edit labels, positions or links here (see lib/cmap.js) ===== */
-
-const Y1 = 142, DY = 74, L = 40, R = 500, W2 = 360;
-const row = (i, a, b) => [{ id: 'a' + i, k: 'a', x: L, y: Y1 + i * DY, w: W2, t: a }, { id: 'b' + i, k: 'b', x: R, y: Y1 + i * DY, w: W2, t: b }];
-cmap('map', { W: 900,
-  nodes: [
-    { id: 'R', k: 'root', x: 190, y: 8, w: 520, t: ['A CPU node: the same pattern at every level'] },
-    { id: 'A', k: 'A', x: L, y: 76, w: W2, t: ['Parallel units'] },
-    { id: 'B', k: 'B', x: R, y: 76, w: W2, t: ['Memory each level uses (typical)'] },
-    ...row(0, ['Node: 1–2 sockets,', 'joined by a socket link'], ['DRAM: hundreds of GB, ~100 ns,', 'a few hundred GB/s per socket']),
-    ...row(1, ['Socket: 16–96 cores,', 'sharing L3 and memory channels'], ['L3 (shared): tens to hundreds', 'of MB, ~20 ns']),
-    ...row(2, ['Core: pipelined, out of order,', '2–4 GHz'], ['L2: 1–2 MB, ~5 ns', 'L1: 32–64 KB, ~1 ns']),
-    ...row(3, ['SIMD lanes: 4–8 doubles', 'per instruction, with FMA'], ['Registers: a few kB,', 'no delay']),
-    { id: 'S', k: 'same', x: 40, y: 448, w: 820, t: ['Each step down: more parallel units, smaller and faster memory'] },
-    { id: 'N', k: 'note', x: 40, y: 498, w: 820, t: ['Data moves between levels in whole blocks (64-byte cache lines, 4 KB pages):', 'locality decides how many of the loaded bytes are actually used'] } ],
-  edges: [
-    { a: 'R', b: 'A', ym: 58 }, { a: 'R', b: 'B', ym: 58 },
-    { a: 'A', b: 'a0', arrow: true }, { a: 'a0', b: 'a1', arrow: true }, { a: 'a1', b: 'a2', arrow: true }, { a: 'a2', b: 'a3', arrow: true },
-    { a: 'B', b: 'b0', arrow: true }, { a: 'b0', b: 'b1', arrow: true }, { a: 'b1', b: 'b2', arrow: true }, { a: 'b2', b: 'b3', arrow: true },
-    ...[0, 1, 2, 3].map(i => ({ a: 'a' + i, b: 'b' + i, type: 'line', dash: true })) ] });
-
+map3d('map', {
+  root: { t: 'A CPU node', s: ['same pattern at every level', '→ more units, smaller faster memory'], kids: [
+    { id: 'pu', t: 'Parallel units', k: 'blue', stack: true, s: ['more each step down'], kids: [
+      { id: 'u1', t: 'Node, sockets', s: ['1–2 sockets', '× 16–96 cores → NUMA'] },
+      { id: 'u2', t: 'Core', s: ['pipelined, out of order', '2–4 GHz'] },
+      { id: 'u3', t: 'SIMD + FMA', s: ['$w$ = 4–8 doubles', '× 2 flops per lane'] } ] },
+    { id: 'me', t: 'Memory it uses', k: 'violet', stack: true, s: ['faster each step down'], kids: [
+      { id: 'm1', t: 'DRAM, L3', s: ['100s of GB, ~100 ns', 'L3: 10s of MB, ~20 ns'] },
+      { id: 'm2', t: 'L2, L1', s: ['1–2 MB, ~5 ns', '32–64 KB, ~1.5 ns'] },
+      { id: 'm3', t: 'Registers', s: ['a few kB', '→ no delay'] } ] },
+    { t: 'Cache line', k: 'gold', stack: true, s: ['64 B = 8 doubles at once'], kids: [
+      { t: 'Stride 1, tiles', k: 'teal', s: ['8 of 8 doubles used', '→ traffic = data'] },
+      { t: 'Large stride', k: 'coral', s: ['1 of 8 used', '→ up to 8× traffic'] } ] } ] },
+  links: [ { a: 'u1', b: 'm1', k: 'teal' }, { a: 'u2', b: 'm2', k: 'teal' }, { a: 'u3', b: 'm3', k: 'teal' } ]
+});
 </script></body></html>

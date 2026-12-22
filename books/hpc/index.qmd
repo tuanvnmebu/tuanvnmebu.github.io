@@ -1,41 +1,50 @@
 # Overview {.unnumbered}
 
-A modern simulation runs on thousands of processor cores or on a few GPUs, and how fast it runs is decided less by the number of arithmetic operations than by how the data moves: from memory to the processor, between processors, and between the CPU and the GPU. **High-performance computing (HPC)** is the craft of arranging work and data so that the machine is kept busy. A 3D fluid–structure interaction model with a few million unknowns, a molecular dynamics run with a million atoms, a multigrid solve on a cluster: all three are fast or slow for the same few reasons.
-
-These notes are written for a computational mechanics researcher who uses MFEM, hypre, PETSc and LAMMPS on CPU and GPU machines and directs a coding assistant to build and run them. There is no code in them. The goal is to understand what the hardware and the software are doing, to derive the handful of formulas that predict performance (the roofline, Amdahl and Gustafson, the $\alpha$–$\beta$ message model, the surface-to-volume ratio, the cost of sum factorization and of multigrid), and above all to **check** results: every chapter ends with a section *How to check it* listing the numbers to expect and the symptoms of common mistakes. The discretizations and solver basics are in [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/); the applications that motivate these notes are in [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/), [Fluid Dynamics and CFD](https://tuanvnmebu.github.io/fluid-dynamics/) and [Molecular Dynamics with LAMMPS](https://tuanvnmebu.github.io/molecular-dynamics/).
-
-## The big picture
-
-{{< sim file="map-big-picture" height="405" caption="Concept map: every chapter is one face of the same idea, split the work and keep the data close. On the website, click a box to open its chapter." >}}
-
-Every chapter answers the same question at a different level: **how do we split the work over many parallel units, and how do we keep the data those units need close to them?** The hardware repeats one pattern at every scale. A CPU node has sockets, a socket has cores, a core has SIMD lanes; a GPU has streaming multiprocessors, which run warps, which hold threads. At each level there are more units, and the memory close to them is smaller but faster. The programming models differ in who moves the data: the caches do it for threads (OpenMP), the programmer sends messages for MPI ranks, and data must cross the host–device link for GPU kernels. The algorithms then decide how many bytes and how many steps a solve needs. Two tools judge the result: the roofline model for one kernel on one device, and scaling curves for the whole parallel run.
-
-::: {.callout-tip}
-## Same or different?
-CPU and GPU, threads and MPI ranks, strong and weak scaling all share the same core: parallel units, locality, bandwidth. They differ in **how many** units there are, **who** moves the data, and **what** is held fixed.
-:::
+- **High-performance computing** (HPC) → arrange work + data → machine kept busy.
+- Speed → **data movement** more than flops.
+- FSI, MD, multigrid on a cluster → fast or slow for the **same few reasons**.
+- For → MFEM, hypre, PETSc, LAMMPS users → **understanding, not code**.
+- Few formulas → roofline, Amdahl, Gustafson, $\alpha$–$\beta$ messages, surface/volume, sum factorization.
+- Right vs wrong numbers → **How to check it**.
+- Builds on → [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/): solver basics.
+- Applications → [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/), [Fluid Dynamics and CFD](https://tuanvnmebu.github.io/fluid-dynamics/), [Molecular Dynamics with LAMMPS](https://tuanvnmebu.github.io/molecular-dynamics/).
 
 ## Map of the notes
 
-{{< sim file="overview-map" height="370" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+{{< sim file="overview-map" height="527" caption="Map of the notes. On the website, click a box to open its chapter; drag to turn the map." >}}
 
-**Part A. Hardware and performance.** How fast a kernel can possibly run, from two numbers of the machine (peak flop rate and memory bandwidth) and one number of the kernel (flops per byte); then what is inside a CPU core (pipelines, SIMD, caches, NUMA) and inside a GPU (warps, coalescing, occupancy, host–device transfers).
+- **A. Hardware and performance** → roofline → CPU: SIMD, caches, NUMA → GPU: warps, coalescing, host–device copies.
+- **B. Parallel programming** → OpenMP threads, races → MPI ranks, halos, allreduce → CUDA, HIP, Kokkos: one source.
+- **C. Solvers and practice** → sparse solvers: memory-bound → multigrid, matrix-free → build, run on clusters → strong + weak scaling.
 
-**Part B. Parallel programming.** The three ways to use many units: threads sharing memory (OpenMP), processes exchanging messages (MPI with domain decomposition), and kernels on accelerators written once for several vendors (CUDA, HIP, Kokkos, MFEM backends). Races, halos, allreduce, and the cost of moving data between memories.
+## The big picture
 
-**Part C. Solvers and practice.** Why sparse solvers are memory-bound and latency-bound, and why multigrid and matrix-free high-order methods are the answer at scale; how to build the MFEM + hypre + PETSc and LAMMPS stacks on CPU and GPU nodes and lay out a Slurm job; and how to measure and judge strong and weak scaling.
+{{< sim file="map-big-picture" height="570" caption="Concept map: split the work, keep the data close. Bytes set the speed; the same three ideas repeat at every level. Click a box to open its chapter." >}}
+
+- Every chapter → **split the work** + **keep the data close**.
+- Speed → **data movement** → roofline $P = \min(P_{\text{peak}}, IB)$.
+- Every level → more units, smaller + faster memory: core, GPU, node, cluster.
+- Algorithms → fewer bytes + steps → multigrid, matrix-free.
+- Judge → **roofline** (one kernel) + **scaling curves** (whole run).
+
+::: {.callout-tip}
+## Same or different?
+- **Same:** CPU vs GPU, threads vs ranks, strong vs weak scaling → parallel units, locality, bandwidth.
+- **Different:** **how many** units, **who** moves the data (cache, message, host link), **what** is held fixed.
+:::
 
 ## How to use these notes
 
 ::: {.callout-note}
 ## Website and PDF
-- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action. The concept maps are clickable.
-- **PDF** (download button in the sidebar): each simulation and map is replaced by a screenshot, for printing.
+- **Website:** reels run live → play, drag; maps → click to open a chapter.
+- **PDF** (sidebar download) → screenshots, for printing.
 :::
 
-Each chapter opens with its key question in bold and a concept map, builds the ideas one at a time, and runs one combined simulation. It ends with **How to check it** (the practical checks), a summary table, three ideas to remember, a table of **key terms** and a short **check yourself** question with a hidden answer.
-
-Hardware numbers in the text and the simulations (peak flop rates, bandwidths, latencies) are **typical** or **illustrative** values for recent server hardware, rounded for easy arithmetic. They are not the specification of a particular product: look up your own machine and enter its numbers where a simulation allows it.
+- Chapter → key question, map, **Same or different?**, equations, reel, **How to check it**.
+- Ends → summary, **remember**, **key terms**, **check yourself**.
+- **No code** → direct a coding assistant, judge results.
+- Hardware numbers → **typical** or **illustrative**, rounded.
 
 ## Notation
 
@@ -59,11 +68,12 @@ Hardware numbers in the text and the simulations (peak flop rates, bandwidths, l
 
 : Main symbols {#tbl-notation}
 
-Prefixes: k = $10^3$, M = $10^6$, G = $10^9$, T = $10^{12}$. GB/s means $10^9$ byte/s; memory sizes in GiB ($2^{30}$ byte) are 7% larger than in GB, a common source of small mismatches.
+- Prefixes: k = $10^3$, M = $10^6$, G = $10^9$, T = $10^{12}$; GB/s = $10^9$ byte/s.
+- GiB ($2^{30}$ byte) → 7% larger than GB → common small mismatch.
 
 ## Sources and further reading
 
-These notes are written in the author's own words from standard texts and papers. The main ones are listed by topic.
+Author's own words, from standard texts and papers. Main ones, by topic:
 
 **Hardware and performance.**
 

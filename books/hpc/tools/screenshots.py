@@ -15,16 +15,7 @@ SIMS = ROOT / "sims"
 
 # Clicks to perform before the screenshot so the picture shows the simulation in action:
 #   "sim-name": [("#button-id", milliseconds_to_wait_after_click), ...]
-ACTIONS = {
-    "cache-sim": [("#bcol", 200), ("#play", 3600)],
-    "coalescing": [("#p3", 3000)],
-    "race-amdahl": [("#stp", 15)] * 60,
-    "halo": [("#go", 450)],
-    "multigrid": [("#j10", 700), ("#j10", 700)],
-    "matrix-free": [("#go", 3000)],
-    "job-planner": [("#nG", 400)],
-    "scaling": [("#bSL", 400)],
-}
+ACTIONS = {}  # reels and maps pick their own still frame (shot:); no clicks needed
 
 # Page width per simulation (default 760 px).
 WIDTH = {"overview-map": 1000, "map-big-picture": 900, "map-roofline": 900, "map-cpu": 900, "map-cpu-gpu": 900, "map-models": 900, "map-mpi": 900, "map-portability": 900, "map-solvers": 900, "map-assembly": 900, "map-stack": 900, "map-scaling": 900}
