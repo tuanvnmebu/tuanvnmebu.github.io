@@ -1,19 +1,18 @@
 # Accuracy and convergence {#sec-convergence}
 
-A finite element code always returns numbers, on any mesh, for any input. Whether those numbers are close to the solution of the differential equation is a separate question, and the answer is rarely visible in a single run. It shows up when the mesh is refined: a correct method on a smooth problem reduces its error at a predictable **rate**, and that rate is one of the sharpest tests of a code that exists. **How fast should the error fall as the mesh is refined, and how can that rate tell a correct code from a wrong one?**
+**Key question: how fast should the error fall as the mesh is refined, and how does that rate tell a correct code from a wrong one?**
 
-## Three ways to ask about the error
-
-{{< sim file="map-convergence" height="545" caption="Concept map: three ways to answer how large the discretisation error is. A priori estimates predict the rate before solving; a posteriori estimates measure the error after solving and drive adaptivity; verification checks the code on problems whose answer is known. All three meet in the convergence study." >}}
+{{< sim file="map-convergence" height="571" caption="Concept map: three ways to size the error. A priori: rate before solving. A posteriori: estimate after solving, drives adaptivity. Verification: measured slope = predicted rate." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-All three compare the computed solution $u_h$ with the exact solution $u$, which is almost never known. They differ in **when** and **how**: a priori theory predicts the *rate* from the smoothness of $u$; a posteriori estimates compute an approximate *size* from $u_h$ alone; verification uses problems built so that $u$ *is* known, and checks that the measured rate matches the predicted one.
+- **Same:** all three compare $u_h$ with the exact $u$, almost never known.
+- **Different:** a priori → *rate*; a posteriori → *size* from $u_h$; verification → known $u$ → measured = predicted rate.
 :::
 
 ## What "error" means
 
-The **error** is the function $e = u - u_h$. To get one number out of it we need a norm, and the two that matter are:
+- **Error** $e = u - u_h$ → one number needs a norm:
 
 $$
 \begin{aligned}
@@ -22,14 +21,13 @@ $$
 \end{aligned}
 $$ {#eq-cv-norms}
 
-- The **$L^2$ norm** measures the error in the field itself: displacement, temperature, velocity.
-- The **energy norm** measures the error in its gradient, weighted by the stiffness: the error in strains and stresses. For the 1D bar of @sec-weak-form it is $\left(\int EA\,(e')^2\,\mathrm{d}x\right)^{1/2}$. It is the natural norm of the method, because the Galerkin solution is the best approximation in exactly this norm (@sec-weak-form).
-
-Engineers usually care about a **quantity of interest**: a tip deflection, a reaction force, a flow rate, the peak wall shear stress. Such quantities converge at their own rates, often faster than the norms (a global quantity like the compliance $\mathbf{f}^T\mathbf{u}$ typically converges like the square of the energy error), sometimes slower (a peak stress at a corner may not converge at all).
+- **$L^2$** → field error (displacement, temperature).
+- **Energy** → gradient error (strain, stress); 1D bar: $\left(\int EA\,(e')^2\,\mathrm{d}x\right)^{1/2}$ → Galerkin is best in it (@sec-weak-form).
+- **Quantity of interest** → own rate: compliance $\mathbf{f}^T\mathbf{u}$ ∼ (energy error)²; corner peak stress → may never converge.
 
 ## A priori estimates
 
-For a problem whose exact solution is smooth enough, elements of polynomial degree $p$ on a mesh of size $h$ give
+- Smooth $u$, degree $p$, mesh size $h$:
 
 $$
 \begin{aligned}
@@ -38,21 +36,21 @@ $$
 \end{aligned}
 $$ {#eq-cv-apriori}
 
-In words: the stress error falls like $h^p$ and the displacement error one order faster, like $h^{p+1}$. The constant $C$ depends on the shape of the elements (not on their size), and $\lvert u\rvert_{p+1}$ measures how strongly the exact solution bends: the size of its derivatives of order $p+1$. The estimate says nothing about the size of the error on one given mesh; it says how the error **changes** when the mesh is refined.
+- Stress ∝ $h^p$; displacement one order faster. $C$ → element **shape**; $\lvert u\rvert_{p+1}$ → how much $u$ bends.
+- No size on one mesh → only how the error **changes**.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: where the rates come from
-**Energy norm.** By Galerkin orthogonality, $a(u-u_h, v_h)=0$ for every $v_h$ in the finite element space, so for a symmetric positive-definite problem $u_h$ is the best approximation in the energy norm (@sec-weak-form):
+1. Galerkin orthogonality $a(u-u_h, v_h)=0$ → for symmetric positive-definite problems $u_h$ is the best fit in energy (@sec-weak-form):
 $$
 \lVert u-u_h\rVert_E \le \lVert u-v_h\rVert_E \quad\text{for every } v_h .
 $$
-Choose $v_h = \mathcal{I}_h u$, the interpolant of $u$. On each element, the interpolation error of a degree-$p$ polynomial has derivatives of size $C h^{p}\lvert u\rvert_{p+1}$ (the error formula of @sec-interpolation, differentiated once). Summing over the elements gives the first estimate. For non-symmetric problems the same argument works with an extra constant (Céa's lemma).
-
-**$L^2$ norm (Aubin–Nitsche duality).** Solve an auxiliary problem with the error as its load: find $z$ with $a(v,z)=(e,v)$ for all $v$. Then, using orthogonality with $z_h$ the finite element approximation of $z$,
+2. Choose $v_h = \mathcal{I}_h u$ (interpolant) → per element, derivative of the interpolation error $\le C h^{p}\lvert u\rvert_{p+1}$ (@sec-interpolation, differentiated once) → sum → energy estimate. Non-symmetric: extra constant (Céa's lemma).
+3. $L^2$ (Aubin–Nitsche): dual problem $a(v,z)=(e,v)$ for all $v$, $z_h$ its FE approximation → orthogonality:
 $$
 \lVert e\rVert_{L^2}^2 = a(e,z) = a(e, z - z_h) \le \lVert e\rVert_E\,\lVert z-z_h\rVert_E \le \lVert e\rVert_E\; C h\,\lVert e\rVert_{L^2} .
 $$
-The last step needs the auxiliary problem to be regular ($z$ has two derivatives bounded by its load), which holds on convex domains with smooth data. Dividing by $\lVert e\rVert_{L^2}$ gives $\lVert e\rVert_{L^2}\le C h\lVert e\rVert_E$: one extra power of $h$. At re-entrant corners the extra power is partly lost.
+4. Last step needs a regular dual problem (convex domain, smooth data) → divide → $\lVert e\rVert_{L^2}\le C h\lVert e\rVert_E$ → one extra power of $h$. Re-entrant corners → partly lost.
 :::
 
 | Element | Energy (stress) rate | $L^2$ (displacement) rate | Error ratio when $h$ is halved (energy / $L^2$) |
@@ -65,58 +63,55 @@ The last step needs the auxiliary problem to be regular ($z$ has two derivatives
 
 ## Reading a log–log plot
 
-If $e \approx C h^r$, then $\log e = \log C + r\log h$: on log–log axes the errors fall on a straight line of slope $r$. From two meshes the **observed order** is
+- $e \approx C h^r$ → $\log e = \log C + r\log h$ → straight line, slope $r$. **Observed order** from two meshes:
 
 $$
 r = \frac{\ln(e_1/e_2)}{\ln(h_1/h_2)}
 $$ {#eq-cv-rate}
 
-Three practical points:
-
-- **Count the unknowns.** In $d$ dimensions the number of unknowns grows like $n\sim h^{-d}$, so against $n$ the slope is $-r/d$. In 3D with linear elements the energy error falls like $n^{-1/3}$: halving it costs eight times more unknowns. This is the main argument for quadratic elements in 3D.
-- **Wait for the asymptotic range.** The first, coarse meshes may not show the rate yet. Use at least three meshes on which the slope has settled.
-- **Extrapolate.** Once the rate $r$ is known, a quantity $Q$ computed on meshes $h$ and $2h$ gives an estimate of the converged value, **Richardson extrapolation**:
+- **Unknowns** $n\sim h^{-d}$ → slope $-r/d$; 3D linear → $n^{-1/3}$ → halve error = 8× unknowns.
+- **Asymptotic range** → ≥ 3 meshes on the straight part.
+- Rate known, meshes $h$, $2h$ → **Richardson extrapolation**:
 
 $$
 Q \approx Q_h + \frac{Q_h - Q_{2h}}{2^{r}-1}
 $$ {#eq-cv-richardson}
 
-The difference $Q_h - Q_{2h}$ divided by $2^r-1$ is also an estimate of the error left in $Q_h$. Roache's grid convergence index wraps a safety factor around this number for reporting (see [Fluid Dynamics and CFD, Boundaries, meshes and verification](https://tuanvnmebu.github.io/fluid-dynamics/15-verification.html)).
+- Correction = error estimate of $Q_h$ → grid convergence index ([Fluid Dynamics and CFD, Boundaries, meshes and verification](https://tuanvnmebu.github.io/fluid-dynamics/15-verification.html)).
 
 ## When the solution is not smooth
 
-@eq-cv-apriori assumes that $u$ has $p+1$ derivatives. Real problems often do not:
-
-- **Re-entrant corners.** Near a corner with interior angle $\omega$, the solution of the Laplace equation behaves like $r^{\lambda}$ with $\lambda = \pi/\omega$. An L-shaped domain ($\omega = 3\pi/2$) gives $\lambda = 2/3$; a crack ($\omega = 2\pi$) gives $\lambda = 1/2$, the familiar $r^{-1/2}$ stress of fracture mechanics ([Continuum Mechanics, Fracture and fatigue](https://tuanvnmebu.github.io/continuum-elasticity/18-fracture.html)). Elasticity has similar exponents.
-- **Point loads and line loads**, which make the exact displacement or stress infinite (@sec-elasticity-fem).
-- **Material interfaces.** Where a soft clot meets a stiff wall, the displacement has a kink. If element edges follow the interface, nothing is lost. If they do not, the kink sits inside elements and the energy rate drops to about $h^{1/2}$ whatever the degree. Immersed-boundary methods ([Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)), which do not mesh the interface, are typically first order or less for this reason.
-
-On a **uniform** mesh the rate is then limited by the singularity, not by the element:
+- @eq-cv-apriori needs $p+1$ derivatives → often missing:
+  - **Re-entrant corner** $\omega$ → $u \sim r^{\lambda}$, $\lambda = \pi/\omega$ → L-shape 2/3; crack 1/2 → $r^{-1/2}$ stress ([Continuum Mechanics, Fracture and fatigue](https://tuanvnmebu.github.io/continuum-elasticity/18-fracture.html)).
+  - **Point and line loads** → infinite displacement or stress (@sec-elasticity-fem).
+  - **Interface** (clot on wall) → kink inside elements → energy ≈ $h^{1/2}$, any $p$; immersed methods ([Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)) → first order or less.
+- **Uniform** mesh → singularity, not element, sets the rate:
 
 $$
 \lVert u - u_h\rVert_E \sim h^{\min(p,\ \lambda)}
 $$ {#eq-cv-singular}
 
-Raising $p$ does not help. Two things do: a **graded** mesh whose elements shrink towards the singular point in a controlled way, and **adaptivity**, which finds the right grading by itself. With either, the optimal rate in terms of the number of unknowns returns. In the simulation below, $u = x^\alpha - x$ has a slope that is infinite at $x=0$ when $\alpha<1$; on uniform meshes the energy rate is $\min(p,\alpha-\tfrac12)$ and the $L^2$ rate $\min(p+1,\alpha+\tfrac12)$.
-
-**$h$ or $p$?** For smooth solutions raising the degree gives far more accuracy per unknown than refining. For singular solutions $p$ alone stalls, and the best methods combine both: small elements at the singularity, high degree away from it.
+- Raising $p$ → no help. **Graded** mesh or **adaptivity** → optimal rate returns.
+- Reel: $u = x^\alpha - x$ → energy $\min(p,\alpha-\tfrac12)$, $L^2$ $\min(p+1,\alpha+\tfrac12)$.
+- **$h$ or $p$?** Smooth → raise $p$. Singular → small elements at the point + high $p$ elsewhere.
 
 ## Two tests for a code: the patch test and manufactured solutions
 
-**The patch test.** Take a small patch of elements, deliberately distorted, with at least one interior node. Prescribe on its boundary the displacements of a **linear** field (for example $u_x = a + bx + cy$, $u_y = d + ex + fy$), with no body force. The exact solution is that linear field, with constant strain. The finite element solution must reproduce it **exactly**, to round-off, at the interior nodes and in every element. Why this matters: as $h\to0$, any smooth solution looks linear inside a small patch. An element that cannot represent a constant strain state exactly cannot converge to the right answer, however much the mesh is refined. The test catches wrong Jacobians on distorted elements, too few quadrature points, and badly designed non-conforming elements.
+- **Patch test:** distorted patch, interior node, boundary values of a **linear** field ($u_x = a + bx + cy$, $u_y = d + ex + fy$) → reproduced **to round-off**.
+  - $h\to0$ → smooth $u$ looks linear → no constant strain = no convergence.
+  - Catches wrong Jacobians, too few Gauss points, bad non-conforming elements.
+- **Manufactured solution** → known $u$:
 
-**The method of manufactured solutions.** To test the convergence rate of a whole code we need a problem whose exact solution is known, and real problems do not have one. So we make one up:
+1. Smooth $u$ using every term (no symmetry, no reproducible polynomial).
+2. Strong form → $f$ and boundary data.
+3. Run on halved meshes.
+4. Rates vs @tbl-cv-rates.
 
-1. Choose a smooth function $u$ that exercises every term of the equations (no symmetries that make terms vanish; not a polynomial that the elements can reproduce exactly).
-2. Put it into the strong form and compute, analytically, the body force $f$ and the boundary data that make it the exact solution.
-3. Run the code with that $f$ and those boundary conditions on a sequence of meshes refined by halving.
-4. Compute the error norms against $u$ and check that the observed rates match @tbl-cv-rates.
-
-A polynomial of degree $\le p$ as manufactured solution is a useful extra test: the code must then return it exactly, to round-off. For time-dependent problems, make $u$ depend on time and refine $\Delta t$ together with $h$ so that the two error sources fall at the same rate.
+- Polynomial $u$, degree $\le p$ → round-off. Time-dependent → refine $\Delta t$ with $h$.
 
 ## A posteriori estimates and adaptivity
 
-After solving, $u_h$ itself contains information about its error. The most widely used estimate, due to Zienkiewicz and Zhu (1987), uses the jumps of the stress between elements. The raw stress $\boldsymbol{\sigma}_h$ jumps; a **recovered** stress $\boldsymbol{\sigma}^*$, built by smoothing $\boldsymbol{\sigma}_h$ (nodal averaging, or a local least-squares fit to the values at the superconvergent points), is continuous and usually much more accurate. If $\boldsymbol{\sigma}^*$ is close to the exact stress, then $\boldsymbol{\sigma}^*-\boldsymbol{\sigma}_h$ is close to the true stress error, and
+- Raw $\boldsymbol{\sigma}_h$ jumps → **recovered** $\boldsymbol{\sigma}^*$ (averaging, superconvergent fit) → $\boldsymbol{\sigma}^*-\boldsymbol{\sigma}_h$ ≈ stress error (Zienkiewicz and Zhu 1987):
 
 $$
 \begin{aligned}
@@ -126,43 +121,36 @@ $$
 \end{aligned}
 $$ {#eq-cv-zz}
 
-The **effectivity index** $\theta$ measures the quality of the estimate; it tends to 1 when the recovered stress is superconvergent, and is worse near singularities. **Residual estimators** work differently: they put the computed solution back into the strong form and measure what is left, the equation residual $\boldsymbol{f}+\nabla\cdot\boldsymbol{\sigma}_h$ inside each element (weighted by $h_e^2$) and the traction jump $[\boldsymbol{\sigma}_h\boldsymbol{n}]$ across element faces (weighted by $h_e$).
-
-The element indicators $\eta_e$ drive the **adaptive loop**:
+- **Effectivity** $\theta$ → 1 if superconvergent; worse near singularities.
+- **Residual estimators** → $\boldsymbol{f}+\nabla\cdot\boldsymbol{\sigma}_h$ (weight $h_e^2$) + jump $[\boldsymbol{\sigma}_h\boldsymbol{n}]$ (weight $h_e$).
+- $\eta_e$ → **adaptive loop**:
 
 1. **Solve** on the current mesh.
-2. **Estimate** $\eta_e$ on every element.
-3. **Mark** the elements with the largest indicators: either all with $\eta_e \ge \theta_{\max}\max_e\eta_e$ (maximum strategy), or the smallest set holding a fixed fraction of $\sum\eta_e^2$ (bulk or Dörfler strategy).
-4. **Refine** the marked elements, and repeat.
+2. **Estimate** $\eta_e$ per element.
+3. **Mark** $\eta_e \ge \theta_{\max}\max_e\eta_e$ (maximum) or a fixed fraction of $\sum\eta_e^2$ (Dörfler).
+4. **Refine** marked elements → repeat.
 
-The loop puts small elements where the error lives. For problems with singularities it recovers the optimal rate against the number of unknowns. When only one output matters, **goal-oriented** estimators weight the residuals by the solution of a dual problem, so that the mesh is refined where it affects that output.
+- Elements go where the error lives. One output → **goal-oriented** (dual-weighted residuals).
 
 ## Explore: rates you can measure {#sec-cv-explore}
 
-The simulation solves $-u''=f$ on $(0,1)$ with $u(0)=u(1)=0$, with linear (P1) or quadratic (P2) elements, for an exact solution that is either smooth, $u=\sin\pi x$, or has an infinite slope at $x=0$, $u = x^\alpha - x$. The left chart shows the energy and $L^2$ errors against $h=1/N$ on log–log axes, for uniform meshes from 2 to 256 elements, and for the graded or adaptive meshes. The right panels show the solution and the ZZ indicator of each element.
+- $-u''=f$ on $(0,1)$, P1 or P2; $u=\sin\pi x$ or $x^\alpha - x$; errors live.
 
-{{< sim file="convergence" height="810" caption="Measured convergence of 1D finite elements: smooth and singular exact solutions, P1 and P2, uniform, graded and adaptive (ZZ-driven) meshes. Every error is computed live against the exact solution; the observed rates are least-squares slopes over the last meshes." >}}
+{{< sim file="convergence" height="842" caption="Reel: a taut string under load, exact deflection (gold) vs FE facets on meshes h, h/2, h/4, error glowing coral; log-log errors with slope triangles. Scenes: refine, P2, singular corner, graded mesh. Slider: exponent alpha." >}}
 
 What to look for:
 
-1. **Smooth solution.** Uniform P1 gives slopes 1 (energy) and 2 ($L^2$): each halving of $h$ halves and quarters the errors. P2 gives 2 and 3. The effectivity index is 1.00: here the recovered slope is far more accurate than the computed one.
-2. **Singular solution, uniform mesh.** With $\alpha=0.75$ the slopes drop to 0.25 and 1.25, for P1 **and** P2. The higher degree buys nothing. Move $\alpha$: the energy rate follows $\alpha-\tfrac12$ until it reaches $p$.
-3. **Graded mesh.** Nodes at $x_i=(i/N)^g$ with $g = p/(\alpha-\tfrac12)$ crowd towards $x=0$ and restore the slope (P2 is limited here because $g$ is capped at 6).
-4. **Adaptive mesh.** Press Auto-refine. At first only the element at $x=0$ is split, step after step, because it holds almost all the energy error; the $L^2$ error waits. Once the indicators are balanced, refinement spreads, and the rates against $N$ approach $p$ and $p+1$. Near the singularity the effectivity index falls well below 1: an estimate ranks elements well even when its size is off.
-5. **The nodes are exact.** In this 1D problem the finite element solution passes exactly through the exact solution at every node (as in @sec-weak-form); all the error lives between the nodes. Do not expect this in 2D or 3D.
+1. **Scene 1** → P1 $L^2$ $3.9\times10^{-2}$, $9.9\times10^{-3}$, $2.5\times10^{-3}$ (÷4); energy ÷2 → slopes **1**, **2**; nodes exact (@sec-weak-form).
+2. **Scene 2** → P2: ÷8, ÷4 → slopes **2**, **3**; P2 energy on P1 $L^2$.
+3. **Scene 3** → $\alpha = 0.75$ → **0.250**, **1.250** for P1 **and** P2; first element 98.6 % of $\lVert e\rVert_E^2$; ZZ $\theta = 0.36$.
+4. **Slider** → energy rate $\alpha-\tfrac12$ until $p$.
+5. **Scene 4** → $g = 4$: energy 0.178 → 0.049 ($h=1/16$); slopes 0.91 (→ 1), 2.00; largest share 20 %; adaptive 1.15, 2.07.
 
 ## How to check it
 
-**Run a convergence study, not a single mesh.**
-
-1. Use at least four meshes, each obtained by halving the element size uniformly, so that the element shapes stay the same.
-2. Measure the error against a manufactured solution, or measure a quantity of interest and estimate its limit by @eq-cv-richardson.
-3. Plot on log–log axes and fit the slope over the finest three meshes.
-4. Compare with @tbl-cv-rates, or with $\min(p,\lambda)$ when a singularity is present.
-
-**Check the exactness tests first.** The patch test passes to round-off; a polynomial manufactured solution of degree $\le p$ is reproduced to round-off. Both take minutes and catch most element-level bugs.
-
-**Orders of magnitude.** With linear elements a 1% stress error typically needs a few tens of elements across the region of interest; each halving of $h$ in 3D multiplies the unknowns by 8. A refinement that changes the result by less than the target accuracy is a sign of convergence only if the rate is also right.
+- **Study** → ≥ 4 uniformly halved meshes → error vs manufactured $u$ (or @eq-cv-richardson) → slope on finest 3 → @tbl-cv-rates or $\min(p,\lambda)$.
+- **Exactness first** → patch test + polynomial $u$ → round-off → catches most element bugs.
+- **Magnitudes** → P1, 1 % stress ≈ tens of elements across; small change = converged **only** if the rate is right.
 
 | Symptom | Likely cause |
 |---|---|
@@ -192,43 +180,43 @@ What to look for:
 
 ::: {.callout-important}
 ## Remember
-1. For smooth solutions the **energy (stress) error falls like $h^p$** and the **$L^2$ (displacement) error like $h^{p+1}$**: on log–log axes, straight lines with those slopes.
-2. **Singularities** (corners, point loads, unfitted interfaces) cap the rate on uniform meshes whatever the degree; **graded or adaptive** meshes restore it.
-3. A code is **verified** when its measured slopes match the predicted ones on a manufactured solution and it passes the patch test; one mesh proves nothing.
+1. Smooth $u$ → **energy (stress) error $h^p$**, **$L^2$ (displacement) error $h^{p+1}$** → straight log–log lines.
+2. **Singularities** (corners, point loads, unfitted interfaces) → cap the uniform rate, any $p$ → **graded or adaptive** mesh restores it.
+3. **Verified** = measured slopes match on a manufactured solution + patch test passed → one mesh proves nothing.
 :::
 
 ## Key terms
 
 | Term | Meaning |
 |---|---|
-| error $e=u-u_h$ | difference between exact and computed solutions |
-| $L^2$ norm | root-mean-square size of the error in the field |
-| energy norm | size of the error in the gradient (strain, stress), weighted by stiffness |
-| a priori estimate | predicted rate, $h^p$ or $h^{p+1}$, from the smoothness of $u$ |
-| observed order $r$ | slope measured on log–log axes, $\ln(e_1/e_2)/\ln(h_1/h_2)$ |
-| asymptotic range | meshes fine enough for the slope to have settled |
-| Richardson extrapolation | estimate of the converged value from two meshes and the rate |
-| singularity | point where derivatives of $u$ are infinite; caps the rate |
-| graded mesh | elements shrinking towards a singularity in a controlled way |
-| patch test | linear displacement field must be reproduced exactly |
-| manufactured solution | chosen exact solution, with the load computed from it |
-| a posteriori estimate | error estimate computed from $u_h$ after solving |
-| ZZ recovery | smoothed stress $\boldsymbol{\sigma}^*$; $\boldsymbol{\sigma}^*-\boldsymbol{\sigma}_h$ estimates the error |
-| effectivity index $\theta$ | estimated error divided by true error |
-| adaptivity | loop of solve, estimate, mark, refine |
+| error $e=u-u_h$ | exact minus computed solution |
+| $L^2$ norm | root-mean-square error in the field |
+| energy norm | gradient (stress) error, stiffness-weighted |
+| a priori estimate | predicted rate from smoothness of $u$ |
+| observed order $r$ | measured log–log slope |
+| asymptotic range | meshes where the slope has settled |
+| Richardson extrapolation | converged value from two meshes + rate |
+| singularity | infinite derivatives of $u$; caps the rate |
+| graded mesh | elements shrinking toward a singularity |
+| patch test | linear field reproduced exactly |
+| manufactured solution | chosen $u$, load computed from it |
+| a posteriori estimate | error estimate from $u_h$ after solving |
+| ZZ recovery | smoothed $\boldsymbol{\sigma}^*$; $\boldsymbol{\sigma}^*-\boldsymbol{\sigma}_h$ estimates error |
+| effectivity index $\theta$ | estimated / true error |
+| adaptivity | solve, estimate, mark, refine loop |
 
 ## Check yourself
 
-A manufactured-solution test of a new P2 elasticity code gives, for $h = 1/8, 1/16, 1/32$:
+P2 elasticity code, manufactured $u$, $h = 1/8, 1/16, 1/32$:
 
 - energy-norm errors $3.1\times10^{-2}$, $7.9\times10^{-3}$, $2.0\times10^{-3}$;
 - $L^2$ errors $4.0\times10^{-3}$, $1.0\times10^{-3}$, $2.5\times10^{-4}$.
 
-Is the code correct? If not, where would you look?
+Correct? If not, where to look?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-Observed orders: energy $\ln(3.1/0.79)/\ln2\approx1.97$ and $\ln(7.9/2.0)/\ln2\approx1.98$, so about 2, as expected for P2. $L^2$: each halving divides the error by 4, an order of 2, but P2 should give **3** (ratio 8).
+Energy: $\ln(3.1/0.79)/\ln2\approx1.97$, $\ln(7.9/2.0)/\ln2\approx1.98$ → ≈ 2 → right for P2. $L^2$: ÷4 per halving → order 2 → should be **3** (÷8).
 
-The stresses converge correctly, so the element stiffness and the solver are probably fine. Something limits the displacement accuracy by one order. Typical causes: the Dirichlet boundary data are imposed by linear rather than quadratic interpolation (only the corner nodes get exact values); the load or the $L^2$ error itself is integrated with too few quadrature points; the exact solution is evaluated at the wrong points (for example only at vertices, then interpolated linearly); or the domain has a re-entrant corner, which breaks the duality argument. Check them in that order: the first three are bugs in the test or the code, the last is physics.
+Stresses fine → stiffness and solver probably fine → something costs the displacement one order → check in order: Dirichlet data interpolated linearly (only corner nodes exact); load or $L^2$ error under-integrated; exact solution sampled only at vertices then interpolated; re-entrant corner breaking duality. First three → bugs in the test or code; last → physics.
 :::

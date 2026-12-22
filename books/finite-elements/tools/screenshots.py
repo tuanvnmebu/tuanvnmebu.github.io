@@ -15,9 +15,7 @@ SIMS = ROOT / "sims"
 
 # Clicks to perform before the screenshot so the picture shows the simulation in action:
 #   "sim-name": [("#button-id", milliseconds_to_wait_after_click), ...]
-ACTIONS = {
-    "cavity": [("#r3", 6000)],
-}
+ACTIONS = {}  # reels and maps pick their own still frame (shot:); no clicks needed
 
 # Page width per simulation (default 760 px).
 WIDTH = {"overview-map": 1000}
