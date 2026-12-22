@@ -24,13 +24,16 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - `_quarto.yml`: title, chapter order in parts, PDF fonts and sizes.
 - `index.qmd`: the Overview: map of the notes, the big picture, how to use, notation, sources.
 - `01-…qmd`, …: the chapters. `notation-dictionary.qmd`: Appendix A, the symbols of the whole library (labels `sec-nd-*`, `tbl-nd-*`; "Where" written as "CFD 3, 11", this book as `Maths [-@sec-…]`). `_example-chapter.qmd`: pattern chapter from the template (not part of the book).
-- `sims/<prefix>-<topic>.html`: the **reels** (dark animated panels). `sims/map-*.html`: concept maps (white, `sims/lib/cmap.js`). `sims/overview-map.html`: the chapter map (`ROWS` at the top: two rows of three parts; a chapter without a link is drawn dashed as planned).
+- Concept maps: at least one per chapter (the Overview also has `map-big-picture`), showing what the ideas share and where they differ; 3D maps drawn by `sims/lib/map3d.js` from a data list (STYLE.md, section 2), embedded with the sim shortcode, caption starting "Concept map: ...", PNG from `tools/screenshots.py`.
 - `sims/lib/reel.js`, `sims/lib/reel.css`: the reel engine and look (player bar, canvas, 3D view, arrows, labels, 2D fields, particles, contours). New reels must use them; add a helper there only when two reels need it.
-- `sims/lib/cmap.js`, `cmap.css`: concept maps, as in the other books.
+- `sims/*.html`: the **reels** (dark animated 3D panels, `sims/lib/reel.js` + `reel.css`) and the concept maps `sims/map-*.html` (`sims/lib/map3d.js` + `map3d.css`). The engines are copies of the masters in the repository's `tools/simlib/` (edit the masters, then `bash tools/sync_simlib.sh`). `sims/lib/plot.js`, `sim.css`, `cmap.js` remain only for the template's example page.
+- `sims/overview-map.html`: the chapter map on the Overview page (`map3d` data at the top: one column per part, one node per chapter; no source box).
 - `tools/tex/render.cjs`: pre-renders every `data-tex` formula in `sims/*.html` to inline SVG with MathJax (TeX fonts). Install once with `npm install --prefix tools/tex`, run `node tools/tex/render.cjs [name]` after editing a formula.
 - `tools/screenshots.py`: regenerates the PNGs for the PDF.
 
 ## Chapter conventions
+
+- **House style (owner's rule, December 2026):** keyword text with arrows, 3D concept maps, 3D reels; follow `books/_template/STYLE.md` (text rules, chapter skeleton, maps, reels, checks). Where an older rule below asks for longer prose, STYLE.md wins.
 
 - Title with a label `{#sec-...}`; numbered display equations `{#eq-...}`; cross-references `@sec-`, `@eq-`, `@tbl-`. Labels inside a chapter carry its prefix: `int` (1), `nab` (2), `thm` (3), `der` (4), `ode` (5), `pde` (6), `four` (7), then `mat`, `ten`, `var`, `prob`, `dim`, `apx`, `quad`, `nl`, `lin`, `ts`, `disc`, `eqs`.
 - Chapter order: opening paragraph with the key question in **bold** → concept map → `Same or different?` callout (`callout-tip`) → sections, each built as *words → formula → reel → what to look for → where it appears in the library* → `## How to check it` → `## Summary` table → `Remember` callout (3 ideas) → `## Key terms` → `## Check yourself` with a collapsed answer.
@@ -49,7 +52,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - Text at least 14 px, near-white ink on the dark panel (no pale grey). Pause when hidden or scrolled away (`run()` does this). Offline: no external JS libraries (Google Fonts for STIX Two Text is fine).
 - PDF: `player({ shot: t })` picks the moment shown in the screenshot (headless browsers jump there). Run `~/.venvs/viscotools/bin/python tools/screenshots.py <name>`.
 - Fit the iframe `height` to the content at the column widths 664–741 px.
-- When adding a chapter, also give its box a link in `ROWS` in `sims/overview-map.html`, refresh `overview-map.png`, and run `python3 tools/make_course_cards.py` at the repository root.
+- When adding a chapter, also add its node to its part in `sims/overview-map.html` (map3d data at the top), refresh `overview-map.png`, and run `python3 tools/make_course_cards.py` at the repository root.
 
 ## Commands
 

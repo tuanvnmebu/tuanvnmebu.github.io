@@ -1,168 +1,202 @@
 # Model PDEs: diffusion, waves, transport and balance {#sec-pdes}
 
-Open any book of the library at its governing equations and the same few partial differential equations come back under different names. Heat conducting through tissue, a drug soaking into a clot, momentum leaking upward from a moving wall and pore pressure draining out of a gel all obey the diffusion equation. A plucked string, a shear wave in a clot and the pressure pulse in an aorta obey the wave equation. A dye carried by plasma obeys the advection–diffusion equation. The pressure of incompressible flow, a membrane or a plate under load, and the mesh of an FSI computation obey Poisson, Laplace or biharmonic equations. Chapter 2 gave the operators these equations are built from (@sec-nab-laplacian), chapter 3 turned balances over volumes into equations at points (@sec-thm-local), and chapters 4 and 5 described change in time for a single quantity (@sec-derivatives, @sec-odes). This chapter puts space and time together. The key question is: **which handful of equations does every field of mechanics reduce to, what does each one do to a disturbance, and how does the news of that disturbance travel?**
+- Operators (@sec-nab-laplacian) + local balance (@sec-thm-local) + rates (@sec-derivatives, @sec-odes) → space and time together.
 
-{{< sim file="map-pdes" height="471" caption="Concept map: every model PDE is the conservation of something plus a flux law, built from the operators of chapter 2. Diffusion, waves, transport and balance share that structure. They differ in which term dominates, in how a disturbance travels (at once but damped, at a finite speed, downstream, or everywhere at once) and in the data they need. On the website, click a box to open the chapter or the companion book." >}}
+**Key question: which few equations does all of mechanics reduce to, and how does a disturbance travel in each?**
+
+{{< sim file="map-pdes" height="458" caption="Concept map: every model PDE is a balance plus a flux law. Balance, diffusion, waves and transport differ in which term wins, how a disturbance travels and what data they need. Click a box to open the chapter." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-The four model equations are **the same balance**: the amount of something in a small volume changes because of what flows through its surface, and a flux law says what drives that flow. They differ in **which term wins**: a first time derivative (diffusion: spread out and damped), a second time derivative (waves: carried at a finite speed without loss), a flow velocity (transport: carried downstream) or no time derivative at all (balance: every point settles against its neighbours, all at once). That choice also fixes the data the equation needs: an initial state, an initial state and an initial velocity, inflow values, or values all around the boundary.
+- **Same:** one **balance** (change = flux through surface) + a flux law.
+- **Different:** **which term wins** → $\partial_t$ damped spread, $\partial_t^2$ finite speed, $\boldsymbol u$ downstream, none everywhere at once → different data needed.
 :::
 
 ## One balance, four model equations {#sec-pde-origin}
 
-Every model equation of this chapter starts as the local balance of @sec-thm-local: for a quantity with density $q$ per unit volume, a flux $\boldsymbol j$ and a source $s$,
+- Local balance (@sec-thm-local): density $q$, flux $\boldsymbol j$, source $s$:
+
 $$
 \frac{\partial q}{\partial t}+\nabla\cdot\boldsymbol j=s .
 $$ {#eq-pde-balance}
-The balance @eq-pde-balance alone is not an equation for anything; it needs a **flux law** that says what makes the quantity move. Four choices give the four model equations:
 
-- **Diffusion.** The flux runs down the gradient, $\boldsymbol j=-D\nabla c$ (Fick for a species, Fourier for heat). Then $\partial c/\partial t=D\nabla^2 c$.
-- **Transport.** The flow carries the quantity along, $\boldsymbol j=\boldsymbol u\,c-D\nabla c$. In an incompressible flow this gives $\partial c/\partial t+\boldsymbol u\cdot\nabla c=D\nabla^2 c$.
-- **Waves.** The quantity is momentum, and its flux is (minus) the stress, which is proportional to the stretch: in a string or a bar, $\rho\,\partial^2 u/\partial t^2=E\,\partial^2 u/\partial x^2$.
-- **Balance.** Nothing changes in time any more, and what is left is $-\nabla\cdot(k\nabla u)=f$: Poisson's equation, or Laplace's when there is no source.
-
-Every term is one of the operators of @sec-nabla: a divergence of a gradient (the Laplacian), a velocity dotted with a gradient, a time derivative. The symbols follow the other books: $c$ is a concentration in the diffusion and transport sections and a wave speed in the wave sections, $\boldsymbol u$ is the flow velocity, and $u$ alone is the unknown of a model problem (a temperature, a displacement).
+- @eq-pde-balance + a **flux law** → four model equations:
+  - **Diffusion** → $\boldsymbol j=-D\nabla c$ (Fick, Fourier) → $\partial c/\partial t=D\nabla^2 c$.
+  - **Transport** → $\boldsymbol j=\boldsymbol u\,c-D\nabla c$ → incompressible: $\partial c/\partial t+\boldsymbol u\cdot\nabla c=D\nabla^2 c$.
+  - **Waves** → momentum, flux = −stress ∝ stretch → $\rho\,\partial^2 u/\partial t^2=E\,\partial^2 u/\partial x^2$.
+  - **Balance** → no change in time → $-\nabla\cdot(k\nabla u)=f$: Poisson; no source → Laplace.
+- Every term = operator of @sec-nabla.
+- $c$ = concentration or wave speed; $\boldsymbol u$ = flow velocity; $u$ = unknown (temperature, displacement).
 
 ## Diffusion: spreading as the square root of time {#sec-pde-diffusion}
 
-The Laplacian compares a point with the average of its neighbours (@sec-nab-laplacian). The diffusion equation says that every point moves toward that average, at a rate set by the **diffusivity** $D$:
+- Each point → toward neighbours' average (@sec-nab-laplacian), rate = **diffusivity** $D$:
+
 $$
 \frac{\partial c}{\partial t}=D\,\nabla^2 c,\qquad c(\boldsymbol x,t)=\frac{M}{(4\pi Dt)^{d/2}}\,e^{-r^2/(4Dt)} .
 $$ {#eq-pde-diffusion}
-The second formula is the solution for an amount $M$ released at one point at $t=0$, in $d$ dimensions. It is a Gaussian that keeps its shape while it flattens. Three facts can be read from it:
 
-- **The amount is kept.** The integral of $c$ over all space stays $M$: integrating the equation over space, the divergence theorem turns $\int\nabla^2c\,\mathrm{d}V$ into a flux far away, where there is none.
-- **The width grows as the square root of time.** Along each direction the Gaussian has the variance $\sigma^2=2Dt$, so $\sigma=\sqrt{2Dt}$. The peak falls as $t^{-d/2}$ to keep the area.
-- **Times scale with the square of distances.** To spread twice as far takes four times as long:
+- Amount $M$ at one point, $d$ dimensions → flattening Gaussian:
+  - **Amount kept** → $\int\nabla^2c\,\mathrm{d}V$ = flux far away = 0.
+  - **Width** $\sigma=\sqrt{2Dt}$ per direction → peak ∝ $t^{-d/2}$.
+  - **Time ∝ distance²** → 2× as far = 4× as long:
 
 $$
 \ell\sim\sqrt{Dt},\qquad t\sim\frac{L^2}{D} .
 $$ {#eq-pde-scaling}
 
-A second classic solution starts from a **step**: a body free of a drug whose face is held at the concentration $c_0$ from $t=0$. There is no length in this problem, only $x$, $t$ and $D$, so the solution can depend on them only through one combination:
+- **Step**: face held at $c_0$ → no length scale → one combination:
+
 $$
 \frac{c}{c_0}=\operatorname{erfc}\eta,\qquad \eta=\frac{x}{2\sqrt{Dt}},\qquad x_{1/2}=0.954\sqrt{Dt} .
 $$ {#eq-pde-erfc}
-This is a **similarity solution**: profiles at different times are stretched copies of one curve. The half-concentration depth $x_{1/2}$, where $\operatorname{erfc}\eta=1/2$ ($\eta=0.4769$), grows as $\sqrt t$, and the flux into the face, $D\,\partial c/\partial x=c_0\sqrt{D/(\pi t)}$, falls as $1/\sqrt t$.
 
-The equation also has a strange feature: a disturbance is felt everywhere at once, although exponentially weakly far away. No molecule travels infinitely fast; the equation is the average behaviour of very many random steps, and a later chapter on probability derives it from a random walk.
+- **Similarity solution** → stretched copies of one curve; $x_{1/2}$ ($\eta=0.4769$) ∝ $\sqrt t$; face flux $c_0\sqrt{D/(\pi t)}$ ∝ $1/\sqrt t$.
+- Felt everywhere at once, exponentially weak → average of random steps (probability chapter).
 
 {{< sim file="pde-diffusion" height="672" caption="Scene 1: a spot of dye in a thin gel layer (D = 1e-9 m2/s) spreading as a Gaussian surface, with a red ring at one width sigma; the plot traces sigma against time. Scene 2: a drug held at c0 on the face of a clot (D = 5e-11 m2/s, no flow) soaks in as an error function; the plot shows the profiles at 1, 4 and 9 hours. Scene 3: the three profiles, stretched by 1/(2 sqrt(Dt)), fall on one curve. Drag the picture to rotate it." >}}
 
 **What to look for**
 
-1. **The width is the square root of time.** The readout computes the width of the surface from its second moment and the amount from its integral, both live: the width is $1.000$, $2.000$ and $3.000$ mm at 500, 2000 and 4500 s, exactly $\sqrt{2Dt}$, while the amount stays $1.000$ and the peak falls nine times.
-2. **The step soaks in.** For tPA in a clot, $x_{1/2}=0.405$, $0.809$ and $1.214$ mm after 1, 4 and 9 hours: four times longer, twice as deep. To soak 1 cm in by diffusion alone would take about 25 days, which is why a stagnant clot is so hard to dissolve.
-3. **One curve.** Plotted against $\eta=x/(2\sqrt{Dt})$ the three profiles coincide, and each reaches $c/c_0=0.5$ at $\eta=0.4769$.
+1. **Width** → $1.000$, $2.000$, $3.000$ mm at 500, 2000, 4500 s = $\sqrt{2Dt}$; amount $1.000$; peak ÷9.
+2. **Step** → tPA: $x_{1/2}=0.405$, $0.809$, $1.214$ mm at 1, 4, 9 h → 4× time, 2× depth; 1 cm → about 25 days.
+3. **One curve** → vs $\eta=x/(2\sqrt{Dt})$: $c/c_0=0.5$ at $\eta=0.4769$.
 
-**Where it appears.** The heat equation and the error-function solution of a suddenly heated wall: [Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html); Fick's laws, the diffusion length $\sqrt{Dt}$ and the random walk: [Heat and Mass Transfer, Diffusion](https://tuanvnmebu.github.io/heat-mass-transfer/06-diffusion.html); momentum diffusing from a wall started suddenly (Stokes' first problem): [Fluid Dynamics and CFD, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html); pore pressure diffusing out of a loaded gel or clot, with a time that grows as the square of the drainage length: [Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html); a drug soaking into a clot: [Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html).
+**Where it appears:** heated wall → [Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html); Fick, random walk → [Heat and Mass Transfer, Diffusion](https://tuanvnmebu.github.io/heat-mass-transfer/06-diffusion.html); Stokes' first problem → [Fluid Dynamics and CFD, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html); pore pressure, time ∝ length² → [Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html); drug into a clot → [Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html).
 
 ## Separation of variables: modes that decay at their own rates {#sec-pde-modes}
 
-On a finite body, say a slab $0<x<L$ whose faces are held at $u=0$, the Gaussian is no longer the answer. Ask instead for solutions that keep their **shape** and only change their **size**: $u=X(x)\,T(t)$. Put into $\partial u/\partial t=D\,\partial^2u/\partial x^2$, this gives $T'/(DT)=X''/X$. The left side depends only on $t$, the right side only on $x$, so both are the same constant, $-k^2$. The shape must satisfy $X''=-k^2X$ with $X(0)=X(L)=0$, which allows only $X=\sin(n\pi x/L)$ with $k_n=n\pi/L$, and the size then decays as $T=e^{-Dk_n^2t}$. In plain words:
+- Slab $0<x<L$, faces at $u=0$ → try **shape × size**, $u=X(x)\,T(t)$.
+- **Eigenfunction** (mode) → shape only rescaled: $\mathrm{d}^2/\mathrm{d}x^2$ turns $\sin k_nx$ into $-k_n^2\sin k_nx$.
+- **Eigenvalue** $-k_n^2$ → the factor; $Dk_n^2$ → decay rate.
 
-- an **eigenfunction** (a mode) is a shape that the operator does not distort, only rescales: here $\mathrm{d}^2/\mathrm{d}x^2$ turns $\sin k_nx$ into $-k_n^2\sin k_nx$;
-- its **eigenvalue** $-k_n^2$ is the rescaling factor, and $Dk_n^2$ is the rate at which that mode decays.
+::: {.callout-note collapse="true"}
+## Derivation: separation of variables
+1. Put $u=X(x)\,T(t)$ into $\partial u/\partial t=D\,\partial^2u/\partial x^2$ → $T'/(DT)=X''/X$.
+2. Left: only $t$; right: only $x$ → both = constant $-k^2$.
+3. $X''=-k^2X$, $X(0)=X(L)=0$ → $X=\sin(n\pi x/L)$, $k_n=n\pi/L$.
+4. $T'=-Dk_n^2T$ → $T=e^{-Dk_n^2t}$.
+5. Linear → sum of modes; $b_n$ from the Fourier sine series of $f$ → @eq-pde-modes.
+:::
 
-Any starting profile $f(x)$ can be written as a sum of these modes (a Fourier sine series; @sec-fourier is about such sums), and because the equation is linear, each term then decays on its own:
+- Start $f(x)$ = sum of modes (sine series, @sec-fourier) → each decays alone:
+
 $$
 u(x,t)=\sum_{n=1}^{\infty} b_n\,e^{-n^2\pi^2Dt/L^2}\,\sin\frac{n\pi x}{L},\qquad b_n=\frac{2}{L}\int_0^L f(x)\,\sin\frac{n\pi x}{L}\,\mathrm{d}x .
 $$ {#eq-pde-modes}
-Mode $n$ has $n$ half-waves across the slab and decays $n^2$ times faster than mode 1. Short wiggles therefore die first, which is why diffusion smooths, and after a while only the first mode is left: the profile becomes a sine that shrinks with the time constant $L^2/(\pi^2D)$, the natural time scale of any diffusion problem of size $L$. For a slab of tissue 1 cm thick ($D=0.14$ mm²/s for heat) that is 72 s; mode 10 lasts only 0.72 s. The same separation applied to the wave equation gives modes that oscillate instead of decaying: the natural frequencies of a string, a beam or a membrane.
+
+- Mode $n$ → decays $n^2$× faster → **short wiggles die first** → smoothing.
+- Late → first mode only, time constant $L^2/(\pi^2D)$: tissue 1 cm, $D=0.14$ mm²/s → 72 s; mode 10 → 0.72 s.
+- Wave equation → modes **oscillate** → natural frequencies.
 
 {{< sim file="pde-modes" height="788" caption="A slab with its faces held at zero, starting hot between 0.15 L and 0.40 L. Scene 1: the box profile built from 1 to 30 sine modes. Scene 2: the solution drawn as a surface over position and time; the box rounds off, drifts to the middle and becomes a sine, while the amplitudes of the first five modes fall along straight lines on the logarithmic plot and the strip below shows each mode shrinking. Scene 3: the whole space-time surface seen from another angle. Drag the 3D picture to rotate it." >}}
 
 **What to look for**
 
-1. **A sum of modes.** The coefficients are $b_1=0.371$, $b_2=0.445$, $b_3=0.205$, $b_4=-0.098$. One mode holds 27.5 % of $\int f^2\,\mathrm{d}x$, five hold 86.8 %, thirty hold 97.4 %. The partial sums overshoot at the corners of the box (the Gibbs ringing of @sec-fourier), but the share keeps growing toward 100 %.
-2. **Straight lines on a log plot.** Each amplitude falls as $e^{-n^2\pi^2Dt/L^2}$: a straight line whose slope grows as $n^2$. The half-lives are $0.0702$, $0.0176$ and $0.0078\,L^2/D$ for $n=1$, 2 and 3; the lines of modes 3 to 5 leave the plot before $Dt/L^2=0.09$.
-3. **The slowest mode wins.** The decay rate of the peak, measured live from the 200-mode solution, starts large and settles to $\pi^2=9.870\,D/L^2$ (it reads $9.870$ at $Dt/L^2=0.25$). In the last scene $(u(L/4)+u(3L/4))/2u(L/2)=0.7071=\sin(\pi/4)$: the profile has become the first mode.
+1. **Sum of modes** → $b_1=0.371$, $b_2=0.445$, $b_3=0.205$, $b_4=-0.098$; share of $\int f^2\,\mathrm{d}x$: 27.5 % (1), 86.8 % (5), 97.4 % (30) → 100 %; Gibbs overshoot at corners (@sec-fourier).
+2. **Log plot** → straight lines, slope ∝ $n^2$; half-lives $0.0702$, $0.0176$, $0.0078\,L^2/D$ ($n=1$, 2, 3); modes 3–5 gone before $Dt/L^2=0.09$.
+3. **Slowest wins** → live decay rate (200 modes) → $\pi^2=9.870\,D/L^2$ at $Dt/L^2=0.25$; $(u(L/4)+u(3L/4))/2u(L/2)=0.7071=\sin(\pi/4)$.
 
-**Where it appears.** The cooling slab solved by separation of variables: [Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html); natural frequencies and mode shapes: [Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html); the amplification factor of a numerical scheme, which compares its decay of each Fourier mode with the exact $e^{-Dk^2\Delta t}$: [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html).
+**Where it appears:** cooling slab → [Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html); mode shapes → [Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html); amplification factor vs $e^{-Dk^2\Delta t}$ → [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html).
 
 ## Waves: two halves travelling at speed c {#sec-pde-wave}
 
-Bend a taut string. As in diffusion, a piece of it is pulled toward the average of its neighbours, by the tension $T$ acting on its curvature. The difference is what the pull does: in diffusion it sets a **velocity** (heat flows at a rate proportional to the push), in a string it sets an **acceleration** (a mass is pushed, and it overshoots). The second time derivative changes everything:
+- String: tension on curvature pulls toward neighbours (as diffusion) → but sets an **acceleration**, not a velocity → overshoot:
+
 $$
 \frac{\partial^2 u}{\partial t^2}=c^2\,\frac{\partial^2 u}{\partial x^2},\qquad c=\sqrt{T/\mu},
 $$ {#eq-pde-wave}
-with $\mu$ the mass per unit length. For a bar the same equation holds with $c=\sqrt{E/\rho}$. d'Alembert found every solution on an infinite string, starting from a shape $f(x)$ and a velocity $g(x)$:
+
+- $\mu$ = mass per length; bar → $c=\sqrt{E/\rho}$. d'Alembert, start shape $f$, velocity $g$:
+
 $$
 u(x,t)=\tfrac12 f(x-ct)+\tfrac12 f(x+ct)+\frac{1}{2c}\int_{x-ct}^{x+ct} g(s)\,\mathrm{d}s .
 $$ {#eq-pde-dalembert}
 
-- **A pluck splits in two.** The starting shape becomes two halves of half the height that run apart at speed $c$ without changing shape. Nothing is damped and nothing spreads.
-- **A strike spreads.** An initial velocity is shared out over the interval of length $2ct$ between two fronts.
-- **Characteristics.** In the $x$–$t$ plane, each half rides along a straight line $x-ct=$ const or $x+ct=$ const. The value at $(x,t)$ depends only on the starting data between $x-ct$ and $x+ct$, and a disturbance at $x_0$ reaches only the cone $\lvert x-x_0\rvert\le ct$. News travels at the finite speed $c$.
-- **Material and wave are different things.** Each point of the string moves only up and down; what travels sideways is the shape.
-
-At the ends of a real string the waves reflect. At a **fixed** end ($u=0$) the reflected pulse comes back upside down: think of an inverted image pulse arriving from behind the wall, which cancels the displacement there at every instant. At a **free** end ($\partial u/\partial x=0$, a ring sliding on a rod) the image is upright: the slope cancels, the displacement momentarily doubles, and the pulse comes back the same way up.
+- **Pluck** → two half-height copies run apart at $c$, no damping.
+- **Strike** → velocity shared over $2ct$ between two fronts.
+- **Characteristics** $x\mp ct=$ const → news only inside the cone $\lvert x-x_0\rvert\le ct$ → **finite speed**.
+- Points move up and down; the **shape** travels.
+- **Fixed end** ($u=0$) → returns **inverted**; **free end** ($\partial u/\partial x=0$) → displacement doubles, returns **upright**.
 
 {{< sim file="pde-wave" height="699" caption="A soft string 2 m long with wave speed 0.5 m/s, clamped to a wall at the left and free to slide on a rod at the right, drawn as a ribbon (teal up, red down) with three gold beads that move only up and down. Scenes 1 to 4: a plucked pulse splits, reflects inverted at the clamp and upright at the free end, is upside down at its start after 8 s and back to its start after 16 s; the x-t plane shows the characteristics (teal upright, red inverted). Scene 5: a struck string, with a plateau growing between two fronts. Drag the picture to rotate it." >}}
 
 **What to look for**
 
-1. **Two halves.** The pulse of height 1 splits into two of height $0.500$; the speed measured live from the peak positions is $0.500$ m/s. The gold beads only go up and down as the pulses run under them.
-2. **Fixed end.** The left half reaches the clamp at $t=x_0/c=1.6$ s. The readout keeps $u(0)=0.000$ at every instant, and the pulse returns inverted (its characteristic turns red).
-3. **Free end.** The right half reaches the rod at $(L-x_0)/c=2.4$ s, where $u(L)$ peaks at $1.000$, twice the incoming half, and returns upright.
-4. **The round trip.** At $t=2L/c=8$ s the readout shows $u(0.8\ \mathrm{m})=-1.000$: the whole pulse is upside down at its starting place. At $4L/c=16$ s it is back to $+1.000$; the zigzag characteristics close on themselves.
-5. **A strike.** With no starting displacement and a velocity bump of total $\int g\,\mathrm{d}x=0.5$ m²/s, a plateau of height $\int g\,\mathrm{d}x/(2c)=0.500$ m grows between two fronts moving at $c$; the shaded cone in the $x$–$t$ plane is everything the strike has reached.
+1. **Two halves** → heights $0.500$; live speed $0.500$ m/s; beads only up and down.
+2. **Fixed end** → at $t=x_0/c=1.6$ s; $u(0)=0.000$ always; returns inverted.
+3. **Free end** → at $(L-x_0)/c=2.4$ s; $u(L)$ peaks $1.000$ = 2× half; upright.
+4. **Round trip** → $2L/c=8$ s: $u(0.8\ \mathrm{m})=-1.000$; $4L/c=16$ s: $+1.000$.
+5. **Strike** → $\int g\,\mathrm{d}x=0.5$ m²/s → plateau $\int g\,\mathrm{d}x/(2c)=0.500$ m; shaded cone = reached region.
 
-**Where it appears.** The wave equation of a bar, P and S waves in a solid, shear-wave elastography of a clot and the pulse wave: [Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html); pressure waves in compliant arteries and their reflection at outlets: [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html); hyperbolic equations among the types of PDE: [Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html).
+**Where it appears:** bar, P and S waves, elastography → [Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html); arterial pressure waves → [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html); PDE types → [Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html).
 
 ## Transport: carried by the flow {#sec-pde-transport}
 
-A dye released into flowing plasma is carried along with the fluid. If nothing else happens, each fluid particle keeps its concentration, so the rate of change seen while riding with the particle, the material derivative of @sec-derivatives, is zero: $\partial c/\partial t+\boldsymbol u\cdot\nabla c=0$. In one dimension with a uniform speed $U$ the solution is $c=c_0(x-Ut)$: the profile slides along unchanged. This is **advection**. It has a single family of characteristics, the lines $x-Ut=$ const, so news travels in one direction only, downstream. Adding diffusion gives the **advection–diffusion** equation, and comparing the two transport times over a length $L$ gives the **Péclet number**:
+- Each particle keeps its value → material derivative (@sec-derivatives) = 0 → $c=c_0(x-Ut)$ slides unchanged = **advection**.
+- One family of characteristics $x-Ut=$ const → news only **downstream**.
+- + diffusion → **advection–diffusion**; time ratio → **Péclet**:
+
 $$
 \frac{\partial c}{\partial t}+\boldsymbol u\cdot\nabla c=D\,\nabla^2 c,\qquad \mathrm{Pe}=\frac{UL}{D}=\frac{L^2/D}{L/U} .
 $$ {#eq-pde-adr}
-For a pulse in a uniform flow the answer is the diffusion solution @eq-pde-diffusion seen by an observer moving with the flow: the centre is carried, the width grows as in @sec-pde-diffusion,
+
+- Pulse = @eq-pde-diffusion seen moving with the flow (@sec-pde-diffusion):
+
 $$
 c=c_0\,\frac{\sigma_0}{\sigma}\,\exp\Big(-\frac{(x-x_0-Ut)^2}{2\sigma^2}\Big),\qquad \sigma^2=\sigma_0^2+2Dt .
 $$ {#eq-pde-pulse}
-At large Péclet number the flow carries everything long before diffusion can act, and diffusion matters only where gradients are steep: in thin layers next to walls and inside fronts. At small Péclet number diffusion keeps up with the flow, and some dye even moves upstream. In blood the Péclet numbers are huge, about $10^7$ for a protein in an artery, which is why concentration boundary layers at an injured wall are only micrometres thick. Large Péclet numbers are also hard for numerical schemes, which tend either to wiggle or to smear the front; a later chapter on discretising a PDE returns to this.
+
+- **Large Pe** → flow first; diffusion only in thin layers, fronts. Blood: Pe ≈ $10^7$ → wall layers of micrometres.
+- **Small Pe** → diffusion keeps up → some dye upstream.
+- Large Pe → schemes wiggle or smear (discretisation chapter).
 
 {{< sim file="pde-advection" height="636" caption="A band of dye across a channel, carried by a uniform flow U = 0.1 L/s (blue tracers on the floor) and spread by diffusion along x, drawn in 3D; the gold line marks the centre and the dashed red lines one width on each side. Three runs: Peclet number infinite, 200 and 20. Right: the concentration in the x-t plane with the characteristics x - Ut = const and the band of two widths around the centre. Drag the picture to rotate it." >}}
 
 **What to look for**
 
-1. **Carried unchanged.** With $\mathrm{Pe}=\infty$ the band slides along the characteristics without any change of shape: after 7 s the centre is at $0.850\,L$, the width still $0.050\,L$, the peak $1.000$. In the $x$–$t$ plane it is a straight stripe parallel to the characteristics.
-2. **Carried and smeared.** At $\mathrm{Pe}=200$ the centre moves exactly as before, as @eq-pde-pulse says (the readout computes it from the first moment of the profile, live), while the width grows to $\sqrt{\sigma_0^2+2Dt}=0.097\,L$ and the peak falls to $0.513$. The flow needs $L/U=10$ s to cross the window, diffusion $L^2/D=2000$ s: their ratio is the Péclet number.
-3. **Diffusion catches up.** At $\mathrm{Pe}=20$ the width reaches $0.269\,L$ and the peak $0.186$ after 7 s. The back edge of the band (two widths behind the centre) first moves **upstream**, at $U-2D/\sigma_0=-0.1\,L$/s: diffusion sends news against the flow, the flow does not.
+1. **Pe = ∞** → after 7 s centre $0.850\,L$, width $0.050\,L$, peak $1.000$.
+2. **Pe = 200** → same centre (@eq-pde-pulse); width $0.097\,L$, peak $0.513$; $L/U=10$ s vs $L^2/D=2000$ s.
+3. **Pe = 20** → width $0.269\,L$, peak $0.186$; back edge moves **upstream** at $U-2D/\sigma_0=-0.1\,L$/s.
 
-**Where it appears.** The species equation, the Péclet and Damköhler numbers and the concentration boundary layer: [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html); Péclet numbers of proteins and platelets in blood: [Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html); advection and advection–diffusion as the model equations of CFD: [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html); schemes that neither wiggle nor smear: [Fluid Dynamics and CFD, Convection schemes](https://tuanvnmebu.github.io/fluid-dynamics/13-convection-schemes.html).
+**Where it appears:** species equation, Pe, Da → [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html); Pe in blood → [Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html); CFD model equations → [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html); bounded schemes → [Fluid Dynamics and CFD, Convection schemes](https://tuanvnmebu.github.io/fluid-dynamics/13-convection-schemes.html).
 
 ## Balance: Poisson, Laplace and biharmonic {#sec-pde-balance}
 
-Wait long enough and many problems stop changing. The time derivative drops out of the diffusion equation and what is left is a **balance**: at every point, what diffuses in from the neighbours equals what the local source adds. With a source it is **Poisson's equation**; without one it is **Laplace's equation**, and every point is exactly the average of its neighbours (@sec-nab-laplacian), so the field has no peak or valley inside the region. There is no time left to delay anything: change the load or the boundary anywhere, and every point changes at the same instant. The response to a unit point load at $\boldsymbol\xi$ is the **Green's function** $G(\boldsymbol x,\boldsymbol\xi)$, and any load is a sum of point loads:
+- Steady → time derivative drops → diffusion in = local source.
+- Source → **Poisson**; none → **Laplace** → point = neighbours' average (@sec-nab-laplacian) → no interior extremum.
+- Change anywhere → every point changes **at once**. Point load → **Green's function**:
+
 $$
 -\nabla^2 u=f,\qquad u(\boldsymbol x)=\int_\Omega G(\boldsymbol x,\boldsymbol\xi)\,f(\boldsymbol\xi)\,\mathrm{d}V_\xi,\qquad G(\boldsymbol x,\boldsymbol\xi)=G(\boldsymbol\xi,\boldsymbol x) .
 $$ {#eq-pde-poisson}
-The last identity is **reciprocity**: the response at $A$ to a load at $B$ equals the response at $B$ to the same load at $A$ (in elasticity, the Maxwell–Betti theorem). Far from walls the Green's function is $-\ln r/(2\pi)$ in two dimensions and $1/(4\pi r)$ in three: a point load is felt everywhere, and its influence fades only slowly with distance. A membrane with tension $T$ under a pressure $p$ obeys Poisson's equation, $T\nabla^2w=-p$, as in chapter 2.
 
-A **plate** resists bending rather than stretching, and its balance has four derivatives, the **biharmonic** operator:
+- **Reciprocity** (Maxwell–Betti) → load at $B$, response at $A$ = load at $A$, response at $B$.
+- Free space $G=-\ln r/(2\pi)$ (2D), $1/(4\pi r)$ (3D) → fades slowly. Membrane → $T\nabla^2w=-p$.
+- **Plate** → bending → **biharmonic**:
+
 $$
 D\,\nabla^4 w=q,\qquad \nabla^4=\nabla^2\nabla^2,\qquad D=\frac{Eh^3}{12(1-\nu^2)},
 $$ {#eq-pde-biharmonic}
-where $D$ is the flexural rigidity (not a diffusivity here) and $q$ the load per unit area. A fourth-order equation needs two conditions on each edge: the deflection and the slope on a clamped edge, the deflection and the bending moment on a simply supported one. With simple supports it splits into two Poisson problems in a row, $\nabla^2m=q/D$ and then $\nabla^2w=m$; FSI codes use the same trick for biharmonic mesh motion.
 
-A good way to find any of these steady states is to let a diffusion run to its end: replace every point by the average of its neighbours (plus the load term), sweep, and repeat. That is what the reel does. Each sweep is one step of a pseudo-time diffusion, and many sweeps are needed because short wiggles of the error die quickly but long ones slowly, exactly as in @sec-pde-modes; a later chapter on linear systems shows how to go faster.
+- $D$ = flexural rigidity, not diffusivity. 4th order → **two conditions per edge** (clamped: deflection + slope; simple: deflection + moment).
+- Simple supports → $\nabla^2m=q/D$, then $\nabla^2w=m$ → same trick in FSI mesh motion.
+- Reel solves by sweeps (point ← neighbours' average + load) = pseudo-time diffusion → long error modes slow (@sec-pde-modes).
 
 {{< sim file="pde-steady" height="661" caption="Steady problems on a unit square with a 24 by 24 grid, relaxed by sweeps that replace every point by the average of its four neighbours plus the load term; the plot shows the centre value against the number of sweeps. Scene 1: Laplace, one edge held hot and three cold. Scene 2: a membrane under uniform pressure (sag drawn downward). Scene 3: a simply supported plate under uniform load, as two Poisson problems. Scene 4: a point load moving on the membrane (double sine series); the gold dot A is a fixed probe. Drag the picture to rotate it." >}}
 
 **What to look for**
 
-1. **One hot edge.** After 700 sweeps the centre reads $0.2500$. It is exactly $1/4$: four such problems, each with a different edge hot, add up to a square with all edges at 1, whose solution is 1 everywhere, and by symmetry each contributes the same at the centre. At an interior point P the readout shows $u_P$ equal to the mean of its four neighbours to four digits. The relaxation itself looks like heat soaking in from the hot edge.
-2. **A membrane.** The centre settles at $0.07357\,pa^2/T$ on the grid, against the exact $0.07367\,pa^2/T$ from the double sine series; the difference is the grid error, which falls four times when the spacing is halved. Every point sits $h^2p/(4T)=0.000434\,pa^2/T$ below the average of its neighbours: the pressure sets the Laplacian.
-3. **A plate.** The two nested relaxations give a centre deflection of $0.004062\,qa^4/D$, Navier's value for a simply supported square plate. The plate meets its supports with zero curvature, the membrane with a kink in slope.
-4. **One load, felt everywhere.** As the point load circles, the whole membrane changes at the same instant and the deflection at A follows with no delay. With the load at $\boldsymbol\xi=(0.30,0.65)$ the readout gives $w_A=0.0312\,F/T$, and the deflection at $\boldsymbol\xi$ for the same load at A is also $0.0312\,F/T$: reciprocity.
+1. **One hot edge** → 700 sweeps → centre $0.2500$ = $1/4$ (four rotated problems sum to $u=1$); $u_P$ = mean of neighbours to four digits.
+2. **Membrane** → $0.07357\,pa^2/T$ vs exact $0.07367\,pa^2/T$ (grid error ÷4 per halving); each point $h^2p/(4T)=0.000434\,pa^2/T$ below its neighbours.
+3. **Plate** → centre $0.004062\,qa^4/D$ (Navier); zero curvature at supports vs membrane kink.
+4. **Reciprocity** → no delay at A; load at $\boldsymbol\xi=(0.30,0.65)$: $w_A=0.0312\,F/T$ both ways.
 
-**Where it appears.** The pressure Poisson equation, a global solve at every time step of an incompressible code: [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html); Laplace's equation for the velocity potential and the stream function: [Fluid Dynamics and CFD, Inviscid flow and vorticity](https://tuanvnmebu.github.io/fluid-dynamics/06-inviscid-vorticity.html); $D\nabla^4w=q$ and membranes: [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html); harmonic and biharmonic extension of the interface motion into an FSI mesh: [Fluid–Structure Interaction, Mesh motion](https://tuanvnmebu.github.io/fsi/04-mesh-motion.html); the weak form of a Poisson problem: [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html).
+**Where it appears:** pressure Poisson → [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html); potential, stream function → [Fluid Dynamics and CFD, Inviscid flow and vorticity](https://tuanvnmebu.github.io/fluid-dynamics/06-inviscid-vorticity.html); plates → [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html); mesh extension → [Fluid–Structure Interaction, Mesh motion](https://tuanvnmebu.github.io/fsi/04-mesh-motion.html); weak form → [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html).
 
 ## Types and boundary conditions {#sec-pde-types}
 
-The three second-order model equations are the three **types** of a linear PDE. For $a\,u_{xx}+2b\,u_{xy}+c\,u_{yy}+\dots=0$ the type follows from the sign of $b^2-ac$, like a conic section, and it decides how a disturbance travels and which data make the problem well posed:
+- $a\,u_{xx}+2b\,u_{xy}+c\,u_{yy}+\dots=0$ → sign of $b^2-ac$ → **type** → how news travels, which data:
 
 | Type | Prototype | A disturbance is | Data needed | In mechanics |
 |---|---|---|---|---|
@@ -172,18 +206,17 @@ The three second-order model equations are the three **types** of a linear PDE. 
 
 : The three types of second-order PDE {#tbl-pde-types}
 
-@tbl-pde-types sums up the three. Pure advection is hyperbolic of first order, with a single family of characteristics, and needs values only where the flow comes in. Real equations mix the types: advection–diffusion is parabolic, but at large Péclet number it behaves hyperbolically everywhere except in thin layers, and the incompressible Navier–Stokes equations couple a parabolic momentum equation with an elliptic equation for the pressure.
+- @tbl-pde-types: pure advection → first-order hyperbolic → data only at **inflow**.
+- Mixed: advection–diffusion at large Pe → hyperbolic except thin layers; Navier–Stokes → parabolic momentum + elliptic pressure.
 
-Each type needs conditions on its boundary, and the three common kinds say different things:
 $$
 u=g\ \ (\text{Dirichlet}),\qquad \frac{\partial u}{\partial n}=g\ \ (\text{Neumann}),\qquad -k\,\frac{\partial u}{\partial n}=h\,(u-u_\infty)\ \ (\text{Robin}) .
 $$ {#eq-pde-bc}
 
-- **Dirichlet** fixes the value: an end held in ice, a clamped edge, a no-slip wall for the velocity.
-- **Neumann** fixes the flux, through the normal derivative: an insulated wall (zero flux), a prescribed heat input, a traction on a solid, the free end of a string. If every boundary is Neumann, a steady problem fixes $u$ only up to a constant, and has a solution only if what the sources add equals what leaves through the boundary; the pressure of incompressible flow is the familiar example.
-- **Robin** makes the flux proportional to the value: cooling by a fluid (with the heat transfer coefficient $h$), a wall reaction that consumes a species in proportion to its concentration, an elastic support. With $u_\infty=0$ it has a picture: the tangent to the profile at the wall, extended outward, meets $u=0$ at the distance $k/h$ outside the wall, as if the body continued into a layer of thickness $k/h$. In units of the body size that distance is $1/\mathrm{Bi}$, with the Biot number $\mathrm{Bi}=hL/k$: $\mathrm{Bi}\to\infty$ is Dirichlet, $\mathrm{Bi}\to0$ is Neumann.
-
-Round bodies (vessels, fibres, cells, droplets) are described in cylindrical or spherical coordinates. The Laplacian then picks up factors of $r$, because a ring or a shell gets larger with $r$ (the Jacobian of @sec-int-volume): the same flux spread over a larger area needs a smaller gradient.
+- **Dirichlet** → value: ice bath, clamped edge, no-slip.
+- **Neumann** → flux: insulated wall, traction, free end. All Neumann → $u$ up to a constant; sources must balance outflow.
+- **Robin** → flux ∝ value: fluid cooling, wall reaction, elastic support. Tangent hits $u=0$ at $k/h$ outside → $1/\mathrm{Bi}$, $\mathrm{Bi}=hL/k$: $\mathrm{Bi}\to\infty$ Dirichlet, $\mathrm{Bi}\to0$ Neumann.
+- Round bodies → factors of $r$ (Jacobian, @sec-int-volume) → larger area, smaller gradient:
 
 | Coordinates | $\nabla^2u$ | Radial solutions of $\nabla^2u=0$ |
 |------|----------------------|------|
@@ -193,67 +226,75 @@ Round bodies (vessels, fibres, cells, droplets) are described in cylindrical or 
 
 : The Laplacian of a scalar in three coordinate systems {#tbl-pde-laplacians}
 
-The radial solutions say how a steady point or line source is felt: through a shell of area $4\pi r^2$ the same flux needs $\partial u/\partial r\propto1/r^2$, so $u=a+b/r$; through a cylinder of area $2\pi rL$, $\partial u/\partial r\propto1/r$ and $u=a+b\ln r$.
+- Point source → $u=a+b/r$; line source → $u=a+b\ln r$.
 
 {{< sim file="pde-types" height="894" caption="Scene 1: one disturbance at x = 0, switched on at t = 1 s, in three equations moving at once, each row with the profile and a probe at d = 0.6, the x-t plane with the region the disturbance has reached, and the signal at the probe. Elliptic: a string under a point load that later moves. Parabolic: a pulse of heat. Hyperbolic: a wave. Scene 2: a rod with an insulated left end, hot on its left half, cooling with three right ends: Dirichlet (held at zero), Neumann (insulated) and Robin (cooled by a fluid, Biot number 2), with the heat left in the rod plotted against time." >}}
 
 **What to look for**
 
-1. **Elliptic: at once, and balanced.** The probe jumps to $0.200$, the tent value $G(0.6,0)=(1-0.6)/2$, at the same instant as the load is switched on, and later follows the moving load with no delay. In the $x$–$t$ plane the whole strip after $t=1$ s is reached at once.
-2. **Parabolic: at once, but faint.** The probe is never exactly zero after the release, but it is tiny at first ($4\times10^{-5}$ after 0.3 s), and it peaks at $0.121$ after $\tau=d^2/(2D)=6.00$ s (found live from the probe signal).
-3. **Hyperbolic: after a delay.** The probe reads exactly $0.000$ until $\tau=(d-w)/c=2.50$ s, where $w$ is the half-width of the pulse, and peaks at $0.500$ at $d/c=3.00$ s. The shaded region in the $x$–$t$ plane is a cone.
-4. **Three ends.** At the Dirichlet end $u=0.000$ at every instant, and heat leaves fastest; the slowest mode decays at $(\pi/2)^2=2.47\,D/L^2$. At the Neumann end nothing leaves: $\int_0^1u\,\mathrm{d}x$ stays $0.500$ and the rod ends uniform at $0.500$. At the Robin end the tangent always meets $u=0$ at $x=1.500=L+L/\mathrm{Bi}$, and the heat leaves more slowly than through the Dirichlet end (slowest mode $\lambda_1\tan\lambda_1=2$, $\lambda_1=1.077$, rate $1.160\,D/L^2$).
+1. **Elliptic** → probe jumps to $0.200=G(0.6,0)=(1-0.6)/2$ at switch-on; no delay.
+2. **Parabolic** → never zero but tiny ($4\times10^{-5}$ at 0.3 s); peak $0.121$ at $\tau=d^2/(2D)=6.00$ s.
+3. **Hyperbolic** → $0.000$ until $\tau=(d-w)/c=2.50$ s; peak $0.500$ at $d/c=3.00$ s; cone.
+4. **Three ends** → Dirichlet $u=0.000$, rate $(\pi/2)^2=2.47\,D/L^2$; Neumann keeps $\int_0^1u\,\mathrm{d}x=0.500$; Robin tangent hits $x=1.500=L+L/\mathrm{Bi}$, $\lambda_1\tan\lambda_1=2$, $\lambda_1=1.077$, rate $1.160\,D/L^2$.
 
-**Where it appears.** The three types and well-posedness: [Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html); essential (Dirichlet) and natural (Neumann) conditions in finite elements: [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html); the convective condition and the Biot number: [Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html); a wall reaction as a Robin condition: [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html); boundary conditions for the pressure: [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html).
+**Where it appears:** well-posedness → [Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html); essential, natural BCs → [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html); Biot → [Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html); wall reaction → [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html); pressure BCs → [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html).
 
 ### In an equation: a drug carried into a clot, a pulse running along an artery
 
-The model equations rarely appear alone. Two examples from the owner's own field put several of them in one equation, each term a physical event.
+**Fluid: a drug carried into a clot.**
 
-**Fluid: a drug carried into a clot.** A clot that blocks a small artery is a porous plug. The pressure difference across it pushes plasma through its pores at the Darcy velocity $u_D=\kappa\Delta p/(\mu L)$, and the plasma brings a clot-dissolving drug such as tPA, which binds and is used up as it goes. Along the clot,
+- Porous clot, $\Delta p$ → Darcy $u_D=\kappa\Delta p/(\mu L)$ → plasma carries tPA, consumed on the way:
+
 $$
 \frac{\partial c}{\partial t}+u_D\,\frac{\partial c}{\partial x}=D\,\frac{\partial^2 c}{\partial x^2}-k\,c,\qquad \mathrm{Pe}=\frac{u_DL}{D},\qquad \mathrm{Da}=\frac{kL}{u_D} .
 $$ {#eq-pde-eq-adr}
-The four terms are the drug piling up at a point, the drug carried in by the seeping plasma, the drug spreading by diffusion, and the drug consumed. The Péclet number compares carrying with diffusion; the Damköhler number compares the reaction with the carrying, the fraction used up during one crossing. The numbers below are illustrative but of the right size (the clot of [Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html)): $L=1$ mm, $\kappa=10^{-13}$ m², $\Delta p=1$ kPa, $\mu=1.2$ mPa·s, so $u_D=8.33\times10^{-5}$ m/s and the plasma crosses in 12 s; $D=5\times10^{-11}$ m²/s gives $\mathrm{Pe}=1667$; a consumption rate $k=0.05$ 1/s gives $\mathrm{Da}=0.60$. In steady state $c=c_0e^{\lambda x}$ with $\lambda=(u_D-\sqrt{u_D^2+4kD})/(2D)\approx-k/u_D$, so a fraction $e^{\lambda L}\approx e^{-\mathrm{Da}}$ of the drug reaches the far side. Without a pressure difference the drug can only diffuse, and it penetrates only $\sqrt{D/k}=31.6$ μm.
 
-**Solid and fluid together: the pulse wave.** Each heartbeat pushes blood into an elastic artery. The extra pressure stretches the wall, the stretched wall stores blood, and the bulge pushes on the blood just ahead of it: a wave. Mass and momentum of the blood together with Laplace's law for the wall give the wave equation for the pressure, with the Moens–Korteweg speed:
+- Terms → piling up + carried + diffusing + consumed. **Da** = fraction used per crossing.
+- Illustrative ([Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html)): $L=1$ mm, $\kappa=10^{-13}$ m², $\Delta p=1$ kPa, $\mu=1.2$ mPa·s → $u_D=8.33\times10^{-5}$ m/s (12 s); $D=5\times10^{-11}$ m²/s → $\mathrm{Pe}=1667$; $k=0.05$ 1/s → $\mathrm{Da}=0.60$.
+- Steady $c=c_0e^{\lambda x}$, $\lambda=(u_D-\sqrt{u_D^2+4kD})/(2D)\approx-k/u_D$ → far side $e^{\lambda L}\approx e^{-\mathrm{Da}}$. No $\Delta p$ → depth $\sqrt{D/k}=31.6$ μm.
+
+**Solid and fluid together: the pulse wave.**
+
+- Pressure stretches wall → wall stores blood → bulge pushes blood ahead → **wave** (mass + momentum + Laplace's law):
+
 $$
 \frac{\partial^2 p}{\partial t^2}=c^2\,\frac{\partial^2 p}{\partial x^2},\qquad c=\sqrt{\frac{E\,h}{2\rho R}},\qquad \Delta R=\frac{R^2\Delta p}{E\,h},\qquad U=\frac{\Delta p}{\rho\,c} .
 $$ {#eq-pde-eq-mk}
-Here $E$ and $h$ are the modulus and the thickness of the wall, $R$ its radius and $\rho$ the blood density; written with the diameter $2R$, $c=\sqrt{Eh/(\rho\cdot2R)}$. The stiffness of the wall resists the bulging and makes the wave fast; the inertia of the blood, which must be accelerated, makes it slow. The bulge is Laplace's law ($\Delta R/R$ is the hoop strain $R\Delta p/(Eh)$), and $U$ is the speed the pulse gives the blood (the water-hammer relation). For an aorta-like tube, $E=0.4$ MPa, $h=1.5$ mm, $R=12$ mm and $\rho=1060$ kg/m³ give $c=4.86$ m/s; a pulse of 40 mmHg bulges the wall by $1.28$ mm and pushes the blood at $1.04$ m/s. A heartbeat lasts about 0.8 s, so one wavelength is about 4 m, longer than the arterial tree, which is why reflections from branches and outlets matter so much.
+
+- $E$, $h$, $R$ = wall modulus, thickness, radius; $\rho$ = blood; diameter form $c=\sqrt{Eh/(\rho\cdot2R)}$.
+- Stiff wall → fast; blood inertia → slow. $\Delta R/R=R\Delta p/(Eh)$ (hoop strain); $U$ = water hammer.
+- $E=0.4$ MPa, $h=1.5$ mm, $R=12$ mm, $\rho=1060$ kg/m³ → $c=4.86$ m/s; 40 mmHg → $1.28$ mm, $1.04$ m/s.
+- Wavelength ≈ 4 m > arterial tree → **reflections** matter.
 
 {{< sim file="pde-eq-transport" height="779" caption="Scene 1: a small artery blocked by a porous clot 1 mm long; plasma seeps through it (pressure drop 1 kPa) and carries a drug (gold) that is consumed as it goes; the plot shows the concentration through the clot and its steady profile. Scene 2: the same clot with no pressure drop, where the drug only diffuses in. Scenes 3 and 4: an aorta-like elastic tube bulging as a 40 mmHg pressure pulse runs along it (radial motion drawn three times larger, pulse shortened to 0.1 s so that it fits the 1 m segment), with two probe rings 0.5 m apart and their pressure signals; then a wall four times stiffer. Drag the picture to rotate it." >}}
 
 **What to look for**
 
-1. **A sharp front.** With $\mathrm{Pe}=1667$ the drug enters as a front that moves at $u_D$ and stays sharp (diffusion has spread it by only $\sqrt{2Dt}=35$ μm after 12 s). It reaches the far end at $L/u_D=12$ s, where the readout gives $c(L)/c_0=0.283$, and then settles to $e^{\lambda L}=0.549$, close to $e^{-0.6}$.
-2. **Used up on the way.** The plasma particles grow dimmer as they move through the clot: with $\mathrm{Da}=0.60$ a little more than half of the drug survives the crossing.
-3. **No flow, no entry.** With no pressure difference the drug stays in a skin: $c=0.1\,c_0$ at a depth of $66.1$ μm after 30 s (and $72.8$ μm in steady state), and nothing reaches the far end. Seeping plasma, not diffusion, delivers a drug through an occlusive clot.
-4. **The pulse.** The readout gives $c=4.86$ m/s from the formula, and the two probes 0.5 m apart see the peak $0.1030$ s apart, the same $4.86$ m/s. The wall bulges by $1.28$ mm while the blood under the pulse moves at only $1.04$ m/s: the wave runs almost five times faster than the blood it moves.
-5. **A stiffer artery.** With $E=1.6$ MPa the speed doubles to $9.71$ m/s (delay $0.0515$ s), the bulge falls to a quarter, $0.32$ mm, and the blood speed halves to $0.52$ m/s. This is why the measured pulse wave velocity is a marker of arterial stiffness.
+1. **Sharp front** → $\mathrm{Pe}=1667$, spread $\sqrt{2Dt}=35$ μm in 12 s; at $L/u_D=12$ s $c(L)/c_0=0.283$ → steady $e^{\lambda L}=0.549\approx e^{-0.6}$.
+2. **Used up** → particles dim; $\mathrm{Da}=0.60$ → just over half survives.
+3. **No flow** → $c=0.1\,c_0$ at $66.1$ μm after 30 s ($72.8$ μm steady) → seepage, not diffusion, delivers.
+4. **Pulse** → $c=4.86$ m/s; probes 0.5 m apart → $0.1030$ s; bulge $1.28$ mm, blood $1.04$ m/s → wave ≈ 5× faster.
+5. **Stiffer** → $E=1.6$ MPa: $9.71$ m/s ($0.0515$ s), bulge $0.32$ mm, blood $0.52$ m/s → stiffness marker.
 
-**Where it appears.** The clot Péclet number, permeation and fibrinolysis: [Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html); the Damköhler number and reaction-limited and transport-limited regimes: [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html); Moens–Korteweg, the characteristic impedance and outlet reflections: [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html); the pulse wave velocity and shear waves in tissue: [Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html); Laplace's law for the wall: [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html).
+**Where it appears:** clot Pe, fibrinolysis → [Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html); Da regimes → [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html); Moens–Korteweg, reflections → [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html); pulse wave velocity → [Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html); Laplace's law → [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html).
 
 ## How to check it
 
-**Values to recover by hand.** Each reel quotes a number that can be checked in a line:
-
-- **Diffusion times** grow as the square of the distance, $t\sim L^2/D$. A small molecule in water ($D=10^{-9}$ m²/s) spreads to $\sigma=1$ mm in 500 s; tPA in a clot ($D=5\times10^{-11}$ m²/s) reaches $x_{1/2}=0.954\sqrt{Dt}=0.405$ mm in an hour; heat crosses 1 cm of tissue ($D=0.14$ mm²/s) in a time of order $L^2/D\approx700$ s.
-- **Mode decay rates** are $n^2\pi^2D/L^2$ with both faces held fixed; the first mode has the time constant $L^2/(\pi^2D)=0.101\,L^2/D$, and mode $n$ is $n^2$ times faster.
-- **Wave speeds**: $\sqrt{T/\mu}$ for a string, $\sqrt{E/\rho}$ for a bar, $\sqrt{Eh/(2\rho R)}$ for an artery ($4.86$ m/s for the aorta-like tube). A pulse on a string with one fixed and one free end returns to its start after $4L/c$.
-- **Péclet numbers** $UL/D$: about $1.6\times10^7$ for a protein in an artery, $1667$ for a drug seeping through a clot. Above about 10 the flow carries; below about 1 diffusion wins.
-- **Steady values** on a unit square: one hot edge gives exactly $1/4$ at the centre; a membrane sags $0.0737\,pa^2/T$; a simply supported plate $0.00406\,qa^4/D$.
-
-**Units.** In every diffusion problem $Dt/L^2$ (the Fourier number) is dimensionless, as are $\mathrm{Pe}=UL/D$ and $\mathrm{Da}=kL/U$; a diffusivity is always in m²/s whether it describes heat, a species or momentum ($\nu$). A diffusion time that comes out proportional to $L$ instead of $L^2$ means a velocity has crept in.
+- **Diffusion time** $L^2/D$ → $\sigma=1$ mm in 500 s ($D=10^{-9}$ m²/s); tPA $0.405$ mm in 1 h; 1 cm tissue ≈ 700 s.
+- **Mode decay** $n^2\pi^2D/L^2$ → first mode $L^2/(\pi^2D)=0.101\,L^2/D$.
+- **Wave speed** → $\sqrt{T/\mu}$, $\sqrt{E/\rho}$, $\sqrt{Eh/(2\rho R)}$ ($4.86$ m/s); fixed + free → back after $4L/c$.
+- **Péclet** → protein in artery ≈ $1.6\times10^7$, clot $1667$; > 10 flow carries, < 1 diffusion wins.
+- **Unit square** → hot edge $1/4$; membrane $0.0737\,pa^2/T$; plate $0.00406\,qa^4/D$.
+- **Units** → $Dt/L^2$, Pe, Da dimensionless; diffusivity in m²/s → time ∝ $L$ → velocity crept in.
 
 | Symptom | Likely cause |
 |---|---|
-| heat leaks through a wall that should be insulated | a Dirichlet condition imposed where the physics gives zero flux (Neumann) |
-| a steady solver with only flux conditions does not converge, or the solution drifts | the solution is fixed only up to a constant, or the sources and boundary fluxes do not balance; fix one value and check the balance |
-| wiggles and negative concentrations at a sharp front | central differences at a cell Péclet number above 2; refine or use a bounded scheme |
-| a pressure wave bounces back from the outlet of an artery model | the outlet held at a fixed pressure reflects the wave; use an impedance (absorbing) condition |
-| an explicit diffusion code blows up when the grid is refined | the time step is above about $h^2/(2D)$; a later chapter on time stepping explains why |
-| the pulse arrives at the wrong time | wall properties off: $c\propto\sqrt{E}$, so a factor 4 in $E$ changes the speed by a factor 2 |
+| heat leaks through a wall that should be insulated | Dirichlet imposed where physics gives zero flux (Neumann) |
+| steady solver with only flux conditions does not converge or drifts | solution only up to a constant, or sources and fluxes unbalanced → fix one value, check the balance |
+| wiggles, negative concentrations at a sharp front | central differences at cell Péclet above 2 → refine or bounded scheme |
+| pressure wave bounces back from an artery outlet | fixed outlet pressure reflects → impedance (absorbing) condition |
+| explicit diffusion code blows up on grid refinement | time step above about $h^2/(2D)$ → later chapter on time stepping |
+| pulse arrives at the wrong time | wall properties off: $c\propto\sqrt{E}$ → 4× $E$ = 2× speed |
 
 : Typical mistakes with model PDEs and their symptoms {#tbl-pde-mistakes}
 
@@ -272,34 +313,40 @@ Here $E$ and $h$ are the modulus and the thickness of the wall, $R$ its radius a
 
 ::: {.callout-important}
 ## Remember
-1. **One balance, one flux law.** Every model PDE says that an amount changes because of what flows through the surface of a small volume; diffusion, waves, transport and balance differ only in which term wins.
-2. **Spread, travel, carry.** Diffusion spreads as $\sqrt{Dt}$, and on a finite body each mode decays at its own rate $n^2\pi^2D/L^2$, so short wiggles die first. Waves keep their shape and travel at $c$. Transport carries at $U$, and the Péclet number says whether diffusion keeps up.
-3. **The type decides the news and the data.** Elliptic: felt everywhere at once, needs the whole boundary. Parabolic: felt at once but damped, needs a start and a boundary. Hyperbolic: felt inside a cone, needs a start and a starting velocity, or the inflow.
+1. **One balance + one flux law** → only which term wins differs.
+2. **Spread, travel, carry** → diffusion $\sqrt{Dt}$, modes decay $n^2\pi^2D/L^2$; waves keep shape at $c$; transport carries at $U$, Pe decides.
+3. **Type → news + data** → elliptic: everywhere, whole boundary; parabolic: at once, damped, start + boundary; hyperbolic: in a cone, start + velocity or inflow.
 :::
 
 ## Key terms
 
 | Term | Meaning |
 |---|---|
-| diffusion equation | $\partial c/\partial t=D\nabla^2c$: every point moves toward the average of its neighbours |
-| similarity solution | a solution that depends on $x$ and $t$ only through one combination, such as $x/\sqrt{Dt}$ |
-| separation of variables | looking for solutions of the form shape times size, $X(x)T(t)$ |
-| eigenfunction, eigenvalue | a shape the operator only rescales, and the rescaling factor; for diffusion, a mode and its decay rate |
-| wave equation | $\partial^2u/\partial t^2=c^2\nabla^2u$: shapes travel at speed $c$ without change |
-| characteristic | a line in the $x$–$t$ plane along which a wave or a carried quantity keeps its value |
-| Péclet number | $UL/D$: time to diffuse over $L$ divided by time to be carried over $L$ |
-| Damköhler number | $kL/U$: reaction compared with carrying (or $kL^2/D$, reaction compared with diffusion) |
-| Poisson, Laplace equation | $-\nabla^2u=f$; with $f=0$, every point is the average of its neighbours |
-| biharmonic equation | $\nabla^4w=q/D$: the bending of a plate, with two conditions per edge |
-| Green's function | the response at $\boldsymbol x$ to a unit point load at $\boldsymbol\xi$; symmetric in the two points |
-| elliptic, parabolic, hyperbolic | felt everywhere at once; felt at once but damped; carried at finite speed in a cone |
-| Dirichlet, Neumann, Robin | conditions that fix the value, the flux, or a relation between flux and value |
+| diffusion equation | each point → average of its neighbours |
+| similarity solution | depends on one combination, e.g. $x/\sqrt{Dt}$ |
+| separation of variables | solution = shape × size, $X(x)T(t)$ |
+| eigenfunction, eigenvalue | shape only rescaled; the factor (decay rate) |
+| wave equation | shapes travel at $c$ unchanged |
+| characteristic | $x$–$t$ line carrying a constant value |
+| Péclet number | $UL/D$: diffusion time ÷ carrying time |
+| Damköhler number | $kL/U$: reaction vs carrying (or $kL^2/D$) |
+| Poisson, Laplace equation | $-\nabla^2u=f$; $f=0$ → neighbour average |
+| biharmonic equation | plate bending $\nabla^4w=q/D$, two conditions per edge |
+| Green's function | response at $\boldsymbol x$ to unit load at $\boldsymbol\xi$; symmetric |
+| elliptic, parabolic, hyperbolic | at once; at once, damped; finite speed, cone |
+| Dirichlet, Neumann, Robin | fix value; fix flux; flux ∝ value |
 
 ## Check yourself
 
-A thrombus 2 mm thick sits in a small artery. Take $D=5\times10^{-11}$ m²/s for a drug inside it. (a) In a stagnant region, how long until the drug reaches half its surface concentration at the far side by diffusion alone? (b) If plasma seeps through the thrombus at $u_D=5\times10^{-5}$ m/s, what are the Péclet number and the crossing time? (c) A carotid artery has $E=0.6$ MPa, $h=0.6$ mm, $R=3$ mm and blood density 1060 kg/m³. What is the pulse wave speed, and how long does the pulse take to travel 10 cm? (d) Give the type of the equation in each part.
+Thrombus 2 mm thick, drug $D=5\times10^{-11}$ m²/s. (a) Stagnant: time to half surface concentration at the far side? (b) Seepage $u_D=5\times10^{-5}$ m/s: Péclet number, crossing time? (c) Carotid, $E=0.6$ MPa, $h=0.6$ mm, $R=3$ mm, blood 1060 kg/m³: pulse wave speed, time for 10 cm? (d) Type of each equation?
 
 ::: {.callout-note collapse="true"}
 ## Show answer
-(a) $x_{1/2}=0.954\sqrt{Dt}=2$ mm gives $\sqrt{Dt}=2.10$ mm and $t=(2.10\times10^{-3})^2/(5\times10^{-11})\approx8.8\times10^4$ s, about 24 hours. Twice the thickness of the 1 mm example, four times the time. (b) $\mathrm{Pe}=u_DL/D=5\times10^{-5}\times2\times10^{-3}/(5\times10^{-11})=2000$: the flow carries the drug, and diffusion only smears the front a little. The crossing time is $L/u_D=40$ s instead of a day. (c) $c=\sqrt{Eh/(2\rho R)}=\sqrt{0.6\times10^6\times0.6\times10^{-3}/(2\times1060\times0.003)}=\sqrt{56.6}=7.5$ m/s, so 10 cm take about 13 ms. (d) Diffusion alone is parabolic; advection–diffusion at $\mathrm{Pe}=2000$ is formally parabolic but behaves like a hyperbolic equation (carried, with a thin front), and needs the inflow concentration; the pulse wave is hyperbolic and needs the starting pressure and its rate, plus conditions at the ends of the artery.
+(a) $x_{1/2}=0.954\sqrt{Dt}=2$ mm → $\sqrt{Dt}=2.10$ mm → $t=(2.10\times10^{-3})^2/(5\times10^{-11})\approx8.8\times10^4$ s ≈ 24 h → 2× the 1 mm example = 4× the time.
+
+(b) $\mathrm{Pe}=u_DL/D=5\times10^{-5}\times2\times10^{-3}/(5\times10^{-11})=2000$ → flow carries, diffusion smears a little → crossing $L/u_D=40$ s instead of a day.
+
+(c) $c=\sqrt{Eh/(2\rho R)}=\sqrt{0.6\times10^6\times0.6\times10^{-3}/(2\times1060\times0.003)}=\sqrt{56.6}=7.5$ m/s → 10 cm in ≈ 13 ms.
+
+(d) Diffusion → parabolic; advection–diffusion at $\mathrm{Pe}=2000$ → formally parabolic, acts hyperbolic (thin front) → needs inflow; pulse wave → hyperbolic → start pressure + rate + end conditions.
 :::
