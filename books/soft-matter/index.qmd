@@ -1,43 +1,64 @@
 # Overview {.unnumbered}
 
-**Soft matter** is matter that the thermal energy $k_BT$ can rearrange. A steel beam does not care that it sits at room temperature: the energy that holds its atoms together is hundreds of times $k_BT$. A polymer coil, a lipid membrane, a fibrin network or a receptor–ligand bond is different. The energies that hold these structures together are only a few to a few tens of $k_BT$, so random thermal kicks constantly bend, stretch, unfold and break them. The result is that **entropy** competes with energy on equal terms. A rubber band pulls back because a straight chain has fewer shapes than a crumpled one; a red blood cell flickers because its membrane is soft enough for thermal energy to ripple it; a platelet detaches from a vessel wall when force and thermal agitation together carry a bond over its energy barrier. The same ideas run through every part of a blood clot: the fibrin network, the red cells packed inside it, the platelets that pull on it and the plasma that fills it.
-
-These notes give the statistical physics and soft-matter background needed to build, direct and judge a **mesoscale model of a blood clot**: what each bead, spring and rule in such a model stands for, which equation it comes from, what it assumes, and which known limit it must reproduce. They contain no code. Part A is a compact foundation (free energy, fluctuations, Brownian motion); Part B treats the four building blocks of a clot (polymers, networks, membranes, bonds); Part C turns them into simulation methods and connects the mesoscale model to continuum mechanics. In the library this book sits between the atoms and the continuum: [Molecular Dynamics with LAMMPS](https://tuanvnmebu.github.io/molecular-dynamics/) supplies ensembles, thermostats and atomistic parameters; [Hyperelasticity](https://tuanvnmebu.github.io/hyperelasticity/) and [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/) receive the strain energy and rate effects that a network model predicts; [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/) and [Fluid Dynamics and CFD](https://tuanvnmebu.github.io/fluid-dynamics/) put the clot and the red cells into blood flow; [Heat and Mass Transfer](https://tuanvnmebu.github.io/heat-mass-transfer/) treats diffusion and transport from the continuum side. Where one of those books already explains a topic, this one gives a short recap and links to the exact chapter.
+- **Soft matter** → thermal energy $k_BT$ rearranges it.
+- Steel → bonds hundreds of $k_BT$ → temperature irrelevant.
+- Polymer, membrane, fibrin, bond → few to tens of $k_BT$ → thermal kicks bend, break.
+- **Entropy** ≈ energy → rubber band pulls back, red cell flickers, platelet bond escapes.
+- Blood clot → fibrin + red cells + contractile platelets + plasma → same ideas.
+- Goal → build, direct, judge a **mesoscale clot model** → **understanding, not code**.
+- Between atoms and continuum:
+  - [Molecular Dynamics with LAMMPS](https://tuanvnmebu.github.io/molecular-dynamics/) → ensembles, thermostats, parameters.
+  - [Hyperelasticity](https://tuanvnmebu.github.io/hyperelasticity/), [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/) → strain energy, rate effects.
+  - [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/), [Fluid Dynamics and CFD](https://tuanvnmebu.github.io/fluid-dynamics/) → clot, red cells in blood flow.
+  - [Heat and Mass Transfer](https://tuanvnmebu.github.io/heat-mass-transfer/) → diffusion, transport.
+  - Covered there → recap + link to the chapter.
 
 ## Map of the notes
 
-{{< sim file="overview-map" height="440" caption="Map of the notes. On the website, click a box to open its chapter." >}}
+{{< sim file="overview-map" height="631" caption="Map of the notes. On the website, click a box to open its chapter; drag to turn the map." >}}
 
-**Part A. Statistical physics.** Microstates, the Boltzmann distribution, the partition function and the free energy $F = U - TS$, with $k_BT$ as the unit of energy (@sec-free-energy). Then motion: the Langevin equation, friction and noise tied by the fluctuation–dissipation theorem, the Einstein and Stokes–Einstein relations, and when Brownian motion matters in blood (@sec-brownian).
-
-**Part B. Soft matter.** Polymers as entropic springs, from the freely jointed chain to the worm-like chain and fibrin (@sec-polymers); networks and gels, from rubber elasticity and the neo-Hookean solid to the strain-stiffening of fibrin (@sec-networks); membranes and red blood cells, bending energy, shape and flicker (@sec-membranes); and adhesion bonds that break under force, the Bell model and dynamic force spectroscopy (@sec-adhesion).
-
-**Part C. Mesoscale modelling.** Coarse-graining: what is kept (the free energy) and what must be added back (friction and noise), with Brownian dynamics and dissipative particle dynamics (@sec-coarse-graining); how red cells, fibrin, platelets and plasma become a mesoscale clot model and how to calibrate and validate it (@sec-mesoscale); and how a network model becomes a strain energy $W(\boldsymbol F)$ for a continuum code (@sec-network-continuum).
+- **A. Statistical physics** → Boltzmann, partition function, $F = U - TS$, unit $k_BT$ (@sec-free-energy) → Langevin, fluctuation–dissipation, Einstein relation (@sec-brownian).
+- **B. Soft matter** → polymers: entropic springs, freely jointed → worm-like (@sec-polymers) → networks: rubber → fibrin stiffening (@sec-networks) → membranes, red cells: bending, flicker (@sec-membranes) → bonds under force: Bell (@sec-adhesion).
+- **C. Mesoscale modelling** → coarse-graining: keep $F$, add friction + noise; BD, DPD (@sec-coarse-graining) → clot model: calibrate, validate (@sec-mesoscale) → network → $W(\boldsymbol F)$ for continuum codes (@sec-network-continuum).
 
 ## The big picture
 
-{{< sim file="map-big-picture" height="670" caption="Concept map: one root, free energy minimised and fluctuations sized by kBT, branches into polymers, networks, membranes, adhesion and mesoscale methods, which meet in a clot model and then in a continuum strain energy. On the website, click a box to open its chapter or book." >}}
+{{< sim file="map-big-picture" height="691" caption="Concept map: one root, free energy and kBT fluctuations, branches into four building blocks; they meet in a mesoscale clot model, then a continuum strain energy. Click a box to open its chapter or book." >}}
 
-Everything in this book grows from **one root**. In equilibrium at temperature $T$, a system does not minimise its energy $U$ but its **free energy** $F = U - TS$, and it does not sit at that minimum: it fluctuates around it by amounts set by $k_BT$ (@sec-free-energy). When the system is also moving, the solvent that exerts friction on it is the same solvent that kicks it at random; the two are tied together by the fluctuation–dissipation theorem (@sec-brownian). The branches differ only in **what** competes with entropy. In a polymer it is nothing at all, so the chain's elasticity is purely entropic: $f = 3k_BTR/(Nb^2)$. In a network of such chains it is the cross-links that tie the chains to the deformation, giving a shear modulus $\mu = nk_BT$; in fibrin the stiff fibres add bending and stretching energies, and the network stiffens. In a membrane it is the bending energy $\kappa_b$, a few tens of $k_BT$, against the entropy of its ripples. In a bond it is the depth of an energy well against thermal escape, tilted by force. And a mesoscale method keeps the free energy of whatever it has removed, but must put back the friction and noise that the removed parts provided. A clot model combines all of these; its stress–strain response becomes a continuum strain energy.
+- **One root** → equilibrium minimises **free energy** $F = U - TS$, not $U$ (@sec-free-energy).
+- Fluctuations around the minimum ∼ $k_BT$.
+- Solvent → friction + random kicks → tied by fluctuation–dissipation (@sec-brownian).
+- Branches differ in **what competes with entropy**:
+  - polymer → nothing → $f = 3k_BTR/(Nb^2)$;
+  - network → cross-links → $\mu = nk_BT$; fibrin → stiffening;
+  - membrane → bending $\kappa_b$ vs ripples;
+  - bond → well depth vs escape, tilted by force;
+  - mesoscale → keep $F$, add back friction + noise.
+- Clot model → all combined → continuum strain energy.
 
 ::: {.callout-tip}
 ## Same or different?
-A chain, a network, a membrane and a bond are described by the **same** statistical mechanics: Boltzmann weights, a free energy to minimise and fluctuations of size $k_BT$. They **differ** in which energy competes with entropy (none, cross-linking, bending, binding) and in the geometry of what fluctuates (a line, a mesh, a surface, a reaction coordinate).
+- **Same:** Boltzmann weights, minimum of $F$, fluctuations ∼ $k_BT$.
+- **Different:** rival energy (none, cross-links, bending, binding); what fluctuates (line, mesh, surface, reaction coordinate).
 :::
 
 ## How to use these notes
 
 ::: {.callout-note}
 ## Website and PDF
-- **Website:** the simulations run in the page. Drag sliders and press buttons to see each idea in action. The concept maps are clickable.
-- **PDF** (download button in the sidebar): each simulation is replaced by a screenshot, for printing.
+- **Website:** reels run live → play, drag; maps → click to open a chapter.
+- **PDF** (sidebar download) → screenshots, for printing.
 :::
 
-Each chapter opens with its key question in **bold** and a concept map that shows what is shared and what differs. Long derivations are folded away; open them when you want every step. Before the summary, the section **How to check it** lists the limits a model must recover, the magnitudes to expect and the typical mistakes with their symptoms: this is the section to use when judging a simulation. Each chapter ends with a table of **key terms** and a short **check yourself** question with a hidden answer. Numbers for biological materials are given as rounded or "roughly" values; they scatter between methods and laboratories, and a model should be calibrated against measurements of the system it describes.
+- Chapter → key question, map, **Same or different?**, equations, reel, **How to check it** (limits, magnitudes, mistakes).
+- Ends → summary, **remember**, **key terms**, **check yourself**.
+- Biological numbers → rounded → calibrate on your own system.
 
 ## Notation
 
-Bold symbols are vectors and tensors. The continuum symbols follow [Hyperelasticity](https://tuanvnmebu.github.io/hyperelasticity/) and the atomistic ones [Molecular Dynamics with LAMMPS](https://tuanvnmebu.github.io/molecular-dynamics/). Two choices differ from other books of the library and are marked below.
+- Bold → vectors, tensors.
+- Continuum symbols → [Hyperelasticity](https://tuanvnmebu.github.io/hyperelasticity/); atomistic → [Molecular Dynamics with LAMMPS](https://tuanvnmebu.github.io/molecular-dynamics/).
+- Two choices differ from other books → marked in bold.
 
 | Symbol | Meaning | Units |
 |:---:|---|---|
@@ -68,7 +89,7 @@ Bold symbols are vectors and tensors. The continuum symbols follow [Hyperelastic
 
 ## Sources and further reading
 
-These notes are an independent study summary written in my own words. The main textbooks are:
+Independent study summary, in my own words. Main textbooks:
 
 - M. Doi, *Soft Matter Physics*, Oxford University Press, 2013.
 - M. Rubinstein and R. H. Colby, *Polymer Physics*, Oxford University Press, 2003.

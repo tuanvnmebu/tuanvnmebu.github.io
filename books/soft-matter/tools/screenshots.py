@@ -14,25 +14,11 @@ ROOT = Path(__file__).resolve().parent.parent
 SIMS = ROOT / "sims"
 
 # Live simulations: milliseconds to let them evolve after loading, before any clicks (one line per simulation).
-WAIT = {
-    "two-state": 6000,
-    "brownian": 12000,
-    "chain-pull": 3000,
-    "fibre-network": 9000,
-    "membrane": 9000,
-    "bond-rupture": 1000,
-    "dpd-flow": 15000,
-    "clot-model": 1500,
-    "rve-fit": 12000,
-}
+WAIT = {}  # reels and maps pick their own still frame (shot:)
 
 # Clicks to perform before the screenshot so the picture shows the simulation in action:
 #   "sim-name": [("#button-id", milliseconds_to_wait_after_click), ...]   (one line per simulation)
-ACTIONS = {
-    "chain-pull": [("#bSw", 22000)],
-    "bond-rupture": [("#bSw", 20000)],
-    "clot-model": [("#bS", 14000)],
-}
+ACTIONS = {}  # reels and maps pick their own still frame (shot:)
 
 # Page width per simulation (default 760 px; concept maps sims/map-*.html and the overview map are shot at 1000 px).
 WIDTH = {}
