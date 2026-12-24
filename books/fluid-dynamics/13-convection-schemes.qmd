@@ -1,58 +1,64 @@
 # Convection schemes {#sec-convection}
 
-- FV balance of face fluxes (@sec-fv): diffusion → face gradient, easy; convection → face **value** → sharp, smeared or rippled.
-
 **Key question: how to choose the face value so that a convected quantity stays sharp and bounded, and why can no fixed linear formula do both?**
 
-{{< sim file="map-schemes" height="537" caption="Concept map: same finite-volume balance, different face value. Godunov splits the schemes: linear ones are first order or oscillatory; bounded second order needs nonlinear TVD limiters. Click a box to open its chapter." >}}
+**Short answer.** To move a quantity with the flow, we need its value on each cell face. Taking the upstream value is safe but smears fronts. More accurate fixed formulas make false ripples. Limiters switch between the two: accurate where the solution is smooth, upstream near a jump.
+
+{{< sim file="map-schemes" height="537" caption="Concept map: same balance, different face value. Linear schemes are first order or oscillate; limiters give bounded second order. Click a box to open its chapter." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** cell balance → mass conserved by every scheme; face value $\phi_{j+1/2} = \phi_j + \tfrac12\psi(r)(\phi_{j+1} - \phi_j)$.
-- **Different:** **linear** → fixed $\psi$; **TVD** → $\psi$ follows local smoothness → sharp + bounded.
+- **Same:** every scheme uses the same cell balance and conserves mass.
+- **Different:** linear schemes use one fixed formula for the face value. Limited (TVD) schemes adapt it to the local solution.
 :::
 
 ## The face-value problem
 
-- Scalar $\phi$, speed $a > 0$, cells $\Delta x$, averages $\phi_j$; integrate $\partial\phi/\partial t + \partial(a\phi)/\partial x = 0$ over cell $j$:
+Take a quantity $\phi$ carried at speed $a > 0$ through cells of width $\Delta x$ (@sec-fv). The balance of cell $j$ is
 
 $$
 \frac{\mathrm{d}\phi_j}{\mathrm{d}t} = -\frac{a}{\Delta x}\big(\phi_{j+1/2} - \phi_{j-1/2}\big),
 $$ {#eq-conv-fv}
 
-- Out of cell $j$ = into $j+1$ → $\sum_j \phi_j\Delta x$ exact → all approximation in **face values**.
-- 3D → face flux $\dot m_f\,\phi_f$; upwind = cell the mass flux comes from.
-- Patankar notation: $\phi_e = \phi_{j+1/2}$, upwind cell $P$.
+The total is conserved for any choice of face values. The whole question is therefore what to use for $\phi_{j+1/2}$, the value on the face between cells $j$ and $j+1$.
 
 ## Upwind and central
+
+The two simplest choices are the value of the upstream cell and the average of both cells:
 
 $$
 \text{upwind:}\quad \phi_{j+1/2} = \phi_j \ (a > 0), \qquad\qquad \text{central:}\quad \phi_{j+1/2} = \tfrac12\big(\phi_j + \phi_{j+1}\big).
 $$ {#eq-conv-up-cd}
 
-- **Upwind** → first order, numerical diffusivity $\approx a\Delta x/2$ (@sec-stability) → **never new extrema**.
-- **Central** → second order, **not bounded**; steady convection–diffusion, $F = a$, $D = \nu/\Delta x$:
+**Upwind** never creates new maxima or minima, but it is first order and smears like an extra diffusion. **Central** is second order, but it is not bounded: near a jump it makes ripples. In a steady flow with diffusivity $\nu$, central can oscillate when the **cell Péclet number** $a\Delta x/\nu$ exceeds 2. In arteries it is tens to hundreds.
+
+::: {.callout-note collapse="true"}
+## More: where the limit of 2 comes from
+Steady convection–diffusion with central differences, $F = a$ and $D = \nu/\Delta x$, gives
 
 $$
 a_P\,\phi_j = a_W\,\phi_{j-1} + a_E\,\phi_{j+1}, \qquad a_W = D + \frac{F}{2}, \quad a_E = D - \frac{F}{2}, \quad a_P = a_W + a_E .
 $$ {#eq-conv-coeffs}
 
-- **Cell Péclet number** $\mathrm{Pe}_\Delta = F/D = a\Delta x/\nu > 2$ → $a_E < 0$ → oscillations.
-- Patankar (1980): positive coefficients → upwind ($a_W = D + F$, $a_E = D$) always; central only $\mathrm{Pe}_\Delta \le 2$.
-- **Hybrid** → central below 2, upwind above → high Re → upwind almost everywhere.
-- Galerkin FE: $\mathrm{Pe}_h = \lvert a\rvert h/(2\nu) > 1$ → cure SUPG ([Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)).
-- Blood: momentum $\mathrm{Pe}_\Delta$ = tens to hundreds; dissolved drug → far larger.
+- For $\mathrm{Pe}_\Delta = F/D = a\Delta x/\nu > 2$ the coefficient $a_E$ is negative, and the solution can oscillate.
+- Patankar (1980) asks for positive coefficients. Upwind has them always ($a_W = D + F$, $a_E = D$), central only for $\mathrm{Pe}_\Delta \le 2$.
+- The **hybrid** scheme uses central below 2 and upwind above. At high Re that is upwind almost everywhere.
+- The upwind numerical diffusivity is about $a\Delta x/2$ (@sec-stability).
+- In finite elements the limit is $\mathrm{Pe}_h = \lvert a\rvert h/(2\nu) > 1$, and SUPG is the cure: [Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html).
+- For a dissolved drug the cell Péclet number is far larger still.
+- In 3D the face flux is $\dot m_f\,\phi_f$, and the upwind cell is the one the mass flux comes from. In Patankar's notation, $\phi_e = \phi_{j+1/2}$ and $P$ is the cell itself.
+:::
 
 ## Higher order: second-order upwind and QUICK
+
+More accurate formulas use more cells, mostly from upstream. **QUICK** (Leonard 1979) puts a parabola through three of them:
 
 $$
 \text{second-order upwind:}\quad \phi_{j+1/2} = \tfrac32\phi_j - \tfrac12\phi_{j-1}, \qquad
 \text{QUICK:}\quad \phi_{j+1/2} = \tfrac68\phi_j + \tfrac38\phi_{j+1} - \tfrac18\phi_{j-1} .
 $$ {#eq-conv-quick}
 
-- Second-order upwind → line through two upstream values.
-- **QUICK** (Leonard 1979) → parabola through two upstream + one downstream → third-order face value → excellent on smooth data.
-- Both → **negative weight** ($-\tfrac12$, $-\tfrac18$) → overshoot at a jump.
+They are excellent on smooth data. But both contain a **negative weight**, which makes them overshoot at a jump.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the QUICK weights
@@ -62,28 +68,27 @@ $$
 L_{-1} = \frac{\xi(\xi - 1)}{2}, \qquad L_0 = 1 - \xi^2, \qquad L_{+1} = \frac{\xi(\xi + 1)}{2}.
 $$
 
-2. At $\xi = \tfrac12$ → $L_{-1} = -\tfrac18$, $L_0 = \tfrac34 = \tfrac68$, $L_{+1} = \tfrac38$ → @eq-conv-quick.
-3. Sum 1 → constants kept; quadratics exact → error $O(\Delta x^3)$.
+2. At $\xi = \tfrac12$ this gives $L_{-1} = -\tfrac18$, $L_0 = \tfrac34 = \tfrac68$ and $L_{+1} = \tfrac38$, which is QUICK in @eq-conv-quick.
+3. The weights add up to 1, so constants are kept. Quadratics are exact, so the error is $O(\Delta x^3)$.
 4. $-\tfrac18$ unavoidable → parabola evaluated between its nodes.
 :::
 
 ## Boundedness and Godunov's theorem
 
-- Exact advection → only moves → no new extrema; measure → **total variation**:
+Pure advection only moves a profile. It never makes new peaks. We measure wiggles by adding up all jumps between neighbours, the **total variation**:
 
 $$
 \mathrm{TV}(\phi) = \sum_j \lvert\phi_{j+1} - \phi_j\rvert ,
 $$ {#eq-conv-tv}
 
-- Exact → TV constant. **TVD** → $\mathrm{TV}(\phi^{n+1}) \le \mathrm{TV}(\phi^n)$ every step (Harten 1983).
-- New wiggle → TV grows → TVD forbids it.
-- Upwind → TVD. Central, second-order upwind, QUICK → not.
-- **Godunov's theorem** (1959): linear + monotonicity-preserving → **at most first order**. Linear = fixed weights, everywhere, every solution.
+A scheme is **TVD** (total variation diminishing) if this sum never grows. Such a scheme cannot create new wiggles. Upwind is TVD, but central and QUICK are not.
+
+**Godunov's theorem** (1959) says that a *linear* scheme that creates no wiggles is at most first order. Linear means the same fixed weights everywhere. The way out is to let the weights depend on the solution.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: why a bounded linear scheme is first order
-1. Linear explicit scheme $\phi_j^{n+1} = \sum_k c_k\,\phi_{j+k}^n$, fixed $c_k$; monotone for every monotone profile → all $c_k \ge 0$ (a negative weight overshoots on a suitable step).
-2. Exact solution shifts by $C$ cells → reproduce $1$, $x$, and for second order $x^2$:
+1. Take a linear explicit scheme $\phi_j^{n+1} = \sum_k c_k\,\phi_{j+k}^n$ with fixed $c_k$. If it keeps every monotone profile monotone, all $c_k \ge 0$, because a negative weight overshoots on a suitable step.
+2. The exact solution shifts by $C$ cells (the Courant number). The scheme must reproduce this for $1$, $x$ and, for second order, $x^2$:
 
 $$
 \sum_k c_k = 1, \qquad \sum_k k\,c_k = -C, \qquad \sum_k k^2 c_k = C^2 .
@@ -95,15 +100,13 @@ $$
 C^2 = \Big(\sum_k k\,c_k\Big)^2 = \Big(\sum_k \sqrt{c_k}\cdot k\sqrt{c_k}\Big)^2 \le \sum_k c_k\,\sum_k k^2 c_k = C^2,
 $$
 
-4. Equality → $k$ single-valued where $c_k > 0$ → pure integer shift.
-5. Any other Courant number → only the first two conditions → at most first order.
+4. So equality holds, which requires a single $k$ with $c_k > 0$: a pure shift by a whole number of cells.
+5. For any other Courant number the third condition fails, and the scheme is at most first order.
 :::
-
-- Way out → **nonlinear** weights → second order where smooth, upwind at jumps and extrema.
 
 ## TVD schemes and flux limiters
 
-- Upstream/downstream gradient ratio + one face formula:
+First measure how smooth the solution is, by comparing the jump upstream with the jump downstream. Then decide how much of the downstream jump to add to the upwind value:
 
 $$
 r_j = \frac{\phi_j - \phi_{j-1}}{\phi_{j+1} - \phi_j},
@@ -111,9 +114,13 @@ r_j = \frac{\phi_j - \phi_{j-1}}{\phi_{j+1} - \phi_j},
 \phi_{j+1/2} = \phi_j + \tfrac12\,\psi(r_j)\,\big(\phi_{j+1} - \phi_j\big).
 $$ {#eq-conv-limiter}
 
-- $r$ = smoothness sensor: $r \approx 1$ smooth; $r < 0$ extremum; $r \to 0$ or $\infty$ next to a jump.
-- **Limiter** $\psi(r)$ → share of downstream gradient added. Linear schemes = lines: upwind $\psi = 0$, central $\psi = 1$, second-order upwind $\psi = r$, QUICK $\psi = (3 + r)/4$.
+- Smooth region: $r \approx 1$, and the scheme is second order.
+- Peak or trough: $r < 0$, and it falls back to upwind.
 
+The function $\psi(r)$ is the **limiter**. **Van Leer's** is a good default. The price is that smooth peaks are clipped a little at every step, because the scheme is upwind there.
+
+::: {.callout-note collapse="true"}
+## Reference: common limiters and Sweby's diagram
 | Limiter | $\psi(r)$ for $r > 0$ (and $\psi = 0$ for $r \le 0$) | Character |
 |---|---|---|
 | minmod | $\min(r, 1)$ | lower edge of the second-order region; most diffusive |
@@ -123,12 +130,13 @@ $$ {#eq-conv-limiter}
 
 : Common flux limiters {#tbl-conv-limiters}
 
-**Sweby's diagram** (Sweby 1984):
-
-- $\psi = 0$ for $r \le 0$ → upwind at an extremum → maximum never pushed higher.
-- $0 \le \psi(r) \le \min(2r, 2)$ for $r > 0$ → **TVD region**.
-- $\psi(1) = 1$, between minmod and superbee → **second-order TVD region**; through $(1, 1)$ → exact on a linear profile.
-- All four limiters: $\psi(r)/r = \psi(1/r)$ → profile and mirror image treated alike.
+- The linear schemes are straight lines in this picture: upwind $\psi = 0$, central $\psi = 1$, second-order upwind $\psi = r$, QUICK $\psi = (3 + r)/4$.
+- **TVD region** (Sweby 1984): $\psi = 0$ for $r \le 0$, and $0 \le \psi(r) \le \min(2r, 2)$ for $r > 0$.
+- **Second-order TVD region:** between minmod and superbee, with $\psi(1) = 1$, so that a linear profile is exact.
+- All four limiters satisfy $\psi(r)/r = \psi(1/r)$, so a profile and its mirror image are treated alike.
+- Superbee steepens smooth gradients and turns a bump into a trapezoid. Minmod clips and smears most.
+- ENO and WENO schemes keep accuracy at peaks. They cost more and are not strictly TVD.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: where the bounds $\psi \le 2r$ and $\psi \le 2$ come from
@@ -139,61 +147,66 @@ $$
 $$
 
 2. Forward Euler → $\phi_j^{n+1} = \phi_j^n - C B_j\big(\phi_j^n - \phi_{j-1}^n\big)$.
-3. Harten's lemma → TVD if $0 \le C B_j \le 1$ (convex combination of $\phi_j^n$, $\phi_{j-1}^n$).
-4. $0 \le \psi(r)/r \le 2$ and $0 \le \psi(r) \le 2$ → $0 \le B_j \le 2$ → TVD for $C \le \tfrac12$.
+3. By Harten's lemma (1983) the scheme is TVD if $0 \le C B_j \le 1$. The new value is then an average of $\phi_j^n$ and $\phi_{j-1}^n$ with positive weights.
+4. If $0 \le \psi(r)/r \le 2$ and $0 \le \psi(r) \le 2$, then $0 \le B_j \le 2$, so the scheme is TVD for $C \le \tfrac12$.
 5. SSP Runge–Kutta (Shu and Osher 1988) = convex combinations of Euler steps → inherit it; the reel uses the three-stage version.
 6. Sweby's original Lax–Wendroff-type flux (factor $1 - C$) → same region, $C \le 1$.
 :::
 
-- **Price:** smooth crest → $r < 0$ → upwind → first order there → peaks clipped every step.
-- Superbee → steepens smooth gradients → bump becomes a trapezoid; minmod → clips and smears most.
-- Accuracy at extrema → ENO, WENO (not strictly TVD), more cost.
+::: {.callout-note collapse="true"}
+## More: the Riemann problem view
+- For a nonlinear law $\partial\phi/\partial t + \partial f(\phi)/\partial x = 0$, such as Burgers or Euler, the upwind side depends on the solution. Each face sees a jump between $\phi_L$ and $\phi_R$, a **Riemann problem**. Godunov's method uses its exact solution as the face flux.
+- For linear advection this **is** upwind. For Burgers it gives a shock or a rarefaction, and the conservative form gives the right shock speed (@sec-fv). For systems, approximate solvers (Roe, HLL) are used.
+- **MUSCL** (van Leer 1979) first builds a limited linear profile in each cell and then solves the Riemann problem. For linear advection the limited slope corresponds to $\psi$ in @eq-conv-limiter (LeVeque 2002).
+- In incompressible blood flow it is enough to take the upwind side from the sign of the face mass flux and add a limited correction.
+:::
 
-## The Riemann problem view
-
-- Nonlinear $\partial\phi/\partial t + \partial f(\phi)/\partial x = 0$ (Burgers, Euler) → upwind direction depends on the solution.
-- Godunov → piecewise constant cells → face = jump $\phi_L \mid \phi_R$ = **Riemann problem** → exact solution → face flux.
-  - Linear advection → face sees $\phi_L$ → Godunov **is** upwind.
-  - Burgers → shock or rarefaction; conservative form → right shock speed (@sec-fv).
-  - Systems → approximate Riemann solvers (Roe, HLL).
-- **MUSCL** (van Leer 1979) → limited linear profile → $\phi_L$, $\phi_R$ → Riemann solve; slope ↔ $\psi$ in @eq-conv-limiter (LeVeque 2002).
-- Incompressible blood → upwind by sign of face mass flux + limited correction.
-
-## Convection schemes in practice
-
-- OpenFOAM: `upwind`, `linear` (central), `linearUpwind`, `QUICK`, `limitedLinear`, `vanLeer`.
-- **Unstructured** → no $j - 1$ → $\phi_f = \phi_P + (\nabla\phi)_P\cdot(\boldsymbol x_f - \boldsymbol x_P)$ + limited gradient (@sec-fv).
-- **Deferred correction** → upwind in the matrix + $\phi_f^{\text{HO}} - \phi_f^{\text{UD}}$ on the right-hand side → converged = high order (Ferziger, Perić and Street; @sec-simple).
-- **LES, DNS** (stenotic jets, @sec-turbulence) → limiters damp resolved eddies → central, low dissipation.
-- Numerical diffusion fakes mixing ([Heat and Mass Transfer, Mixing in microfluidics](https://tuanvnmebu.github.io/heat-mass-transfer/08-microfluidic-mixing.html)), drug and clotting-factor spread ([Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html)).
+::: {.callout-note collapse="true"}
+## More: convection schemes in practice
+- OpenFOAM names: `upwind`, `linear` (central), `linearUpwind`, `QUICK`, `limitedLinear`, `vanLeer`.
+- **Unstructured meshes** have no cell $j - 1$. They use $\phi_f = \phi_P + (\nabla\phi)_P\cdot(\boldsymbol x_f - \boldsymbol x_P)$ with a limited gradient (@sec-fv).
+- **Deferred correction:** put upwind in the matrix and the difference $\phi_f^{\text{HO}} - \phi_f^{\text{UD}}$ between high-order and upwind values on the right-hand side. The converged solution is high order (Ferziger, Perić and Street; @sec-simple).
+- **LES and DNS** (@sec-turbulence): limiters damp resolved eddies. Use central schemes with little dissipation.
+- Numerical diffusion can fake mixing ([Heat and Mass Transfer, Mixing in microfluidics](https://tuanvnmebu.github.io/heat-mass-transfer/08-microfluidic-mixing.html)) and the spread of drugs and clotting factors ([Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html)).
+:::
 
 ## Explore: limiters on a square wave and a smooth bump
 
-- Square + $\cos^2$ bump on periodic tracks; @eq-conv-fv + @eq-conv-limiter + SSP Runge–Kutta; exact dashed.
+{{< sim file="limiters" height="1008" caption="Reel: a square wave and a smooth bump carried around three tracks, with the Sweby diagram. Sliders: cells, Courant number." >}}
 
-{{< sim file="limiters" height="1008" caption="Reel: square wave and smooth bump around three periodic tracks (100 cells, Courant number 0.4), Sweby diagram with live dots. Scenes: upwind vs central, QUICK, TVD limiters, five laps. Sliders: cells, Courant number." >}}
+What to look for (100 cells, Courant number 0.4, one lap = 250 steps):
 
-What to look for (100 cells, $C = 0.4$, one period = 250 steps):
+1. **Upwind** smears: the smooth bump falls to 0.50 of its height.
+2. **Central** makes ripples: the square wave reaches 1.35 and $-0.35$.
+3. **Limiters** stay between 0 and 1 and keep the bump at 0.82 to 0.98.
 
-1. **Scene 1** → upwind: square 0.79, bump 0.50, $\mathrm{TV}/\mathrm{TV}_0$ 0.50 → blurred.
-2. **Scene 1** → central: max 1.35, min $-0.35$, $\mathrm{TV}/\mathrm{TV}_0$ 2.84; TV grew in 129 of 250 steps.
-3. **Scene 2** → QUICK: best bump 0.99, but 1.13 / $-0.13$; ringed Sweby dots at $r < 0$, $\psi > 0$ → outside TVD.
-4. **Scene 3** → limiters: $0 \le \phi \le 1$, TV grew 0; error 0.087, 0.054, 0.021 vs upwind 0.258.
-5. **Scene 3** → crest 0.82, 0.91, 0.98; crest dots at $\psi = 0$ → upwind there.
-6. **Scene 4** → five laps: upwind square 0.47; van Leer crest 0.78; superbee 0.96, a **trapezoid**.
-7. **Slider** $C = 0.8$ → superbee TV grew in 59 of 125 steps → guarantee lost.
-8. **Slider** $N$ = 50, 100, 200 → van Leer error 0.097, 0.054, 0.030.
+::: {.callout-note collapse="true"}
+## More to try
+- The reel solves @eq-conv-fv with @eq-conv-limiter and three-stage SSP Runge–Kutta. The exact solution is dashed.
+- **Scene 1:** with upwind the square falls to 0.79 and $\mathrm{TV}/\mathrm{TV}_0$ to 0.50. With central it rises to 2.84, and it grew in 129 of 250 steps.
+- **Scene 2:** QUICK gives the best bump (0.99) but overshoots to 1.13 and $-0.13$. Its ringed dots in the Sweby diagram have $r < 0$ and $\psi > 0$, outside the TVD region.
+- **Scene 3** (minmod, van Leer, superbee): the errors are 0.087, 0.054 and 0.021, against 0.258 for upwind. The crests are 0.82, 0.91 and 0.98. The total variation never grew. The dots at the crest sit at $\psi = 0$.
+- **Scene 4:** after five laps the upwind square is at 0.47 and the van Leer crest at 0.78. The superbee crest is at 0.96, but the bump has become a **trapezoid**.
+- **Courant slider at 0.8:** superbee's total variation grew in 59 of 125 steps, because the TVD guarantee is lost.
+- **Cells slider:** the van Leer error is 0.097, 0.054 and 0.030 for 50, 100 and 200 cells.
+:::
 
 ## How to check it
 
-- **Two-profile test** → square + bump, production scheme and integrator → max, min, TV → overshoot = not TVD.
-- **Linear data** → $r = 1$ → exact face value → $\psi(1) \ne 1$ → first order only.
-- **Flow reversal** → upwind cell follows the sign of the face mass flux.
-- **Order** → smooth, no extrema ≈ 2; extrema → lower; jump → $L_1$ well below. Reel: 0.097 → 0.054 → 0.030 → ≈ 0.85.
-- **Upwind vs limited, same mesh** → wall shear or recirculation changes → first-order result = numerical diffusion.
-- **Steady residual stalls** → kinked limiter (minmod, superbee) switching → van Leer; deferred correction changes the path only.
-- **LES, DNS** → spectrum vs a less dissipative scheme → lost small-scale energy = unrequested turbulence model.
+- **Advect a square and a bump** with your real scheme and time integrator. Any overshoot means it is not TVD.
+- **Compare upwind and limited schemes on the same mesh.** If wall shear or recirculation changes much, the upwind result is dominated by numerical diffusion.
+- **Reverse the flow.** The upwind cell must switch with the sign of the face mass flux.
 
+::: {.callout-note collapse="true"}
+## More checks
+- **Linear data** has $r = 1$ and must give the exact face value. If $\psi(1) \ne 1$, the scheme is only first order.
+- **Order:** about 2 for smooth data without extrema, less with extrema, and well below with a jump (in the $L_1$ norm). The reel's errors 0.097, 0.054 and 0.030 give about 0.85.
+- **Steady residual stalls:** limiters with kinks (minmod, superbee) can switch back and forth. Use van Leer. Deferred correction changes only the path to the solution.
+- **LES and DNS:** compare the spectrum with a less dissipative scheme. If small-scale energy is missing, the scheme acts as a turbulence model you did not ask for.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 | Symptom | Likely cause |
 |---|---|
 | negative concentrations, overshoots above the inflow value | central, second-order upwind or QUICK without limiter, or $\mathrm{Pe}_\Delta > 2$ |
@@ -205,9 +218,19 @@ What to look for (100 cells, $C = 0.4$, one period = 250 steps):
 | tracer mixes far faster than the physical diffusivity allows | numerical diffusion dominates the physical one |
 
 : Symptoms of convection-scheme problems {#tbl-conv-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. Every finite volume scheme conserves mass. Schemes differ only in the face value.
+2. A linear scheme either is first order and smears, or can make ripples (Godunov).
+3. Limiters adapt to the solution: second order where it is smooth, upwind at jumps and peaks.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Upwind** | **Central** | **QUICK** | **van Leer (TVD)** | **Superbee (TVD)** |
 |---|---|---|---|---|---|
 | $\psi(r)$ | 0 | 1 | $(3 + r)/4$ | $2r/(1 + r)$, 0 for $r \le 0$ | $\max(\min(2r, 1), \min(r, 2))$, 0 for $r \le 0$ |
@@ -219,16 +242,10 @@ What to look for (100 cells, $C = 0.4$, one period = 250 steps):
 | Typical use | robust start-up, bounded scalars | resolved LES and DNS | smooth flows | general default for scalars and momentum | sharp fronts, interfaces |
 
 : Convection schemes side by side {#tbl-conv-summary}
-
-::: {.callout-important}
-## Remember
-1. FV → mass always conserved; schemes differ only in the **face value** $\phi_j + \tfrac12\psi(r)(\phi_{j+1} - \phi_j)$.
-2. **Godunov:** linear + no new extrema → first order → upwind smears, central and QUICK wiggle.
-3. **TVD limiters** → nonlinear → second order where smooth, upwind at jumps and crests → no wiggles, clipped peaks.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | face value | transported quantity on a cell face |
@@ -248,14 +265,21 @@ What to look for (100 cells, $C = 0.4$, one period = 250 steps):
 | Godunov's method | face flux from the local Riemann problem |
 | MUSCL | limited linear profile + Riemann solver |
 | deferred correction | upwind matrix, high-order right-hand side |
+:::
 
 ## Check yourself
 
-Flow left to right; $\phi_{j-1} = 0.2$, $\phi_j = 0.6$, $\phi_{j+1} = 0.8$. (a) $r_j$ and $\phi_{j+1/2}$ for upwind, central, QUICK, minmod, van Leer, superbee? (b) $\phi_{j+1} = 0.5$ instead (cell $j$ = local maximum): central, QUICK, limiters? Which can push the maximum higher?
+The flow goes from left to right with $\phi_{j-1} = 0.2$, $\phi_j = 0.6$, $\phi_{j+1} = 0.8$. (a) What are $r_j$ and the face value $\phi_{j+1/2}$ for upwind, central, QUICK, minmod, van Leer and superbee? (b) Now $\phi_{j+1} = 0.5$, so cell $j$ is a local maximum. Which schemes can push the maximum higher?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) $r_j = (0.6 - 0.2)/(0.8 - 0.6) = 2$. Upwind 0.6. Central 0.7. QUICK $(6\times0.6 + 3\times0.8 - 0.2)/8 = 0.725$ = $\psi = (3 + 2)/4 = 1.25$ in @eq-conv-limiter. Minmod $\psi = \min(2, 1) = 1$ → 0.7. Van Leer $\psi = 2\times2/3 = 4/3$ → $0.6 + 0.5\times\tfrac43\times0.2 = 0.733$. Superbee $\psi = \max(\min(4, 1), \min(2, 2)) = 2$ → $0.6 + 0.2 = 0.8$ → full downstream value → steepens fronts.
+(a) $r_j = (0.6 - 0.2)/(0.8 - 0.6) = 2$.
 
-(b) $r_j = 0.4/(-0.1) = -4 < 0$ → all limiters $\psi = 0$ → 0.6 = upwind → outflow carries exactly the maximum. Central 0.55. QUICK $(3.6 + 1.5 - 0.2)/8 = 0.6125$ → **above** all three cell values → negative weight extrapolates → repeated → overshoots of the reel. Only limited schemes are guaranteed not to.
+- Upwind: 0.6. Central: 0.7.
+- QUICK: $(6\times0.6 + 3\times0.8 - 0.2)/8 = 0.725$, which is $\psi = (3 + 2)/4 = 1.25$ in @eq-conv-limiter.
+- Minmod: $\psi = \min(2, 1) = 1$ gives 0.7.
+- Van Leer: $\psi = 2\times2/3 = 4/3$ gives $0.6 + 0.5\times\tfrac43\times0.2 = 0.733$.
+- Superbee: $\psi = \max(\min(4, 1), \min(2, 2)) = 2$ gives $0.6 + 0.2 = 0.8$, the full downstream value. This is how it steepens fronts.
+
+(b) $r_j = 0.4/(-0.1) = -4 < 0$, so all limiters give $\psi = 0$ and the upwind value 0.6. The outflow carries exactly the maximum. Central gives 0.55. QUICK gives $(3.6 + 1.5 - 0.2)/8 = 0.6125$, **above** all three cell values, because its negative weight extrapolates. Repeated over many steps, such face values make the overshoots of the reel. Only the bounded schemes (upwind and the limiters) are guaranteed to avoid them.
 :::

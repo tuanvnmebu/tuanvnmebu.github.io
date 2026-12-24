@@ -1,50 +1,60 @@
 # Pressure–velocity coupling {#sec-simple}
 
-- Unstructured FV code → all unknowns at cell centres (**collocated**) → checkerboard of @sec-projection returns.
-
 **Key question: how does a collocated code find the pressure that makes the velocity divergence-free, with no checkerboard and no blow-up?**
 
-{{< sim file="map-checkerboard" height="507" caption="Concept map: one trap, a checkerboard pressure invisible to central differences on a collocated grid. Staggered grid, Rhie-Chow, inf-sup pairs, PSPG: one cure in four languages. Lattice Boltzmann: no constraint, nothing to cure." >}}
+**Short answer.** The code guesses a pressure, computes the velocity, and measures how badly mass is lost in each cell. It then corrects the pressure to repair that loss, and repeats. Two extra tools make this work: a special face velocity that sees zigzag pressures, and relaxation that keeps the corrections from overshooting.
+
+{{< sim file="map-checkerboard" height="507" caption="Concept map: the checkerboard pressure and its cures: staggered grid, Rhie-Chow, inf-sup pairs, PSPG. Lattice Boltzmann has no such constraint." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** FD, FV, FE → $p$ only via its gradient → continuity must feel **nearest-neighbour** $p$ differences.
-- **Different:** how each arranges it; SIMPLE, SIMPLEC, PISO, projection → only **how they iterate**.
+- **Same:** every method must make mass conservation feel pressure differences between direct neighbours.
+- **Different:** SIMPLE, SIMPLEC, PISO and projection differ only in how they iterate.
 :::
 
 ## The checkerboard on a collocated grid
 
-- Steady $x$-momentum of cell $P$ (@sec-fv): fluxes → $a_{nb}$, rest → $b_P$, pressure via the cell gradient:
+On unstructured meshes all unknowns are stored at cell centres (**collocated**). The momentum balance of cell $P$ with neighbours $E$ (east) and $W$ (west) is then
 
 $$
 a_P\,u_P = \sum_{nb} a_{nb}\,u_{nb} + b_P - V_P\left(\frac{\partial p}{\partial x}\right)_P,
 \qquad \left(\frac{\partial p}{\partial x}\right)_P \approx \frac{p_E - p_W}{2\,\Delta x}.
 $$ {#eq-pv-momentum}
 
-- Central gradient **skips $p_P$**.
-- Plain face average $u_e = \tfrac12(u_P + u_E)$ → continuity sees $p_{EE}$, $p_P$, $p_{WW}$: every other cell.
-- $p_i = (-1)^i$ (2D: $(-1)^{i+j}$) → $p_E - p_W = 0$ → **no force, no mass error** → invisible.
-- Collocated anyway: unstructured mesh → no place for a staggered velocity.
-- Lagrange multiplier → [Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html); FE view (inf–sup) → [Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html).
+The coefficients $a$ hold convection and diffusion. The pressure gradient uses the two neighbours but **skips $p_P$ itself**. A pressure that alternates $+1, -1, +1$ from cell to cell gives zero force, so the code cannot see it. This is the checkerboard of @sec-projection.
+
+::: {.callout-note collapse="true"}
+## More: why mass conservation does not see it either
+- With a plain average $u_e = \tfrac12(u_P + u_E)$, the mass balance uses only $p_{EE}$, $p_P$ and $p_{WW}$, that is every other cell. The pressure $p_i = (-1)^i$ (in 2D $(-1)^{i+j}$) then causes neither force nor mass error.
+- A staggered grid would avoid this, but an unstructured mesh has no natural place for staggered velocities.
+- The pressure as a Lagrange multiplier: [Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html). The finite element view (inf–sup condition): [Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html).
+- The balance of a cell comes from @sec-fv. The rest of the terms are in $b_P$.
+:::
 
 ## Rhie–Chow interpolation
 
-- Rhie and Chow (1983): divide @eq-pv-momentum by $a_P$:
+Rhie and Chow (1983) correct the velocity **on the face**. They replace the averaged pressure gradient by the difference between the two cells that share the face:
+
+$$
+u_e = \overline{u}_e - \overline{D}_e\left[\frac{p_E - p_P}{\Delta x} - \overline{\left(\frac{\partial p}{\partial x}\right)}_e\right].
+$$ {#eq-pv-rc}
+
+An overbar means the average of the two cells, and $D$ says how strongly the pressure gradient moves the fluid. For a smooth pressure the bracket is almost zero. For a checkerboard it is large, so it causes a mass error, and the solver removes it.
+
+::: {.callout-note collapse="true"}
+## More: where the formula comes from, and a trap
+Divide @eq-pv-momentum by $a_P$:
 
 $$
 u_P = \hat u_P - D_P\left(\frac{\partial p}{\partial x}\right)_P, \qquad
 \hat u_P = \frac{\sum_{nb} a_{nb}u_{nb} + b_P}{a_P}, \qquad D_P = \frac{V_P}{a_P}.
 $$ {#eq-pv-hat}
 
-- $\hat u_P$ = **pseudo-velocity** (no $\nabla p$); $D_P$ (m³·s/kg) = how strongly $\nabla p$ moves the cell.
-- Same balance **at the face**, compact $p$ difference, interpolate the rest:
-
-$$
-u_e = \overline{u}_e - \overline{D}_e\left[\frac{p_E - p_P}{\Delta x} - \overline{\left(\frac{\partial p}{\partial x}\right)}_e\right].
-$$ {#eq-pv-rc}
-
-- Overbar = linear interpolation; bracket = compact minus averaged central gradient.
-- Smooth $p$ → bracket ≈ 0. Checkerboard (amplitude 1) → $(p_E - p_P)/\Delta x = \pm 2/\Delta x$ → mass error → removed.
+- $\hat u_P$ is a **pseudo-velocity**, the velocity without the pressure gradient. The idea is to write the same balance at the face, with the compact pressure difference, and to interpolate the rest.
+- For a checkerboard of amplitude 1, $(p_E - p_P)/\Delta x = \pm 2/\Delta x$.
+- The **face mass flux** $F_f = \rho A_f u_f$ is the conserved quantity. It carries momentum and all scalars.
+- **Trap:** $D$ contains the relaxation factor $\alpha_u$, so the converged answer depends on it. Majumdar (1988) repairs this by adding $(1 - \alpha_u)$ times the difference between the old face velocity and the old interpolated one. In the reel, changing $\alpha_u$ from 0.5 to 0.9 moves $p$ by $0.090\,\rho U^2$ (about 2 %) without the repair, and by less than the tolerance with it. In transient runs the same happens with $\Delta t$.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the Rhie–Chow term is a third-derivative pressure correction
@@ -61,84 +71,72 @@ $$
 u_e = \overline{u}_e + \overline{D}_e\,\frac{\Delta x^2}{4}\,\frac{\partial^3 p}{\partial x^3}\Big|_e + O(\Delta x^4).
 $$
 
-3. Smooth $p$ → added term $O(\Delta x^2)$ → still second order.
-4. Continuity: $u_e - u_w$ → $\overline{D}\,(\Delta x^3/4)\,\partial^4 p/\partial x^4$ → **fourth-derivative pressure diffusion**, largest for the shortest waves.
-5. Checkerboard → fourth difference = 16 × amplitude, the largest possible → kills exactly the invisible mode, vanishes for smooth fields.
+3. For a smooth $p$ the added term is $O(\Delta x^2)$, so the scheme stays second order.
+4. In the mass balance, $u_e - u_w$ contains $\overline{D}\,(\Delta x^3/4)\,\partial^4 p/\partial x^4$. This is a **fourth-derivative diffusion of pressure**, strongest for the shortest waves.
+5. A checkerboard has a fourth difference of 16 times its amplitude, the largest possible. The term therefore removes exactly the invisible mode and vanishes for smooth fields.
 6. FE analogue: PSPG → pressure Laplacian scaled by $\tau$, of order $h^2/\nu$ in viscous flow ([Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)).
 :::
 
-- **Face mass flux** $F_f = \rho A_f u_f$ → conserved, carries momentum and scalars → the real variable.
-- **Relaxation trap:** $D$ contains $\alpha_u$ → answer depends on $\alpha_u$ → Majumdar (1988): add $(1 - \alpha_u)$ × (old face velocity minus old interpolated one).
-- Reel, $\alpha_u$ 0.5 → 0.9: $p$ changes $0.090\,\rho U^2$ (≈ 2 %) without; below tolerance with. Transient → same with $\Delta t$.
-
 ## SIMPLE: a pressure-correction iteration
 
-- Continuity has no $p$ → **SIMPLE** (Patankar and Spalding 1972; Patankar 1980): guess $p^*$ → momentum → $u^*$:
-
-$$
-a_P\,u^*_P = \sum_{nb} a_{nb}\,u^*_{nb} + b_P - V_P\,(\nabla p^*)_P .
-$$
-
-- $p = p^* + p'$, $u = u^* + u'$ → $a_P u'_P = \sum a_{nb}u'_{nb} - V_P(\nabla p')_P$ → **drop** $\sum a_{nb}u'_{nb}$:
+Mass conservation contains no pressure, so we cannot solve it for $p$ directly. **SIMPLE** (Patankar and Spalding 1972) goes around this. Guess a pressure $p^*$ and solve momentum for $u^*$. This velocity does not conserve mass. A pressure correction $p'$ changes the velocity roughly by
 
 $$
 u'_P = -D_P\,(\nabla p')_P, \qquad u'_e = -\overline{D}_e\,\frac{p'_E - p'_P}{\Delta x}.
 $$ {#eq-pv-ucorr}
 
-- $F^*_f + F'_f$ into $\sum_f F_f = 0$ → **pressure-correction equation**, source = mass imbalance:
+Requiring that the corrected fluxes conserve mass gives an equation for $p'$. Its source is the mass imbalance of each cell:
 
 $$
 a_P\,p'_P = \sum_{nb} a_{nb}\,p'_{nb} - \sum_f F^*_f, \qquad
 a_E = \frac{\rho\,A_e\,\overline{D}_e}{\Delta x},\quad a_P = \sum_{nb} a_{nb}.
 $$ {#eq-pv-pcorr}
 
-- Compact stencil → sees every mode (with $F^*$ from @eq-pv-rc).
+One iteration is:
 
-One outer iteration:
+1. Solve momentum with the current pressure.
+2. Compute face fluxes with Rhie–Chow.
+3. Solve for $p'$.
+4. Correct fluxes, velocities and pressure.
+5. Repeat until all residuals are small.
 
-1. Momentum, under-relaxed → $u^*$, $v^*$ ($w^*$).
-2. Fluxes $F^*_f$ by Rhie–Chow @eq-pv-rc.
-3. Solve @eq-pv-pcorr.
-4. Correct fluxes (compact $p'$ difference → continuity exact), cells, and $p = p^* + \alpha_p\,p'$.
-5. Other transport equations with the new fluxes.
-6. Residuals small? No → step 1.
+At convergence $p' = 0$, so the approximation in the correction affects the path but not the answer.
 
-- **Path, not end:** dropped term → $p'$ too large; at convergence $p' = u' = 0$ → full equations hold. Price: iterations + relaxation.
+::: {.callout-note collapse="true"}
+## More: what is neglected
+The guessed velocity satisfies
+
+$$
+a_P\,u^*_P = \sum_{nb} a_{nb}\,u^*_{nb} + b_P - V_P\,(\nabla p^*)_P .
+$$
+
+- With $p = p^* + p'$ and $u = u^* + u'$, the exact correction is $a_P u'_P = \sum a_{nb}u'_{nb} - V_P(\nabla p')_P$. SIMPLE **drops the neighbour term** $\sum a_{nb}u'_{nb}$. This makes $p'$ too large.
+- The new fluxes $F^*_f + F'_f$ must satisfy $\sum_f F_f = 0$. The equation has a compact stencil, so with $F^*$ from @eq-pv-rc it sees every pressure mode.
+- The pressure is updated by $p = p^* + \alpha_p\,p'$, while the fluxes get the full correction and conserve mass exactly. Other transport equations are solved next with the new fluxes. See Patankar (1980).
+:::
 
 ## Under-relaxation, SIMPLEC and the rule $\alpha_p = 1 - \alpha_u$
 
-- Overshoot: nonlinear coefficients + $p'$ too large → **under-relaxation**.
-- **Momentum, implicitly:**
+The neglected term makes the pressure correction too large. SIMPLE therefore accepts only a fraction $\alpha_p$ of it. Momentum is slowed down too, by a factor $\alpha_u$ built into its equation. A good choice is $\alpha_p \approx 1 - \alpha_u$, for example 0.3 and 0.7.
+
+**SIMPLEC** (Van Doormaal and Raithby 1984) neglects less, so it can accept the full pressure correction. The converged answer is the same in all cases.
+
+::: {.callout-note collapse="true"}
+## Reference: relaxation formulas and iteration counts
+Momentum is relaxed **implicitly**:
 
 $$
 \frac{a_P}{\alpha_u}\,u_P = \sum_{nb} a_{nb}\,u_{nb} + b_P - V_P\,(\nabla p)_P + \frac{1 - \alpha_u}{\alpha_u}\,a_P\,u_P^{\text{old}} .
 $$ {#eq-pv-relax}
 
-- Converged → extra terms cancel → same answer; before → larger diagonal → smaller step.
-- @eq-pv-relax = backward Euler, $\rho V_P/\Delta t_{\text{pseudo}} = a_P(1 - \alpha_u)/\alpha_u$ → **pseudo-time marching**.
-- **Pressure, explicitly:** $p = p^* + \alpha_p\,p'$; fluxes get the full correction.
-- **SIMPLEC** (Van Doormaal and Raithby 1984) → drops only $\sum a_{nb}(u'_{nb} - u'_P)$ → @eq-pv-ucorr with a larger coefficient:
+- At convergence the extra terms cancel. Before that, the larger diagonal makes the step smaller.
+- @eq-pv-relax is a backward Euler step with $\rho V_P/\Delta t_{\text{pseudo}} = a_P(1 - \alpha_u)/\alpha_u$. Relaxation is a march in a pseudo-time.
+
+SIMPLEC drops only $\sum a_{nb}(u'_{nb} - u'_P)$. This gives @eq-pv-ucorr with a larger coefficient:
 
 $$
 D_P^{\text{C}} = \frac{V_P}{a_P/\alpha_u - \sum_{nb} a_{nb}} .
 $$ {#eq-pv-simplec}
-
-::: {.callout-note collapse="true"}
-## Derivation: why SIMPLE needs $\alpha_p \approx 1 - \alpha_u$
-1. Near convergence → fluxes satisfy continuity → unrelaxed $a_P \approx \sum a_{nb}$ (net outflow 0); relaxed diagonal $a_P/\alpha_u$.
-2. Hence
-
-$$
-D_P = \frac{\alpha_u V_P}{a_P} \ \ (\text{SIMPLE}), \qquad
-D_P^{\text{C}} \approx \frac{V_P}{a_P/\alpha_u - a_P} = \frac{\alpha_u V_P}{a_P(1 - \alpha_u)} = \frac{D_P}{1 - \alpha_u} \ \ (\text{SIMPLEC}).
-$$
-
-3. @eq-pv-pcorr linear in $D$, source independent of $D$ → $p' \propto 1/D$ → $p'_{\text{SIMPLE}} = p'_{\text{C}}/(1 - \alpha_u)$ → too large by $1/(1 - \alpha_u)$ (3.3 at $\alpha_u = 0.7$).
-4. Apply with $\alpha_p = 1 - \alpha_u$ → exactly the SIMPLEC update with $\alpha_p = 1$; velocity corrections $D\,\nabla p'$ identical too.
-5. → classic $\alpha_u \approx 0.7$, $\alpha_p \approx 0.3$ (SIMPLE); $\alpha_p \approx 1$ (SIMPLEC). Far from convergence ($a_P \neq \sum a_{nb}$) → only approximate.
-:::
-
-- Reel: SIMPLE 0.7/0.3 = SIMPLEC 0.7/1 = **104** iterations; SIMPLE 0.7/1 → diverges at 15.
 
 | $\alpha_u$ | SIMPLE, $\alpha_p = 0.1$ | 0.2 | 0.3 | 0.5 | 1.0 | SIMPLEC, $\alpha_p = 1$ |
 |:---:|:---:|:---:|:---:|:---:|:---:|:---:|
@@ -150,27 +148,42 @@ $$
 
 : Outer iterations to reach residuals below $10^{-10}$ in the reel's channel (Re = 20, 48 × 12 cells, exact inner solves). Computed with this chapter's reel, not general values. {#tbl-pv-iterations}
 
-- Small $\alpha_u$ → safe, slow. Large $\alpha_u$ → fast only with small $\alpha_p$; fastest near $\alpha_p = 1 - \alpha_u$.
-- SIMPLEC → no $\alpha_p$ tuning. Answer → same in every case.
+A small $\alpha_u$ is safe but slow. A large one is fast only with a small $\alpha_p$. SIMPLEC needs no tuning of $\alpha_p$.
+:::
+
+::: {.callout-note collapse="true"}
+## Derivation: why SIMPLE needs $\alpha_p \approx 1 - \alpha_u$
+1. Near convergence the fluxes satisfy continuity, so the unrelaxed $a_P \approx \sum a_{nb}$. The relaxed diagonal is $a_P/\alpha_u$.
+2. Hence
+
+$$
+D_P = \frac{\alpha_u V_P}{a_P} \ \ (\text{SIMPLE}), \qquad
+D_P^{\text{C}} \approx \frac{V_P}{a_P/\alpha_u - a_P} = \frac{\alpha_u V_P}{a_P(1 - \alpha_u)} = \frac{D_P}{1 - \alpha_u} \ \ (\text{SIMPLEC}).
+$$
+
+3. @eq-pv-pcorr is linear in $D$ and its source does not depend on $D$, so $p' \propto 1/D$. Therefore $p'_{\text{SIMPLE}} = p'_{\text{C}}/(1 - \alpha_u)$, too large by $1/(1 - \alpha_u)$ (3.3 at $\alpha_u = 0.7$).
+4. Applying it with $\alpha_p = 1 - \alpha_u$ gives exactly the SIMPLEC update with $\alpha_p = 1$. The velocity corrections $D\,\nabla p'$ are identical too.
+5. This explains the classic values $\alpha_u \approx 0.7$, $\alpha_p \approx 0.3$ for SIMPLE and $\alpha_p \approx 1$ for SIMPLEC. Far from convergence, where $a_P \neq \sum a_{nb}$, the rule is only approximate.
+:::
 
 ## PISO and PIMPLE: corrections within a time step
 
-- Transient (cardiac cycle) → coupling converged **within each step**.
-- **PISO** (Issa 1986), small $\Delta t$, no outer loop:
+In a transient flow, mass must be conserved within every time step. **PISO** (Issa 1986) predicts the velocity once and then corrects the pressure two or more times. The later corrections restore the neglected neighbour term. It needs no relaxation, but the Courant number must stay near 1 or below. **PIMPLE** wraps PISO in relaxed outer loops and allows larger steps.
 
+::: {.callout-note collapse="true"}
+## More: PISO in detail, and coupled solvers
 1. Predictor: momentum with the old pressure.
-2. First corrector: as SIMPLE.
-3. Second corrector: add $\sum a_{nb}u'_{nb}/a_P$ → second pressure equation → correct again.
+2. First corrector: as in SIMPLE.
+3. Second corrector: add $\sum a_{nb}u'_{nb}/a_P$, solve a second pressure equation and correct again.
 
-- Two correctors → splitting error ≤ time error → no relaxation; Courant ≤ about 1.
-- **PIMPLE** → PISO inside relaxed outer loops → larger $\Delta t$.
-- Stability → [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html).
-- **Segregated** vs **coupled** (one block system, Newton-type, as in FE codes: [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html)) → fewer, costlier iterations.
-- SIMPLE = Picard iteration on that system ([Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html)).
+- With two correctors and a small $\Delta t$ the splitting error is no larger than the time error. For stability see [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html).
+- These are **segregated** methods: first momentum, then pressure. A **coupled** solver treats both in one block system, often with Newton's method, as many finite element codes do: [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html). It needs fewer but costlier iterations.
+- SIMPLE is a type of Picard iteration on that system: [Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html).
+:::
 
-## Unstructured meshes and non-orthogonal correction
-
-- $\boldsymbol d = \boldsymbol x_N - \boldsymbol x_P$ not parallel to face area vector $\boldsymbol S_f$ → only the part along $\boldsymbol d$ compact → $\boldsymbol S_f = \boldsymbol\Delta + \boldsymbol k$:
+::: {.callout-note collapse="true"}
+## More: unstructured meshes and non-orthogonal correction
+If the line $\boldsymbol d$ between two cell centres is not parallel to the face area vector $\boldsymbol S_f$, the simple difference gives only part of the gradient. Split $\boldsymbol S_f = \boldsymbol\Delta + \boldsymbol k$:
 
 $$
 (\nabla\phi)_f\cdot\boldsymbol S_f \approx \lvert\boldsymbol\Delta\rvert\,\frac{\phi_N - \phi_P}{\lvert\boldsymbol d\rvert} + \boldsymbol k\cdot\overline{(\nabla\phi)}_f,
@@ -178,45 +191,58 @@ $$
 \boldsymbol\Delta = \frac{\boldsymbol S_f\cdot\boldsymbol S_f}{\boldsymbol d\cdot\boldsymbol S_f}\,\boldsymbol d \ \ (\text{over-relaxed}).
 $$ {#eq-pv-nonorth}
 
-- First term implicit; second = **non-orthogonal correction**, explicit → a few re-solves.
-- Over-relaxed $\boldsymbol\Delta$ → most robust (Jasak 1996).
-- **Non-orthogonality** (angle $\boldsymbol d$ vs $\boldsymbol S_f$) > ≈ 70° → unstable → limited, less accurate (@sec-verification). Rhie–Chow → same split.
+- The first part is implicit. The second, the **non-orthogonal correction**, is explicit and needs a few repeated solves.
+- The over-relaxed choice of $\boldsymbol\Delta$ is the most robust (Jasak 1996).
+- Above an angle of about 70° the correction becomes unstable. Codes limit it and lose accuracy (@sec-verification). Rhie–Chow uses the same split.
+:::
 
-## How an OpenFOAM-type solver organises this
-
-- **simpleFoam** → SIMPLE, or SIMPLEC ("consistent", $\alpha_p$ near 1).
-- **pisoFoam** → PISO; *nCorrectors* 2–3.
-- **pimpleFoam** → *nOuterCorrectors* outer loops (1 = PISO) × *nCorrectors*.
-- *nNonOrthogonalCorrectors* → re-solves with @eq-pv-nonorth. *phi* = face flux $F_f$.
-- Reference pressure → fixes the level in a closed domain.
-- Pressure equation = costliest → CG or algebraic multigrid ([High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html)).
-- SIMPLE → 1–2 orders per outer iteration; PISO → last corrector tight.
+::: {.callout-note collapse="true"}
+## More: how an OpenFOAM-type solver organises this
+- **simpleFoam** uses SIMPLE, or SIMPLEC with the option "consistent" and $\alpha_p$ near 1.
+- **pisoFoam** uses PISO with 2–3 *nCorrectors*. **pimpleFoam** adds *nOuterCorrectors* outer loops (1 = PISO).
+- *nNonOrthogonalCorrectors* sets the repeated solves of @eq-pv-nonorth. *phi* is the face flux $F_f$.
+- A reference pressure fixes the level in a closed domain.
+- The pressure equation costs most. It is solved with CG or algebraic multigrid: [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html). In SIMPLE, reduce its residual by 1–2 orders per outer iteration. In PISO, solve the last corrector tightly.
+:::
 
 ## Explore: SIMPLE in a channel
 
-- Laminar channel, $\mathrm{Re} = UH/\nu = 20$, $4H$ long, 48 × 12 cells; exact inner solves → only the coupling decides.
-
-{{< sim file="simple-channel" height="837" caption="Reel: SIMPLE on a collocated grid of 48 x 12 cells, laminar channel flow at Re = 20, pressure drawn cell by cell above the channel. Scenes: invisible checkerboard, linear vs Rhie-Chow faces, one SIMPLE iteration, residuals. Sliders: momentum and pressure relaxation." >}}
+{{< sim file="simple-channel" height="837" caption="Reel: SIMPLE iterations in a laminar channel at Re = 20, with the pressure drawn cell by cell. Sliders: momentum and pressure relaxation." >}}
 
 What to look for:
 
-1. **Scene 1** → checkerboard ±0.20 → interior central gradients change **0.000**; boundary cells up to 3.39.
-2. **Scene 2, Rhie–Chow** → wiggle 0.20 → $7.7\times10^{-3}$ (10 iterations) → $1.75\times10^{-3}$ (smooth); converged at 125.
-3. **Scene 2, linear** → wiggle 0.28 → 0.23 after 120 (leaks out via boundaries); mass residual stalls.
-4. **Scene 3** → $u^*$ 0.644 at walls → imbalance $8.4\times10^{-2}$ → $p'$ 19.6 (converged $p$ 3.79) → ×0.3 → imbalance $4.7\times10^{-14}$.
-5. **Scene 4** → 104 iterations, SIMPLEC 104; $\mathrm{d}p/\mathrm{d}x = -0.592$ vs $-0.600$ (1.3 %; 6 cells: 5.1 %, 24: 0.33 %).
-6. **Sliders** → $\alpha_p = 1$ → diverges at 15; $\alpha_u = 0.3$ → 488; same converged answer.
+1. **Invisible checkerboard.** Adding ±0.20 to the pressure does not change the central gradients inside the channel.
+2. **Rhie–Chow** removes the zigzag within tens of iterations. With plain interpolation it stays.
+3. **Relaxation.** With $\alpha_u = 0.7$, $\alpha_p = 0.3$ converges in 104 iterations, but $\alpha_p = 1$ diverges.
+
+::: {.callout-note collapse="true"}
+## More to try
+- The channel is laminar, $\mathrm{Re} = UH/\nu = 20$, $4H$ long, with 48 × 12 cells. Inner systems are solved exactly, so only the coupling matters.
+- **Scene 1:** interior gradients change by 0.000, boundary cells by up to 3.39.
+- **Scene 2:** with Rhie–Chow the wiggle falls from 0.20 to $7.7\times10^{-3}$ in 10 iterations and to $1.75\times10^{-3}$, the level of the smooth solution. The run converges at 125. With linear interpolation it goes only from 0.28 to 0.23 after 120, leaking out through the boundaries, and the mass residual stalls.
+- **Scene 3:** the guess gives $u^*$ = 0.644 at the walls and an imbalance of $8.4\times10^{-2}$. The first $p'$ is 19.6, while the converged $p$ is 3.79, so it is scaled by 0.3. After the correction the imbalance is $4.7\times10^{-14}$.
+- **Scene 4:** SIMPLEC also needs 104 iterations. The pressure gradient is $-0.592$ against the exact $-0.600$, an error of 1.3 % (5.1 % with 6 cells across, 0.33 % with 24).
+- **Sliders:** $\alpha_p = 1$ diverges at iteration 15. $\alpha_u = 0.3$ needs 488 iterations. All converged runs give the same answer.
+:::
 
 ## How to check it
 
-- **Face fluxes** → per-cell sum at tolerance; inflow = outflow to round-off → not cell-velocity divergence.
-- **Residual normalisation** stated → also watch pressure drop, wall shear until steady → else percents off.
-- **Relaxation-independent** → $\alpha_u = 0.5$ vs 0.8 → same answer → else Majumdar missing. Transient → same for $\Delta t$.
-- **Pressure cell by cell** → zigzag → Rhie–Chow missing (boundaries, interfaces) or porous drag (Darcy clot) not interpolated like $\nabla p$.
-- **Poiseuille** → $12\mu U/H^2$ (channel) or $8\mu U/R^2$ (pipe), second order (@sec-exact, @sec-verification).
-- **PISO** → Courant ≤ about 1; 2 → 3 correctors → no change.
-- **Mesh** → non-orthogonality > ≈ 70° → correctors, less accuracy.
+- **Sum the face fluxes of every cell.** The result must be at solver tolerance. Do not use the divergence of the cell velocities.
+- **Change the relaxation.** Runs with $\alpha_u = 0.5$ and 0.8 must converge to the same answer.
+- **Look at the pressure cell by cell.** A zigzag means Rhie–Chow is missing somewhere, often at a boundary.
 
+::: {.callout-note collapse="true"}
+## More checks
+- **Residuals** depend on their normalisation. State it, and also watch the pressure drop and wall shear until they are steady.
+- **Transient runs** must not depend on $\Delta t$ through the face interpolation. If the answer depends on $\alpha_u$ or $\Delta t$, the Majumdar term is missing.
+- **Porous regions** (a clot with Darcy drag): the drag must be interpolated to faces in the same way as $\nabla p$. Otherwise the pressure zigzags at the edge.
+- **Poiseuille:** the gradient is $12\mu U/H^2$ in a channel and $8\mu U/R^2$ in a pipe, with second-order convergence (@sec-exact, @sec-verification).
+- **PISO:** keep the Courant number at about 1 or below. Going from 2 to 3 correctors must change nothing.
+- **Mesh:** above about 70° of non-orthogonality use more correctors and expect less accuracy.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 | Symptom | Likely cause |
 |---|---|
 | residuals grow exponentially within tens of iterations | relaxation too high: lower $\alpha_p$ (SIMPLE) or $\alpha_u$ |
@@ -229,9 +255,19 @@ What to look for:
 | slow convergence only on some meshes | high non-orthogonality or skewness; non-orthogonal correction too weak or limited |
 
 : Symptoms of pressure–velocity coupling problems {#tbl-pv-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. With all unknowns at cell centres, a checkerboard pressure is invisible. Rhie–Chow face velocities make it visible, so it is removed.
+2. SIMPLE overestimates the pressure correction, so use $\alpha_p \approx 1 - \alpha_u$. SIMPLEC can use $\alpha_p \approx 1$.
+3. The face fluxes conserve mass, and the converged answer must not depend on the relaxation.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Staggered + projection** | **Collocated, no Rhie–Chow** | **SIMPLE** | **SIMPLEC** | **PISO** | **PIMPLE** |
 |---|---|---|---|---|---|---|
 | Where $\boldsymbol u$ lives | faces | cell centres | cell centres, fluxes on faces | same | same | same |
@@ -243,16 +279,10 @@ What to look for:
 | Chapter or code | @sec-projection | (do not use) | simpleFoam | simpleFoam, consistent | pisoFoam | pimpleFoam |
 
 : Pressure–velocity coupling methods side by side {#tbl-pv-summary}
-
-::: {.callout-important}
-## Remember
-1. Collocated → **checkerboard** invisible → **Rhie–Chow**: compact face $p$ difference → $\partial^4 p$ dissipation.
-2. **SIMPLE** drops neighbour corrections → $p'$ too large → $\alpha_p \approx 1 - \alpha_u$; **SIMPLEC** → $\alpha_p \approx 1$.
-3. **PISO**, **PIMPLE** → corrections per step; **face fluxes** conserve; answer independent of relaxation.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | collocated grid | all unknowns at cell centres |
@@ -271,16 +301,17 @@ What to look for:
 | coupled solver | momentum and continuity in one block system |
 | non-orthogonality | angle: face normal vs centre-to-centre line |
 | non-orthogonal correction | explicit part of the face-normal gradient |
+:::
 
 ## Check yourself
 
-Reel's channel: (a) $\alpha_p$ for SIMPLE at $\alpha_u = 0.8$ to mimic SIMPLEC? (b) Why $\alpha_p = 0.3$ converges, 0.5 diverges (@tbl-pv-iterations)? (c) 12 cells → 1.3 % low; 24 cells? 1.3 % again?
+For the channel of the reel: (a) Which $\alpha_p$ makes SIMPLE at $\alpha_u = 0.8$ mimic SIMPLEC? (b) Why does $\alpha_p = 0.3$ converge and 0.5 diverge (@tbl-pv-iterations)? (c) With 12 cells across, the gradient is 1.3 % low. What do you expect with 24 cells, and what if it is still 1.3 %?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) $\alpha_p = 1 - \alpha_u = 0.2$ → SIMPLE $p'$ = $1/(1 - \alpha_u) = 5$ × SIMPLEC's → ×0.2 scales it back (table: 102 iterations vs SIMPLEC 88).
+(a) $\alpha_p = 1 - \alpha_u = 0.2$. The SIMPLE correction is $1/(1 - \alpha_u) = 5$ times that of SIMPLEC, and 0.2 scales it back. The table gives 102 iterations, against 88 for SIMPLEC.
 
-(b) $\alpha_p = 0.5$ → $0.5 \times 5 = 2.5$ × the SIMPLEC correction → overshoot by more than 2 → error amplified → diverges. $\alpha_p = 0.3$ → factor 1.5 → overshoot still damped (fastest here: 68) → stability edge in between.
+(b) With $\alpha_p = 0.5$ the update is $0.5 \times 5 = 2.5$ times the SIMPLEC correction. If that correction is about right, the error is multiplied by $1 - 2.5 = -1.5$ and grows. With $\alpha_p = 0.3$ the factor is 1.5, so the error is multiplied by about $-0.5$ and shrinks. This is even the fastest case here (68 iterations). The stability limit lies in between.
 
-(c) Second order → error ÷ 4 → ≈ 0.33 % (the reel's solver gives 0.33 %). Still 1.3 % → something else limits accuracy: iteration stopped early, inconsistent BC, a first-order term (e.g. wall gradient) → not in the asymptotic range (@sec-verification).
+(c) Second order means four times less error, about 0.33 %, which is what the reel's solver gives. If it is still 1.3 %, something else limits the accuracy: the iteration stopped too early, a boundary condition is inconsistent, or a first-order term remains, for example in the wall gradient. The run is then not in the asymptotic range (@sec-verification).
 :::

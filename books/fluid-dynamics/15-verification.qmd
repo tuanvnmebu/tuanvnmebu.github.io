@@ -1,45 +1,52 @@
 # Boundaries, meshes and verification {#sec-verification}
 
-- Domain, BCs, mesh, iterations → each adds error to a CFD number.
+**Key question: which boundary conditions and mesh make a flow computation well posed and accurate, and how big is the numerical error left?**
 
-**Key question: which BCs and mesh make a flow computation well posed and accurate, and how big is the numerical error left?**
+**Short answer.** A flow result depends on what you impose at the inlets and outlets, on the quality of the mesh, and on how fine it is. A better mesh cannot repair a wrong boundary condition. To know the numerical error, solve the same problem on three meshes and see how the answer converges.
 
 {{< sim file="map-verification" height="608" caption="Concept map: computed number vs reality = modelling error (validation) + numerical error (verification). Verify first, then validate." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** BCs, mesh, grid study → distance from discrete to continuous problem.
-- **Different:** BCs pick **which** problem; mesh sets accuracy; grid study **measures** the rest.
+- **Same:** boundary conditions, mesh and grid study all concern the distance between a computed number and the truth.
+- **Different:** boundary conditions choose which problem you solve. The mesh sets the accuracy, and the grid study measures it.
 :::
 
 ## Boundary conditions are part of the model
 
-- Well posed → velocity **or** traction on every boundary part (@sec-conservation).
-- Velocity everywhere → pressure up to a constant → pin it (@sec-projection, @sec-simple).
-- Inlets, outlets = **artificial** → errors propagate inward, no refinement removes them.
+Every part of the boundary needs either a velocity or a traction (force per area, @sec-conservation). Inlets and outlets are artificial cuts through a larger flow, so their errors travel into the domain, and refinement does not remove them.
 
 ### Inlets
 
-- Velocity prescribed, more realistic downward:
-  - **Plug** → uniform, far from real.
-  - **Fully developed** → Poiseuille parabola (@sec-exact) → only after a long straight vessel.
-  - **Womersley** (@sec-exact) → flat core, thin layers; per harmonic of the waveform.
-  - **Measured** (phase-contrast MRI) → mapped onto the inlet.
-- Laminar pipe → **entrance length** (coefficient 0.05–0.06):
+Prescribe a velocity profile. A measured one is best, a Womersley profile is good for a pulse, and a flat plug is the crudest. A parabola is right only after a long straight pipe:
 
 $$
 \frac{L_e}{D} \approx 0.06\,\mathrm{Re}, \qquad \mathrm{Re} = \frac{U D}{\nu},
 $$ {#eq-ver-entrance}
 
-- Carotid: $D = 6$ mm, $\mathrm{Re} \approx 300$ → 11 cm > vessel → **never fully developed**.
-- Skewed profile → measured profile, or straight **flow extension** of several diameters.
+For a carotid artery ($D = 6$ mm, $\mathrm{Re} \approx 300$) that is 11 cm, longer than the vessel itself.
+
+::: {.callout-note collapse="true"}
+## More: choosing an inlet profile
+- **Plug:** uniform, usually far from real.
+- **Parabola:** Poiseuille flow (@sec-exact), only after the entrance length. The coefficient is 0.05–0.06 for laminar flow.
+- **Womersley** (@sec-exact): a flat core with thin layers, one solution per harmonic of the waveform.
+- **Measured:** velocities from phase-contrast MRI, mapped onto the inlet.
+- If the real profile is skewed or unknown, use a measured one or add a straight **flow extension** of several diameters.
+:::
 
 ### Outlets
 
-- Traction (pressure) prescribed, velocity free → FV: fixed pressure + zero normal gradient; FE: "do-nothing" ([Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html)).
-- **Placement** → past every feature; recirculation cut → wrong → extend.
-- **Flow split** → zero pressure everywhere → wrong → resistances or **Windkessel** (RCR) tuned to data: $C\,\mathrm{d}p_c/\mathrm{d}t = Q - (p_c - p_v)/R_d$, $p = p_c + R_p Q$ ([Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)); no data → Murray's law, flow ∝ radius³.
-- **Backflow** (diastole, vortex) → kinetic energy enters uncontrolled → blow-up in a few steps.
+Prescribe a pressure and leave the velocity free. Place the outlet far beyond any recirculation. With several outlets, zero pressure everywhere gives the wrong flow split. Attach a resistance or a **Windkessel** model, which represents the vessels downstream. If flow re-enters through an outlet (**backflow**), it can bring in unlimited energy and make the run blow up.
+
+::: {.callout-note collapse="true"}
+## More: outlet models
+- In finite volumes: fixed pressure and zero normal gradient of velocity. In finite elements: the "do-nothing" condition, see [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html).
+- The RCR Windkessel is $C\,\mathrm{d}p_c/\mathrm{d}t = Q - (p_c - p_v)/R_d$ with $p = p_c + R_p Q$, tuned to measured data: [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html).
+- Without data, split the flow by Murray's law, proportional to the radius cubed.
+- Backflow appears in diastole or when a vortex crosses the outlet.
+- If velocity is given on the whole boundary, the pressure is known only up to a constant. Fix it at one point (@sec-projection, @sec-simple).
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: why backflow destabilises an outlet, and the cure
@@ -49,7 +56,7 @@ $$
 \frac{\mathrm{d}E}{\mathrm{d}t} = -\int_{\partial\Omega}\tfrac12\rho\lvert\boldsymbol u\rvert^2\,(\boldsymbol u\cdot\boldsymbol n)\,\mathrm{d}A + \int_{\partial\Omega}\boldsymbol t\cdot\boldsymbol u\,\mathrm{d}A - \int_\Omega 2\mu\,\boldsymbol D:\boldsymbol D\,\mathrm{d}V ,
 $$
 
-2. Last term = dissipation, always ≤ 0. First term = kinetic energy flux: outflow ($\boldsymbol u\cdot\boldsymbol n > 0$) removes energy; backflow ($\boldsymbol u\cdot\boldsymbol n < 0$) adds it, cubic in velocity, uncontrolled → more backflow → runaway.
+2. The last term is dissipation and only removes energy. The first is the flux of kinetic energy. Outflow ($\boldsymbol u\cdot\boldsymbol n > 0$) removes energy. Backflow ($\boldsymbol u\cdot\boldsymbol n < 0$) adds it, growing with the cube of the velocity. This can cause more backflow and run away.
 3. Cure: traction term active only where flow re-enters:
 
 $$
@@ -62,13 +69,19 @@ $$
 
 ### Walls
 
-- Rigid → no-slip; moving → wall velocity (FSI).
-- **Wall shear stress** $\tau_w = \mu\,\partial u_t/\partial n$ from first cells → cells inside the wall layer:
-  - **Laminar** pulsatile → Stokes layer $\delta \approx \sqrt{2\nu/\omega}$ (@sec-exact); blood, 72 bpm: $\nu = 3.3\times10^{-6}$ m²/s, $\omega = 7.5$ rad/s → $\delta \approx 0.9$ mm → several prism cells.
-  - **Turbulent** → **friction velocity** $u_\tau = \sqrt{\tau_w/\rho}$, $y^+ = y\,u_\tau/\nu$; $u^+ = y^+$ ($y^+ < 5$), log law $u^+ = \kappa^{-1}\ln y^+ + B$ ($y^+ > 30$, $\kappa \approx 0.41$, $B \approx 5$; @sec-turbulence, @sec-boundary-layers).
-  - **Wall-resolved** → first cell $y^+ \approx 1$; **wall function** → $30 < y^+ < 300$; buffer layer → neither.
-- Blood, $\tau_w = 2$ Pa → $u_\tau = \sqrt{2/1060} \approx 0.043$ m/s → $\nu/u_\tau \approx 76$ μm → $y^+ = 1$ ≈ 0.08 mm → quick check even when laminar.
+At a rigid wall the velocity is zero. The **wall shear stress** comes from the velocity gradient in the first cells, so these must be thin. In pulsatile laminar flow put several cells inside the Stokes layer, about 0.9 mm in blood. In turbulent flow the first cell is measured in viscous units, $y^+$. It should be near 1, or above 30 with a **wall function**.
 
+::: {.callout-note collapse="true"}
+## More: how thick is the first cell?
+- **Laminar, pulsatile:** the Stokes layer is $\delta \approx \sqrt{2\nu/\omega}$ (@sec-exact). For blood at 72 beats per minute, $\nu = 3.3\times10^{-6}$ m²/s and $\omega = 7.5$ rad/s.
+- **Turbulent:** the friction velocity is $u_\tau = \sqrt{\tau_w/\rho}$, and $y^+ = y\,u_\tau/\nu$. Close to the wall $u^+ = y^+$ ($y^+ < 5$). Further out the log law $u^+ = \kappa^{-1}\ln y^+ + B$ holds ($y^+ > 30$, $\kappa \approx 0.41$, $B \approx 5$; @sec-turbulence, @sec-boundary-layers).
+- A **wall-resolved** mesh has its first cell at $y^+ \approx 1$. A **wall function** needs $30 < y^+ < 300$. In the buffer layer between them neither works.
+- **Example:** blood with $\tau_w = 2$ Pa has $u_\tau = \sqrt{2/1060} \approx 0.043$ m/s and $\nu/u_\tau \approx 76$ μm. So $y^+ = 1$ is about 0.08 mm, a quick check even for laminar flow.
+- The wall stress is $\tau_w = \mu\,\partial u_t/\partial n$. A moving wall imposes its own velocity (FSI).
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: boundary conditions for internal flows
 | Boundary | Typical condition | What it needs | Typical failure |
 |---|---|---|---|
 | inlet | velocity: plug, parabola, Womersley, measured | flow rate or waveform; flow extension if profile unknown | wrong profile, never developed in a short domain |
@@ -79,11 +92,14 @@ $$
 | moving wall | wall velocity | coupling to the wall motion (FSI) | – |
 
 : Boundary conditions for internal flows {#tbl-ver-bcs}
+:::
 
 ## Mesh quality
 
-- FV second order **only** on well-shaped cells (@sec-fv) → four metrics:
+Finite volumes reach second order only on well-shaped cells (@sec-fv). Avoid three things: lines between cell centres that are far from perpendicular to the faces, faces off-centre from those lines, and sudden jumps in cell size. Long thin cells are fine along a wall, but not elsewhere.
 
+::: {.callout-note collapse="true"}
+## Reference: mesh quality metrics
 | Metric | Definition | What it spoils | Rule of thumb |
 |---|---|---|---|
 | non-orthogonality | angle between face normal and line joining the two cell centres | normal gradient @eq-fv-normal-grad of diffusive fluxes; needs correction (@sec-simple), unstable at large angles | below about 70° (OpenFOAM warning); much lower in the region of interest |
@@ -93,52 +109,63 @@ $$
 
 : Mesh quality metrics and their effects {#tbl-ver-mesh}
 
-- Skew in linear field → harmless; stretch across shear layer → dominates → **grid study decides**.
+A skewed cell in a region where the solution is almost linear does little harm. A sudden stretch across a shear layer can dominate the error. The metrics only warn you: the grid study decides.
+:::
 
 ## Verification and validation
 
-- **Verification** → solved right? **Validation** → right equations? ([Fluid–Structure Interaction, Benchmarks and validation](https://tuanvnmebu.github.io/fsi/11-benchmarks.html); [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html)).
-- **Code verification** → formal order vs manufactured or exact solution (@sec-exact).
-- **Solution verification** → error of **one** simulation → mesh + time-step sequence.
-- **Validation** (ASME V&V 20) → $E = S - D$ vs $u_{\text{val}} = \sqrt{u_{\text{num}}^2 + u_{\text{input}}^2 + u_D^2}$ → model wrong only if $\lvert E\rvert \gg u_{\text{val}}$.
-- Numerical error = **discretisation** (mesh, time step) + **iterative** + **round-off**:
-  - Iterative → solver, SIMPLE (@sec-simple) stopped early → ≥ 10× below discretisation.
-  - Round-off → double: tiny, grows on fine meshes (V-curve, [Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html)); single ($6\times10^{-8}$, GPUs, LBM) → small $\Delta p$ suffer.
+- **Verification:** are the equations solved correctly?
+- **Validation:** are they the right equations, compared with an experiment?
+
+Verify first. Otherwise a numerical error can hide or imitate a modelling error. The numerical error has three parts: mesh and time step, iterations stopped too early, and round-off. Keep the iterative error at least ten times below the mesh error.
+
+::: {.callout-note collapse="true"}
+## More: the kinds of verification, and validation with uncertainty
+- **Code verification** checks that the code reaches its formal order for a manufactured or exact solution (@sec-exact).
+- **Solution verification** estimates the error of **one** simulation from a sequence of meshes and time steps. See [Fluid–Structure Interaction, Benchmarks and validation](https://tuanvnmebu.github.io/fsi/11-benchmarks.html) and [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html).
+- **Validation** (ASME V&V 20) compares the difference $E = S - D$ between simulation and data with $u_{\text{val}} = \sqrt{u_{\text{num}}^2 + u_{\text{input}}^2 + u_D^2}$. The model is shown to be wrong only if $\lvert E\rvert \gg u_{\text{val}}$.
+- **Round-off** is tiny in double precision but grows on very fine meshes: [Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html). In single precision ($6\times10^{-8}$, common on GPUs and in LBM) small pressure differences suffer.
+- **Iterative error** comes from linear solvers and SIMPLE loops (@sec-simple) stopped early.
+:::
 
 ## Richardson extrapolation and observed order
 
-- Error $\approx C h^p$, three grids, ratio $r$ → unknowns $\phi_{\text{exact}}$, $C$, $p$; $\phi_1$ = finest:
+Suppose the error behaves as $C h^p$. Then results on three meshes ($\phi_1$ on the finest, $\phi_3$ on the coarsest) with refinement ratio $r$ give both the **observed order** $p$ and an estimate of the exact value:
 
 $$
 p = \frac{\ln\big[(\phi_3 - \phi_2)/(\phi_2 - \phi_1)\big]}{\ln r}, \qquad \phi_{\text{ext}} = \phi_1 + \frac{\phi_1 - \phi_2}{r^p - 1}.
 $$ {#eq-ver-richardson}
 
-- Differences shrink by $r^p$ ([Fluid–Structure Interaction, Benchmarks and validation](https://tuanvnmebu.github.io/fsi/11-benchmarks.html)) → $p$ = **observed order**, $\phi_{\text{ext}}$ = **Richardson** value.
-- Needs **asymptotic range** → $p$ ≈ formal (2 for FV) → credible; 0.3 or 4 → not.
+If $p$ is close to the formal order (2 for most finite volume codes), the estimate is credible. A value such as 0.3 or 4 means the meshes are still too coarse or something else is wrong. For more on this see [Fluid–Structure Interaction, Benchmarks and validation](https://tuanvnmebu.github.io/fsi/11-benchmarks.html).
 
 ## The grid convergence index, step by step
 
-- **GCI** (Roache 1998) = Richardson estimate × safety factor; five steps (Celik et al. 2008, *J. Fluids Eng.* standard).
+The **grid convergence index** (GCI, Roache 1998) turns this estimate into an error band. It is the estimated relative error of the finest mesh times a safety factor of 1.25. Report the result as $\phi_1 \pm \mathrm{GCI}\cdot\lvert\phi_1\rvert$ together with $p$.
 
-**Step 1. Representative grid size.** 3D mesh, $N$ cells, volumes $\Delta V_i$:
+::: {.callout-note collapse="true"}
+## Reference: the five steps (Celik et al. 2008)
+**Step 1. Representative grid size.** For a 3D mesh with $N$ cells of volumes $\Delta V_i$:
 
 $$
 h = \Big[\frac{1}{N}\sum_{i=1}^{N}\Delta V_i\Big]^{1/3},
 $$ {#eq-ver-h}
 
-- 2D → areas, power $1/2$; same domain → $h \propto N^{-1/d}$.
+In 2D use areas and the power $1/2$. In a fixed domain $h \propto N^{-1/d}$ in $d$ dimensions.
 
-**Step 2. Three grids.** Systematic (same topology), $r = h_{\text{coarse}}/h_{\text{fine}} > 1.3$; $h_1 < h_2 < h_3$, $r_{21} = h_2/h_1$, $r_{32} = h_3/h_2$.
+**Step 2. Three grids.** Refine systematically with the same type of mesh and $r = h_{\text{coarse}}/h_{\text{fine}} > 1.3$. Order them $h_1 < h_2 < h_3$, with $r_{21} = h_2/h_1$ and $r_{32} = h_3/h_2$.
 
-**Step 3. Observed order.** $\varepsilon_{21} = \phi_2 - \phi_1$, $\varepsilon_{32} = \phi_3 - \phi_2$; fixed-point iteration from $q = 0$:
+**Step 3. Observed order.** With $\varepsilon_{21} = \phi_2 - \phi_1$ and $\varepsilon_{32} = \phi_3 - \phi_2$, iterate from $q = 0$:
 
 $$
 p = \frac{1}{\ln r_{21}}\Big\lvert\ln\Big\lvert\frac{\varepsilon_{32}}{\varepsilon_{21}}\Big\rvert + q(p)\Big\rvert, \qquad
 q(p) = \ln\frac{r_{21}^{\,p} - s}{r_{32}^{\,p} - s}, \qquad s = \operatorname{sign}\Big(\frac{\varepsilon_{32}}{\varepsilon_{21}}\Big)
 $$ {#eq-ver-p}
 
-- Constant ratio → $q = 0$ → @eq-ver-richardson.
-- $R = \varepsilon_{21}/\varepsilon_{32}$: $(0, 1)$ monotone; $(-1, 0)$ **oscillatory** → unreliable; $\lvert R\rvert > 1$ diverging; $\varepsilon \approx 0$ → breaks down.
+For a constant ratio $q = 0$, which is @eq-ver-richardson. Look also at $R = \varepsilon_{21}/\varepsilon_{32}$:
+
+- between 0 and 1 the convergence is monotone,
+- between −1 and 0 it is **oscillatory**, and the estimate is unreliable,
+- for $\lvert R\rvert > 1$ it diverges. If a difference is almost zero, the method breaks down.
 
 **Step 4. Extrapolated value.**
 
@@ -146,7 +173,7 @@ $$
 \phi_{\text{ext}}^{21} = \frac{r_{21}^{\,p}\,\phi_1 - \phi_2}{r_{21}^{\,p} - 1}.
 $$ {#eq-ver-ext}
 
-**Step 5. Error estimates.** Approximate, extrapolated relative error; fine-grid GCI:
+**Step 5. Error estimates.** The approximate relative error, the extrapolated one and the GCI of the fine grid are
 
 $$
 e_a^{21} = \Big\lvert\frac{\phi_1 - \phi_2}{\phi_1}\Big\rvert, \qquad
@@ -154,9 +181,10 @@ e_{\text{ext}}^{21} = \Big\lvert\frac{\phi_{\text{ext}}^{21} - \phi_1}{\phi_{\te
 \mathrm{GCI}_{\text{fine}}^{21} = \frac{1.25\,e_a^{21}}{r_{21}^{\,p} - 1}.
 $$ {#eq-ver-gci}
 
-- Report $\phi_1 \pm \mathrm{GCI}\cdot\lvert\phi_1\rvert$ + $p$ + $\phi_{\text{ext}}$.
-- Factor 1.25 (three grids), 3 (two grids) → band ≈ 95 %.
-- **Asymptotic check** → $\mathrm{GCI}_{32} \approx r_{21}^{\,p}\,\mathrm{GCI}_{21}$ (@eq-ver-gci on grids 2, 3). Time step: same study.
+- The factor is 1.25 with three grids and 3 with only two. The band is meant to cover about 95 % of cases.
+- **Asymptotic check:** $\mathrm{GCI}_{32} \approx r_{21}^{\,p}\,\mathrm{GCI}_{21}$, with @eq-ver-gci applied to grids 2 and 3.
+- Repeat the same study for the time step.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the observed order for unequal ratios
@@ -175,44 +203,53 @@ $$
 p\,\ln r_{21} = \ln\frac{\varepsilon_{32}}{\varepsilon_{21}} + \ln\frac{r_{21}^{\,p} - 1}{r_{32}^{\,p} - 1},
 $$
 
-3. = @eq-ver-p with $s = 1$; $p$ on both sides → iteration. Sign $s$ + absolute values → differences of opposite sign.
+3. This is @eq-ver-p with $s = 1$. Because $p$ appears on both sides, it is found by iteration. The sign $s$ and the absolute values cover differences of opposite sign.
 4. $\phi_{\text{exact}} = \phi_1 - C h_1^{\,p} = \phi_1 - \varepsilon_{21}/(r_{21}^{\,p} - 1)$ → @eq-ver-ext.
 :::
 
 ## Explore: a grid study you can break
 
-- Steady advection–diffusion toward a wall → layer ≈ $1/\mathrm{Pe}$ at $x = 1$ ([Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html); [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html)).
-- Quantity = mean concentration, exact $1/\mathrm{Pe} - 1/(e^{\mathrm{Pe}} - 1)$ → GCI vs **true** error.
+The reel solves a steady advection–diffusion problem with a thin layer at a wall. The exact answer is known, so the estimated error can be compared with the true one.
 
 {{< sim file="gci" height="882" caption="Reel: three grids of one advection-diffusion layer as 3D slabs, mean concentration as columns; Richardson curve to h → 0, GCI band, asymptotic ratio. Sliders: Péclet number, coarsest grid; buttons: scheme, ratio." >}}
 
 What to look for:
 
-1. **Scene 1** → Pe = 20, 8/16/32 cells → $\phi$ = 0.00617, 0.0394, 0.0474; exact 0.0500.
-2. **Scene 2** → $R = 0.24$, $p = 2.05$ (formal 2), $\phi_{\text{ext}} = 0.04999$.
-3. **Scene 3** → GCI 6.8 % vs true 5.2 % → covered; $N_3 = 16$: 1.6 vs 1.3 %; 32: 0.38 vs 0.31 % → GCI ≈ 1.25 × true.
-4. **Scene 4** → ratio 1.20 → 1.04 → 1.01 ($N_3$ = 8, 16, 32).
-5. **Upwind**, $N_3 = 8$ → $p = 3.72$, GCI 0.60 %, true 18.7 %, ratio 1.06 → **$p$ ≫ formal = red flag**.
-6. **Upwind**, $N_3 = 16$ → oscillatory ($R = -0.89$); 32 → GCI 50 % vs 7.0 %; 64 → 6.2 vs 3.7 % → late: $u h/2$ vs $\nu = 0.05$.
-7. **Pe = 100**, $N_3 = 4$ → layer unresolved → GCI 119 % vs true 566 %, ratio 0.16 → warning.
-8. **r = 1.5** (18/12/8) → $p = 2.04$, GCI 25 % covers 16.7 %; small $r$ → differences drown in iterative error.
+1. **Three grids.** The mean concentration rises towards the exact 0.0500 as the mesh is refined.
+2. **A good study.** The observed order is 2.05, and the GCI of 6.8 % covers the true error of 5.2 %.
+3. **A bad study.** With upwind on coarse grids $p = 3.72$, the GCI claims 0.60 %, and the true error is 18.7 %. An order far above the formal one is a red flag.
+
+::: {.callout-note collapse="true"}
+## More to try
+- The layer at $x = 1$ has thickness about $1/\mathrm{Pe}$. The quantity is the mean concentration, exactly $1/\mathrm{Pe} - 1/(e^{\mathrm{Pe}} - 1)$. The physics: [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html). The numerics: [Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html).
+- **Scenes 1 and 2:** Pe = 20 on 8, 16 and 32 cells gives 0.00617, 0.0394 and 0.0474. Then $R = 0.24$, $p = 2.05$ and $\phi_{\text{ext}} = 0.04999$.
+- **Scene 3:** with a coarsest grid $N_3 = 16$ the GCI is 1.6 % against a true 1.3 %. With 32 it is 0.38 % against 0.31 %. The GCI tends to 1.25 times the true error.
+- **Scene 4:** the asymptotic ratio goes from 1.20 to 1.04 and 1.01 for $N_3$ = 8, 16, 32.
+- **Upwind:** at $N_3 = 8$ the asymptotic ratio is 1.06 and does not warn you. $N_3 = 16$ is oscillatory ($R = -0.89$). At 32 the GCI is 50 % against a true 7.0 %, and at 64 it is 6.2 % against 3.7 %. Convergence comes late because the numerical diffusion $u h/2$ competes with $\nu = 0.05$.
+- **Pe = 100,** $N_3 = 4$: the layer is not resolved. The GCI is 119 % and the true error 566 %, with a ratio of 0.16, a clear warning.
+- **Ratio 1.5** (18, 12, 8 cells): $p = 2.04$ and a GCI of 25 % covers the true 16.7 %. With a small $r$ the differences can drown in iterative error.
+:::
 
 ## How to check it
 
-**Before any grid study:**
+- **Boundaries:** inflow equals outflow, no recirculation crosses an outlet, and longer extensions change nothing.
+- **Iterations:** make the tolerance ten times stricter. The result should hardly move.
+- **Grid study:** use three meshes with $r > 1.3$ and report $p$, $\phi_{\text{ext}}$ and the GCI.
+- **Compare $p$ with the formal order.** If it is far off, add a fourth mesh or look for a first-order term.
 
-- **BCs** → inflow = integral of inlet velocity = sum of outflows (round-off in FV); no recirculation at an outlet; longer extensions → no change.
-- **Mesh report** → @tbl-ver-mesh + where the worst cells are.
-- **Near-wall** → first cell vs $\sqrt{2\nu/\omega}$ or $y^+$ from $\tau_w$ → report $y^+$.
-- **Iterative** → tolerance ÷ 10 → change ≪ discretisation error.
+::: {.callout-note collapse="true"}
+## More checks
+- **Mesh report:** give the metrics of @tbl-ver-mesh and say where the worst cells are.
+- **Near the wall:** compare the first cell with $\sqrt{2\nu/\omega}$, or report $y^+$ computed from $\tau_w$.
+- **In the report** include $N$, $h$, $\phi$, the type of convergence, $p$, $\phi_{\text{ext}}$ and the GCI. Then repeat for the time step.
+- **Hidden first-order terms** often come from a boundary condition, the wall gradient or skewed cells.
+- **Local and global values:** a peak converges less smoothly than an integral. Also follow the value at a fixed location.
+- **Code first:** a wrong order on a manufactured solution points to the code, not the mesh.
+- In finite volumes, the integral of the inlet velocity equals the sum of the outflows to round-off.
+:::
 
-**The grid study:**
-
-- **Three grids**, $r > 1.3$ → report $N$, $h$, $\phi$, type, $p$, $\phi_{\text{ext}}$, GCI; then time step.
-- **$p$ vs formal** → far off → not asymptotic or hidden first-order term (BC, wall gradient, skew) → fourth grid.
-- **Local vs global** → peaks noisier than integrals → also a fixed location.
-- **Code first** → wrong order on a manufactured solution → code, not mesh.
-
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 | Symptom | Likely cause |
 |---|---|
 | observed order well above the formal order | errors of mixed sign between grids; not in the asymptotic range |
@@ -225,9 +262,19 @@ What to look for:
 | wall shear stress keeps changing on every refinement | near-wall layer not resolved; first cell too thick |
 
 : Symptoms in boundary conditions and grid studies {#tbl-ver-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. Inlets and outlets are part of the model, and mesh refinement cannot correct them.
+2. Three meshes show how fast the result converges and how large the remaining error is.
+3. Trust the error band only if convergence is monotone and the observed order is close to the formal one.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Discretisation error** | **Iterative error** | **Round-off error** | **Modelling and input error** |
 |---|---|---|---|---|
 | Source | mesh, time step | solver stopped early | finite precision | equations, BCs, geometry, parameters |
@@ -237,16 +284,10 @@ What to look for:
 | Checked by | verification | verification | verification | validation |
 
 : Error sources and how to check them {#tbl-ver-summary}
-
-::: {.callout-important}
-## Remember
-1. Inlets, outlets = **model** → real profile, outlets past features, RCR, backflow term, wall-layer cells.
-2. Mesh quality → **can** formal order be reached; grid study → **was** it.
-3. Every result + **GCI**, $p$, $\phi_{\text{ext}}$ → trust if monotone, $p$ ≈ formal, iterative error ≪.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | entrance length | distance to fully developed; $\approx 0.06\,\mathrm{Re}\,D$ |
@@ -268,16 +309,19 @@ What to look for:
 | grid convergence index (GCI) | Richardson error × safety factor, relative band |
 | asymptotic range | leading error term dominates |
 | oscillatory convergence | grid differences change sign |
+:::
 
 ## Check yourself
 
-Peak wall shear stress, three refined 3D meshes: $N = 1.0$, $2.7$, $8.0$ million → 11.55, 12.10, 12.40 Pa. (a) Ratios? (b) $p$, $\phi_{\text{ext}}$, GCI? (c) Report? Trustworthy?
+Three refined 3D meshes with $N = 1.0$, $2.7$ and $8.0$ million cells give a peak wall shear stress of 11.55, 12.10 and 12.40 Pa. (a) What are the refinement ratios? (b) What are $p$, $\phi_{\text{ext}}$ and the GCI? (c) What do you report, and is it trustworthy?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) $h \propto N^{-1/3}$ → $r_{21} = (8.0/2.7)^{1/3} = 1.436$, $r_{32} = (2.7/1.0)^{1/3} = 1.392$ → both > 1.3.
+(a) $h \propto N^{-1/3}$, so $r_{21} = (8.0/2.7)^{1/3} = 1.436$ and $r_{32} = (2.7/1.0)^{1/3} = 1.392$. Both exceed 1.3.
 
-(b) $\varepsilon_{21} = 12.10 - 12.40 = -0.30$, $\varepsilon_{32} = 11.55 - 12.10 = -0.55$ → $\varepsilon_{32}/\varepsilon_{21} = 1.83$, $s = +1$, $R = 0.55$ → monotone → first iterate ($q = 0$) $p = \ln 1.83/\ln 1.436 = 1.67$ → converged $p = 2.02$ ($q \approx 0.124$) → $\phi_{\text{ext}} = (1.436^{2.02}\times12.40 - 12.10)/(1.436^{2.02} - 1) \approx 12.68$ Pa → $e_a^{21} = 0.30/12.40 = 2.4$ % → $\mathrm{GCI}_{\text{fine}} = 1.25\times0.0242/(1.436^{2.02} - 1) \approx 2.8$ %.
+(b) $\varepsilon_{21} = 12.10 - 12.40 = -0.30$ and $\varepsilon_{32} = 11.55 - 12.10 = -0.55$. Their ratio $\varepsilon_{32}/\varepsilon_{21} = 1.83$ is positive, so $s = +1$. $R = 0.55$ means monotone convergence. The first iterate with $q = 0$ is $p = \ln 1.83/\ln 1.436 = 1.67$. The converged value is $p = 2.02$ ($q \approx 0.124$).
 
-(c) Report 12.4 Pa ± 0.35 Pa (2.8 %), $p = 2.02$, $\phi_{\text{ext}} = 12.7$ Pa → trustworthy: monotone, $p$ ≈ 2, ratios > 1.3, asymptotic check $\mathrm{GCI}_{32}/(r_{21}^{\,p}\,\mathrm{GCI}_{21}) \approx 1.02$ → still open: iterative error (check separately), time step (same study in time), rigid Newtonian model (validation).
+Then $\phi_{\text{ext}} = (1.436^{2.02}\times12.40 - 12.10)/(1.436^{2.02} - 1) \approx 12.68$ Pa. The relative difference is $e_a^{21} = 0.30/12.40 = 2.4$ %, and $\mathrm{GCI}_{\text{fine}} = 1.25\times0.0242/(1.436^{2.02} - 1) \approx 2.8$ %.
+
+(c) Report 12.4 Pa ± 0.35 Pa (2.8 %), with $p = 2.02$ and $\phi_{\text{ext}} = 12.7$ Pa. It is trustworthy: convergence is monotone, $p$ is close to 2, the ratios exceed 1.3, and the asymptotic check $\mathrm{GCI}_{32}/(r_{21}^{\,p}\,\mathrm{GCI}_{21}) \approx 1.02$ is close to 1. Still open are the iterative error, the time step (same study in time), and whether a rigid wall and Newtonian blood are good models (validation).
 :::

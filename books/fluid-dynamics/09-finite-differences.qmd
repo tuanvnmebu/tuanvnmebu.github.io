@@ -1,31 +1,30 @@
 # Derivatives on a grid {#sec-fd}
 
-- Pressure gradient, viscous Laplacian, wall shear $\mu\,\partial u/\partial y$ → all from grid values.
-
 **Key question: which weighted sum of grid values replaces a derivative, and how large is its error?**
+
+**Short answer.** A derivative on a grid is a weighted sum of neighbouring values. The Taylor series tells which weights to use and how large the error is. With more points the error falls faster when the grid is refined, until rounding errors take over.
 
 {{< sim file="map-fd" height="553" caption="Concept map: every stencil is a weighted sum that cancels Taylor terms; the points it uses set the order. Truncation falls, round-off grows; stretched grids need solved weights; on a PDE the error terms act." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** every formula = weighted sum of nearby values $/h^m$ → weights cancel Taylor terms.
-- **Different:** which points → order $p$ + error constant $K$.
+- **Same:** every formula is a weighted sum of nearby values, chosen to cancel Taylor terms.
+- **Different:** the points used decide how fast the error falls.
 :::
 
 ## Grids and Taylor series
 
-- Grid $x_i = x_0 + ih$, values $u_i \approx u(x_i)$; smooth $u$ near $x_i$, any offset $s$:
+A grid stores values $u_i \approx u(x_i)$ at points a distance $h$ apart. If $u$ is smooth, the Taylor series gives any neighbour from the values at $x_i$:
 
 $$
 u(x_i + sh) = u_i + sh\,u'_i + \frac{(sh)^2}{2}u''_i + \frac{(sh)^3}{6}u'''_i + \dots = \sum_{k=0}^{\infty}\frac{(sh)^k}{k!}\,u^{(k)}_i ,
 $$ {#eq-fd-taylor}
 
-- Combine a few series → unwanted terms cancel.
-- Basics → [Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html); here → general machine.
+Combining a few of these series cancels the unwanted terms and leaves the derivative.
 
 ## Three basic stencils and the order of accuracy
 
-- @eq-fd-taylor, $s = \pm1$:
+The simplest formulas use two points. Their errors follow from the series:
 
 $$
 \begin{aligned}
@@ -35,96 +34,113 @@ $$
 \end{aligned}
 $$ {#eq-fd-basic}
 
-- Sum → odd terms cancel:
+The central formula is better because the errors of its two sides cancel. For the second derivative:
 
 $$
 \frac{u_{i+1} - 2u_i + u_{i-1}}{h^2} = u''_i + \frac{h^2}{12}u^{(4)}_i + O(h^4).
 $$ {#eq-fd-second}
 
-- 2D: @eq-fd-second in $x$ + $y$ → **5-point Laplacian** $1, 1, -4, 1, 1$ over $h^2$.
-- **Stencil** = points + weights; **truncation error** = formula minus derivative:
+The points and weights together are called a **stencil**. The difference between the formula and the true derivative is the **truncation error**:
 
 $$
 \tau_h = K\,h^p\,u^{(p+m)}_i ,
 $$ {#eq-fd-trunc}
 
-- $m$ derivative order, $K$ **error constant**, $p$ **order**: forward, backward $p = 1$, $K = \pm\tfrac12$; central $p = 2$.
-- Halve $h$ → error ÷ $2^p$ → **slope $p$** on log–log axes (@sec-fd-check).
-- **Consistent** ⇔ $p > 0$.
-- Order ≠ everything: central → oscillates in advection; backward → upstream for $a > 0$ (@sec-stability, @sec-convection).
+Here $m$ is the order of the derivative, $K$ a constant and $p$ the **order of accuracy**. Halving $h$ divides the error by $2^p$: by 2 for the one-sided formulas and by 4 for the central ones. On log–log axes the error is a line of slope $p$.
+
+::: {.callout-note collapse="true"}
+## More: 2D, consistency, and why order is not everything
+- Adding @eq-fd-second in $x$ and $y$ gives the **5-point Laplacian** with weights $1, 1, -4, 1, 1$ over $h^2$.
+- A formula is **consistent** if its error vanishes with $h$, that is $p > 0$.
+- Forward and backward differences have $p = 1$ and $K = \pm\tfrac12$. The central one has $p = 2$.
+- A higher order is not always better. In advection, central differences can oscillate, while the backward difference takes information from upstream when $a > 0$ (@sec-stability, @sec-convection).
+- How to measure the slope: @sec-fd-check. An introduction: [Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html).
+:::
 
 ## Any stencil from the moment conditions
 
-- $n$ points, any offsets $s_1, \dots, s_n$ (units of $h$) → weights $c_j$:
+Weights for any set of points come from a small linear system. Ask the formula to pick out the wanted derivative $m$ and to cancel the other low-order terms. For weights $c_j$ at offsets $s_j$ (in units of $h$):
+
+$$
+M_k = \sum_{j=1}^{n}\frac{c_j\,s_j^k}{k!} = \begin{cases}1, & k = m,\\ 0, & k = 0, 1, \dots, n-1,\ k \ne m.\end{cases}
+$$ {#eq-fd-conditions}
+
+With $n$ points the order is at least $n - m$, and symmetric stencils often gain one order for free. The weights always add up to zero, because the derivative of a constant is zero.
+
+At a wall, only points on one side exist. Three points give a second-order formula:
+
+$$
+u'_0 \approx \frac{-3u_0 + 4u_1 - u_2}{2h}.
+$$
+
+It is exact for a parabola. This matters for the wall shear stress $\mu\,\partial u/\partial n$, where the simple two-point formula is too low by a fraction $h/H$ in a channel of height $H$.
+
+::: {.callout-note collapse="true"}
+## More: where the conditions come from, and wider stencils
+The formula with $n$ points is
 
 $$
 \frac{1}{h^m}\sum_{j=1}^{n} c_j\,u(x_i + s_j h) \approx u^{(m)}_i .
 $$
 
-- Insert @eq-fd-taylor:
+Inserting @eq-fd-taylor gives
 
 $$
 \frac{1}{h^m}\sum_{j} c_j\,u(x_i + s_j h) = \sum_{k=0}^{\infty} h^{k-m}\,M_k\,u^{(k)}_i,
 \qquad M_k = \sum_{j=1}^{n}\frac{c_j\,s_j^k}{k!} .
 $$ {#eq-fd-moments}
 
-- **Moment conditions**:
+- We want $M_m = 1$ and the others zero. The system is of Vandermonde type, so it has a solution for distinct points. The first $M_q$ beyond it that is not zero gives the leading error $M_q h^{q-m}u^{(q)}_i$.
+- For $u'$ the second check is $\sum_j c_j s_j = 1$.
+- The weights are derivatives of the interpolating polynomial: [Numerical Methods and Finite Elements, Interpolation and quadrature](https://tuanvnmebu.github.io/finite-elements/02-interpolation-quadrature.html). For many points use the recursion of Fornberg (1988).
+- Five points give order 4:
 
 $$
-M_k = \sum_{j=1}^{n}\frac{c_j\,s_j^k}{k!} = \begin{cases}1, & k = m,\\ 0, & k = 0, 1, \dots, n-1,\ k \ne m.\end{cases}
-$$ {#eq-fd-conditions}
+u'_i \approx \frac{u_{i-2} - 8u_{i-1} + 8u_{i+1} - u_{i+2}}{12h}, \qquad u''_i \approx \frac{-u_{i-2} + 16u_{i-1} - 30u_i + 16u_{i+1} - u_{i+2}}{12h^2},
+$$ {#eq-fd-five}
 
-- Vandermonde system → invertible for distinct points.
-- First non-zero $M_q$ → leading error $M_q h^{q-m}u^{(q)}_i$.
-- **$n$ points → order $\ge n - m$**; symmetric → +1 free.
-- Checks: $\sum_j c_j = 0$; for $u'$: $\sum_j c_j s_j = 1$.
-- Weights = derivative of the interpolating polynomial ([Numerical Methods and Finite Elements, Interpolation and quadrature](https://tuanvnmebu.github.io/finite-elements/02-interpolation-quadrature.html)); many points → Fornberg (1988) recursion.
+- Wide stencils need a smooth $u$, special formulas at boundaries and a wider halo exchange in parallel: [High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html).
+- The wall formula is used again in @sec-verification and @sec-blood-flow.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: a second-order formula at a wall
-1. Wall → one side only → $u'_0 \approx (c_0u_0 + c_1u_1 + c_2u_2)/h$, offsets $0, 1, 2$; @eq-fd-conditions with $m = 1$:
+1. At a wall only one side is available: $u'_0 \approx (c_0u_0 + c_1u_1 + c_2u_2)/h$ with offsets $0, 1, 2$. The conditions @eq-fd-conditions with $m = 1$ are
 
 $$
 M_0 = c_0 + c_1 + c_2 = 0, \qquad M_1 = c_1 + 2c_2 = 1, \qquad M_2 = \tfrac12(c_1 + 4c_2) = 0 .
 $$
 
-2. Third → $c_1 = -4c_2$; second → $-2c_2 = 1$ → $c_2 = -\tfrac12$, $c_1 = 2$; first → $c_0 = -\tfrac32$:
+2. The third gives $c_1 = -4c_2$. The second then gives $c_2 = -\tfrac12$ and $c_1 = 2$, and the first $c_0 = -\tfrac32$:
 
 $$
 u'_0 \approx \frac{-3u_0 + 4u_1 - u_2}{2h}, \qquad M_3 = \frac{c_1 + 8c_2}{6} = -\frac13 \;\Rightarrow\; \text{error} = -\frac{h^2}{3}u'''_0 .
 $$
 
 3. Order 2 like central; error constant twice as large, opposite sign.
-4. $M_3$ first non-zero → **exact for every quadratic** → matters for wall shear stress.
+4. $M_3$ is the first non-zero error term, so the formula is **exact for every quadratic**.
 :::
-
-- **Wall shear stress** $\tau_w = \mu\,\partial u/\partial n$:
-  - $\mu(u_1 - u_0)/h$ → first order → parabola low by $h/H$ (Check yourself).
-  - 3-point wall formula → exact for a parabola (@sec-verification, @sec-blood-flow).
-- Wider → higher order; 5-point, order 4:
-
-$$
-u'_i \approx \frac{u_{i-2} - 8u_{i-1} + 8u_{i+1} - u_{i+2}}{12h}, \qquad u''_i \approx \frac{-u_{i-2} + 16u_{i-1} - 30u_i + 16u_{i+1} - u_{i+2}}{12h^2},
-$$ {#eq-fd-five}
-
-- Cost: smooth $u$ over the stencil + boundary closures + wider halo exchange ([High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html)).
 
 ## Round-off and the best step
 
-- Weights ∝ $1/h^m$ × values with error $\varepsilon_{\mathrm{mach}} \approx 2.2\times10^{-16}$:
+A very small $h$ is not better. The formula subtracts nearly equal numbers and divides by $h^m$, which magnifies the rounding error $\varepsilon_{\mathrm{mach}} \approx 2.2\times10^{-16}$:
 
 $$
 E(h) \approx \lvert K\rvert\,h^p\,\lvert u^{(p+m)}\rvert + \frac{\varepsilon_{\mathrm{mach}}\,\lvert u\rvert\sum_j\lvert c_j\rvert}{h^m},
 $$ {#eq-fd-total}
 
-- **V** on log–log axes → bottom $h^* \sim \varepsilon_{\mathrm{mach}}^{1/(p+m)}$, error $\sim\varepsilon_{\mathrm{mach}}^{p/(p+m)}$.
-- **Second derivatives lose more** → @eq-fd-second: $h \approx 10^{-4}$, 8 digits; central $u'$: $10^{-5}$, 11 digits.
-- **Subtract constant parts** → $10^5$ Pa varying by $10^{-3}$ Pa: double → $10^{-8}$ error; **single** ($1.2\times10^{-7}$, GPUs) → noise → gauge pressure.
-- Solver grids $h \gg h^*$ → harmless; limits FD Jacobians, derivative checks.
+On log–log axes the total error is a **V**. For the second derivative, the best step is near $h \approx 10^{-4}$ (for a problem scaled to size one), with about 8 correct digits. Flow grids are far coarser than this, so rounding rarely matters there.
+
+::: {.callout-note collapse="true"}
+## More: where round-off does hurt
+- The bottom of the V is at $h^* \sim \varepsilon_{\mathrm{mach}}^{1/(p+m)}$, with error $\sim\varepsilon_{\mathrm{mach}}^{p/(p+m)}$. For the central $u'$ that is $10^{-5}$ and 11 digits.
+- **Subtract constant parts.** For a pressure of $10^5$ Pa that varies by $10^{-3}$ Pa, double precision leaves a relative error of $10^{-8}$ in the variation. Single precision ($1.2\times10^{-7}$, common on GPUs) leaves only noise. Use gauge pressure.
+- Round-off limits Jacobians and derivative checks by finite differences.
+:::
 
 ## Non-uniform grids
 
-- Stretched grids → fine at walls, stenosis throat. Spacing $h_-$ left, $h_+$ right:
+Grids are often finer near walls. If the spacings left and right are $h_-$ and $h_+$, the weights change:
 
 $$
 \begin{aligned}
@@ -133,38 +149,44 @@ u''_i &\approx \frac{2}{h_- + h_+}\Big(\frac{u_{i+1} - u_i}{h_+} - \frac{u_i - u
 \end{aligned}
 $$ {#eq-fd-nonuniform}
 
-- $u'$ → order 2 for any spacing; $u''$ → **first order** unless $h_+ - h_- = O(h^2)$.
+The first derivative stays second order. The second derivative drops to **first order**, unless neighbouring cells become almost equal as the grid is refined. Never use uniform weights on a stretched grid: the error then does not vanish at all.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the three-point weights on a non-uniform grid
 1. $a = h_-$, $b = h_+$, weights $c_-$, $c_0$, $c_+$ (powers of $h$ absorbed).
 2. First derivative: $c_- + c_0 + c_+ = 0$, $-a c_- + b c_+ = 1$, $\tfrac12(a^2 c_- + b^2 c_+) = 0$.
-3. Last → $c_- = -(b^2/a^2)\,c_+$; second → $c_+ = a/(b(a+b))$, $c_- = -b/(a(a+b))$, $c_0 = (b-a)/(ab)$ → @eq-fd-nonuniform.
-4. Next moment $\tfrac16(-a^3c_- + b^3c_+) = \tfrac16\,ab$ → order 2.
-5. Second derivative: same conditions, right-hand sides $0, 0, 1$ → $c_- = (b/a)\,c_+$, $\tfrac12(ab + b^2)\,c_+ = 1$ → $c_+ = 2/(b(a+b))$, $c_- = 2/(a(a+b))$, $c_0 = -2/(ab)$.
-6. Next moment $\tfrac16(-a^3c_- + b^3c_+) = \tfrac13(b - a)$ → zero only on a uniform grid.
-7. Fixed ratio $r$ per cell → $b - a = (r-1)a = O(h)$ → refining at fixed $r$ → first order for $u''$.
-8. Refining by splitting cells → $r \to 1$, $b - a = O(h^2)$ → order 2 restored.
+3. The last condition gives $c_- = -(b^2/a^2)\,c_+$. The second then gives $c_+ = a/(b(a+b))$, $c_- = -b/(a(a+b))$ and $c_0 = (b-a)/(ab)$, as in @eq-fd-nonuniform.
+4. The next moment is $\tfrac16(-a^3c_- + b^3c_+) = \tfrac16\,ab$, so the order is 2.
+5. For the second derivative the right-hand sides are $0, 0, 1$. This gives $c_- = (b/a)\,c_+$ and $\tfrac12(ab + b^2)\,c_+ = 1$, so $c_+ = 2/(b(a+b))$, $c_- = 2/(a(a+b))$ and $c_0 = -2/(ab)$.
+6. The next moment is $\tfrac16(-a^3c_- + b^3c_+) = \tfrac13(b - a)$, which is zero only on a uniform grid.
+7. If each cell is larger than the last by a fixed ratio $r$, then $b - a = (r-1)a = O(h)$. Refining at fixed $r$ leaves $u''$ first order.
+8. Refining by splitting cells brings $r$ towards 1 and makes $b - a = O(h^2)$. This restores order 2.
 :::
 
-- **Actual coordinates** → uniform weights on a stretched grid → **inconsistent** (reel, scene 4).
-- **Stretch smoothly** → ratio below 1.1–1.2 (@sec-verification).
-- **Or map** $x = x(\xi)$ → $\mathrm{d}u/\mathrm{d}x = (\mathrm{d}u/\mathrm{d}\xi)/(\mathrm{d}x/\mathrm{d}\xi)$, central in $\xi$ → order 2.
+::: {.callout-note collapse="true"}
+## More: how to stretch a grid
+- Keep the ratio of neighbouring cells below 1.1–1.2 (@sec-verification).
+- Or map the grid from a uniform coordinate, $x = x(\xi)$. Then $\mathrm{d}u/\mathrm{d}x = (\mathrm{d}u/\mathrm{d}\xi)/(\mathrm{d}x/\mathrm{d}\xi)$ with central differences in $\xi$ has order 2.
+:::
 
 ## Consistency and the modified equation
 
-- **Scheme** = PDE with stencils; exact solution inserted → leftover = truncation error.
-- **Consistent** + **stable** → converges (Lax, @sec-stability).
-- Upwind for $\partial u/\partial t + a\,\partial u/\partial x = 0$, $a > 0$: $\partial u_i/\partial t + a\,(u_i - u_{i-1})/h = 0$ → @eq-fd-basic one term further:
+Replacing the derivatives of a PDE by stencils gives a **scheme**. Its error terms then act like extra physics. For advection at speed $a > 0$ with the backward (upwind) difference, the grid really solves
 
 $$
 \frac{\partial u}{\partial t} + a\,\frac{\partial u}{\partial x} = \frac{ah}{2}\,\frac{\partial^2 u}{\partial x^2} - \frac{ah^2}{6}\,\frac{\partial^3 u}{\partial x^3} + \dots
 $$ {#eq-fd-modified}
 
-- **Modified equation** → upwind adds diffusion $ah/2$ = **numerical diffusion**.
-- Central → $-\tfrac16 ah^2\,\partial^3u/\partial x^3$ → **dispersion** → wiggles behind fronts.
-- **Even** terms damp, **odd** terms shift phases; time stepping adds more (@sec-stability).
-- Same $ah/2$ in FE upwinding ([Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)); vs real diffusivity → [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
+The first extra term is a diffusion with coefficient $ah/2$: **numerical diffusion**, which smears fronts. The second is **dispersion**, which makes ripples. Central differences have no such diffusion, so their ripples remain.
+
+::: {.callout-note collapse="true"}
+## More: from error terms to convergence
+- The equation follows from the scheme $\partial u_i/\partial t + a\,(u_i - u_{i-1})/h = 0$ by carrying @eq-fd-basic one term further. Time stepping adds more terms (@sec-stability).
+- For central differences the leading term is $-\tfrac16 ah^2\,\partial^3u/\partial x^3$.
+- Terms with even derivatives damp, and terms with odd derivatives shift the waves.
+- The truncation error is what remains when the exact solution is inserted into the scheme. For linear problems, a **consistent** and **stable** scheme converges (Lax, @sec-stability).
+- The same $ah/2$ appears in finite elements: [Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html). For real diffusion see [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
+:::
 
 ## Explore: stencils on a grid
 
@@ -172,24 +194,35 @@ $$ {#eq-fd-modified}
 
 What to look for:
 
-1. **Scene 1** → weights $-1, 1$; $-\tfrac12, 0, \tfrac12$; $1, 1, -4, 1, 1$ → sum 0.
-2. **Scene 2** → slopes **1.00, 2.00, 4.00** ($\sin x$ at $x = 1$).
-3. **Scene 3** → V bottoms ($h$, $E$): forward $10^{-8}$, $3.8\times10^{-9}$; central $5.6\times10^{-6}$, $5.5\times10^{-12}$; five-point about $5\times10^{-14}$.
-4. **Scene 3** → $h = 10^{-12}$: terms $4\times10^{11}$ → 0.54 → 12 digits lost.
-5. **Scene 4**, $r = 1.2$ → solved $-0.655, 0.200, 0.455$ → slope 2.00; $u''$ → 0.98.
-6. **Scene 4** → uniform: $u'$ stuck at **0.045**; $u''$ ≈ $0.090/h$.
-7. **Slider** $r = 1.6$ → stuck at 0.101.
+1. **Order is the slope.** The three formulas give slopes 1.00, 2.00 and 4.00.
+2. **The V.** Below the best step the error grows again. At $h = 10^{-12}$ about 12 digits are lost.
+3. **Stretched grid.** Solved weights converge with slope 2.00. Uniform weights stay stuck at an error of 0.045.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the weights are $-1, 1$; then $-\tfrac12, 0, \tfrac12$; then $1, 1, -4, 1, 1$. Each set adds up to 0.
+- **Scene 2** uses $\sin x$ at $x = 1$.
+- **Scene 3:** the best steps and errors are $10^{-8}$ and $3.8\times10^{-9}$ (forward), $5.6\times10^{-6}$ and $5.5\times10^{-12}$ (central). The five-point formula reaches about $5\times10^{-14}$. At $h = 10^{-12}$ terms of size $4\times10^{11}$ subtract to 0.54.
+- **Scene 4,** $r = 1.2$: the solved weights are $-0.655, 0.200, 0.455$. The slope for $u''$ is 0.98. With uniform weights the error of $u''$ grows as $0.090/h$.
+- **Slider:** at $r = 1.6$ the error is stuck at 0.101.
+:::
 
 ## How to check it {#sec-fd-check}
 
-- **Polynomial exactness** → exact for degree $\le p + m - 1$ (3-point $u'$: quadratics) → else bug.
-- **Moments** → $\sum_j c_j = 0$, $\sum_j c_j s_j = 1$ → else responds to a constant.
-- **Grid study** → $p_{\text{obs}} = \log_2(e_h/e_{h/2})$ → theoretical order once resolved ([Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html), @sec-verification).
-- **Steep layer on 2–3 points** → pre-asymptotic → slope meaningless.
-- **Boundaries** → one-sided closures → global order may drop → measure.
-- **Stretched grid** → exactness test → nominal $h$ fails at once.
-- **Round-off** → error rises as $h$ falls → $h$ below $\varepsilon_{\mathrm{mach}}^{1/(p+m)}$; FD Jacobians → $\sqrt{\varepsilon_{\mathrm{mach}}}$.
+- **Test on polynomials.** A 3-point $u'$ must be exact for quadratics, also on a stretched grid.
+- **Do a grid study.** Compute $p_{\text{obs}} = \log_2(e_h/e_{h/2})$ and compare with the theoretical order.
+- **Add the weights.** Their sum must be zero.
 
+::: {.callout-note collapse="true"}
+## More checks
+- In general a formula is exact up to degree $p + m - 1$.
+- The observed order is right only once the features are resolved. A steep layer covered by 2–3 points gives a meaningless slope: [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html), @sec-verification.
+- One-sided formulas at boundaries can lower the global order, so measure it.
+- If the error rises as $h$ falls, $h$ is below $\varepsilon_{\mathrm{mach}}^{1/(p+m)}$. For one-sided difference Jacobians use a step near $\sqrt{\varepsilon_{\mathrm{mach}}}$.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 | Symptom | Likely cause |
 |---|---|
 | observed order one less than expected | one-sided boundary closure of lower order, or a non-smooth solution |
@@ -201,9 +234,19 @@ What to look for:
 | slope varies wildly on a coarse grid | pre-asymptotic: features not yet resolved |
 
 : Symptoms in finite-difference derivatives {#tbl-fd-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. A derivative on a grid is a weighted sum. Taylor series give the weights and the error.
+2. The error falls as $h^p$. The order $p$ is the slope on log–log axes, until round-off takes over.
+3. In a flow solver, error terms act as numerical diffusion or dispersion.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 | Stencil | Offsets | Weights (times $1/h^m$) | Order | Leading error | Typical use |
 |---|---|---|---|---|---|
 | forward, $u'$ | $0, 1$ | $-1, 1$ | 1 | $\tfrac12 h\,u''$ | upwind for $a<0$; simple |
@@ -216,16 +259,10 @@ What to look for:
 | non-uniform, $u''$ | $-h_-, 0, h_+$ | @eq-fd-nonuniform | 1 (2 if smooth) | $\tfrac13(h_+ - h_-)u'''$ | stretched grids |
 
 : Common finite-difference stencils side by side {#tbl-fd-summary}
-
-::: {.callout-important}
-## Remember
-1. Stencil = $\sum_j c_ju_{i+j}/h^m$, weights from **moment conditions** → $n$ points, order $n - m$ (+1 if symmetric).
-2. Error = truncation $\propto h^p$ + round-off $\propto \varepsilon_{\mathrm{mach}}/h^m$ → order = **slope on log–log**, above the floor.
-3. On a PDE → even terms = **numerical diffusion**, odd = **dispersion**; stretched grid → solve weights for actual points.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | grid function | values $u_i$ at grid points $x_i$ |
@@ -241,16 +278,17 @@ What to look for:
 | round-off floor | $h$ so small that rounding dominates |
 | modified equation | PDE a scheme actually solves |
 | numerical diffusion, dispersion | even, odd error terms acting on a solution |
+:::
 
 ## Check yourself
 
-Blood, plates $H = 1$ mm apart, $u(y) = 4U\,y(H - y)/H^2$, $U = 0.1$ m/s, $\mu = 3.5$ mPa·s. (a) Exact $\tau_w$? (b) $h = H/10$: $\mu(u_1 - u_0)/h$ vs 3-point? (c) $h$ for 1 percent?
+Blood flows between plates $H = 1$ mm apart with $u(y) = 4U\,y(H - y)/H^2$, $U = 0.1$ m/s and $\mu = 3.5$ mPa·s. (a) What is the exact $\tau_w$? (b) With $h = H/10$, what do $\mu(u_1 - u_0)/h$ and the 3-point formula give? (c) Which $h$ gives 1 percent error with the simple formula?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) $u'(0) = 4U/H = 400$ s⁻¹ → $\tau_w = \mu\,u'(0) = 0.0035\times400 = 1.4$ Pa.
+(a) $u'(0) = 4U/H = 400$ s⁻¹, so $\tau_w = \mu\,u'(0) = 0.0035\times400 = 1.4$ Pa.
 
-(b) $u_1 = 4U\times0.1\times0.9 = 0.36\,U$ → $(u_1 - u_0)/h = 0.36U/(0.1H) = 3.6\,U/H$ → $\tau_w \approx 1.26$ Pa, 10 percent low. Error term $\tfrac12 h\,u'' = \tfrac12 h(-8U/H^2)$ → relative error $-h/H$. With $u_2 = 4U\times0.2\times0.8 = 0.64\,U$: $(-3\times0 + 4\times0.36U - 0.64U)/(2h) = 0.8U/(0.2H) = 4U/H$ → exactly 1.4 Pa → exact for quadratics.
+(b) $u_1 = 4U\times0.1\times0.9 = 0.36\,U$, so $(u_1 - u_0)/h = 0.36U/(0.1H) = 3.6\,U/H$ and $\tau_w \approx 1.26$ Pa. This is 10 percent low. The error term $\tfrac12 h\,u'' = \tfrac12 h(-8U/H^2)$ predicts the same relative error, $-h/H$. With $u_2 = 4U\times0.2\times0.8 = 0.64\,U$ the 3-point formula gives $(-3\times0 + 4\times0.36U - 0.64U)/(2h) = 0.8U/(0.2H) = 4U/H$. That is exactly 1.4 Pa, because the formula is exact for quadratics.
 
-(c) Relative error $h/H$ → $h \le H/100 = 10$ μm → ten times finer at the wall. Real profile not parabolic → 3-point error $O(h^2u''')$, but shrinks four times faster per refinement.
+(c) The relative error is $h/H$, so $h \le H/100 = 10$ μm, ten times finer. If the real profile is not a parabola, the 3-point formula has an error of order $h^2u'''$. Halving $h$ divides it by four, while the simple formula only gains a factor of two.
 :::
