@@ -14,33 +14,40 @@
 
 ## The residual: what "solved" means
 
-A rotating leaflet, a stretched clot or a contact problem has internal forces that depend nonlinearly on the displacement. Equilibrium means that the **residual**, the out-of-balance force, is zero:
+**Equilibrium** means that the **residual**, the out-of-balance force, is zero. In a nonlinear problem the internal forces depend nonlinearly on the displacement.
 
 $$
 \mathbf{R}(\mathbf{u}) = \mathbf{f}_{int}(\mathbf{u}) - \lambda\,\mathbf{f}_{ext} = \mathbf{0}
 $$ {#eq-nl-residual}
 
+::: {.callout-note collapse="true"}
+## Details: the symbols, the linear case
+A rotating leaflet, a stretched clot or a contact problem has internal forces that depend nonlinearly on the displacement.
+
 Here $\mathbf{f}_{int}$ are the internal forces at the nodes, $\mathbf{f}_{ext}$ is the load pattern, and the **load factor** $\lambda$ scales the load. In the linear case $\mathbf{f}_{int}=\mathbf{K}\mathbf{u}$, and one solve is enough.
+:::
 
 ## Fixed-point (Picard) iteration
 
-The simplest idea is to use the stiffness from the last iterate and solve again:
+**The simplest idea** is to use the stiffness from the last iterate and solve again. This is robust, but the error only shrinks by a fixed factor each time.
 
 $$
 \mathbf{K}(\mathbf{u}_k)\,\mathbf{u}_{k+1} = \mathbf{f}
 $$ {#eq-nl-picard}
 
+::: {.callout-note collapse="true"}
+## Details: linear convergence, when it converges, where it is used
 Picard needs no derivative and is robust. But the error only shrinks by a fixed factor each time (**linear convergence**).
 
-::: {.callout-note collapse="true"}
-## More: when Picard converges, and where it is used
+**When Picard converges, and where it is used**
+
 - In 1D, write the iteration as $u_{k+1}=g(u_k)$. It converges near the solution if $\lvert g'(u^*)\rvert<1$, and the error is multiplied by $\lvert g'(u^*)\rvert$ each time.
 - It is popular for convection in fluids (the Oseen iteration, @sec-flow). For strongly nonlinear solids it is too slow.
 :::
 
 ## Newton's method in one dimension
 
-Newton follows the tangent of $R$ at the current guess down to zero:
+**Newton** follows the tangent of $R$ at the current guess down to zero. Near the solution, each new error is proportional to the square of the old one.
 
 $$
 R(u_k+\Delta u) \approx R(u_k) + R'(u_k)\,\Delta u = 0
@@ -48,6 +55,8 @@ R(u_k+\Delta u) \approx R(u_k) + R'(u_k)\,\Delta u = 0
 u_{k+1} = u_k - \frac{R(u_k)}{R'(u_k)}
 $$ {#eq-nl-newton1d}
 
+::: {.callout-note collapse="true"}
+## Details: tangent stiffness, quadratic convergence, why the digits double
 For one unknown in @eq-nl-residual, the slope $R'$ is the **tangent stiffness**: the slope of the load–displacement curve. Near the solution $u^*$, each new error $e_{k+1}$ is proportional to the square of the old one:
 
 $$
@@ -56,8 +65,8 @@ $$ {#eq-nl-quadratic}
 
 This is **quadratic convergence**: errors of $10^{-1}, 10^{-3}, 10^{-6}, 10^{-12}$ are the signature of a correct Newton solver. It requires $R'(u^*)\ne0$ and a start that is close enough.
 
-::: {.callout-note collapse="true"}
-## Derivation: why the digits double
+**Derivation: why the digits double**
+
 1. Expand $R$ about $u_k$ and evaluate it at the root. The point $\xi$ lies between $u_k$ and $u^*$:
 
 $$
@@ -76,7 +85,7 @@ $$
 
 ## Newton's method for systems
 
-With many unknowns, the slope becomes a matrix, the **tangent stiffness matrix** $\mathbf{K}_T$:
+**With many unknowns,** the slope becomes a matrix, the **tangent stiffness matrix** $\mathbf{K}_T$. Each iteration solves one linear system for the update $\Delta\mathbf{u}$.
 
 $$
 \mathbf{K}_T(\mathbf{u}) = \frac{\partial\mathbf{R}}{\partial\mathbf{u}},
@@ -86,12 +95,14 @@ $$
 \mathbf{u}_{k+1} = \mathbf{u}_k + \Delta\mathbf{u}
 $$ {#eq-nl-newton}
 
+::: {.callout-note collapse="true"}
+## Details: the loop, the exact tangent, stopping test, cheaper variants
 Each iteration assembles $\mathbf{R}$ and $\mathbf{K}_T$, solves for $\Delta\mathbf{u}$, and updates $\mathbf{u}$. It stops when the residual is small compared with the load.
 
 The digits double only if $\mathbf{K}_T$ is the *exact* derivative of the residual that the code computes. A slow, linear rate therefore reveals a mistake in the tangent.
 
-::: {.callout-note collapse="true"}
-## More: stopping test, symmetry and cheaper variants
+**Stopping test, symmetry and cheaper variants**
+
 - **Stopping test:** $\lVert\mathbf{R}\rVert\le\mathrm{tol}\cdot\lVert\lambda\mathbf{f}_{ext}\rVert$, often with a second test on $\lVert\Delta\mathbf{u}\rVert$ or on the energy $\lvert\Delta\mathbf{u}^T\mathbf{R}\rvert$.
 - **Symmetry:** if a stored energy $\Pi$ exists, $\mathbf{K}_T=\partial^2\Pi/\partial\mathbf{u}^2$ is symmetric. In large deformation it has a material and a geometric part (@sec-nonlinear-solids).
 - **Modified Newton** keeps the first tangent, so it factorises only once. The rate is linear.
@@ -102,7 +113,7 @@ The digits double only if $\mathbf{K}_T$ is the *exact* derivative of the residu
 
 ## When Newton fails
 
-Far from the solution, Newton can overshoot, cycle between two points or diverge. The main remedy is **load stepping**: apply the load in increments, and start each one from the last converged state:
+**Far from the solution,** Newton can overshoot, cycle between two points or diverge. The main remedy is **load stepping**: apply the load in increments, and start each one from the last converged state.
 
 $$
 \mathbf{R}(\mathbf{u}_{n+1},\lambda_{n+1}) = \mathbf{0},
@@ -112,10 +123,12 @@ $$
 \mathbf{u}_{n+1}^{(0)} = \mathbf{u}_n
 $$ {#eq-nl-loadstep}
 
+::: {.callout-note collapse="true"}
+## Details: five ways to fail, line search, step size
 If a step fails, halve it. A **line search** also helps: it shortens the update until the residual falls.
 
-::: {.callout-note collapse="true"}
-## More: five ways to fail, and the line search
+**Five ways to fail, and the line search**
+
 - **Overshoot:** a nearly flat tangent gives a huge step, which can invert an element ($J\le0$).
 - **Cycling:** the iterates jump between two points.
 - **Inconsistent tangent:** convergence is linear, or there is none.
@@ -129,9 +142,7 @@ If a step fails, halve it. A **line search** also helps: it shortens the update 
 
 ## Limit points and arc-length methods
 
-A shallow arch carries more and more load up to a maximum, the **limit point**. Beyond it, the structure deforms further under *less* load. At the limit point $\mathbf{K}_T$ is singular, so load stepping fails or jumps to a distant state (**snap-through**).
-
-The **arc-length method** treats the load factor as an unknown too, and fixes the step length $\Delta s$ along the path:
+**At a limit point** the load reaches a maximum and $\mathbf{K}_T$ is singular, so load stepping fails. The **arc-length method** treats the load factor as an unknown too, and fixes the step length $\Delta s$ along the path.
 
 $$
 \begin{aligned}
@@ -140,10 +151,14 @@ g(\mathbf{u},\lambda) &= \Delta\mathbf{u}^T\Delta\mathbf{u} + \psi^2\,\Delta\lam
 \end{aligned}
 $$ {#eq-nl-arclength}
 
+::: {.callout-note collapse="true"}
+## Details: snap-through, displacement control, the bordered system, the two-bar truss
+A shallow arch carries more and more load up to a maximum, the **limit point**. Beyond it, the structure deforms further under *less* load. At the limit point $\mathbf{K}_T$ is singular, so load stepping fails or jumps to a distant state (**snap-through**).
+
 So the load is free to go up or down, and the solver can walk over the limit point.
 
-::: {.callout-note collapse="true"}
-## More: displacement control and the bordered system
+**Displacement control and the bordered system**
+
 - Past the limit point $\mathbf{K}_T$ has a negative eigenvalue. Under a dead load, the real structure snaps dynamically.
 - **Displacement control** prescribes a displacement and computes the load as a reaction. It works while that displacement keeps growing, and fails at a **snap-back**.
 - The arc-length method goes back to Riks (1979) and Crisfield (1981). $\Delta\mathbf{u}$ and $\Delta\lambda$ are measured from the last converged point. The factor $\psi$ weights load against displacement, and $\psi=0$ is called "cylindrical".
@@ -156,10 +171,9 @@ $$
 $$ {#eq-nl-bordered}
 
 In practice the step must point forward along the path. The previous step or the sign of $\det\mathbf{K}_T$ gives the direction. Cut the step when it fails.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: the shallow two-bar (von Mises) truss
+**Derivation: the shallow two-bar (von Mises) truss**
+
 1. Two bars of axial stiffness $EA$ are supported at $(\pm a,0)$ and meet at an apex of height $H$. A downward load $P$ moves the apex down by $v$. Let $y=H-v$.
 2. The bar lengths are $L=\sqrt{a^2+y^2}$ and $L_0=\sqrt{a^2+H^2}$. The axial force is $N=EA(L-L_0)/L_0$, positive in tension.
 3. Vertical equilibrium of the apex gives
@@ -181,16 +195,20 @@ $$
 
 ## Explore: a truss that snaps through {#sec-nl-explore}
 
+**A shallow two-bar truss** shows all of this. Load control loses the path at the limit point, and arc-length follows the whole curve.
+
 {{< sim file="snap-through" height="961" caption="Reel: shallow two-bar truss in 3D (heights doubled) with its load-displacement curve. Scenes: full Newton, modified Newton, limit point, arc-length." >}}
 
-What to look for:
+::: {.callout-note collapse="true"}
+## Details: what to look for, numbers from the reel
+**What to look for**
 
 1. **Full Newton** needs 6 iterations for a load of $0.9P_{\max}$. **Modified Newton** needs 77.
 2. **Load control** loses the path at the limit point and jumps to a distant state.
 3. **Arc-length** follows the whole curve, through both limit points.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** the values of $-\log_{10}\lvert R\rvert$ are 0.0, 0.7, 1.4, 2.5, 4.6 and 8.8.
 - **Scene 2:** with the first tangent kept, the residual is multiplied by 0.717 per iteration, which equals $1-1.441/5.096$.
 - **Scene 3:** the load is applied in 18 steps. Steps 1 to 8 need 4 iterations each. Step 9 is exactly at $P_{\max}$ and needs 19, with the residual divided by 4 each time.
@@ -201,14 +219,23 @@ What to look for:
 - **Slider, $\Delta s=0.45$:** only 17 steps are needed, and $\Delta s$ is halved at each limit point.
 :::
 
+::: {.callout-important}
+## Remember
+1. Newton solves $\mathbf{K}_T\Delta\mathbf{u}=-\mathbf{R}$ again and again. With the exact tangent, the correct digits double.
+2. If the start is too far away, use load steps and a line search.
+3. At a limit point the tangent is singular. Load control fails there, but arc-length passes.
+:::
+
 ## How to check it
 
+Read the residual in each iteration. Doubling digits show a correct tangent, and a constant ratio points to a wrong tangent or a limit point nearby. Also halve the load step: an elastic path must not change.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Read the residual in each iteration.** Doubling digits show a correct tangent. A constant ratio means an approximate or wrong tangent, or a limit point nearby.
 - **Test the tangent with finite differences.** Compare $\mathbf{K}_T\mathbf{d}$ with $[\mathbf{R}(\mathbf{u}+h\mathbf{d})-\mathbf{R}(\mathbf{u}-h\mathbf{d})]/2h$ for several $h$ (@sec-floating-point).
 - **Halve the load step.** An elastic path must not change. If it does, the solver has probably jumped to another branch.
 
-::: {.callout-note collapse="true"}
-## More checks, with numbers
 - **Finite-difference test:** use one deformed element with all nonlinearities switched on.
 - **Tolerance:** use $10^{-6}$ to $10^{-8}$ times $\lVert\lambda\mathbf{f}_{ext}\rVert$, never an absolute value in newtons. A tolerance below the round-off level ($\approx\kappa\,u$) is never met.
 - **Negative pivots** of $\mathbf{L}\mathbf{D}\mathbf{L}^T$ (@sec-linear-systems): a change from 0 to 1 marks a limit point or a bifurcation ([Continuum Mechanics, Beams and buckling](https://tuanvnmebu.github.io/continuum-elasticity/14-beams-buckling.html)). If it appears at the same load for every step size, the instability is real.
@@ -232,17 +259,8 @@ What to look for:
 : Symptoms of nonlinear-solver problems {#tbl-nl-symptoms}
 :::
 
-::: {.callout-important}
-## Remember
-1. Newton solves $\mathbf{K}_T\Delta\mathbf{u}=-\mathbf{R}$ again and again. With the exact tangent, the correct digits double.
-2. If the start is too far away, use load steps and a line search.
-3. At a limit point the tangent is singular. Load control fails there, but arc-length passes.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 
 |  | **Picard** | **Full Newton** | **Modified Newton** | **Load control** | **Arc-length** |
 |---|---|---|---|---|---|
@@ -257,7 +275,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 
 | Term | Meaning |
 |---|---|
@@ -276,12 +294,12 @@ What to look for:
 | arc-length method | load as unknown + step-length constraint |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: reading a residual history
 In one load step, the residuals are $3\times10^{-1}$, $4\times10^{-2}$, $6\times10^{-3}$, $9\times10^{-4}$, $1.3\times10^{-4}$, … What is wrong, and what do you check? Later the run diverges at the same load factor for any step size. Why?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 **The residuals.** The ratio is about 0.14 each time, so convergence is linear, not quadratic. The tangent is not the exact derivative of the computed residual. Perhaps the geometric stiffness is missing, or the material tangent does not match the stress update. (Sitting on a limit point would also give a linear rate.) First test the element tangent with finite differences, in a deformed state and for several $h$.
 
 **The divergence.** The same load factor for every step size points to physics, not to the step. It is probably a limit point or a material instability, where $\mathbf{K}_T$ is singular. Check the negative pivots or $\det\mathbf{K}_T$ near that load. Then continue with displacement control or arc-length.
