@@ -1,55 +1,67 @@
 # What is fluid–structure interaction? {#sec-what-is-fsi}
 
-- Flow pushes solid → solid moves or deforms → flow changes.
-
 **Key question: when must fluid and solid be computed together, and which few numbers say how hard that coupling is?**
+
+**Short answer.** A flow pushes on a solid, the solid moves or deforms, and that changes the flow. If the change matters, the two must be solved together. A few dimensionless numbers, above all the density ratio, tell you which method you need.
 
 {{< sim file="map-fsi-family" height="571" caption="Concept map: same equations for every FSI problem. Sorted by one-way vs two-way and, for two-way, by the density ratio." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** all six → mass + momentum balance in fluid and solid, joined at the interface (@sec-interface).
-- **Different:** a few dimensionless numbers → they, not the application, pick the method.
+- **Same:** every problem uses mass and momentum balance in both media, joined at the interface (@sec-interface).
+- **Different:** a few dimensionless numbers, not the application, decide the method.
 :::
 
 ## Six examples
 
-- **Heart valve** → leaflets open in tens of ms, slam shut, touch; $\rho_s \approx \rho_f$, large motion + contact.
-- **Artery, aneurysm** → wall swells → pulse wave, a few m/s (@sec-cardiovascular); aneurysm → rupture?
-- **Clot in flow** → soft porous network bends → pieces break off (embolus).
-- **Flag flutter** → above a critical wind speed → flapping grows to a limit.
-- **Vortex-induced vibration (VIV)** → shedding at $f_s = St\,U/D$, $St \approx 0.2$; $f_s$ near $f_n$ → large motion, shedding **locks** on.
-- **Wing flutter** → air feeds energy into bending + twist → failure; air 1000 times lighter, still two-way.
+- **Heart valve:** thin leaflets open, slam shut and touch.
+- **Artery and aneurysm:** the wall swells with each heartbeat (@sec-cardiovascular).
+- **Clot in flow:** a soft porous network bends and may break.
+- **Flag:** it flaps above a critical wind speed.
+- **Cylinder in a current, wing in air:** the flow feeds energy into a vibration.
+
+::: {.callout-note collapse="true"}
+## More: what makes each example special
+- **Heart valve:** the density of the solid is close to that of blood ($\rho_s \approx \rho_f$). The leaflets open in tens of milliseconds. The motion is large and ends in contact.
+- **Artery:** the wall carries a pulse wave at a few m/s. For an aneurysm, the question is whether the wall will rupture.
+- **Clot:** a broken-off piece is called an embolus.
+- **Flag flutter:** the flapping grows up to a limit amplitude.
+- **Vortex-induced vibration (VIV):** a cylinder sheds vortices at the frequency $f_s = St\,U/D$, with $St \approx 0.2$. When $f_s$ comes near the natural frequency $f_n$, the motion becomes large and the shedding **locks** on to it.
+- **Wing flutter:** the air feeds energy into combined bending and twisting until the wing fails. The air is about 1000 times lighter than the wing, yet the coupling is two-way.
+:::
 
 ## One-way or two-way?
 
-- **One-way** → flow on fixed or prescribed geometry → traction → load on the solid (stiff building, stent).
-- **Two-way** → solid changes the flow via:
-  1. **Geometry** → displacement $d$ not small vs flow length $\ell$ (gap, vessel radius).
-  2. **Velocity** → wall speed $\dot d$ not small vs $U$ → wall drives the flow.
-  3. **Inertia** → solid accelerates fluid → force ∝ acceleration = **added mass** → lower frequencies, even at tiny amplitude.
-- Beam in water → lower frequency than in air → one-way misses it.
-- Blood + tissue → $m_a$ comparable to solid mass → numerical trouble (@sec-added-mass).
+In **one-way coupling** the flow is computed on a fixed or prescribed shape, and its load is applied to the solid. This is enough for a stiff building.
+
+**Two-way coupling** is needed when the solid changes the flow in one of three ways:
+
+1. **Geometry:** the displacement is not small compared with a gap or vessel radius.
+2. **Velocity:** the wall speed is not small compared with the flow speed $U$.
+3. **Inertia:** the solid must also accelerate the fluid around it. This fluid acts as an **added mass** $m_a$.
+
+Inertia matters even for tiny motions: a beam vibrates more slowly in water than in air. In blood, $m_a$ is at least comparable to the mass of the tissue, which causes numerical trouble (@sec-added-mass).
 
 ## Dimensionless groups
 
-- **Mass ratio** → $\rho_s/\rho_f$; cylinder of mass $m$ per length:
+The **mass ratio** compares the mass $m$ of a cylinder, per unit length, with the mass of the fluid it displaces:
 
 $$
 m^* = \frac{m}{\rho_f \pi D^2/4},
 $$ {#eq-mass-ratio}
 
-- = body mass / displaced fluid mass; thin wall ($h$) on fluid region ($L$) → $\rho_s h/(\rho_f L)$ → partitioned stability (@sec-added-mass).
-- **Reduced velocity**:
+For a thin wall of thickness $h$ on a fluid region of size $L$, use $\rho_s h/(\rho_f L)$ instead. A small value means that simple coupling schemes become unstable.
+
+The **reduced velocity** is the number of diameters the flow travels in one structural period:
 
 $$
 U_r = \frac{U}{f_n D}
 $$ {#eq-reduced-velocity}
 
-- = diameters travelled per structural period → VIV peak at $U_r \approx 1/St \approx 5$.
-- **Reynolds number** $Re = \rho_f U D/\mu$ → flow regime ([Fluid Dynamics and CFD, Dimensional analysis and similarity](https://tuanvnmebu.github.io/fluid-dynamics/04-similarity.html)).
-- **Cauchy number** $Ca = \rho_f U^2/E$ → flow pressure vs stiffness; bending → extra $(L/h)^3$ → thin leaflet deforms a lot.
+Vortex-induced vibration peaks near $U_r \approx 1/St \approx 5$. The **Reynolds number** $Re = \rho_f U D/\mu$ sets the flow regime. The **Cauchy number** $Ca = \rho_f U^2/E$ compares flow pressure with stiffness.
 
+::: {.callout-note collapse="true"}
+## Reference: typical values of the groups
 | Group | Definition | Compares | Heart valve, artery | Riser in water | Wing in air |
 |---|---|---|---|---|---|
 | Density ratio | $\rho_s/\rho_f$ | solid vs fluid inertia | about 1 | 1 to 10 | about 2000 |
@@ -59,75 +71,99 @@ $$ {#eq-reduced-velocity}
 
 : Dimensionless groups and rough orders of magnitude {#tbl-groups}
 
-- Rough values → compute your own **before** choosing a method.
+These are rough values. More on the Reynolds number: [Fluid Dynamics and CFD, Dimensional analysis and similarity](https://tuanvnmebu.github.io/fluid-dynamics/04-similarity.html). In bending, the Cauchy number is multiplied by $(L/h)^3$, which is why a thin leaflet deforms a lot although $Ca$ is small.
+:::
 
 ## A reduced model of vortex-induced vibration
 
-- **Wake oscillator** → cylinder + wake as two coupled oscillators → simplest two-way coupling.
-- Cylinder: spring–mass–damper, lift per unit length:
+The simplest two-way model has two coupled oscillators: a cylinder on a spring, and its wake. The wake pushes the cylinder through the lift coefficient $C_L$:
 
 $$
 (m + m_a)\,\ddot Y + (r_s + r_f)\,\dot Y + k\,Y = \tfrac12 \rho_f U^2 D\, C_L .
 $$ {#eq-viv-structure}
 
-- $m_a = \rho_f \pi D^2/4$ (@sec-added-mass); damping $r_s$ structural, $r_f$ fluid; $C_L$ from the wake.
-- Wake: **van der Pol oscillator** for $q = 2C_L/C_{L0}$:
+Here $Y$ is the displacement, $k$ the stiffness, and $r_s$, $r_f$ the structural and fluid damping. The wake variable $q = 2C_L/C_{L0}$ follows a **van der Pol oscillator**, which vibrates on its own, and the cylinder's acceleration drives it:
 
 $$
 \ddot q + \varepsilon\,\Omega_f\,(q^2 - 1)\,\dot q + \Omega_f^2\, q = \frac{A}{D}\,\ddot Y .
 $$ {#eq-viv-wake}
 
-- $\Omega_f = 2\pi\, St\, U/D$ → fixed-cylinder shedding frequency.
-- $\varepsilon(q^2 - 1)\dot q$ → grows at small $q$, damped at large → self-sustained at $q \approx 2$, $C_L \approx C_{L0}$.
-- Wake → structure (@eq-viv-structure); cylinder motion → wake (@eq-viv-wake) = **two-way**.
-- $A = 12$, $\varepsilon = 0.3$, $St = 0.2$, $C_{L0} = 0.3$, $C_D = 2$ → matches experiments (Facchinetti, de Langre, Biolley 2004).
-- More damping $\xi$ → lower peak, narrower band.
+Here $\Omega_f = 2\pi\, St\, U/D$ is the shedding frequency of a fixed cylinder. Each equation contains the other unknown, so the coupling is two-way.
+
+::: {.callout-note collapse="true"}
+## More: parameters of the model
+- The added mass is $m_a = \rho_f \pi D^2/4$ (@sec-added-mass).
+- In @eq-viv-wake, the term $\varepsilon(q^2 - 1)\dot q$ feeds small oscillations and damps large ones. The wake settles at $q \approx 2$, that is $C_L \approx C_{L0}$.
+- The values $A = 12$, $\varepsilon = 0.3$, $St = 0.2$, $C_{L0} = 0.3$ and $C_D = 2$ were fitted to experiments (Facchinetti, de Langre, Biolley 2004).
+- More structural damping $\xi$ lowers the peak and narrows the band of large vibration.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: dimensionless form of the wake-oscillator model
-1. Divide @eq-viv-structure by $(m + m_a)\, D\, \Omega_f^2$; time $t = \Omega_f T$, displacement $y = Y/D$:
+1. Divide @eq-viv-structure by $(m + m_a)\, D\, \Omega_f^2$ and use the time $t = \Omega_f T$ and displacement $y = Y/D$:
 
 $$
 \ddot y + \Big(2\xi\delta + \frac{\gamma}{\mu}\Big)\dot y + \delta^2 y = M q .
 $$
 
-2. Frequency ratio: $\delta = \omega_n/\Omega_f = f_n D/(St\, U) = 1/(St\,U_r)$ → lock-in expected near $\delta = 1$.
-3. Mass ratio: $\mu = (m + m_a)/(\rho_f D^2)$; @eq-mass-ratio + $m_a = \rho_f\pi D^2/4$ → $\mu = \tfrac{\pi}{4}(m^* + 1)$.
-4. Damping: $\xi = r_s/(2(m+m_a)\omega_n)$; fluid damping $\gamma/\mu$ with $\gamma = C_D/(4\pi St)$.
-5. Forcing: $C_L = \tfrac12 C_{L0}\,q$, $\Omega_f^2 = 4\pi^2 St^2 U^2/D^2$ →
+2. The frequency ratio is $\delta = \omega_n/\Omega_f = f_n D/(St\, U) = 1/(St\,U_r)$. Lock-in is expected near $\delta = 1$.
+3. The mass ratio is $\mu = (m + m_a)/(\rho_f D^2)$. With @eq-mass-ratio and $m_a = \rho_f\pi D^2/4$ this is $\mu = \tfrac{\pi}{4}(m^* + 1)$.
+4. The structural damping is $\xi = r_s/(2(m+m_a)\omega_n)$. The fluid damping is $\gamma/\mu$ with $\gamma = C_D/(4\pi St)$.
+5. Insert $C_L = \tfrac12 C_{L0}\,q$ and $\Omega_f^2 = 4\pi^2 St^2 U^2/D^2$ to get the forcing:
 
 $$
 M = \frac{\rho_f U^2 C_{L0}}{4 (m+m_a)\, 4\pi^2 St^2 U^2/D^2} = \frac{C_{L0}}{16\pi^2 St^2 \mu}.
 $$
 
-6. Wake: $\ddot q + \varepsilon(q^2 - 1)\dot q + q = A\,\ddot y$ → only $U_r$ (via $\delta$), $m^*$ (via $\mu$), $\xi$ + fixed $St$, $C_{L0}$, $\varepsilon$, $A$ → why $U_r$ and $m^*$ organise all VIV data.
+6. The wake equation becomes $\ddot q + \varepsilon(q^2 - 1)\dot q + q = A\,\ddot y$. Only $U_r$ (through $\delta$), $m^*$ (through $\mu$) and $\xi$ remain, besides the fixed $St$, $C_{L0}$, $\varepsilon$ and $A$. This is why $U_r$ and $m^*$ organise all VIV data.
 :::
 
 ## Explore: lock-in
 
-{{< sim file="viv-wake-oscillator" height="776" caption="Reel: spring-mounted cylinder, wake-oscillator model (Facchinetti et al. 2004), damping 0.005. Scenes: held fixed, released, speed sweep, light vs heavy. Sliders: reduced velocity (5.5), mass ratio (10). Reduced model: peak about 0.2 D, below the near 1 D of light cylinders in water." >}}
+{{< sim file="viv-wake-oscillator" height="776" caption="Reel: a spring-mounted cylinder in the wake-oscillator model. Scenes: held fixed, released, speed sweep, light vs heavy. Sliders: reduced velocity, mass ratio." >}}
 
 What to look for:
 
-1. **Scene 1** → held: $C_L = 0.30$ at $St\,U_r = 1.10$, $Y = 0$ → one-way.
-2. **Scene 2** → released → $A/D$ 0.20 (steady 0.212); $f/f_n$ 1.10 → 1.01 → wake **captured**.
-3. **Scene 2** → $C_L$ 0.30 → 0.52, 97° ahead of $Y$ → lift work 13.1 = fluid 11.9 + structural damping 1.2 ($10^{-3}$ per cycle).
-4. **Scene 3** → band ($A/D > 0.05$) $U_r$ 4.2 to 6.6, peak 0.213 at 5.6; outside → $f/f_n$ follows $St\,U_r$.
-5. **Slider** $U_r = 3$ → $A/D = 0.006$, $f/f_n = 0.61$ → no lock-in.
-6. **Scene 4** → $U_r = 8$: $A/D$ 0.199 ($m^* = 1$) vs 0.023 ($m^* = 10$); light band 3.2 to beyond 12.
+1. **Scene 2, the wake is captured.** Once released, the cylinder pulls the shedding frequency from $1.10 f_n$ to $1.01 f_n$.
+2. **Scene 3, a narrow band.** Large vibration occurs only for $U_r$ from 4.2 to 6.6.
+3. **Scene 4, a light cylinder is worse.** At $U_r = 8$ the amplitude is $0.199D$ for $m^* = 1$ but only $0.023D$ for $m^* = 10$.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** held fixed, the cylinder sees $C_L = 0.30$ at the frequency ratio $St\,U_r = 1.10$, with $Y = 0$. This is one-way coupling.
+- **Scene 2:** the amplitude reaches 0.20 diameters (steady value 0.212), and $C_L$ grows from 0.30 to 0.52, 97° ahead of $Y$. Over one cycle the lift does work 13.1, which equals the fluid damping 11.9 plus the structural damping 1.2 (all $\times 10^{-3}$).
+- **Scene 3:** the band is defined by $A/D > 0.05$. The peak is 0.213 at $U_r = 5.6$. Outside the band, $f/f_n$ follows $St\,U_r$.
+- **Slider at $U_r = 3$:** $A/D = 0.006$ and $f/f_n = 0.61$, so there is no lock-in.
+- **Scene 4:** for the light cylinder the band runs from 3.2 to beyond 12.
+- The reduced model peaks at about $0.2D$. Real light cylinders in water reach almost $1D$. Default settings: $U_r = 5.5$, $m^* = 10$, damping 0.005.
+:::
 
 ## How to check it
 
-- **Groups first** → $m^*$, $U_r$, $Re$, $Ca$ → two-way? lock-in? loose coupling stable (@sec-added-mass)?
-- **Fixed-body limit** → stiff or heavy → $St$ 0.16 to 0.17 at $Re = 100$, about 0.2 at higher $Re$.
-- **Free vibration, still fluid** → cylinder at $f_n\sqrt{m^*/(m^* + 1)}$; vacuum frequency → fluid inertia lost.
-- **Energy per cycle** → $\oint F_y\,\dot Y\,\mathrm{d}t = \oint r_s\,\dot Y^2\,\mathrm{d}t$; mismatch → coupling creates or destroys energy (@sec-coupling).
-- **Which $f_n$?** → vacuum, air or still water → differ by added mass → band shifts.
-- **Time step** → resolve $D/(St\,U)$ and $1/f_n$; halve $\Delta t$ → negligible change.
-- **Symptoms** → no lock-in, narrow band → numerical damping; unbounded growth, force jitter → coupling instability (@sec-added-mass).
+- **Compute the groups first.** They say whether to expect two-way coupling, lock-in or unstable loose coupling (@sec-added-mass).
+- **Hold the body fixed.** The Strouhal number should be 0.16 to 0.17 at $Re = 100$ and about 0.2 at higher $Re$.
+- **Let it vibrate in still fluid.** A cylinder should oscillate at $f_n\sqrt{m^*/(m^* + 1)}$, with $f_n$ measured in vacuum. If you find $f_n$ itself, the fluid inertia is lost.
+- **Balance the energy.** In a steady vibration, the work of the flow per cycle equals the structural damping.
 
-## Summary
+::: {.callout-note collapse="true"}
+## More checks and symptoms
+- **Energy per cycle:** $\oint F_y\,\dot Y\,\mathrm{d}t = \oint r_s\,\dot Y^2\,\mathrm{d}t$. A mismatch means that the coupling creates or destroys energy (@sec-coupling).
+- **Which $f_n$?** Vacuum, air and still water give different values because of the added mass. This shifts the lock-in band.
+- **Time step:** resolve both the shedding period $D/(St\,U)$ and the structural period $1/f_n$. Halving $\Delta t$ should change almost nothing.
+- **Symptoms:** a missing or narrow lock-in band suggests numerical damping. Unbounded growth or a jittering force suggests a coupling instability (@sec-added-mass).
+:::
 
+::: {.callout-important}
+## Remember
+1. Coupling is two-way when the solid changes the flow through its geometry, velocity or inertia.
+2. All FSI problems share the same equations. The groups $\rho_s/\rho_f$, $U_r$, $Re$ and $Ca$ tell you which method fits.
+3. A vibrating cylinder captures its own wake near $U_r \approx 5$, and a light one does so over a wider range.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Heart valve** | **Artery, aneurysm** | **Clot in flow** | **Flag** | **VIV in water** | **Wing flutter** |
 |---|---|---|---|---|---|---|
 | Density ratio $\rho_s/\rho_f$ | about 1 | about 1 | about 1 | large, but thin | 1 to 10 | about 2000 |
@@ -136,16 +172,10 @@ What to look for:
 | Main difficulty | large motion, contact, added mass | added mass | soft porous solid, large strain | large motion | lock-in, resolution | energy accuracy over many cycles |
 
 : Six FSI problems compared {#tbl-what-is-fsi-summary}
-
-::: {.callout-important}
-## Remember
-1. **Two-way** → solid changes the flow via **geometry, velocity or inertia**; added mass → tiny motion still two-way.
-2. Same equations; **dimensionless groups** ($\rho_s/\rho_f$, $U_r$, $Re$, $Ca$) sort cases → pick the method.
-3. VIV → wake **locks** on near $U_r \approx 1/St \approx 5$; lighter structure → wider band.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | fluid–structure interaction (FSI) | flow and movable solid affect each other |
@@ -159,14 +189,15 @@ What to look for:
 | lock-in | shedding follows the structure's frequency |
 | wake oscillator | wake as self-sustained van der Pol oscillator |
 | flutter | flow feeds energy into a structural mode |
+:::
 
 ## Check yourself
 
-Cylinder on springs: $D = 5$ cm, $m^* = 2$, $f_n = 2.5$ Hz in air; water current $U = 0.5$ m/s. (a) $U_r$ with in-air $f_n$; lock-in? (b) Still-water $f_n$, new $U_r$?
+A cylinder on springs has $D = 5$ cm, $m^* = 2$ and $f_n = 2.5$ Hz in air. The water current is $U = 0.5$ m/s. (a) What is $U_r$ with the in-air frequency, and do you expect lock-in? (b) What are the still-water frequency and the new $U_r$?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) $U_r = 0.5/(2.5 \times 0.05) = 4$ → $f_s = St\,U/D = 0.2 \times 0.5/0.05 = 2$ Hz, close to $f_n$ → lower edge of the band → large vibration likely (light cylinder → wide band).
+(a) $U_r = 0.5/(2.5 \times 0.05) = 4$. The shedding frequency is $f_s = St\,U/D = 0.2 \times 0.5/0.05 = 2$ Hz, close to $f_n$. This is the lower edge of the band. The cylinder is light, so the band is wide and large vibration is likely.
 
-(b) Added mass = displaced mass → frequency factor $\sqrt{m^*/(m^* + 1)} = \sqrt{2/3} \approx 0.82$ → about 2.04 Hz → $U_r = 0.5/(2.04 \times 0.05) \approx 4.9$ → middle of the band. Added mass moved it into resonance → same added mass decides partitioned stability (@sec-added-mass).
+(b) The added mass equals the displaced mass. The frequency drops by the factor $\sqrt{m^*/(m^* + 1)} = \sqrt{2/3} \approx 0.82$, to about 2.04 Hz. Then $U_r = 0.5/(2.04 \times 0.05) \approx 4.9$, in the middle of the band. The added mass has moved the cylinder into resonance. The same added mass decides whether partitioned coupling is stable (@sec-added-mass).
 :::

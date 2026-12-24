@@ -1,39 +1,38 @@
 # Non-matching interfaces {#sec-mapping}
 
-- Fluid: fine wall mesh; solid: coarse; different codes → **nodes do not coincide**.
-
 **Key question: how do we pass motion from the solid mesh to the fluid mesh and forces back, without losing force, momentum or energy?**
+
+**Short answer.** The fluid needs a finer wall mesh than the solid, so their nodes do not coincide. One matrix $\boldsymbol H$ interpolates the motion from solid to fluid. Its transpose sends the forces back. This pair keeps the total force and the work exactly.
 
 {{< sim file="map-mapping" height="646" caption="Concept map: one matrix H carries motion to the fluid, its transpose carries nodal forces back, so virtual work is equal. Methods differ only in how H is built." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** consistent + conservative = **one matrix** → $\boldsymbol H$ for motion, $\boldsymbol H^{T}$ for nodal forces → equal virtual work.
-- **Different:** nearest neighbour, projection, RBF, mortar → only **how $\boldsymbol H$ is built**.
+- **Same:** motion and force use one matrix, $\boldsymbol H$ one way and $\boldsymbol H^{T}$ the other way.
+- **Different:** nearest neighbour, projection, RBF and mortar only differ in how they build $\boldsymbol H$.
 :::
 
 ## The problem
 
-- Solid nodes $\boldsymbol x_i^S$ ($i = 1,\dots,N_S$); fluid nodes $\boldsymbol x_j^F$ ($j = 1,\dots,N_F$).
-- Every iteration: **motion** solid → fluid, **load** fluid → solid; linear → a matrix:
+At every coupling iteration, motion goes from the $N_S$ solid nodes to the $N_F$ fluid nodes, and loads come back. A linear interpolation of the motion is a matrix:
 
 $$
 \boldsymbol d_F = \boldsymbol H\,\boldsymbol d_S, \qquad \boldsymbol H \in \mathbb R^{N_F\times N_S},
 $$ {#eq-consistent}
 
-- Row $j$ → fluid node $j$ from solid values → **consistent** mapping.
+Row $j$ says how fluid node $j$ is computed from the solid values. This is a **consistent** mapping: it interpolates a field.
 
 ## Consistent and conservative
 
-- Rigid motion exact → **rows of $\boldsymbol H$ sum to 1**; rotations → linear fields too.
-- **Nodal force** = traction × area → integrated, not a field → interpolated: 10× more fluid nodes → 10× too small.
-- Nodal forces → the **transpose**:
+If the solid moves as a rigid block, the fluid nodes must do the same. This requires that **each row of $\boldsymbol H$ sums to 1**.
+
+Forces are different. A **nodal force** is a traction already multiplied by an area, not a field, so it must not be interpolated. With 10 times more fluid nodes, each one carries a force about 10 times smaller, and interpolation would give a total 10 times too small. Use the transpose instead:
 
 $$
 \boldsymbol f_S = \boldsymbol H^{T}\boldsymbol f_F .
 $$ {#eq-conservative}
 
-- **Conservative** → exact:
+This **conservative** mapping keeps two things exactly, the virtual work and the total force:
 
 $$
 \boldsymbol f_F\cdot\boldsymbol d_F = \boldsymbol f_F\cdot\boldsymbol H\boldsymbol d_S = \big(\boldsymbol H^{T}\boldsymbol f_F\big)\cdot\boldsymbol d_S = \boldsymbol f_S\cdot\boldsymbol d_S ,
@@ -41,29 +40,44 @@ $$
 \sum_i f_{S,i} = \sum_j f_{F,j}\Big(\sum_i H_{ji}\Big) = \sum_j f_{F,j} .
 $$ {#eq-virtual-work}
 
-- **Virtual work** equal, any motion → no interface energy (@sec-coupling).
-- Rows sum to 1 → **total force** kept (Farhat, Lesoinne, Le Tallec 1998).
-- Rules: displacements, velocities → $\boldsymbol H$; nodal forces → $\boldsymbol H^{T}$; tractions (per area) → consistent, then integrate.
-- Solid finer → some solid nodes unloaded → **spiky** (total right); traction route → smoother, not exact.
+So the mapping creates no energy at the interface (@sec-coupling).
+
+::: {.callout-note collapse="true"}
+## More: which mapping for which quantity
+- Displacements and velocities use $\boldsymbol H$.
+- Nodal forces use $\boldsymbol H^{T}$ (Farhat, Lesoinne, Le Tallec 1998).
+- Tractions (force per area) can be interpolated consistently and then integrated on the solid mesh.
+- If the solid mesh is the finer one, $\boldsymbol H^{T}$ leaves some solid nodes without load. The load looks **spiky**, although the total is right. The traction route is smoother but not exactly conservative.
+:::
 
 ## Building the mapping matrix
 
-- **Nearest neighbour** → copy closest solid value → cheap, first order, staircase.
-- **Nearest projection** → closest solid element + its shape functions ([Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html)) → second order, rows sum to 1; needs connectivity; curved walls → gaps.
-- **Radial basis functions (RBF)** → smooth, mesh-free:
+- **Nearest neighbour** copies the value of the closest solid node. It is cheap but only first order, and the motion looks like a staircase.
+- **Nearest projection** projects the fluid node onto the closest solid element and uses its shape functions. It is second order and the usual choice.
+- **Radial basis functions (RBF)** fit a smooth function through the solid nodes, without needing elements.
+- **Mortar** methods enforce continuity in an integral sense. They are the most accurate and the most work.
+
+An RBF map uses functions of the distance to each node, plus a linear polynomial:
 
 $$
 s(\boldsymbol x) = \sum_{i=1}^{N_S}\alpha_i\,\phi\big(\|\boldsymbol x - \boldsymbol x_i^S\|\big) + \beta_0 + \boldsymbol\beta\cdot\boldsymbol x ,
 $$ {#eq-rbf}
 
-- Fit $s(\boldsymbol x_i^S) = d_{S,i}$, $\sum_i\alpha_i = 0$, $\sum_i\alpha_i\boldsymbol x_i^S = \boldsymbol 0$ → at fluid nodes → $\boldsymbol H$.
-- **Thin-plate spline** $\phi(r) = r^2\ln r$ (global); **Wendland** $\phi(r) = (1 - r/r_s)_+^4\,(4r/r_s + 1)$ (support $r_s$) (Beckert, Wendland 2001).
-- **Linear polynomial** → rigid motion exact (rows sum to 1); without → translation distorted, $\boldsymbol H^{T}$ total off.
-- $r_s$ too small → dips between nodes; too large → dense, ill-conditioned.
+The polynomial matters. Without it, a rigid motion is distorted and the total force is wrong.
+
+::: {.callout-note collapse="true"}
+## More: details of each method
+- **Nearest projection** needs the element connectivity, and it leaves small gaps on curved walls. Its rows sum to 1. Shape functions: [Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html).
+- **RBF conditions:** $s(\boldsymbol x_i^S) = d_{S,i}$, $\sum_i\alpha_i = 0$ and $\sum_i\alpha_i\boldsymbol x_i^S = \boldsymbol 0$.
+- **RBF functions** (Beckert, Wendland 2001): the global **thin-plate spline** $\phi(r) = r^2\ln r$, or the **Wendland** function $\phi(r) = (1 - r/r_s)_+^4\,(4r/r_s + 1)$, which is zero beyond the support radius $r_s$.
+- **Support radius:** a small $r_s$ gives dips between nodes. A large one gives a dense, ill-conditioned matrix.
+- **Mortar:** the condition $\int_\Gamma(d_F - d_S)\,\mu\,\mathrm{d}s = 0$ gives $\boldsymbol H = \boldsymbol M_{FF}^{-1}\boldsymbol M_{FS}$. It needs the intersections of the two surface meshes, which is costly in 3D. It suits monolithic solvers.
+- A comparison of the methods: de Boer, van Zuijlen, Bijl (2007).
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the RBF mapping matrix
-1. Conditions in matrix form; $\boldsymbol\Phi_{SS}$ holds $\phi(\|\boldsymbol x_a^S - \boldsymbol x_b^S\|)$, $\boldsymbol P_S$ is $N_S\times 3$ with rows $[1,\ x_a,\ y_a]$ (2D):
+1. Write the conditions in matrix form. $\boldsymbol\Phi_{SS}$ holds $\phi(\|\boldsymbol x_a^S - \boldsymbol x_b^S\|)$, and $\boldsymbol P_S$ is $N_S\times 3$ with rows $[1,\ x_a,\ y_a]$ (2D):
 
 $$
 \begin{bmatrix}\boldsymbol\Phi_{SS} & \boldsymbol P_S\\ \boldsymbol P_S^{T} & \boldsymbol 0\end{bmatrix}
@@ -71,7 +85,7 @@ $$
 \begin{bmatrix}\boldsymbol d_S\\ \boldsymbol 0\end{bmatrix}.
 $$
 
-2. Evaluate at the fluid nodes, $\boldsymbol d_F = [\boldsymbol\Phi_{FS}\ \ \boldsymbol P_F]\,[\boldsymbol\alpha;\ \boldsymbol\beta]$ →
+2. Evaluate at the fluid nodes, $\boldsymbol d_F = [\boldsymbol\Phi_{FS}\ \ \boldsymbol P_F]\,[\boldsymbol\alpha;\ \boldsymbol\beta]$. This gives
 
 $$
 \boldsymbol H = \begin{bmatrix}\boldsymbol\Phi_{FS} & \boldsymbol P_F\end{bmatrix}
@@ -79,17 +93,15 @@ $$
 \begin{bmatrix}\boldsymbol I\\ \boldsymbol 0\end{bmatrix}.
 $$
 
-3. $\boldsymbol d_S$ linear in position → polynomial alone fits it, $\boldsymbol\alpha = \boldsymbol 0$ → exact at the fluid nodes → constants + linear fields reproduced → rows sum to 1.
-4. Without $\boldsymbol P$ → constant fitted by radial functions alone → not flat between nodes.
+3. If $\boldsymbol d_S$ is linear in position, the polynomial alone fits it and $\boldsymbol\alpha = \boldsymbol 0$. The map is then exact at the fluid nodes. Constants and linear fields are reproduced, so the rows sum to 1.
+4. Without $\boldsymbol P$, a constant must be fitted by the radial functions alone, and the result is not flat between the nodes.
 :::
-
-- **Mortar** → weak continuity $\int_\Gamma(d_F - d_S)\,\mu\,\mathrm{d}s = 0$ → $\boldsymbol H = \boldsymbol M_{FF}^{-1}\boldsymbol M_{FS}$ (element intersections) → most accurate, costly in 3D, monolithic partner.
-- Comparison: de Boer, van Zuijlen, Bijl (2007).
 
 ## Coupling libraries
 
-- **preCICE** (Chourdakis et al. 2022) → adapters + configuration: mapping, scheme, acceleration (Aitken, quasi-Newton) → Chapters 5 to 9, no own coupling code.
-- **Immersed** (@sec-immersed) → same pair: velocity interpolated, force spread with the transpose.
+You do not have to program all this. The library **preCICE** (Chourdakis et al. 2022) connects existing solvers and provides the mapping, the coupling scheme and the acceleration of Chapters 5 to 9.
+
+Immersed methods use the same pair of operations: they interpolate the velocity and spread the force with the transpose (@sec-immersed).
 
 ## Explore: four ways to build H, and what goes wrong with forces
 
@@ -97,25 +109,44 @@ $$
 
 What to look for:
 
-1. **Scene 1** → max error: nearest neighbour 0.159 (staircase), projection 0.0445, thin-plate 0.0131.
-2. **Slider** $N_S$ 7 → 13 → 25 → neighbour 0.159 → 0.081 → 0.037 (order 1); projection 0.0445 → 0.0112 → 0.0029 (order 2).
-3. **Scene 2** → rigid translation: polynomial → exact; without → rows 0.956 to 1.038; support 1.4 spacings → 0.661.
-4. **Scene 3** → $\boldsymbol H^{T}$: total 1.143, virtual work 0.1435, both sides; interpolated 0.232, a fifth.
-5. **Scene 4** → solid finer (31 vs 7 nodes): 7 nodes loaded, total 1.141 exact; traction route smooth, 1.140; interpolated 5.07.
+1. **Scene 1, accuracy.** The largest error is 0.159 for nearest neighbour, 0.0445 for projection and 0.0131 for the thin-plate spline.
+2. **Scene 2, rigid motion.** RBF with the polynomial is exact; without it the wall is distorted.
+3. **Scene 3, forces.** The transpose keeps the total force of 1.143. Interpolation gives only 0.232, about a fifth.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Slider $N_S$ = 7, 13, 25:** the nearest-neighbour error is 0.159, 0.081 and 0.037 (order 1). The projection error is 0.0445, 0.0112 and 0.0029 (order 2).
+- **Scene 2:** without the polynomial the row sums range from 0.956 to 1.038. With a support of only 1.4 node spacings they fall to 0.661.
+- **Scene 3:** the virtual work is 0.1435 on both sides.
+- **Scene 4:** the solid is now finer (31 nodes against 7). The transpose loads only 7 nodes, but the total 1.141 is exact. The traction route is smooth and gives 1.140. Interpolating nodal forces gives 5.07.
+:::
 
 ## How to check it
 
-- **Rigid translation, linear field** → exact to round-off → else polynomial missing.
-- **Total force, moment** before vs after → equal to round-off → else not conservative.
-- **Virtual work** on both sides → mismatch → not the transpose → artificial energy.
-- **Refine both meshes** → error order 1 (nearest neighbour), 2 (projection, thin-plate).
-- **Fluid–solid gap** on curved walls → distorted loads.
-- **RBF** → vary $r_s$ → results stable; watch condition number.
-- **Parallel totals** vary with process count → nodes missed or double-counted ([High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html)).
-- **Strong coupling stalls** → maps not a transpose pair.
+- **Map a rigid translation and a linear field.** Both must be exact to round-off. If not, the polynomial is missing.
+- **Compare total force and moment** before and after the transfer. They must agree to round-off.
+- **Compare the virtual work** on both sides. A mismatch means that the two maps are not a transpose pair, and energy is created.
 
-## Summary
+::: {.callout-note collapse="true"}
+## More checks and symptoms
+- **Refine both meshes:** the error order is 1 for nearest neighbour and 2 for projection and thin-plate splines.
+- **Curved walls:** look at the gap between fluid and solid surfaces. It distorts the loads.
+- **RBF:** change $r_s$. The results should be stable. Watch the condition number.
+- **Parallel runs:** if the totals change with the number of processes, nodes are missed or counted twice ([High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html)).
+- **Strong coupling stalls:** check whether the two maps are a transpose pair.
+:::
 
+::: {.callout-important}
+## Remember
+1. Map motion with $\boldsymbol H$ and nodal forces with $\boldsymbol H^{T}$. Then total force and work are exact.
+2. Never interpolate nodal forces. Interpolate tractions and then integrate.
+3. A good $\boldsymbol H$ reproduces rigid motion, so an RBF map needs its linear polynomial.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Nearest neighbour** | **Nearest projection** | **RBF thin-plate + linear** | **RBF Wendland + linear** | **RBF Wendland, no polynomial** | **Mortar** |
 |---|---|---|---|---|---|---|
 | Needs connectivity | no | solid elements | no | no | no | both surface meshes |
@@ -126,16 +157,10 @@ What to look for:
 | Typical use | quick tests, similar meshes | most FE couplings | smooth, moderate size | large interfaces | avoid | monolithic, high accuracy |
 
 : Mapping methods compared {#tbl-mapping-summary}
-
-::: {.callout-important}
-## Remember
-1. Motion **consistent**, nodal forces **conservative** ($\boldsymbol f_S = \boldsymbol H^{T}\boldsymbol f_F$) → virtual work, total force exact.
-2. **Never interpolate nodal forces** → tractions: consistent, then integrate.
-3. Good $\boldsymbol H$ reproduces rigid motion → RBF with the **linear polynomial**.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | non-matching interface | fluid and solid interface nodes differ |
@@ -148,14 +173,15 @@ What to look for:
 | thin-plate spline / Wendland function | global $r^2\ln r$ / compact $(1 - r/r_s)^4_+(4r/r_s + 1)$ |
 | mortar method | weak (integral) interface continuity |
 | preCICE | open-source partitioned coupling library |
+:::
 
 ## Check yourself
 
-400 fluid, 40 solid nodes; fluid force 1000 N; nodal forces interpolated linearly. (a) Force on the structure? (b) Fix + two checks?
+An interface has 400 fluid nodes and 40 solid nodes. The fluid force is 1000 N, and someone interpolates the nodal forces linearly. (a) What force reaches the structure? (b) What is the fix, and which two checks reveal the error?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) Fluid nodal force about $1000/400 = 2.5$ N → interpolation → each solid node about 2.5 N → $40 \times 2.5 = 100$ N → **one tenth** of the load.
+(a) Each fluid node carries about $1000/400 = 2.5$ N. Interpolation gives each solid node about 2.5 N as well, so the total is $40 \times 2.5 = 100$ N. This is **one tenth** of the load.
 
-(b) Nodal forces conservatively, $\boldsymbol f_S = \boldsymbol H^{T}\boldsymbol f_F$, same $\boldsymbol H$ as the displacements (or tractions consistently → integrate on the solid mesh). Checks: total force before vs after (1000 N vs 100 N); virtual work $\boldsymbol f_F\cdot\boldsymbol d_F$ vs $\boldsymbol f_S\cdot\boldsymbol d_S$.
+(b) Map the nodal forces conservatively, $\boldsymbol f_S = \boldsymbol H^{T}\boldsymbol f_F$, with the same $\boldsymbol H$ as for the displacements. Or interpolate tractions and integrate them on the solid mesh. The two checks are the total force before and after (1000 N against 100 N) and the virtual work $\boldsymbol f_F\cdot\boldsymbol d_F$ against $\boldsymbol f_S\cdot\boldsymbol d_S$.
 :::
