@@ -14,19 +14,23 @@
 
 ## Floating point: a number line with gaps {#sec-apx-float}
 
+**About 16 correct digits.** The numbers a computer stores have gaps between them that grow with their size. Rounding makes a relative error of at most the **unit round-off** $u$, half of the gap just above 1 (the **machine epsilon**).
+
+$$
+\varepsilon_{\text{mach}}=2^{-52}\approx2.2\times10^{-16},\qquad \mathrm{fl}(x)=x\,(1+\delta),\qquad \lvert\delta\rvert\le u=\tfrac12\,\varepsilon_{\text{mach}}\approx1.1\times10^{-16} .
+$$ {#eq-apx-round}
+
+{{< sim file="apx-float" height="798" caption="Reel: a toy number system with visible gaps, the 52 bits of a double and the machine epsilon, and the lost digits of 1 - cos x." >}}
+
+::: {.callout-note collapse="true"}
+## Details: double precision, cancellation, numbers from the reel, where it appears
 A computer stores a number with a fixed count of binary digits. In **double precision**:
 
 $$
 x=\pm\,(1.b_1b_2\dots b_{52})_2\times2^{e},\qquad -1022\le e\le1023 .
 $$ {#eq-apx-double}
 
-The stored numbers have gaps between them that grow with their size. The gap just above 1 is the **machine epsilon**. Rounding makes a relative error of at most half of it, the **unit round-off** $u$:
-
-$$
-\varepsilon_{\text{mach}}=2^{-52}\approx2.2\times10^{-16},\qquad \mathrm{fl}(x)=x\,(1+\delta),\qquad \lvert\delta\rvert\le u=\tfrac12\,\varepsilon_{\text{mach}}\approx1.1\times10^{-16} .
-$$ {#eq-apx-round}
-
-This leaves about 16 correct digits. The danger is **cancellation**. When two nearly equal numbers are subtracted, their leading digits vanish and the errors remain:
+Rounding leaves about 16 correct digits. The danger is **cancellation**. When two nearly equal numbers are subtracted, their leading digits vanish and the errors remain:
 
 $$
 \frac{\lvert\text{error of }a-b\rvert}{\lvert a-b\rvert}\lesssim u\,\frac{\lvert a\rvert+\lvert b\rvert}{\lvert a-b\rvert} .
@@ -34,31 +38,27 @@ $$ {#eq-apx-cancel}
 
 The cure is to rewrite the formula, not to use more digits. For small $x$, compute $1-\cos x$ as $2\sin^2(x/2)$.
 
-{{< sim file="apx-float" height="798" caption="Reel: a toy number system with visible gaps, the 52 bits of a double and the machine epsilon, and the lost digits of 1 - cos x." >}}
-
 **What to look for**
 
 1. **Gaps grow.** They are $2.2\times10^{-16}$ at 1, but 2 at $10^{16}$.
 2. **Cancellation.** At $x=10^{-4}$, half of the digits of $1-\cos x$ are gone. The rewritten formula keeps them all.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** the toy system has 4 numbers per power of two. The gap is $1/4$ at 1 and 1 at 4 (only 4, 5, 6, 7). The relative error stays below $u=1/8$. The tallest teeth reach $1/9=0.111$.
 - **Scene 2:** after $52$ halvings $e=2^{-52}=2.220\times10^{-16}$. One more, and $1+2^{-53}$ rounds back to 1. The gap is $1.14\times10^{-13}$ at 1000 and $1.16\times10^{-10}$ at $10^{6}$. Divided by the number itself, it stays between $1.1\times10^{-16}$ and $2.2\times10^{-16}$.
 - **Scene 3:** at $x=10^{-4}$, $\cos x=0.99999999500000003$ and the relative error is $5.2\times10^{-9}$. The error follows $\varepsilon_{\text{mach}}/(2x^2)$: $1.1\times10^{-14}$ at $x=0.1$, $1.6\times10^{-11}$ at $10^{-3}$, $8.9\times10^{-5}$ at $10^{-6}$, $8.0\times10^{-4}$ at $10^{-7}$. Below about $10^{-8}$ the computer finds $\cos x=1$ and the answer 0. The rewritten formula stays below $3\times10^{-16}$.
-:::
 
-::: {.callout-note collapse="true"}
-## More: surprises, and cancellation in mechanics
+**Surprises, and cancellation in mechanics**
+
 - A double (IEEE 754) has a sign, 52 fraction bits after a leading 1, and an 11-bit exponent. This gives $2^{52}$ numbers between two powers of two.
 - $0.1+0.2$ gives $0.30000000000000004$, because these numbers have no finite binary form.
 - $(10^{16}+1)-10^{16}$ gives 0, because the 1 falls into a gap of 2. For the same reason, a parallel sum in a different order changes the last digits.
 - If two numbers agree in 10 leading digits, 10 of the 16 digits are lost in their difference. The subtraction itself is exact; it only uncovers the errors of $a$ and $b$.
 - Typical cases in mechanics: strain from large coordinates, $J-1$ with $J=\det\boldsymbol F\approx1$, and the gradient of an absolute pressure ($10^{5}$ Pa).
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - [Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html): the rounding model, $J-1$ and NaN.
 - [High-Performance Computing for Simulation, Measuring and scaling](https://tuanvnmebu.github.io/hpc/10-scaling.html): sums that depend on the number of processes.
 - [Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html): gauge pressure, and single precision on GPUs.
@@ -67,13 +67,19 @@ The cure is to rewrite the formula, not to use more digits. For small $x$, compu
 
 ## Truncation error and order {#sec-apx-order}
 
-A method that follows a Taylor series up to degree $p$ (@sec-der-taylor) misses a term of size $h^{p+1}$ in each step (**local error**). Crossing a fixed time $T$ takes $T/h$ steps, so one power of $h$ is lost in total (**global error**):
+**Order.** A method of **order** $p$ has a total error over a fixed time proportional to $h^p$, where $h$ is the step. Halving $h$ divides the error by $2^p$.
 
 $$
 \text{one step: }\ \ell(h)\approx C_1\,h^{p+1},\qquad \text{after }N=\frac Th\text{ steps: }\ E(h)\approx N\,\ell(h)\approx C\,h^{p} .
 $$ {#eq-apx-order}
 
-The power $p$ is the **order**. Halving $h$ divides the error by $2^p$. To measure the order, compare two runs:
+{{< sim file="apx-order" height="810" caption="Reel: the decay exp(-t) followed in steps, the small misses that add up, and the errors of methods of order 1, 2 and 3 on log axes." >}}
+
+::: {.callout-note collapse="true"}
+## Details: local and global error, measuring the order, numbers from the reel, derivation, where it appears
+A method that follows a Taylor series up to degree $p$ (@sec-der-taylor) misses a term of size $h^{p+1}$ in each step (**local error**). Crossing a fixed time $T$ takes $T/h$ steps, so one power of $h$ is lost in total (**global error**).
+
+To measure the order, compare two runs:
 
 $$
 p_{\text{obs}}=\log_2\frac{E(h)}{E(h/2)} ,
@@ -81,31 +87,27 @@ $$ {#eq-apx-pobs}
 
 This works only when $h$ is small enough for the leading term to dominate (the **asymptotic range**), but round-off is still invisible.
 
-{{< sim file="apx-order" height="810" caption="Reel: the decay exp(-t) followed in steps, the small misses that add up, and the errors of methods of order 1, 2 and 3 on log axes." >}}
-
 **What to look for**
 
 1. **Misses add up.** Halving $h$ makes each miss about 4 times smaller but doubles their number. The total halves.
 2. **Order is the slope.** On log axes the three methods give lines of slope 1, 2 and 3.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** order 1 with $h=0.5$ first misses by $0.1065$. It ends at $0.0625$ instead of $e^{-2}=0.13534$, an error of $0.0728$. For $h=0.25$, $0.125$, $0.0625$ the first miss is divided by $3.70$, $3.84$, $3.92$ and the total by $2.07$, $2.04$, $2.02$, giving $0.0352$, $0.0173$, $0.0085$.
 - **Scene 2:** at $h=0.5$ the methods end at $0.0625$, $0.1526$ and $0.1332$. From $h=2^{-9}$ to $2^{-10}$ the errors are divided by $2.000$, $4.003$ and $8.015$, so $p_{\text{obs}}=1.000$, $2.001$, $3.003$.
 - **Scene 3:** on the coarsest grids $p_{\text{obs}}$ is only roughly right: $1.05$, $2.33$, $3.29$. The third-order method reaches the round-off floor near $10^{-13}$ at $h\approx2.4\times10^{-4}$ (8192 steps). After that its error grows: $1.0\times10^{-13}$, $1.6\times10^{-13}$, $3.3\times10^{-13}$ at 16384, 32768 and 65536 steps, so $p_{\text{obs}}=-1.01$.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: one power lost to the number of steps
+**Derivation: one power lost to the number of steps**
+
 1. One step with a Taylor series of degree $p$ misses $\ell\approx C_1h^{p+1}$.
 2. Crossing a fixed $T$ takes $N=T/h$ steps, and each miss is carried forward.
 3. The sum is $E\approx N\ell=T\,C_1\,h^{p}$, which is order $p$.
 
 The reel solves $y'=-y$ with $y_{n+1}=g(h)\,y_n$, where $g(h)=1-h+h^2/2!-\dots+(-h)^p/p!$ is the Taylor series of $e^{-h}$. For $p=1$ this is the explicit Euler method (@sec-timestep). Reading slopes on log axes: @sec-dim-loglog. If the exact answer is unknown, use three grids (@sec-discretisation).
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - [Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html): the order of a difference quotient.
 - [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html): convergence rates of finite elements.
 - [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html) and @sec-timestep: integrators of order 1, 2 and 4.
@@ -114,51 +116,50 @@ The reel solves $y'=-y$ with $y_{n+1}=g(h)\,y_n$, where $g(h)=1-h+h^2/2!-\dots+(
 
 ## The error U-curve: truncation against round-off {#sec-apx-ucurve}
 
-To compute a derivative, take the slope between $f(x)$ and $f(x+h)$. On paper, a smaller $h$ is better. On a computer, the two values become nearly equal and cancellation sets in:
+**A best step.** To compute a derivative, take the slope between $f(x)$ and $f(x+h)$. On paper a smaller $h$ is better, but on a computer the two values become nearly equal and cancellation sets in, so the error plotted against $h$ is a **U**.
 
 $$
 E(h)\approx\underbrace{\frac h2\,\lvert f''\rvert}_{\text{truncation}}+\underbrace{\frac{\varepsilon_{\text{mach}}\,\lvert f\rvert}{h}}_{\text{round-off}},\qquad h^*=\sqrt{\frac{2\,\varepsilon_{\text{mach}}\lvert f\rvert}{\lvert f''\rvert}},\qquad E(h^*)=\sqrt{2\,\varepsilon_{\text{mach}}\lvert f\rvert\,\lvert f''\rvert} .
 $$ {#eq-apx-ucurve}
 
-Plotted against $h$, the error is a **U**. For double precision the bottom is near $h\approx10^{-8}$, with only half of the 16 digits correct. A formula of order $p$ has a deeper U with a larger best step:
+{{< sim file="apx-ucurve" height="779" caption="Reel: the slope of sin x at x = 1 as h shrinks, with forward differences, central differences, and both in single precision." >}}
+
+::: {.callout-note collapse="true"}
+## Details: the bottom of the U, higher order, numbers from the reel, derivation, where it appears
+For double precision the bottom is near $h\approx10^{-8}$, with only half of the 16 digits correct. A formula of order $p$ has a deeper U with a larger best step:
 
 $$
 h^*\sim\varepsilon_{\text{mach}}^{1/(p+1)},\qquad E(h^*)\sim\varepsilon_{\text{mach}}^{p/(p+1)} ,
 $$ {#eq-apx-best}
-
-{{< sim file="apx-ucurve" height="779" caption="Reel: the slope of sin x at x = 1 as h shrinks, with forward differences, central differences, and both in single precision." >}}
 
 **What to look for**
 
 1. **Two branches.** The error falls with slope 1, reaches a minimum, then rises raggedly.
 2. **Central difference.** It reaches about 11 correct digits, at the larger step $h\approx10^{-5}$.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1, truncation:** the forward error is $4.29\times10^{-2}$ at $h=0.1$ and $4.21\times10^{-6}$ at $10^{-5}$, close to $\tfrac h2\sin1$. At $10^{-8}$ it is $2.97\times10^{-9}$, a lucky value. The model gives $h^*=\sqrt{2\varepsilon_{\text{mach}}}=2.1\times10^{-8}$ and $E^*=1.8\times10^{-8}$.
 - **Scene 1, round-off:** the error rises to $5.85\times10^{-8}$ at $10^{-10}$ and $4.32\times10^{-5}$ at $10^{-12}$. At $h=10^{-16}$, $1+h=1$, the estimate is 0 and the error is $\cos1=0.540$.
 - **Digits:** at $h=10^{-5}$, $0.84147638\ldots$ and $0.84147098\ldots$ share 5 decimals, so about 11 digits survive. At $h=10^{-11}$ they share 10, and the estimate $0.54030113\ldots$ agrees with $\cos1=0.54030230\ldots$ to only 5 decimals.
 - **Scene 2:** the central error is $9.00\times10^{-6}$ at $h=10^{-2}$ and $9.00\times10^{-10}$ at $10^{-4}$, that is $\tfrac{h^2}{6}\cos1$ with slope 2. The bottom is $1.11\times10^{-11}$ at $10^{-5}$. The model gives $h^*=8.0\times10^{-6}$ and $E^*=1.7\times10^{-11}$.
 - **Scene 3:** in single precision, $\varepsilon=1.2\times10^{-7}$. The forward error never gets below a few $10^{-4}$: $3.4\times10^{-4}$ at $h=10^{-3}$, $3.1\times10^{-4}$ at $10^{-4}$ (model $h^*=4.9\times10^{-4}$). The central one reaches about $10^{-5}$ near $h\approx10^{-2}$. For $h<6\times10^{-8}$, $1+h=1$ and both estimates are 0. This matters for GPU codes in single precision.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: the best step
+**Derivation: the best step**
+
 1. Write $E(h)=ah+b/h$ with $a=\lvert f''\rvert/2$ and $b=\varepsilon_{\text{mach}}\lvert f\rvert$.
 2. Set $E'(h)=a-b/h^2=0$. This gives $h^*=\sqrt{b/a}$.
 3. Insert it: $E(h^*)=2\sqrt{ab}$.
 4. For order $p$, $E=ah^p+b/h$. Then $h^*\sim(b/a)^{1/(p+1)}$ and $E(h^*)\sim b^{p/(p+1)}$.
-:::
 
-::: {.callout-note collapse="true"}
-## More: where the U-curve matters
+**Where the U-curve matters**
+
 - In single precision, $\varepsilon=2^{-23}\approx1.2\times10^{-7}$, the bottom rises from about $10^{-8}$ to a few $10^{-4}$.
 - Any small parameter behaves in the same way, for example the step in a numerical Jacobian or tangent check. Making it smaller helps only until round-off takes over.
 - The **complex step** and **automatic differentiation** avoid the subtraction and give full precision.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - [Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html): a measured V-curve and the complex step.
 - [Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html): second derivatives, whose round-off grows as $1/h^2$.
 - [Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html) and @sec-nonlinear: checking a tangent stiffness.
@@ -166,11 +167,17 @@ $$ {#eq-apx-best}
 
 ## Interpolation: a function from samples {#sec-apx-interp}
 
-Through $n+1$ sample points (**nodes**) passes exactly one polynomial of degree at most $n$. It is a sum of basis polynomials $\ell_i$, each 1 at its own node and 0 at the others:
+**One polynomial through the samples.** Through $n+1$ sample points (**nodes**) passes exactly one polynomial of degree at most $n$. With equally spaced nodes, more points can make things worse.
 
 $$
 p(x)=\sum_{i=0}^{n}f_i\,\ell_i(x),\qquad \ell_i(x)=\prod_{j\neq i}\frac{x-x_j}{x_i-x_j},\qquad \ell_i(x_j)=\begin{cases}1,&j=i,\\0,&j\neq i.\end{cases}
 $$ {#eq-apx-lagrange}
+
+{{< sim file="apx-interp" height="813" caption="Reel: Runge's function through 7 samples, with more and more equal spacing, with Chebyshev points, and with short pieces." >}}
+
+::: {.callout-note collapse="true"}
+## Details: basis polynomials, the error, Runge and two cures, numbers from the reel, where it appears
+The polynomial is a sum of basis polynomials $\ell_i$, each 1 at its own node and 0 at the others (@eq-apx-lagrange).
 
 Its error depends on a high derivative and on the distances to all nodes:
 
@@ -186,30 +193,26 @@ $$ {#eq-apx-pieces}
 
 Linear finite elements join straight pieces.
 
-{{< sim file="apx-interp" height="813" caption="Reel: Runge's function through 7 samples, with more and more equal spacing, with Chebyshev points, and with short pieces." >}}
-
 **What to look for**
 
 1. **Runge.** With equal spacing the largest error grows from $0.438$ (degree 4) to $14.4$ (degree 16).
 2. **Chebyshev points.** At degree 16 the error is only $0.033$.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** each coral curve $f_i\,\ell_i(x)$ passes through its own sample and is zero at the six others. The sum has a largest error of $0.617$ at $x=\pm0.883$.
 - **Scene 2:** the errors are $1.045$ (degree 8), $1.916$ (10, at $x=\pm0.940$), $7.20$ (14) and $59.8$ (20).
 - **Scene 3:** the errors are $0.402$ (degree 4), $0.109$ (10), $0.0153$ (20) and $2.5\times10^{-6}$ (64).
 - **Scene 4:** for 10, 20, 32 and 64 pieces, straight pieces give $0.0674$, $0.0418$, $0.0207$, $0.00585$ and the spline $0.0220$, $0.00318$, $6.6\times10^{-4}$, $4.0\times10^{-5}$. From 64 to 128 pieces the errors are divided by $3.88$ and $16.9$, close to $2^2$ and $2^4$. The bound for 64 pieces, $\tfrac{h^2}{8}\max\lvert f''\rvert=\tfrac{(1/32)^2}{8}\cdot50=6.1\times10^{-3}$, is just above the measured $5.85\times10^{-3}$.
-:::
 
-::: {.callout-note collapse="true"}
-## More: why equal spacing fails
+**Why equal spacing fails**
+
 - Runge's function is $f=1/(1+25x^2)$ on $[-1,1]$. Its derivatives grow as $f^{(n+1)}\sim(n+1)!\,5^{n+1}$, so a factor of about $5^{n+1}$ remains in @eq-apx-interr. Near the ends the node product does not shrink fast enough to beat it.
 - Chebyshev points are the shadows of equally spaced points on a half circle. Their node product is small and even over the whole interval.
 - A **cubic spline** joins cubic pieces with continuous slope and curvature. The straight pieces are sums of hat functions.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - [Numerical Methods and Finite Elements, Interpolation and quadrature](https://tuanvnmebu.github.io/finite-elements/02-interpolation-quadrature.html): Runge, Chebyshev and the bound $h^2/8$.
 - [Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html): shape functions.
 - [High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html): Gauss–Lobatto nodes.
@@ -220,7 +223,7 @@ Linear finite elements join straight pieces.
 
 ## Finite-difference stencils {#sec-apx-stencil}
 
-A **stencil** computes a derivative as a weighted sum of neighbouring values. Taylor series give the weights, and the first term that does not cancel is the error:
+**Derivatives from neighbours.** A **stencil** computes a derivative as a weighted sum of neighbouring values. Taylor series give the weights, and the first term that does not cancel is the error.
 
 $$
 \begin{aligned}
@@ -229,6 +232,10 @@ $$
 \end{aligned}
 $$ {#eq-apx-stencils}
 
+{{< sim file="apx-stencil" height="801" caption="Reel: which Taylor terms cancel in three stencils, how short waves are weakened, and a pulse carried once around by the upwind and central schemes." >}}
+
+::: {.callout-note collapse="true"}
+## Details: order, the modified equation, numbers from the reel, derivation, where it appears
 The one-sided formula has order 1. The central one is symmetric, so the even terms cancel and it has order 2.
 
 The leftover terms act like extra physics. For a quantity carried at speed $a$, the one-sided difference that looks upstream (**upwind**) really solves this **modified equation**:
@@ -239,38 +246,33 @@ $$ {#eq-apx-modified}
 
 Its first leftover is an even derivative, so a pulse spreads (**numerical diffusion**). For central differences it is odd, which gives wiggles (**dispersion**).
 
-{{< sim file="apx-stencil" height="801" caption="Reel: which Taylor terms cancel in three stencils, how short waves are weakened, and a pulse carried once around by the upwind and central schemes." >}}
-
 **What to look for**
 
 1. **Short waves.** With only 4 points per wavelength, the central derivative is $0.637$ of the true one. With 2 it is zero.
 2. **Upwind pulse.** Its height falls to $0.2872$, as the modified equation predicts ($0.2873$).
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** in the central difference $u_i$ and $\tfrac{h^2}{2}u_i''$ cancel, $2hu_i'$ is wanted, and $2\cdot\tfrac{h^3}{6}u_i'''$ is left over. In the second difference $2\cdot\tfrac{h^4}{24}u_i''''$ is left. As $h$ falls from $0.6$ to $0.05$, the error divided by $h^p$ tends to $-0.4207=u''/2$, $-0.0901=u'''/6$ and $0.0701=u''''/12$ (for $\sin x$ at $x=1$).
 - **Scene 2:** the central amplitude is $0.900$ with 8 points ($kh=0.785$) and $0.637$ with 4 ($kh=\pi/2$). At $kh=0.7$ the five-point stencil keeps $0.992$, the central one $0.920$. An error of 1 % needs $25.6$ (central), $8.3$ (five-point) or $18.1$ (second difference) points per wavelength.
 - **Scene 3:** $t=1$, $h=0.01$, $a=1$, a pulse of width $\sigma=0.03$ and height 1. Upwind adds $D=ah/2=0.005$, and $\sigma^2=0.03^2+2Dt$ gives $\sigma=0.1044$. With central differences the peak is $0.819$ at $x=0.22$ instead of $0.25$, and the wiggles reach $-0.29$ at $x=0.13$.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: the modified equation of upwinding
+**Derivation: the modified equation of upwinding**
+
 1. The Taylor series of the upwind difference is $(u_i-u_{i-1})/h=u_x-\tfrac h2u_{xx}+\tfrac{h^2}{6}u_{xxx}-\dots$
 2. Insert it into $u_t+a\,(u_i-u_{i-1})/h=0$ and move the extra terms to the right.
 3. The result is $u_t+a\,u_x=\tfrac{ah}{2}u_{xx}-\tfrac{ah^2}{6}u_{xxx}+\dots$ The scheme solves this equation more accurately than the original one.
 
 Here time is continuous. Time stepping adds its own errors (@sec-timestep).
-:::
 
-::: {.callout-note collapse="true"}
-## More: weights and effective wavenumber
+**Weights and effective wavenumber**
+
 - For any set of points, conditions on the moments of the weights give the stencil. The weights always sum to 0. The coefficient of the leading error term is the **error constant**.
 - For a wave $e^{ikx}$, the central difference sees the wavenumber $k_{\text{eff}}=\sin(kh)/h$. The second difference sees $k_{\text{eff}}^2=(2-2\cos kh)/h^2$. Both are too small for short waves.
 - As a rule, even leftover derivatives damp or amplify, and odd ones disperse.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - [Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html): weights, wall formulas and the modified equation.
 - [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html): von Neumann analysis, dissipation and dispersion.
 - [Fluid Dynamics and CFD, Convection schemes](https://tuanvnmebu.github.io/fluid-dynamics/13-convection-schemes.html): limiters.
@@ -280,13 +282,19 @@ Here time is continuous. Time stepping adds its own errors (@sec-timestep).
 
 ### In an equation: Wall shear stress from a grid, bending strain from measured deflections
 
-**Fluid.** The wall shear stress needs the slope of the velocity at the wall. With grid values $u_0=0$, $u_1$, $u_2$ at distances 0, $h$, $2h$:
+**Fluid:** the wall shear stress needs the slope of the velocity at the wall, and for pipe flow a two-point formula gives it too low. **Solid:** the bending strain of a beam needs a second difference of measured deflections, and halving $h$ makes its noise four times larger.
 
 $$
 \tau_w=\mu\,\frac{\partial u}{\partial n}\Big\vert_{\text{wall}},\qquad
 \mu\,\frac{u_1-u_0}{h}=\tau_w\Big(1-\frac{h}{2R}\Big)\ \ \text{(Poiseuille)},\qquad
 \mu\,\frac{-3u_0+4u_1-u_2}{2h}=\tau_w-\frac{\mu h^2}{3}\,\frac{\partial^3u}{\partial n^3}+\dots
 $$ {#eq-apx-eq-wss}
+
+{{< sim file="apx-eq-gradients" height="726" caption="Reel: wall shear stress of blood in a pipe from two and three grid points, and the curvature of a beam from noisy measured deflections. Drag to rotate." >}}
+
+::: {.callout-note collapse="true"}
+## Details: the grid values, the beam, numbers from the reel, why the errors have these sizes, where it appears
+**Fluid.** The wall shear stress needs the slope of the velocity at the wall. @eq-apx-eq-wss uses the grid values $u_0=0$, $u_1$, $u_2$ at distances 0, $h$, $2h$.
 
 For pipe flow the two-point formula is too low by $h/(2R)$, so meshes need thin cells at the wall. The three-point formula fits a parabola, so it is exact for Poiseuille flow.
 
@@ -298,32 +306,28 @@ $$ {#eq-apx-eq-beam}
 
 Halving $h$ makes the noise four times larger, but a large $h$ flattens the peak: the U-curve again.
 
-{{< sim file="apx-eq-gradients" height="726" caption="Reel: wall shear stress of blood in a pipe from two and three grid points, and the curvature of a beam from noisy measured deflections. Drag to rotate." >}}
-
 **What to look for**
 
 1. **Pipe.** With 8 cells across the radius, two points give $1.3125$ Pa and three points the exact $1.4000$ Pa.
 2. **Beam.** Points every 2.5 cm give $\pm32.7$ % noise. The error is smallest near 8 cm.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** $\mu=3.5$ mPa s, $R=2$ mm and $U=0.2$ m/s give $\tau_w=4\mu U/R=1.400$ Pa. With 4, 8, 16, 32 cells the two-point values are $1.2250$, $1.3125$, $1.3563$, $1.3781$ Pa, low by $12.5$, $6.25$, $3.13$, $1.56$ %. The three-point error is at most $1.4\times10^{-16}$.
 - **Scene 2:** a shear-thinning profile $u=U\,\tfrac{3n+1}{n+1}\big(1-(r/R)^{(n+1)/n}\big)$ with $n=0.7$ has the wall slope $U(3n+1)/(nR)=442.86$ s$^{-1}$. From 4 to 64 cells the two-point formula is low by $17.2$, $8.77$, $4.42$, $2.22$, $1.11$ %, and the three-point one is off by $1.45$, $0.338$, $0.082$, $0.020$, $0.0050$ %. These are slopes 1 and 2.
 - **Scene 3:** the peak curvature is $PL/(4EI)=0.0600$ m$^{-1}$ (5 mm deflection), or 600 microstrain at $c=10$ mm. The peak is low by $1.67$ % at 2.5 cm, $6.67$ % at 10 cm and $16.7$ % at 25 cm. The noise is $\pm32.7$, $\pm2.0$ and $\pm0.33$ %. Over 2000 draws the RMS error is $32.1$ (2.5 cm), $8.76$ (5), $6.29$ (8.3), $6.98$ (10) and $16.7$ % (25).
 - **Best spacing:** the model gives $h^*=(2b^2/a^2)^{1/6}=7.6$ cm with an error of $6.2$ %, where $a=2\kappa_{\text{peak}}/(3L)$ and $b=\sqrt6\,\sigma$.
-:::
 
-::: {.callout-note collapse="true"}
-## More: why the errors have these sizes
+**Why the errors have these sizes**
+
 - The strain at distance $c$ from the neutral axis is $\varepsilon=c\,\kappa$ with $\kappa=\mathrm d^2w/\mathrm dx^2$ (magnitude). Continuum Mechanics writes $\varepsilon_{xx}=-y\,w''$.
 - The weights $1,-2,1$ turn independent noise $\sigma$ into $\sqrt6\,\sigma/h^2$ (@sec-apx-ucurve explains the balance).
 - The second difference is an average of the curvature weighted by a hat function. It is exact on a cubic, but at the kink under the load it is low by $2h/(3L)$.
 - For a profile blunter than Poiseuille, the three-point error falls as $h^2$ (see also @eq-apx-stencils).
 - In linear finite elements, stresses are one order of $h$ less accurate than displacements for the same reason.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - [Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html): wall shear stress with the three-point formula.
 - [Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html) and [Fluid Dynamics and CFD, What is a fluid?](https://tuanvnmebu.github.io/fluid-dynamics/01-what-is-a-fluid.html): prism layers and shear-thinning blood.
 - [Fluid Dynamics and CFD, Boundaries, meshes and verification](https://tuanvnmebu.github.io/fluid-dynamics/15-verification.html): grid studies.
@@ -331,11 +335,31 @@ Halving $h$ makes the noise four times larger, but a large $h$ flattens the peak
 - [Numerical Methods and Finite Elements, Linear elasticity in 2D and 3D](https://tuanvnmebu.github.io/finite-elements/08-elasticity-fem.html): stresses and displacements.
 :::
 
+::: {.callout-important}
+## Remember
+1. **Rounding makes a tiny relative error.** It becomes dangerous when nearly equal numbers are subtracted.
+2. **Truncation error falls as $h^p$**, and round-off grows as $h$ shrinks. So there is a best step, and it is not the smallest.
+3. **The leftover terms of a stencil** act like diffusion or dispersion.
+:::
+
 ## How to check it
+
+Measure the order: on log axes, the errors of three or more grids must lie on a line. Subtract large constants, such as atmospheric pressure, before taking differences. For a forward difference, do not use the smallest possible $h$.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 
 - **Measure the order.** On log axes, the errors of three or more grids must lie on a line.
 - **Subtract large constants**, such as atmospheric pressure, before taking differences.
 - **Choose the step.** For a forward difference use $h=\sqrt{\varepsilon_{\text{mach}}}\,\max(1,\lvert x\rvert)$, not the smallest possible $h$.
+
+**Units and order**
+
+- $(u_1-u_0)/h$ must be in s$^{-1}$, and a curvature in m$^{-1}$. Otherwise a factor $h$ is missing.
+- The absolute round-off error is about $\varepsilon_{\text{mach}}\lvert f\rvert$. So subtract large positions, or the 1 in $J\approx1$, on paper.
+- Plot errors against $h$. Against the number of unknowns $N$ in $d$ dimensions, the slope is $-p/d$.
+- One first-order boundary formula can make the whole code first order.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Reference: values to recover by hand
@@ -359,14 +383,6 @@ Halving $h$ makes the noise four times larger, but a large $h$ flattens the peak
 :::
 
 ::: {.callout-note collapse="true"}
-## More checks: units and order
-- $(u_1-u_0)/h$ must be in s$^{-1}$, and a curvature in m$^{-1}$. Otherwise a factor $h$ is missing.
-- The absolute round-off error is about $\varepsilon_{\text{mach}}\lvert f\rvert$. So subtract large positions, or the 1 in $J\approx1$, on paper.
-- Plot errors against $h$. Against the number of unknowns $N$ in $d$ dimensions, the slope is $-p/d$.
-- One first-order boundary formula can make the whole code first order.
-:::
-
-::: {.callout-note collapse="true"}
 ## Reference: symptoms and likely causes
 | Symptom | Likely cause |
 |---|---|
@@ -385,17 +401,8 @@ Halving $h$ makes the noise four times larger, but a large $h$ flattens the peak
 : Typical mistakes with approximation {#tbl-apx-mistakes}
 :::
 
-::: {.callout-important}
-## Remember
-1. Rounding makes a tiny relative error, $u\approx1.1\times10^{-16}$. It becomes dangerous when nearly equal numbers are subtracted.
-2. Truncation error falls as $h^p$, and round-off grows as $h$ shrinks. So there is a best step, and it is not the smallest.
-3. The places of the samples matter, and the leftover terms of a stencil act like diffusion or dispersion.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 | | Where the error comes from | Size | How it scales | Cure |
 |---|---|---|---|---|
 | Round-off | finitely many digits | $u\approx1.1\times10^{-16}$ per operation, relative | × $(\lvert a\rvert+\lvert b\rvert)/\lvert a-b\rvert$ in a subtraction | rewrite; subtract large parts on paper |
@@ -408,7 +415,7 @@ Halving $h$ makes the noise four times larger, but a large $h$ flattens the peak
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | floating-point number | $\pm(1.b_1\dots b_{52})_2\times2^e$, @eq-apx-double; gaps grow with size |
@@ -431,12 +438,12 @@ Halving $h$ makes the noise four times larger, but a large $h$ flattens the peak
 | numerical diffusion, dispersion | even-order damping; odd-order phase error |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: wall shear stress from three grid values
 Blood ($\mu=3.5$ mPa s) has $u_0=0$ at the wall, $u_1=0.10$ m/s at $h=0.1$ mm and $u_2=0.18$ m/s at $2h$. (a) What is $\tau_w$ with two and with three points? (b) If $u=\gamma y-\beta y^2$, which value is right? (c) For $f$ and $f''$ of order one, how large is the error of a forward difference at $h=10^{-6}$, $10^{-8}$ and $10^{-10}$? (d) A first-order method has errors $0.08$ at $h$ and $0.05$ at $h/2$. What is its observed order?
 
-::: {.callout-note collapse="true"}
-## Show answer
+**Answer**
+
 (a) Two points give $0.10/10^{-4}=1000$ s$^{-1}$ and $\tau_w=3.5\times10^{-3}\times1000=3.50$ Pa. Three points give $(0.40-0.18)/(2\times10^{-4})=1100$ s$^{-1}$ and $\tau_w=3.85$ Pa. The profile bends ($u_2<2u_1$), so the secant lies below the tangent.
 
 (b) From $u_2-2u_1=-2\beta h^2=-0.02$ we get $\beta h^2=0.01$ m/s and $\beta=10^{6}$ m$^{-1}$s$^{-1}$. Then $\gamma h=0.11$ m/s and $\gamma=1100$ s$^{-1}$. The three-point formula is exact for a parabola, so $\tau_w=3.85$ Pa is right. The two-point formula gives $\gamma-\beta h$. It is low by $\beta h/\gamma=0.01/0.11=9.1$ %, in proportion to $h$.

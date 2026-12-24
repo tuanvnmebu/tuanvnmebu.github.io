@@ -12,17 +12,22 @@
 - **Different:** the easier problem decides how fast the method converges and what each step costs.
 :::
 
-Write the equation as $R(u)=0$. The **residual** $R(u_k)$ is what is left over for the guess $u_k$; in mechanics it is the force out of balance. The **error** $e_k=u_k-u^*$ is the distance to the unknown solution $u^*$. Its **order** $p$ says how fast it shrinks:
+**Two words first.** Write the equation as $R(u)=0$: the **residual** $R(u_k)$ is what is left over for the guess $u_k$, in mechanics the force out of balance. The **order** $p$ says how fast the error $e_k$ shrinks.
 
 $$
 \lvert e_{k+1}\rvert\approx C\,\lvert e_k\rvert^{p},\qquad p\approx\frac{\ln\big(\lvert e_{k+1}\rvert/\lvert e_k\rvert\big)}{\ln\big(\lvert e_k\rvert/\lvert e_{k-1}\rvert\big)} .
 $$ {#eq-nl-order}
 
+::: {.callout-note collapse="true"}
+## Details: error, linear and quadratic convergence
+The **error** $e_k=u_k-u^*$ is the distance to the unknown solution $u^*$.
+
 With $p=1$ (**linear**) each step gains the same number of digits. With $p=2$ (**quadratic**) each step doubles them.
+:::
 
 ## Bisection: one binary digit per step {#sec-nl-bisection}
 
-A continuous function that changes sign has a zero in between. Test the midpoint, keep the half with the sign change, and repeat:
+**Halve the interval:** a continuous function that changes sign has a zero in between. Test the midpoint, keep the half with the sign change, and repeat.
 
 $$
 m=\tfrac12(a_n+b_n),\qquad
@@ -30,35 +35,35 @@ m=\tfrac12(a_n+b_n),\qquad
 b_n-a_n=\frac{b_0-a_0}{2^{n}} .
 $$ {#eq-nl-bisect}
 
-This is slow but guaranteed: about 3.3 steps per decimal digit.
+{{< sim file="nl-bisection" height="696" caption="Reel: bisection on a cubic, with the view zooming in by two at each step. Scenes: the binary digits of the root, thirty steps, and two cases that fail (a pole, a double root)." >}}
 
 ::: {.callout-note collapse="true"}
-## More: what bisection can and cannot do
+## Details: what bisection can and cannot do, numbers from the reel, where it appears
+This is slow but guaranteed: about 3.3 steps per decimal digit.
+
+**What bisection can and cannot do**
+
 - Write 0 for the left half and 1 for the right half. The choices spell the root in binary, one bit per step.
 - Starting from width 1, an accuracy of $10^{-6}$ takes 20 steps. After 52 steps all bits of a double are used (@sec-approximation).
 - The method uses only the sign of $f$, so it ignores a residual that is already tiny.
 - It fails at a double root, where there is no sign change. It is fooled by a pole, which changes sign without a root. With many unknowns there is no "half" to keep.
 - The second formula of @eq-nl-order also works with residuals, which a solver can print.
 - Convergence between linear and quadratic is called **superlinear**. A linear method gains $\log_{10}(1/C)$ digits per step.
-:::
 
-{{< sim file="nl-bisection" height="696" caption="Reel: bisection on a cubic, with the view zooming in by two at each step. Scenes: the binary digits of the root, thirty steps, and two cases that fail (a pole, a double root)." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **The width halves every step.** On a log axis it is a straight line.
 2. **The curve becomes straight as we zoom in.** The faster methods below use exactly this.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** the cubic is $x^3-2x-5$ with root $x^*=2.0945514815$, $f(2)=-1$ and $f(3)=16$. The brackets are $[2,2.5]$, $[2,2.25]$, $[2,2.125]$, $[2.0625,2.125]$ and $[2.09375,2.125]$. In binary the root is $10.00011\ldots$
 - **Widths and errors:** the widths after 10, 20 and 30 steps are $9.77\times10^{-4}$, $9.54\times10^{-7}$ and $9.31\times10^{-10}$. The midpoint errors jump ($1.55\times10^{-1}$, $3.05\times10^{-2}$, $3.21\times10^{-2}$, $8.0\times10^{-4}$, $1.48\times10^{-2}$) but stay below the width.
 - **Scene 2:** at step 8 the window is narrower than 1/100 and the cubic already looks straight. At step 30 it is straight.
 - **Scene 3:** for $f=1/(x-2.3)$ the bracket closes on the pole $2.3$, and $f$ grows past $10^{5}$. For $f=(x-2.5)^2$ both ends are positive, $f(2)=f(3)=0.25$, so there is no bracket.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - A failed load step is halved: [Numerical Methods and Finite Elements, Nonlinear solids](https://tuanvnmebu.github.io/finite-elements/11-nonlinear-solids.html). A line search shortens in the same way (@sec-nl-linesearch).
 - Methods for $\mathbf R(\mathbf u)=\mathbf 0$: [Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html).
 - The 52 bits: [Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html), @sec-approximation.
@@ -66,48 +71,49 @@ This is slow but guaranteed: about 3.3 steps per decimal digit.
 
 ## Fixed points and contraction {#sec-nl-fixed}
 
-Rewrite the equation as $u=g(u)$ and feed each result back in. The solution is a **fixed point**: $g$ returns it unchanged. The slope of $g$ there decides everything:
+**Feed the result back in:** rewrite the equation as $u=g(u)$ and feed each result back in. Each step multiplies the error by the slope of $g$ at the solution, so close to the solution the iteration converges if this slope is smaller than 1 in size, and runs away if it is larger.
 
 $$
 u_{k+1}=g(u_k),\qquad e_{k+1}=g(u_k)-g(u^*)\approx g'(u^*)\,e_k,\qquad \text{converges near }u^*\ \text{if}\ \lvert g'(u^*)\rvert<1 .
 $$ {#eq-nl-fixed}
 
-Each step multiplies the error by the slope. If the slope is smaller than 1 in size, the error shrinks (a **contraction**). If it is larger, the iteration runs away.
+{{< sim file="nl-fixedpoint" height="655" caption="Reel: one cubic equation written as x = g(x) in four ways. Two cobwebs converge (a staircase and a spiral) and two run away. Right: the errors on log axes." >}}
 
 ::: {.callout-note collapse="true"}
-## More: guaranteed convergence, Picard, many unknowns
+## Details: contraction, Picard, derivation, numbers from the reel, where it appears
+The solution is a **fixed point**: $g$ returns it unchanged. The slope of $g$ there decides everything.
+
+Each step multiplies the error by the slope. If the slope is smaller than 1 in size, the error shrinks (a **contraction**). If it is larger, the iteration runs away.
+
+**Guaranteed convergence, Picard, many unknowns**
+
 - On the plot of $y=g(u)$ and $y=u$ the iteration draws a **cobweb**. It is a staircase for $0<g'<1$ and a spiral for $-1<g'<0$.
 - The gain is $\log_{10}\big(1/\lvert g'(u^*)\rvert\big)$ digits per step.
 - **Contraction mapping theorem:** if $\lvert g'\rvert\le L<1$ on an interval that $g$ maps into itself, there is exactly one fixed point in it. The error is at most $L^{k}\lvert u_1-u_0\rvert/(1-L)$.
 - **Picard iteration** freezes the stiffness at the last guess: $K(u_k)\,u_{k+1}=f$. The Oseen iteration, SIMPLE and partitioned FSI are also fixed-point methods.
 - With many unknowns the slope becomes the Jacobian matrix of $g$. Its largest eigenvalue in size, the **spectral radius**, is the factor per step (@sec-mat-eigen).
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: the error factor of a fixed point
+**Derivation: the error factor of a fixed point**
+
 1. Subtract $u^*=g(u^*)$ from $u_{k+1}=g(u_k)$ to get $e_{k+1}=g(u_k)-g(u^*)$.
 2. The Taylor series at $u^*$ (@sec-der-taylor) is $g(u_k)\approx g(u^*)+g'(u^*)\,e_k$. Hence $e_{k+1}\approx g'(u^*)\,e_k$.
 3. After $k$ steps $e_k\approx g'(u^*)^k\,e_0$. This shrinks only if $\lvert g'(u^*)\rvert<1$.
-:::
 
-{{< sim file="nl-fixedpoint" height="655" caption="Reel: one cubic equation written as x = g(x) in four ways. Two cobwebs converge (a staircase and a spiral) and two run away. Right: the errors on log axes." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **Scenes 1 and 2** have slopes 0.152 and −0.272 at the crossing, and both converge.
 2. **Scenes 3 and 4** solve the same equation, but with slopes 6.58 and −3.68 they run away.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** $g=(2x+5)^{1/3}$ has $g'=2/(3x^{*2})=0.152$. From $0.5$ the guesses are $1.8171$, $2.0515$, $2.0880$, $2.0936$. The error ratio $0.1520$ means $0.82$ digits per step. The image of the gold interval is about 1/7 as wide.
 - **Scene 2:** $g=\sqrt{2+5/x}$ has $g'=-5/(2x^{*3})=-0.272$. From 1 the guesses are $2.6458$, $1.9723$, $2.1296$, $2.0852$. The ratio $-0.2721$ means $0.57$ digits per step.
 - **Scene 3:** $g=(x^3-5)/2$ has $g'=1.5x^{*2}=6.58$. The start $2.11$ is only $0.015$ off, yet the guesses are $2.1970$, $2.8020$, $8.4995$.
 - **Scene 4:** $g=5/(x^2-2)$ has $g'=-3.68$. From $2.12$ the guesses are $2.0045$, $2.4777$, $1.2080$, $-9.246$.
 - Maps 3 and 4 are the inverses of maps 1 and 2. They lose exactly the digits the others gain: $\log_{10}6.58=0.818$ and $\log_{10}3.68=0.565$.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Picard: [Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html). Oseen: [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html).
 - SIMPLE: [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html).
 - Dirichlet–Neumann coupling: [Fluid–Structure Interaction, Strong coupling and acceleration](https://tuanvnmebu.github.io/fsi/07-strong-coupling.html). Its factor $-m_a/m_s$: [Fluid–Structure Interaction, The added-mass effect](https://tuanvnmebu.github.io/fsi/06-added-mass.html).
@@ -116,12 +122,16 @@ Each step multiplies the error by the slope. If the slope is smaller than 1 in s
 
 ## Newton's method: follow the tangent {#sec-nl-newton}
 
-Close to the root, a smooth curve looks like its **tangent**. So follow the tangent down to zero and take that point as the next guess:
+**Follow the tangent:** close to the root, a smooth curve looks like its **tangent**. So follow the tangent down to zero and take that point as the next guess.
 
 $$
 f(x_k)+f'(x_k)\,(x_{k+1}-x_k)=0\qquad\Longrightarrow\qquad x_{k+1}=x_k-\frac{f(x_k)}{f'(x_k)} .
 $$ {#eq-nl-newton}
 
+{{< sim file="nl-newton" height="698" caption="Reel: Newton's method on a cubic. Scenes: tangents and correct digits, a race with two slower methods, a nearly flat tangent, an endless cycle, and the map of complex starts coloured by the root reached." >}}
+
+::: {.callout-note collapse="true"}
+## Details: the squared error, how it fails, derivation, numbers from the reel, where it appears
 Near a simple root, where $f'(x^*)\neq0$, the new error is proportional to the square of the old one:
 
 $$
@@ -130,42 +140,37 @@ $$ {#eq-nl-quadratic}
 
 Errors of $10^{-3}$, $10^{-6}$, $10^{-12}$ are the signature of a working Newton solver. Far from the root there is no such promise.
 
-::: {.callout-note collapse="true"}
-## More: why it is fast, and how it fails
+**Why it is fast, and how it fails**
+
 - As a fixed point, Newton uses $g=x-f/f'$. Its slope $g'=f\,f''/f'^2$ is zero at a simple root, so the linear part of the error disappears.
 - A typical error history is $10^{-1}$, $10^{-3}$, $10^{-6}$, $10^{-12}$.
 - At a double root $f'(x^*)=0$, and the error is only halved per step.
 - A flat tangent in a structure means a limit point, where it can snap through.
 - Newton can also jump between two values for ever, or diverge.
 - The starts that lead to one root form its **basin of attraction**. For complex starts (@sec-four-complex) the borders between basins are fractal.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: why the error is squared
+**Derivation: why the error is squared**
+
 1. Write the Taylor series at $x_k$ and evaluate it at the root: $0=f(x^*)=f(x_k)-f'(x_k)\,e_k+\tfrac12 f''(\xi)\,e_k^2$.
 2. The Newton step $x_{k+1}=x_k-f(x_k)/f'(x_k)$ gives $e_{k+1}=e_k-f(x_k)/f'(x_k)$.
 3. Insert $f(x_k)$ from step 1: $e_{k+1}=\dfrac{f''(\xi)}{2f'(x_k)}\,e_k^2$. As $\xi$ and $x_k$ approach $x^*$, this becomes @eq-nl-quadratic.
-:::
 
-{{< sim file="nl-newton" height="698" caption="Reel: Newton's method on a cubic. Scenes: tangents and correct digits, a race with two slower methods, a nearly flat tangent, an endless cycle, and the map of complex starts coloured by the root reached." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **The digits double.** Newton has 0.6, 1.5, 3.2, 6.7 and then 13.7 correct digits.
 2. **The race to $10^{-10}$.** Bisection needs 31 steps, the fixed point 13, and Newton 5.
 3. **A bad start.** From 0.9 the nearly flat tangent throws the guess to 15.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** from $x_0=3$ ($f=16$, $f'=25$) the guesses are $2.36$, $2.127197$, $2.095136$, $2.0945517$, $2.094551481542347$. The errors are $9.05\times10^{-1}$, $2.65\times10^{-1}$, $3.27\times10^{-2}$, $5.85\times10^{-4}$, $1.92\times10^{-7}$, $2.0\times10^{-14}$.
 - **The constant:** $e_{k+1}/e_k^2$ is $0.3238$, $0.4633$, $0.5485$, $0.5627$, and approaches $3x^*/(3x^{*2}-2)=0.5630$. From $x_0=2$ the guesses are $2.1$, $2.0945681$, $2.09455148170$.
 - **Scene 3:** at $0.9$, $f=-6.071$ and $f'=0.43$, so the step is $14.12$ and lands at $15.02$. The way back is $10.05$, $6.76$, $4.61$, $3.25$, $2.48$, $2.16$, $2.097$, $2.0946$.
 - **Scene 4:** for $x^3-2x+2$, the guess $0$ ($f=2$, $f'=-2$) leads to $1$, and $1$ ($f=1$, $f'=1$) leads back to $0$. The root $-1.7693$ is never found.
 - **Scene 5:** of $300\times216$ complex starts, $26.6$ % reach $-1.7693$, $36.3$ % reach each of $0.8846\pm0.5897\,i$, and $0.87$ % fall into the cycle $\{0,1\}$ (coral). At the borders, neighbouring starts reach different roots.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Failures, limit points and arc length: [Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html).
 - Newton converges from a smaller region than Picard: [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html).
 - An implicit time step is a Newton solve: [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html), @sec-timestep.
@@ -174,46 +179,45 @@ Errors of $10^{-3}$, $10^{-6}$, $10^{-12}$ are the signature of a working Newton
 
 ## Damping and line search {#sec-nl-linesearch}
 
-Far from the solution, Newton's direction is usually good but its step is too long. A **line search** keeps the direction and halves the step length $\eta$ until the residual really falls:
+**Shorten the step:** far from the solution, Newton's direction is usually good but its step is too long. A **line search** keeps the direction and halves the step length $\eta$ until the residual really falls.
 
 $$
 u_{k+1}=u_k+\eta_k\,\Delta u_k,\quad \Delta u_k=-\frac{R(u_k)}{R'(u_k)},\qquad
 \big\lvert R(u_k+\eta_k\,\Delta u_k)\big\rvert\le(1-c\,\eta_k)\,\big\lvert R(u_k)\big\rvert ,
 $$ {#eq-nl-armijo}
 
-The constant $c$ is small, $10^{-4}$. Near the root full steps pass, so the fast convergence returns.
+{{< sim file="nl-linesearch" height="686" caption="Reel: a softening spring under load. Scenes: full Newton steps from a near and a far start, backtracking from the far start, and the number of iterations from 121 starts." >}}
 
 ::: {.callout-note collapse="true"}
-## More: other ways to converge from far away
+## Details: other ways from far away, derivation, numbers from the reel, where it appears
+The constant $c$ is small, $10^{-4}$. Near the root full steps pass, so the fast convergence returns.
+
+**Other ways to converge from far away**
+
 - The trial lengths are $\eta=1,\tfrac12,\tfrac14,\dots$ (**backtracking**), and the test is the **Armijo** condition.
 - Newton's step is a **descent direction** of $\tfrac12R^2$, so a short enough step always passes.
 - When the problem has an energy $\Pi$, the step goes downhill in $\Pi$ if the tangent is positive definite (@sec-mat-quadratic).
 - Methods that help from far away are called **globalisation**: line search, **load stepping**, trust region and **arc length**. They change the path, not the answer.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: the Newton step goes downhill
+**Derivation: the Newton step goes downhill**
+
 1. Define the merit function $\phi(\eta)=\tfrac12R(u_k+\eta\,\Delta u_k)^2$.
 2. Its slope at $\eta=0$ is $\phi'(0)=R\,R'\,\Delta u_k$.
 3. With $\Delta u_k=-R/R'$ this is $\phi'(0)=-R^2<0$. A small enough $\eta$ therefore lowers $\lvert R\rvert$, and the Armijo test passes.
-:::
 
-{{< sim file="nl-linesearch" height="686" caption="Reel: a softening spring under load. Scenes: full Newton steps from a near and a far start, backtracking from the far start, and the number of iterations from 121 starts." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **Too long a step.** Full Newton converges from $u=1.5$ but diverges from $u=3$.
 2. **Backtracking.** Steps with $\eta=1$ and $\tfrac12$ are rejected, $\tfrac14$ is accepted, and then full steps converge.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** the solution is $u^*=\tan0.5=0.546302$. From $1.5$ the guesses are $-0.0691$, $0.5026$, $0.54553$, $0.546302$. At $3$, $R=0.749$ and $R'=1/(1+3^2)=0.1$, so $\Delta u=-7.49$. The guesses then are $-4.490$, $34.70$, $-1221$.
 - **Scene 2:** the trials $\lvert R(-4.490)\rvert=1.852$ and $\lvert R(-0.745)\rvert=1.140$ are above $0.749$ and are rejected. $\lvert R(1.127)\rvert=0.345$ is accepted. Then come $0.3434$, $0.5326$, $0.546224$, $0.546302$. The residuals $0.749$, $0.345$, $0.169$, $1.06\times10^{-2}$, $6.0\times10^{-5}$, $2.0\times10^{-9}$ end quadratically.
 - **Scene 3:** full steps converge only from starts between $-1.168$ and $2.053$, which is 32 of 121. Backtracking converges from all 121, in at most 9 iterations.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Line search and arc length: [Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html). Step cutting: [Numerical Methods and Finite Elements, Nonlinear solids](https://tuanvnmebu.github.io/finite-elements/11-nonlinear-solids.html).
 - Residuals with a kink, as in contact: [Continuum Mechanics, Contact, friction and cohesive zones](https://tuanvnmebu.github.io/continuum-elasticity/17-contact.html), @sec-var-contact.
 - Steepest descent and conjugate gradients: @sec-linsys.
@@ -221,20 +225,24 @@ The constant $c$ is small, $10^{-4}$. Near the root full steps pass, so the fast
 
 ## Relaxation, secant and Aitken {#sec-nl-relax}
 
-A fixed-point iteration with a negative slope changes the guess in the right direction, but too much. **Under-relaxation** takes only a fraction $\omega$ of the proposed change:
+**Take only a part of the change:** a fixed-point iteration with a negative slope changes the guess in the right direction, but too much. **Under-relaxation** takes only a fraction $\omega$ of the proposed change.
 
 $$
 u_{k+1}=u_k+\omega\,r_k=(1-\omega)\,u_k+\omega\,g(u_k),\qquad r_k=g(u_k)-u_k,\qquad e_{k+1}\approx\big(1+\omega\,(g'(u^*)-1)\big)\,e_k .
 $$ {#eq-nl-relax}
 
+{{< sim file="nl-aitken" height="695" caption="Reel: a stiffening spring with a map that is too steep. Scenes: plain iteration caught in a cycle, a fixed fraction 0.2, Aitken's factor as chords, and all residuals side by side." >}}
+
+::: {.callout-note collapse="true"}
+## Details: the best factor, Aitken, secant, derivation, numbers from the reel, where it appears
 When $g'(u^*)<1$, the iteration converges for $0<\omega<2/(1-g'(u^*))$, and the best value is half that limit. The slope is usually unknown. **Aitken's** method measures it from the last two residuals and updates $\omega$ in every step:
 
 $$
 \omega_k=-\,\omega_{k-1}\,\frac{r_{k-1}}{r_k-r_{k-1}},\qquad u_{k+1}=u_k+\omega_k\,r_k .
 $$ {#eq-nl-aitken}
 
-::: {.callout-note collapse="true"}
-## More: the secant method and quasi-Newton
+**The secant method and quasi-Newton**
+
 With one unknown, Aitken is the **secant method**. It replaces Newton's tangent by the chord through the last two points:
 
 $$
@@ -244,34 +252,29 @@ $$ {#eq-nl-secant}
 - The order is the golden ratio $(1+\sqrt5)/2$. This is superlinear, without any derivative.
 - With vectors, the products in Aitken's formula become dot products.
 - **Quasi-Newton** methods (Broyden, BFGS, IQN) build an approximate Jacobian from such pairs of steps and residuals.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: Aitken's factor from two residuals
+**Derivation: Aitken's factor from two residuals**
+
 1. Near $u^*$, $r(u)=g(u)-u\approx(g'-1)(u-u^*)$. Hence $r_k-r_{k-1}\approx(g'-1)(u_k-u_{k-1})$.
 2. The last update was $u_k-u_{k-1}=\omega_{k-1}r_{k-1}$, so $g'-1\approx(r_k-r_{k-1})/(\omega_{k-1}r_{k-1})$.
 3. The best factor $\omega=1/(1-g')$ from @eq-nl-relax then gives @eq-nl-aitken.
 4. The step $u_{k+1}=u_k+\omega_k r_k$ with this $\omega_k$ is the zero of the chord through $(u_{k-1},r_{k-1})$ and $(u_k,r_k)$, which is @eq-nl-secant.
-:::
 
-{{< sim file="nl-aitken" height="695" caption="Reel: a stiffening spring with a map that is too steep. Scenes: plain iteration caught in a cycle, a fixed fraction 0.2, Aitken's factor as chords, and all residuals side by side." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **Plain iteration** never converges. It ends up jumping between 0.1 and 9.9.
 2. **A fixed $\omega=0.2$** converges in 32 steps, and **Aitken** in 6.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** $g'(2)=-20u/(1+u^2)^2=-1.6$. From $1$ the guesses are $5$, $0.3846$, $8.711$, $0.1301$, $9.834$. They settle on the square $0.101$–$9.899$, with the residual stuck near $9.8$.
 - **Scene 2:** with $\omega=0.2$ the error factor is $1-2.6\times0.2=0.48$. The residuals are $4.00$, $0.558$, $0.237$, $0.108$, $5.07\times10^{-2}$, and $10^{-10}$ is reached after 32 steps. The condition $\lvert1-2.6\,\omega\rvert<1$ holds for $0<\omega<0.769$, and the factor is zero at $1/2.6=0.385$.
 - **Scene 3, factors:** Aitken finds $\omega=0.2$, $0.2325$, $0.3494$, $0.3748$, $0.3840$, close to $1/(1-g'(2))=0.3846$.
 - **Scene 3, residuals:** they are $4.00$, $0.558$, $0.187$, $1.27\times10^{-2}$, $3.03\times10^{-4}$, $4.98\times10^{-7}$, $1.96\times10^{-11}$. The chords cross zero at $1.8$, $1.92982$, $1.99514$, $1.99988$, exactly as in the secant method.
 - **Scene 4:** Newton needs 5 steps ($4.00$, $0.980$, $0.104$, $1.38\times10^{-3}$, $2.47\times10^{-7}$, $8.0\times10^{-15}$). The measured orders (@eq-nl-order) are $1.40$, $1.72$, $1.58$ for Aitken (theory $1.618$) and $2.02$, $2.00$ for Newton.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Aitken (Küttler and Wall) and IQN-ILS: [Fluid–Structure Interaction, Strong coupling and acceleration](https://tuanvnmebu.github.io/fsi/07-strong-coupling.html). The strongly coupled step: [Fluid–Structure Interaction, Coupling strategies](https://tuanvnmebu.github.io/fsi/05-coupling-strategies.html).
 - SIMPLE with $\alpha_p\approx1-\alpha_u$: [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html).
 - BFGS: [Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html).
@@ -279,12 +282,16 @@ $$ {#eq-nl-secant}
 
 ## Newton in n dimensions: the Jacobian {#sec-nl-nd}
 
-With many unknowns the tangent becomes a matrix, the **Jacobian** $\boldsymbol J$, whose rows are the gradients of the equations (@sec-nabla). Each Newton step is one linear solve (@sec-linsys):
+**Many unknowns:** the tangent becomes a matrix, the **Jacobian** $\boldsymbol J$, whose rows are the gradients of the equations (@sec-nabla). Each Newton step is one linear solve (@sec-linsys).
 
 $$
 \boldsymbol F(\boldsymbol x_k)+\boldsymbol J(\boldsymbol x_k)\,\Delta\boldsymbol x=\boldsymbol 0,\qquad J_{ij}=\frac{\partial F_i}{\partial x_j},\qquad \boldsymbol x_{k+1}=\boldsymbol x_k+\Delta\boldsymbol x .
 $$ {#eq-nl-jacobian}
 
+{{< sim file="nl-newton-nd" height="731" caption="Reel: Newton with two unknowns. Scenes: tangent planes of two surfaces, a two-bar truss jumping to the bottom of energy bowls, and the same truss with the geometric stiffness left out. Drag to rotate." >}}
+
+::: {.callout-note collapse="true"}
+## Details: tangent stiffness, cheaper variants, derivation, numbers from the reel, where it appears
 In mechanics this matrix is the **tangent stiffness** $\boldsymbol K_T$. For bars of length $\ell$ (initially $L$), direction $\boldsymbol n$ and force $N=EA\,(\ell-L)/L$ it has two parts:
 
 $$
@@ -294,39 +301,34 @@ $$ {#eq-nl-tangent}
 
 The **material** part resists stretching. The **geometric** part resists turning a loaded bar, like a taut string. Quadratic convergence needs the exact derivative of the computed residual, the **consistent tangent**.
 
-::: {.callout-note collapse="true"}
-## More: the energy picture, and cheaper variants
+**The energy picture, and cheaper variants**
+
 - In 2D, each equation is a surface $z=F_i(x,y)$. The two tangent planes cut the floor in two lines, and their crossing is the next guess.
 - For an elastic body, $\boldsymbol K_T$ is the second derivative (Hessian) of the energy (@sec-var-material). Newton jumps to the bottom of the bowl that fits the energy at the current guess.
 - Convergence is quadratic only if $\boldsymbol J$ is not singular at the solution (@sec-mat-condition).
 - Cheaper variants are **modified Newton**, which keeps an old tangent (linear), quasi-Newton (superlinear) and Newton–Krylov.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: material and geometric stiffness of one bar
+**Derivation: material and geometric stiffness of one bar**
+
 1. The force on the node is $N\,\boldsymbol n$, with $\boldsymbol n=\boldsymbol x/\ell$ and $\ell=\lvert\boldsymbol x\rvert$.
 2. The length changes by $\partial\ell/\partial\boldsymbol u=\boldsymbol n^T$, so $\partial N/\partial\boldsymbol u=(EA/L)\,\boldsymbol n^T$. This gives the material part $(EA/L)\,\boldsymbol n\boldsymbol n^T$.
 3. The direction changes by $\partial\boldsymbol n/\partial\boldsymbol u=(\boldsymbol I-\boldsymbol n\boldsymbol n^T)/\ell$. Multiplied by $N$, this is the geometric part.
 4. The sum over all bars is @eq-nl-tangent.
-:::
 
-{{< sim file="nl-newton-nd" height="731" caption="Reel: Newton with two unknowns. Scenes: tangent planes of two surfaces, a two-bar truss jumping to the bottom of energy bowls, and the same truss with the geometric stiffness left out. Drag to rotate." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **Tangent planes.** They cross on the floor at the next guess, and the residuals fall quadratically.
 2. **A wrong tangent.** Without the geometric part, the truss needs 32 steps instead of 5, but reaches the same answer.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1, equations:** $x^2+y^2=4$ and $xy=1$ meet at $(\sqrt{2+\sqrt3},\sqrt{2-\sqrt3})=(1.931852,0.517638)$. At the start $(2.5,1.0)$, $\boldsymbol F=(3.25,1.5)$, $\boldsymbol J=\begin{pmatrix}5&2\\1&2.5\end{pmatrix}$ and $\det\boldsymbol J=10.5$.
 - **Scene 1, steps:** the guesses are $(2.011905,0.595238)$, $(1.934236,0.520020)$, $(1.931854,0.517640)$. The residuals are $3.579$, $0.448$, $1.31\times10^{-2}$, $1.27\times10^{-5}$, $1.20\times10^{-11}$.
 - **Scene 2:** the supports are at $(-1,1)$ and $(1.2,1)$ and the load is $\boldsymbol f=(0.15,-0.4)\,EA$. The residuals are $0.427$, $0.150$, $4.13\times10^{-3}$, $4.45\times10^{-6}$, $5.27\times10^{-12}$. The result is $\boldsymbol u=(0.21802,-0.49180)$, with $N=0.3618\,EA$ and $0.1434\,EA$, and $\Pi=-0.12081\,EA$. The gold bowls fit the surface closely.
 - **Scene 3:** the first step is the same, because the truss starts unstressed. Then the residuals are $0.150$, $3.21\times10^{-2}$, $1.27\times10^{-2}$, $5.08\times10^{-3}$, $2.05\times10^{-3}$, a constant factor of $0.403$. Reaching $10^{-13}$ takes 32 steps.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Tangent stiffness and the variants of Newton: [Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html).
 - Geometric stiffness and the tangent of plasticity: [Numerical Methods and Finite Elements, Nonlinear solids](https://tuanvnmebu.github.io/finite-elements/11-nonlinear-solids.html).
 - Residual patterns of a wrong tangent: [Hyperelasticity, Hyperelastic walls in a simulation](https://tuanvnmebu.github.io/hyperelasticity/07-walls-in-simulation.html).
@@ -336,11 +338,17 @@ The **material** part resists stretching. The **geometric** part resists turning
 
 ### In an equation: A clot squeezed in load steps, a vessel wall coupled to blood
 
-**Solid.** A clot sample with shear modulus $\mu$ is squeezed to a stretch $\lambda$ by a nominal stress $P$. The load is applied in four **load steps**, and Newton starts each one from the last converged stretch:
+**Solid:** a clot sample is squeezed in four **load steps**, and Newton starts each one from the last converged stretch. **Fluid–structure:** passing the wall position between a fluid solver and a wall solver is a fixed-point iteration, which diverges when the blood outweighs the wall unless it is relaxed.
 
 $$
 R(\lambda)=\mu\Big(\lambda-\frac1{\lambda^2}\Big)-P_n=0,\qquad R'(\lambda)=\mu\Big(1+\frac2{\lambda^3}\Big),\qquad P_n=\frac n4\,P,\quad n=1,\dots,4 .
 $$ {#eq-nl-eq-clot}
+
+{{< sim file="nl-eq-coupling" height="703" caption="Reel: Newton on a clot sample (four load steps, then one), and a vessel wall coupled to blood by plain iteration (coral), a fixed factor 0.2 (blue) and Aitken (gold). Drag to rotate." >}}
+
+::: {.callout-note collapse="true"}
+## Details: the coupled vessel, the two models, numbers from the reel, where it appears
+**Solid.** A clot sample with shear modulus $\mu$ is squeezed to a stretch $\lambda$ by a nominal stress $P$. The load is applied in four **load steps**, and Newton starts each one from the last converged stretch.
 
 If the whole load is applied at once, the first guess is a negative stretch: the sample is turned inside out.
 
@@ -354,48 +362,53 @@ $$ {#eq-nl-eq-fsi}
 
 The factor compares the blood that must move, the **added mass** $\rho_f\mu_i$, with the mass and stiffness of the wall. When the blood outweighs the wall, the coupling diverges unless it is relaxed.
 
-::: {.callout-note collapse="true"}
-## More: the two models
+**The two models**
+
 - **Clot:** it is an incompressible neo-Hookean solid. The stress $P=\mu(\lambda-\lambda^{-2})$ is the slope of the energy, and $\mu(1+2\lambda^{-3})$ is its curvature (@eq-var-uniaxial). The target is $P=-4\mu$, so each load step starts with a residual of size $\mu$. Constant volume makes the radius grow as $\lambda^{-1/2}$.
 - **Vessel:** the condition within one time step is $\boldsymbol\eta=\mathcal S(\mathcal F(\boldsymbol\eta))$. The wall moves in waves $\sin(i\pi x/L)$, as in the model of the FSI book. The formulas use Newmark time stepping with parameter $\beta$, starting from rest.
 - **Relaxation:** a constant factor (@eq-nl-relax) must be tuned to the worst wave. Aitken's factor (@eq-nl-aitken) tunes itself.
 - **Numbers, for illustration only:** the vessel is 10 radii long, $\rho_s h/(\beta\Delta t^2)=1$, $k_i=0.1\,i^2$, $\lambda_1=-6$, and the pressure bump sits at $0.35\,L$. In a real artery the ratio of added mass to wall mass can be in the hundreds (see the FSI book).
-:::
 
-{{< sim file="nl-eq-coupling" height="703" caption="Reel: Newton on a clot sample (four load steps, then one), and a vessel wall coupled to blood by plain iteration (coral), a fixed factor 0.2 (blue) and Aitken (gold). Drag to rotate." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **Load steps.** In each step the residual falls quadratically, so its history looks like a saw.
 2. **Plain coupling.** The error grows about 5 to 6 times per pass, and the vessel pinches and bulges.
 3. **Relaxed coupling.** The fixed factor needs 44 passes and Aitken 16.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1, stretches:** they are $0.75488$, $0.61803$, $0.53209$, $0.47283$. The second is $(\sqrt5-1)/2$, because $\lambda^3+2\lambda^2-1=(\lambda+1)(\lambda^2+\lambda-1)$. The height ends at $47$ %, and the width grows by $1/\sqrt{0.473}=1.45$.
 - **Scene 1, residuals in units of $\mu$:** step 1 has $1$, $0.583$, $7.47\times10^{-2}$, $1.55\times10^{-3}$, $6.98\times10^{-7}$, $1.4\times10^{-13}$. Step 4 has $1$, $0.222$, $6.97\times10^{-3}$, $7.33\times10^{-6}$, $8.1\times10^{-12}$. All four steps take 20 iterations.
 - **Scene 2:** at $\lambda=1$, $R=4\mu$ and $R'=3\mu$, so the first guess is $\lambda_1=1-4/3=-0.333$: the plates pass through each other. With two or four steps the stretch stays positive.
 - **Scene 3:** the factors of the first four waves are $-6.00$, $-1.29$, $-0.48$, $-0.23$. After 11 passes the residual has grown to $3\times10^{8}$. This is the **added-mass instability**.
 - **Scene 4:** a constant factor must be below $2/(1+6)=0.286$. With $\omega=0.2$ the error factors $1-0.2\,(1-\lambda_i)$ are $-0.40$, $0.54$, $0.70$, $0.75$, so the short waves converge slowly. The tolerance $10^{-6}$ takes 44 passes, or 39 with the best factor $0.243$.
 - **Scene 5:** Aitken's factor moves between $0.14$ and $0.81$ and needs 16 passes. Each pass costs one fluid solve and one wall solve.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Load increments and inverted elements: [Hyperelasticity, Hyperelastic walls in a simulation](https://tuanvnmebu.github.io/hyperelasticity/07-walls-in-simulation.html), [Hyperelasticity, Strain energy and the neo-Hookean solid](https://tuanvnmebu.github.io/hyperelasticity/04-neo-hookean.html), [Numerical Methods and Finite Elements, Nonlinear solids](https://tuanvnmebu.github.io/finite-elements/11-nonlinear-solids.html).
 - The added-mass operator: [Fluid–Structure Interaction, The added-mass effect](https://tuanvnmebu.github.io/fsi/06-added-mass.html).
 - Relaxation, Aitken and IQN-ILS: [Fluid–Structure Interaction, Strong coupling and acceleration](https://tuanvnmebu.github.io/fsi/07-strong-coupling.html).
 - Added mass inside the Jacobian: [Fluid–Structure Interaction, Monolithic coupling](https://tuanvnmebu.github.io/fsi/08-monolithic.html).
 :::
 
+::: {.callout-important}
+## Remember
+1. The easier problem sets the speed: bisection and fixed points gain digits steadily, and Newton doubles them.
+2. Newton is fast near the solution, and line search, load steps and relaxation bring you there safely.
+3. The residual history is the best diagnosis of a nonlinear solver.
+:::
+
 ## How to check it
 
+Read the residual history: Newton should square the residual near the solution, and a constant ratio means that the tangent is wrong. Test the tangent against a finite difference at a deformed, stressed state. Stop only when both the residual and the update are small.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Read the residual history.** Newton should square the residual near the solution. A constant ratio means that the tangent is wrong.
 - **Test the tangent against a finite difference** at a deformed, stressed state. In the undeformed state a missing geometric part goes unnoticed.
 - **Stop on both residual and update.** Either one can be small while the solution is still far away.
 
-::: {.callout-note collapse="true"}
-## More checks, with values to recover by hand
 - **Order from a history** (@eq-nl-order): the truss with the consistent tangent has residuals $0.150$, $4.13\times10^{-3}$, $4.45\times10^{-6}$, $5.27\times10^{-12}$. This gives $p=\ln(1.08\times10^{-3})/\ln(2.75\times10^{-2})=1.90$, then $2.00$. Without the geometric part the ratio is a constant $0.40$, so $p=1$.
 - **Fixed points:** a constant negative ratio with growing size means $g'<-1$. A ratio that settles at the predicted $\lvert g'(u^*)\rvert$ or $1+\omega(g'-1)$ means the method works as designed.
 - **Tangent test:** compare with $\big(\boldsymbol R(\boldsymbol u+\epsilon\,\boldsymbol v)-\boldsymbol R(\boldsymbol u)\big)/\epsilon$ for a random $\boldsymbol v$. The difference must be proportional to $\epsilon$ until round-off takes over (@sec-approximation).
@@ -440,17 +453,8 @@ The factor compares the blood that must move, the **added mass** $\rho_f\mu_i$, 
 : Typical mistakes with nonlinear solvers {#tbl-nl-mistakes}
 :::
 
-::: {.callout-important}
-## Remember
-1. The easier problem sets the speed. Bisection and fixed points gain digits steadily, and Newton doubles them.
-2. Newton is fast near the solution. Line search, load steps and relaxation bring you there safely.
-3. The residual history is the best diagnosis of a nonlinear solver.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: the solvers side by side
 | | The easier problem | Rate near the root | Price per step | Needs |
 |---|---|---|---|---|
 | Bisection | the sign at the midpoint | linear, $\times\tfrac12$ | one $f$ | a bracket, one unknown |
@@ -465,7 +469,7 @@ The factor compares the blood that must move, the **added mass** $\rho_f\mu_i$, 
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | residual | what must vanish; force out of balance |
@@ -488,19 +492,18 @@ The factor compares the blood that must move, the **added mass** $\rho_f\mu_i$, 
 | load stepping | load in increments, Newton from last state |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: a Newton solver with a constant ratio
 A "Newton" solver for a hyperelastic model prints the residuals $1$, $0.3$, $0.09$, $0.027$, $0.0081$. What is the order, and what do you suspect?
 
-::: {.callout-note collapse="true"}
-## Show answer
+**Answer**
+
 The ratio is always $0.3$, so the convergence is linear, $p=1$. A true Newton method would give about $1$, $0.3$, $0.03$, $3\times10^{-4}$, $3\times10^{-8}$.
 
 The tangent is therefore not the derivative of the computed residual. The geometric part or the pressure-load term may be missing, a material factor may be wrong, or the tangent is not updated (modified Newton). Check it with a finite difference at a deformed state.
-:::
 
-::: {.callout-note collapse="true"}
-## More questions, with answers
+**More questions, with answers**
+
 A spring $k(u+u^3)$ with $k=1$ carries the load $f=0.625$. The equation $u+u^3=0.625$ has the solution $u^*=0.5$.
 
 **(a) How does Picard, $u_{k+1}=f/(1+u_k^2)$, converge?** The slope is $g'(u)=-1.25\,u/(1+u^2)^2$, so $g'(0.5)=-0.625/1.5625=-0.4$ (in general $-2u^{*2}/(1+u^{*2})$). It converges, because $\lvert g'\rvert<1$, and it spirals, because $g'<0$: $0.625$, $0.4494$, $0.5200$, $0.4920$, $0.5032$, $0.4987$, $0.5005$. The error factor $-0.4$ means $1/\log_{10}2.5=2.5$ steps per digit. With the load $f=10$ of the reel, $g'(2)=-1.6$ and it does not converge.

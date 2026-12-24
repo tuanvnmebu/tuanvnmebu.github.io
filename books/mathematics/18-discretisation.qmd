@@ -2,7 +2,7 @@
 
 **Key question: how does one PDE become a finite system three ways, what does each store and conserve, where is its error, and how is a code checked?**
 
-**Short answer.** A computer stores numbers, not functions. Finite differences store values at points, finite volumes store averages over cells, and finite elements store the heights of simple shape functions. Each turns the PDE into a sparse linear system. Refining the grid shows whether the code is right.
+**Short answer.** A computer stores numbers, not functions: finite differences store values at points, finite volumes store averages over cells, and finite elements store the heights of simple shape functions. Each turns the PDE into a sparse linear system. Refining the grid shows whether the code is right.
 
 {{< sim file="map-discretisation" height="545" caption="Concept map: one conservation law, three discretisations that differ in unknowns, in what is exact and in where the error sits. Click a box to open its chapter or book." >}}
 
@@ -14,7 +14,7 @@
 
 ## One problem, three views {#sec-disc-views}
 
-Take heat in a rod, with temperature $u$, conductivity $k$ and heat source $f$. (A loaded bar or a drug in tissue obeys the same equation.) The three methods describe $u$ differently:
+**One rod, three descriptions:** take heat in a rod, with temperature $u$, conductivity $k$ and heat source $f$. The three methods describe $u$ differently: by values at points, by averages over cells, or by a sum of hat functions.
 
 $$
 \begin{aligned}
@@ -25,25 +25,28 @@ $$
 \end{aligned}
 $$ {#eq-disc-views}
 
-The functions $N_j$ are **hats**: 1 at node $j$ and falling to 0 at its neighbours (@sec-var-ritz). On a uniform grid with $k=1$ all three methods give the same left side, $(-u_{i-1}+2u_i-u_{i+1})/h^2$. Only the right side differs.
-
 {{< sim file="disc-three-views" height="610" caption="Reel: one problem on four intervals. Scenes: point values with a stencil, cell averages with face fluxes, hat functions, and all three together." >}}
 
-**What to look for.**
+::: {.callout-note collapse="true"}
+## Details: hats, the same left side, numbers from the reel, where it appears
+(A loaded bar or a drug in tissue obeys the same equation.)
+
+The functions $N_j$ are **hats**: 1 at node $j$ and falling to 0 at its neighbours (@sec-var-ritz). On a uniform grid with $k=1$ all three methods give the same left side, $(-u_{i-1}+2u_i-u_{i+1})/h^2$. Only the right side differs.
+
+**What to look for**
 
 1. **Points and cells** come close to the exact curve but do not hit it.
 2. **Hats** are exact at the nodes. This is special to 1D.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Right sides:** finite differences use $f(x_i)$, finite volumes the average of $f$ over the cell, and finite elements $\tfrac1h\int f N_i\,\mathrm{d}x$. In the middle row they are $\pi^2=9.8696$, $8.8858$ and $9.3726$. The smaller, hat-weighted load moves the finite element solution onto the exact curve.
 - **Scene 1:** with $h=\tfrac14$ the values are $u(\tfrac12)=1.0530$ and $u(\tfrac14)=0.7446$, against 1 and 0.7071. All are too large by the factor $(\pi h/2)^2/\sin^2(\pi h/2)=1.0530$. There are 3 unknowns.
 - **Scene 2:** the 4 cell averages are 0.3927, 0.9481, 0.9481, 0.3927, against the exact 0.3729 and 0.9003. The rows at the walls are $(3,-1)$ instead of $(2,-1)$, because only half a cell lies between the wall and the first centre, which conducts twice as well. The ends carry $\pi$ each, together the total source $2\pi=6.2832$.
 - **Scene 3:** the nodal values are 0.7071 and 1.0000. Between the nodes the broken line cuts the corners.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Four methods, including lattice Boltzmann: [Fluid Dynamics and CFD, Finite volume fundamentals](https://tuanvnmebu.github.io/fluid-dynamics/12-finite-volumes.html).
 - The three views again: [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html).
 - Walls and fins: [Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html).
@@ -52,46 +55,45 @@ The functions $N_j$ are **hats**: 1 at node $j$ and falling to 0 at its neighbou
 
 ## Finite differences: a stencil at every point {#sec-disc-fd}
 
-A **finite difference** replaces derivatives by differences of neighbouring values. The weights form the **stencil**, here $1,-2,1$ for the second derivative:
+**Points:** a **finite difference** replaces derivatives by differences of neighbouring values. The weights form the **stencil**, here $1,-2,1$ for the second derivative.
 
 $$
 \frac{u_{i-1}-2u_i+u_{i+1}}{h^2}=u''(x_i)+\frac{h^2}{12}\,u''''(x_i)+O(h^4),\qquad
 \frac{k_{i-\frac12}\,(u_i-u_{i-1})-k_{i+\frac12}\,(u_{i+1}-u_i)}{h^2}=f(x_i) .
 $$ {#eq-disc-fd}
 
-The terms left over are the **truncation error**. It falls like $h^2$, so the scheme is **consistent**: it approaches the right equation. If it is also stable, meaning that errors are not amplified, the solution converges (Lax, @sec-timestep).
+{{< sim file="disc-fd" height="628" caption="Reel: finite differences. Scenes: a parabola through three points as the spacing halves, and the stencil sliding along the grid to fill the matrix." >}}
 
 ::: {.callout-note collapse="true"}
-## More: the matrix, and variable conductivity
+## Details: truncation error, the matrix, derivation, numbers from the reel, where it appears
+The terms left over are the **truncation error**. It falls like $h^2$, so the scheme is **consistent**: it approaches the right equation. If it is also stable, meaning that errors are not amplified, the solution converges (Lax, @sec-timestep).
+
+**The matrix, and variable conductivity**
+
 - The stencil is the curvature of the parabola through the three points.
 - With variable $k$, the second form takes $k$ at the half points. It conserves the flux, so it is really a finite volume scheme.
 - Each node gives one row. The boundary values move to the right side. The matrix is tridiagonal and symmetric, so it is cheap to solve (@sec-linsys).
 - A small truncation error alone does not mean a small error, because the errors of all rows add up through $K^{-1}$. Stability means that $K^{-1}$ stays bounded.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: the three-point stencil
+**Derivation: the three-point stencil**
+
 1. The Taylor series (@sec-der-taylor) is $u(x_i\pm h)=u\pm h u'+\tfrac{h^2}{2}u''\pm\tfrac{h^3}{6}u'''+\tfrac{h^4}{24}u''''+\dots$
 2. Add the two. The odd terms cancel: $u_{i-1}+u_{i+1}=2u_i+h^2u''+\tfrac{h^4}{12}u''''+\dots$
 3. Subtract $2u_i$ and divide by $h^2$. This is the stencil, with the remainder $\tfrac{h^2}{12}u''''$.
-:::
 
-{{< sim file="disc-fd" height="628" caption="Reel: finite differences. Scenes: a parabola through three points as the spacing halves, and the stencil sliding along the grid to fill the matrix." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **The stencil error** falls four times when the spacing is halved.
 2. **One row per node.** Each node talks only to its two neighbours.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** at $x=0.3$, $u''=-\pi^2\sin(0.3\pi)=-7.9847$. With $h=0.2$ the stencil gives $-7.7254$, an error of 0.2593. Halving gives 0.06546, 0.01640 and 0.004104, with ratios 3.961, 3.990 and 3.998. The error divided by $h^2$ approaches $\pi^4\sin(0.3\pi)/12=6.5671$, the $u''''/12$ of @eq-disc-fd.
 - **Scene 2:** with $N=8$ each row is $64\times(-1,2,-1)$. There are 7 rows for 7 unknowns, because $u_0=u_8=0$ are known.
 - **The solution:** its largest error, at $x=\tfrac12$, is 0.05303, 0.01295 and 0.003219 for $N=4$, 8 and 16. The ratios 4.09 and 4.02 show that it has the same order as the stencil.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Stencils, walls and uneven grids: [Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html).
 - Stability: [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html).
 - Staggered grids: [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html).
@@ -100,7 +102,7 @@ The terms left over are the **truncation error**. It falls like $h^2$, so the sc
 
 ## Finite volumes: a balance over every cell {#sec-disc-fv}
 
-A **finite volume** scheme writes the balance of each cell (@sec-thm-local): what flows out minus what flows in equals the source inside.
+**Cells:** a **finite volume** scheme writes the balance of each cell (@sec-thm-local): what flows out minus what flows in equals the source inside. Each face flux is used by both neighbours with opposite signs, so nothing can be lost between cells.
 
 $$
 \underbrace{F_{i+\frac12}-F_{i-\frac12}}_{\text{out}\,-\,\text{in}}=\int_{\text{cell }i}f\,\mathrm{d}x,\qquad
@@ -108,33 +110,33 @@ F_{i+\frac12}\approx-k_{i+\frac12}\,\frac{\bar u_{i+1}-\bar u_i}{h},\qquad
 k_{i+\frac12}=\frac{2\,k_i\,k_{i+1}}{k_i+k_{i+1}} .
 $$ {#eq-disc-fv}
 
-The balance itself is exact. Only the flux $F$ through each face is approximated. Each flux is computed once and used by both neighbours, with opposite signs. Nothing can therefore be lost between cells: this is **conservation by construction**, the reason why most CFD codes use finite volumes.
+{{< sim file="disc-fv" height="617" caption="Reel: finite volumes. Scenes: face fluxes that cancel in pairs, a wall of two materials with two kinds of mean, and advection with central and upwind face values." >}}
 
 ::: {.callout-note collapse="true"}
-## More: two materials, advection and wiggles
+## Details: conservation, two materials, advection, numbers from the reel, where it appears
+The balance itself is exact. Only the flux $F$ through each face is approximated. Each flux is computed once and used by both neighbours, with opposite signs. Nothing can therefore be lost between cells: this is **conservation by construction**, the reason why most CFD codes use finite volumes.
+
+**Two materials, advection and wiggles**
+
 - The step from the derivative to the face fluxes is the fundamental theorem of calculus (@sec-thm-ftc). In the sum over all cells the interior fluxes cancel in pairs (@sec-thm-pattern), on any mesh. A scheme that leaks may look fine in smooth tests.
 - **Two materials:** the two half cells $\tfrac{h/2}{k_i}+\tfrac{h/2}{k_{i+1}}$ are resistances in series. This gives the harmonic mean in @eq-disc-fv. The arithmetic mean lets too much heat through.
 - **Advection:** for the flux $U u-D\,u'$, central face values are second order. They wiggle when the **cell Péclet number** $Pe_h=Uh/D$ exceeds 2, because the ratio $(2+Pe_h)/(2-Pe_h)$ is then negative.
 - **Upwind** face values never wiggle, but they are first order and add a diffusivity $Uh/2$. High-resolution schemes blend the two.
-:::
 
-{{< sim file="disc-fv" height="617" caption="Reel: finite volumes. Scenes: face fluxes that cancel in pairs, a wall of two materials with two kinds of mean, and advection with central and upwind face values." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **Fluxes cancel in pairs.** What leaves through the ends equals the total source, to every digit.
 2. **Two materials.** The arithmetic mean gives a flux 12.6 % too high. The harmonic mean is exact.
 3. **Advection.** Central values wiggle once $Pe_h>2$. Upwind values are smooth but smeared.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** the cell sources are 0.3434, 1.5851, 1.7226, 0.9203, 0.2893 and 0.3202, with total 5.180906. The end fluxes are $-3.0622$ and $2.1187$, against the exact $-3.0639$ and $2.1170$. Conservation fixes their difference, not each one. In @sec-disc-views they were exact only by symmetry.
 - **Scene 2:** with $k=1$ and 10 the exact flux is $1/(0.5/1+0.5/10)=1.8182$. The arithmetic mean 5.5 gives 2.0465. The harmonic mean 1.818 is exact, with a kink at the material face.
 - **Scene 3:** at $Pe=40$ on ten intervals, $Pe_h=4$. The central value at $x=0.9$ is $-0.3334$, while the exact solution stays in $[0,1]$. Upwind gives 0.2000 there instead of 0.0183.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Cells, faces and interpolation: [Fluid Dynamics and CFD, Finite volume fundamentals](https://tuanvnmebu.github.io/fluid-dynamics/12-finite-volumes.html).
 - Upwind and bounded schemes: [Fluid Dynamics and CFD, Convection schemes](https://tuanvnmebu.github.io/fluid-dynamics/13-convection-schemes.html).
 - Cell Péclet number: [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
@@ -143,7 +145,7 @@ The balance itself is exact. Only the flux $F$ through each face is approximated
 
 ## Finite elements: hats, the weak form and assembly {#sec-disc-fe}
 
-**Finite elements** multiply the equation by each hat $N_i$ and integrate. This is the **weak form** (@sec-var-ritz). The integrals are computed element by element and added at the shared nodes, which is called **assembly**:
+**Hats:** **finite elements** multiply the equation by each hat $N_i$ and integrate, which is the **weak form** (@sec-var-ritz). The integrals are computed element by element and added at the shared nodes, which is called **assembly**.
 
 $$
 \begin{aligned}
@@ -153,34 +155,34 @@ $$
 \end{aligned}
 $$ {#eq-disc-fe}
 
-The result is the best fit in energy that the hats allow. In 1D (with constant $k$ in each element and exact loads) it is even exact at the nodes. The leftover force at a fixed node, $(K\boldsymbol u-\boldsymbol f)_i$, is the support **reaction**.
+{{< sim file="disc-fe" height="658" caption="Reel: finite elements. Scenes: element matrices added into the global matrix, the solution with its reaction, linear against quadratic elements, and a membrane of triangles. Drag to rotate." >}}
 
 ::: {.callout-note collapse="true"}
-## More: boundaries, quadratic elements, 2D and 3D
+## Details: best fit, reactions, quadratic elements, numbers from the reel, where it appears
+The result is the best fit in energy that the hats allow. In 1D (with constant $k$ in each element and exact loads) it is even exact at the nodes. The leftover force at a fixed node, $(K\boldsymbol u-\boldsymbol f)_i$, is the support **reaction**.
+
+**Boundaries, quadratic elements, 2D and 3D**
+
 - The weak form uses integration by parts (@eq-thm-parts). The best fit follows from Galerkin orthogonality (@eq-var-galerkin).
 - A prescribed $u$ removes a row and a column. A prescribed flux becomes a load. Loads are integrated with Gauss points (@sec-quadrature).
 - In 1D the reaction is exact, too.
 - A **quadratic element** has a node in the middle and the matrix $\tfrac1{3h}\begin{pmatrix}7&-8&1\\-8&16&-8\\1&-8&7\end{pmatrix}$. It is far more accurate for the same number of unknowns.
 - In 2D and 3D the elements are triangles or tetrahedra, with the same assembly. A regular grid of right triangles gives the five-point stencil.
-:::
 
-{{< sim file="disc-fe" height="658" caption="Reel: finite elements. Scenes: element matrices added into the global matrix, the solution with its reaction, linear against quadratic elements, and a membrane of triangles. Drag to rotate." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **Assembly.** Where two elements share a node, their entries add up.
 2. **The reaction is exact.** The slope of the first element is not.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** the lengths 0.2, 0.25, 0.3 and 0.25 give $1/h=5$, 4, 3.33 and 4, so the diagonal is 5, 9, 7.33, 7.33, 4. The load is 0.2027, 1.3393, 2.5349, 1.8932, 0.3132.
 - **Scene 2:** the nodes equal $\sin\pi x_i$ to $10^{-16}$, even on the uneven mesh. The reaction is $(K\boldsymbol u-\boldsymbol f)_0=-3.14159=-u'(0)=-\pi$. The slope of the first element is 2.9389.
 - **Scene 3:** with the same 3 unknowns, the largest error is 0.0704 for 4 linear elements (between nodes) and 0.0221 for 2 quadratic ones. The midside node is not exact: $u(\tfrac14)=0.70493$ against 0.70711. The end nodes are.
 - **Scene 4:** the triangles give $3\times3$ blocks whose diagonal couplings are exactly 0. The $25\times25$ matrix has 105 nonzeros, the five-point pattern. The centre value is 0.06250, 0.07031 and 0.07278 with 2, 4 and 8 squares per side, and approaches 0.07367 from below. From 4 to 8 the error falls 3.78 times.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Exact nodes in 1D: [Numerical Methods and Finite Elements, From strong form to weak form](https://tuanvnmebu.github.io/finite-elements/06-weak-form.html).
 - Shape functions and assembly: [Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html).
 - 2D and 3D: [Numerical Methods and Finite Elements, Linear elasticity in 2D and 3D](https://tuanvnmebu.github.io/finite-elements/08-elasticity-fem.html).
@@ -189,40 +191,40 @@ The result is the best fit in energy that the hats allow. In 1D (with constant $
 
 ## Convergence and order {#sec-disc-order}
 
-The **order** $p$ tells how fast the error falls as the grid is refined. It is the slope of the error on log–log axes (@sec-dim-loglog):
+**Refine and measure:** the **order** $p$ tells how fast the error falls as the grid is refined. It is the slope of the error on log–log axes (@sec-dim-loglog).
 
 $$
 e(h)\approx C\,h^{p},\qquad p_{\text{obs}}=\frac{\ln\big(e_{2h}/e_h\big)}{\ln 2},\qquad
 \lVert u-u_h\rVert\sim h^{m+1},\quad \lVert u'-u_h'\rVert\sim h^{m}\ \ \text{(degree } m\text{)} .
 $$ {#eq-disc-order}
 
-All three methods above have order 2, so halving $h$ divides the error by 4. Slopes such as stress or wall shear are one order worse than the values. A singularity, or a single first-order boundary row, lowers the order of the whole solution.
+{{< sim file="disc-convergence" height="637" caption="Reel: errors on log-log axes, from 4 to 256 intervals. Scenes: the three methods, linear and quadratic elements for values and slopes, and two cases that lose order." >}}
 
 ::: {.callout-note collapse="true"}
-## More: what order does not say, and what breaks it
+## Details: values and slopes, what breaks the order, numbers from the reel, where it appears
+All three methods above have order 2, so halving $h$ divides the error by 4. Slopes such as stress or wall shear are one order worse than the values. A singularity, or a single first-order boundary row, lowers the order of the whole solution.
+
+**What order does not say, and what breaks it**
+
 - The degree of the element is called $m$ here ($p$ in the finite element book).
 - The order gives the speed, not the size of the error. A high-order method can lose on a coarse grid.
 - **Singularities** (re-entrant corner, crack tip, point load, interface) set their own rate, so a higher degree does not help. Use a graded or adaptive mesh.
 - **Poor meshes** (size jumps, stretched or skewed cells) make the error terms shrink slowly or not at all.
-:::
 
-{{< sim file="disc-convergence" height="637" caption="Reel: errors on log-log axes, from 4 to 256 intervals. Scenes: the three methods, linear and quadratic elements for values and slopes, and two cases that lose order." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **One slope, three methods.** All three errors fall along parallel lines of slope 2.
 2. **One wrong row.** A first-order flux condition at one end makes the whole solution first order.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** at $N=256$ the errors are $1.25\cdot10^{-5}$ (finite differences, at nodes), $1.25\cdot10^{-5}$ (finite volumes, averages) and $1.88\cdot10^{-5}$ (finite elements, largest between nodes). All slopes are 2.00.
 - **Scene 2:** linear elements have slope 2.00 for the values and 1.00 for the derivatives. Quadratic ones have 3.00 and 2.00.
 - **Scene 3, wrong row:** the problem is $-u''=(\pi/2)^2\sin(\pi x/2)$ with $u'(1)=0$. A second-order row keeps the slope 2.00. Writing $(u_N-u_{N-1})/h=0$ in 1 row of $N$ lowers it to 1.00. At $N=256$ the error is 1535 times larger.
 - **Scene 3, singularity:** $u=x^{0.7}-x$ has an infinite slope at $x=0$. The nodes are still exact, but the largest error, in the first element, falls only like $h^{0.70}$.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Error estimates and adaptivity: [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html).
 - Order of a stencil: [Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html).
 - Mesh quality: [Fluid Dynamics and CFD, Boundaries, meshes and verification](https://tuanvnmebu.github.io/fluid-dynamics/15-verification.html).
@@ -230,15 +232,17 @@ All three methods above have order 2, so halving $h$ divides the error by 4. Slo
 
 ## Verification: manufactured solutions and Richardson extrapolation {#sec-disc-verify}
 
-**Verification** asks whether the equations are solved right. **Validation** asks whether they are the right equations, and comes later.
-
-To verify a code, choose a solution $u_m$ and compute the source $f$ that makes it exact. This is a **manufactured solution**. Then refine the grid and measure the order:
+**Check the code:** choose a solution $u_m$ and compute the source $f$ that makes it exact (a **manufactured solution**), then refine the grid and measure the order. A bug shows up as a wrong order, even when the error on one grid looks small.
 
 $$
 f:=-\big(k\,u_m'\big)'\ \ \text{for a chosen } u_m,\qquad e_h=\max_i\,\lvert u_i-u_m(x_i)\rvert,\qquad p_{\text{obs}}=\log_2\frac{e_{2h}}{e_h}\ \to\ p_{\text{formal}} .
 $$ {#eq-disc-mms}
 
-A bug shows up as a wrong order, even when the error on one grid looks small.
+{{< sim file="disc-verification" height="635" caption="Reel: verification. Scenes: a manufactured solution with a correct code and two planted bugs, and a value on three grids extrapolated to zero spacing with its error bar." >}}
+
+::: {.callout-note collapse="true"}
+## Details: Richardson extrapolation and the GCI, numbers from the reel, where it appears
+**Verification** asks whether the equations are solved right. **Validation** asks whether they are the right equations, and comes later.
 
 In a real problem there is no exact answer. Compute a quantity $\phi$ on three grids, finest first, each coarser by the ratio $r$. With $\varepsilon_{21}=\phi_2-\phi_1$ and $\varepsilon_{32}=\phi_3-\phi_2$:
 
@@ -250,32 +254,28 @@ $$ {#eq-disc-richardson}
 
 $\phi_{\text{ext}}$ estimates the value at zero spacing (**Richardson extrapolation**). The **grid convergence index** (GCI) gives an error band to report with $\phi_1$.
 
-::: {.callout-note collapse="true"}
-## More: how to choose the test, and when to trust it
+**How to choose the test, and when to trust it**
+
 - $u_m$ need not be physical. It should make every term active: avoid symmetry, and avoid polynomials the method reproduces exactly.
 - The formulas come from $\phi\approx\phi_{\text{exact}}+Ch^p$. Three grids give the three unknowns. Typical quantities are wall shear, flow rate and peak stress.
 - The factor 1.25 is a safety factor. Report $\phi_1\pm\mathrm{GCI}\,\lvert\phi_1\rvert$.
 - The method needs grids in the **asymptotic range**, where the leading error term dominates. An observed $p$ near the formal order is credible. With 0.3 or 5, use more grids.
 - In the reel $k=1+x$ and $u_m=\sin\pi x$, so $f=(1+x)\pi^2\sin\pi x-\pi\cos\pi x$. Bug A takes the face value of $k$ half a cell off. Bug B uses $k$ at the node for both faces, which drops the term $k'u'$.
-:::
 
-{{< sim file="disc-verification" height="635" caption="Reel: verification. Scenes: a manufactured solution with a correct code and two planted bugs, and a value on three grids extrapolated to zero spacing with its error bar." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **Two bugs.** The correct code shows order 2. Bug A gives order 1, and bug B does not converge at all.
 2. **Three grids.** The extrapolated value is 1.000007, and the exact one is 1.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1, correct code:** for $N=8$ to 128 the errors are $1.283\cdot10^{-2}$, $3.187\cdot10^{-3}$, $7.977\cdot10^{-4}$, $1.994\cdot10^{-4}$ and $4.984\cdot10^{-5}$. The observed orders are 2.01, 2.00, 2.00, 2.00.
 - **Scene 1, bugs:** bug A gives the orders 0.68, 0.87, 0.94, 0.97. With bug B the error stalls near 0.065 and the order falls to 0.00. On the coarsest grid bug A has an error of 0.029, only about twice the correct one, so one grid would miss it.
 - **Scene 2:** at $x=\tfrac12$ the values are 1.012826, 1.003187 and 1.000795. Then $\varepsilon_{32}=0.00964$, $\varepsilon_{21}=0.00239$, $p=2.011$ and $\phi_{\text{ext}}=1.000007$. The GCI is 0.0985 %, so $\phi_1=1.00080\pm0.00099$. The true error, 0.0795 %, lies just inside.
 - **Asymptotic range:** the ratio $\mathrm{GCI}_{32}/(r^p\,\mathrm{GCI}_{21})=0.998$ is close to 1, as it should be.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Verification, validation and the GCI: [Fluid Dynamics and CFD, Boundaries, meshes and verification](https://tuanvnmebu.github.io/fluid-dynamics/15-verification.html).
 - FSI benchmarks: [Fluid–Structure Interaction, Benchmarks and validation](https://tuanvnmebu.github.io/fsi/11-benchmarks.html).
 - The patch test: [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html).
@@ -283,13 +283,19 @@ $\phi_{\text{ext}}$ estimates the value at zero spacing (**Richardson extrapolat
 
 ### In an equation: blood in a pipe on four cells, a spinning bar on a few elements
 
-**Fluid.** In a pipe of radius $R$ the pressure drop $G=-\mathrm{d}p/\mathrm{d}x$ balances the viscous friction:
+**Fluid:** in a pipe the pressure drop balances the viscous friction, and on only four radial cells each method gets something exactly right. **Solid:** in a spinning bar the displacements at the nodes are exact on any mesh, but the stress jumps from element to element.
 
 $$
 \mu\,\frac1r\,\frac{\mathrm{d}}{\mathrm{d}r}\Big(r\,\frac{\mathrm{d}u}{\mathrm{d}r}\Big)=-G,\qquad
 u=\frac{G}{4\mu}\big(R^2-r^2\big),\qquad
 Q=\frac{\pi R^4G}{8\mu},\qquad \tau_w=\frac{GR}{2} .
 $$ {#eq-disc-eq-pipe}
+
+{{< sim file="disc-eq-channel" height="657" caption="Reel: blood in a pipe on four radial cells by finite differences, volumes and elements (exact profile in gold), then a spinning bar coloured by its stress on 2, 4 and 8 elements. Drag to rotate." >}}
+
+::: {.callout-note collapse="true"}
+## Details: the spinning bar, data, numbers from the reel, where it appears
+**Fluid.** In a pipe of radius $R$ the pressure drop $G=-\mathrm{d}p/\mathrm{d}x$ balances the viscous friction.
 
 On only four radial cells, each method gets something exactly right: finite differences the nodes, finite volumes the wall shear $\tau_w$, finite elements the wall shear from the reaction.
 
@@ -303,8 +309,8 @@ $$ {#eq-disc-eq-bar}
 
 The displacements at the nodes are exact on any mesh, but the stress jumps from element to element. It is most accurate at the **Gauss points**, so read it there.
 
-::: {.callout-note collapse="true"}
-## More: data and explanations
+**Data and explanations**
+
 - **Blood:** $\mu=3.5$ mPa·s, $R=2$ mm and $G=1400$ Pa/m give $u(0)=0.4$ m/s, $Q=2.513$ mL/s and $\tau_w=1.4$ Pa. The operator is the Laplacian in polar coordinates (@sec-nabla).
 - **Finite differences** are exact for a parabola.
 - **Finite volumes** add up to $G\pi R^2=2\pi R\,\tau_w$, which gives the exact wall shear. The approximate wall face shifts all cells by the same amount.
@@ -313,40 +319,45 @@ The displacements at the nodes are exact on any mesh, but the stress jumps from 
 - **Bar:** aluminium with $E=70$ GPa, $\rho=2700$ kg/m³, $L=0.5$ m at 2865 rpm ($\omega=300$ rad/s) has a hub stress of 30.38 MPa and a tip displacement of 144.64 μm. The load is $\rho\,\omega^2x$, as in a rotor or centrifuge.
 - **Stress:** linear elements are best at 1 Gauss point. Quadratic ones are exact at 2. Nodal stresses in a plot are averages.
 - The last chapter shows full equations with a method for each term.
-:::
 
-{{< sim file="disc-eq-channel" height="657" caption="Reel: blood in a pipe on four radial cells by finite differences, volumes and elements (exact profile in gold), then a spinning bar coloured by its stress on 2, 4 and 8 elements. Drag to rotate." >}}
-
-**What to look for.**
+**What to look for**
 
 1. **The pipe.** Finite differences form rings, finite volumes flat terraces, and finite elements cones.
 2. **The bar.** The stress is a staircase that crosses the exact parabola near the element midpoints.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1, finite differences:** the nodes 0.4000, 0.3750, 0.3000 and 0.1750 m/s are exact. Quantities read between nodes are not: $Q$ is 0.9792 of the exact value and the wall shear 0.875.
 - **Scene 2, finite volumes:** the wall shear 1.4000 Pa is exact, and $Q$ is 1.0625 of the exact value. Every cell is $6.25$ mm/s $=Gh^2/(16\mu)$ too fast, with $h=0.5$ mm. The interior faces are exact, so all the error comes from the wall face. The inner terrace equals the centreline value 0.4000 m/s by chance.
 - **Scene 3, finite elements:** the centre value 0.4140 m/s is 3.5 % high, because with the weight $r$ the nodes are no longer exact. $Q$ is 0.9899 of the exact value. It must be too low, since $Q_h=a(u_h,u_h)/G\le a(u,u)/G$. The last slope gives 0.881 of the wall shear, and the reaction gives 1.0000.
 - **Scene 4, linear elements** ($N=2$, 4, 8): the tip moves 144.64 μm on every mesh. The stress jumps are 15.19, 11.39 and 6.64 MPa. The error at the nodes is 12.66, 6.96 and 3.64 MPa (first order), and at the midpoints 0.633, 0.158 and 0.040 MPa (second order).
 - **Scene 4, quadratic elements:** the error at the nodes is 1.27, 0.316 and 0.079 MPa (second order). Four elements give 30.69 MPa at the root, against 30.38 MPa.
-:::
 
-::: {.callout-note collapse="true"}
-## Where it appears
+**Where it appears**
+
 - Poiseuille flow: [Fluid Dynamics and CFD, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html).
 - Blood solvers: [Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html), [Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html).
 - Stress recovery: [Numerical Methods and Finite Elements, Linear elasticity in 2D and 3D](https://tuanvnmebu.github.io/finite-elements/08-elasticity-fem.html).
 - Stress is one order slower: [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html).
 :::
 
+::: {.callout-important}
+## Remember
+1. The three methods solve the same equation with different unknowns: points, cell averages or hat functions.
+2. Each is exact about something: polynomials, conservation, or energy fit and reactions.
+3. A result from one grid proves nothing: refine, measure the order, and give an error band.
+:::
+
 ## How to check it
 
+Measure the order with a manufactured solution: it must reach the formal order of the scheme. Check the balance: in finite volumes the outflow equals the source to round-off, and in finite elements the reactions equal the load. Never trust one grid; use three, and report the GCI.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Measure the order** with a manufactured solution. It must reach the formal order of the scheme.
 - **Check the balance.** In finite volumes the outflow equals the source to round-off. In finite elements the reactions equal the load.
 - **Never trust one grid.** Use three, and report the GCI.
 
-::: {.callout-note collapse="true"}
-## More checks, with values to recover by hand
 - **Formal order:** it is the power of the first Taylor term that survives, $h^2u''''/12$ for the central stencil and $h\,u''/2$ for a one-sided difference. Finite elements have $h^{m+1}$ for values and $h^m$ for slopes.
 - **Round-off:** the finite volume balance closes to about $10^{-15}$.
 - **Patch test:** in 1D linear elements give exact nodes. In 2D and 3D a linear $u$ must be reproduced to round-off.
@@ -389,17 +400,8 @@ The displacements at the nodes are exact on any mesh, but the stress jumps from 
 : Typical mistakes in discretising a PDE {#tbl-disc-mistakes}
 :::
 
-::: {.callout-important}
-## Remember
-1. The three methods solve the same equation with different unknowns: points, cell averages or hat functions.
-2. Each is exact about something: polynomials, conservation, or energy fit and reactions.
-3. A result from one grid proves nothing. Refine, measure the order, and give an error band.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: the three discretisations side by side
 | | What is stored | Equations from | Exact by construction | Error sits in |
 |---|---|---|---|---|
 | Finite differences | values at grid points | a Taylor stencil at each point | polynomials up to the stencil order | the truncation error at each point |
@@ -412,7 +414,7 @@ The displacements at the nodes are exact on any mesh, but the stress jumps from 
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | finite difference | derivatives → differences of grid values |
@@ -436,21 +438,20 @@ The displacements at the nodes are exact on any mesh, but the stress jumps from 
 | lattice Boltzmann method | populations stream, collide → low-Mach viscous flow |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: one quantity on three grids
 A quantity is $\phi=1.0400$, 1.0100 and 1.0025 on 4, 8 and 16 intervals. What are the order, the extrapolated value and the GCI?
 
-::: {.callout-note collapse="true"}
-## Show answer
+**Answer**
+
 1. The differences are $\varepsilon_{32}=0.03$ and $\varepsilon_{21}=0.0075$. Their ratio is 4, so $p=\ln4/\ln2=2.00$.
 2. The extrapolated value is $\phi_{\text{ext}}=1.0025-0.0075/3=1.0000$.
 3. The index is $\mathrm{GCI}=1.25\times(0.0075/1.0025)/3=0.0031$, so $\phi_1=1.0025\pm0.0031$. This band contains 1.0000.
 
 The order equals the formal one, so the estimate is credible.
-:::
 
-::: {.callout-note collapse="true"}
-## More questions, with answers
+**More questions, with answers**
+
 Take $-u''=2$ on $(0,1)$ with $u(0)=u(1)=0$. The exact solution is $u=x(1-x)$. Use $h=\tfrac14$.
 
 **(a) What do finite differences give at the three nodes?** They give 0.1875, 0.25, 0.1875, which is exact. The stencil is exact for a parabola, because $u''''=0$.
