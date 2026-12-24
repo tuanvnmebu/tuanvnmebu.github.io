@@ -2,54 +2,34 @@
 
 **Key question: what is the fastest a kernel can run on a machine, and which limit does it hit first?**
 
-{{< sim file="map-roofline" height="458" caption="Concept map: kernel intensity vs machine ridge decides the limit. Memory-bound, compute-bound or latency-bound, each with its own fix and GPU gain." >}}
+**Short answer.** A kernel needs arithmetic and it needs data. It runs at the speed of the slower of the two. For most simulation codes the data is slower, so a few per cent of the advertised peak speed is normal.
+
+{{< sim file="map-roofline" height="458" caption="Concept map: the kernel's flops per byte, compared with the machine's, decide the limit. Memory-bound, compute-bound and latency-bound kernels need different fixes." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** any kernel, any machine → $P = \min(P_{\text{peak}}, IB)$.
-- **Different:** kernel → intensity $I$; machine → balance $I^\ast$ → side of the ridge = limit.
+- **Same:** one formula, $P = \min(P_{\text{peak}}, IB)$, holds for every kernel on every machine.
+- **Different:** the kernel sets $I$, the flops it does per byte. The machine sets $P_{\text{peak}}$ and $B$.
 :::
 
 ## Two speeds of a machine
 
-- Processor → **computes** + **moves data** → two maximum rates.
-
-### Peak floating-point performance
-
-- **flop** = one add or multiply. **Peak** = every unit busy every cycle:
+A processor computes and moves data, and each has a maximum rate. The first is **peak performance**. It assumes that every arithmetic unit is busy in every cycle:
 
 $$
 P_{\text{peak}} = N_{\text{cores}} \times f \times n_{\text{flop/cycle}}, \qquad n_{\text{flop/cycle}} = n_{\text{FMA}} \times w \times 2
 $$ {#eq-peak}
 
-- $f$ clock, $w$ doubles per SIMD register, $n_{\text{FMA}}$ FMA units per core; **FMA** $a \cdot b + c$ = 2 flops (@sec-cpu).
-- GPU → 10–60 TFLOP/s FP64. Peak misleads:
-  - **Precision** → FP32, tensor-core rates 2–30× FP64; consumer GPUs: FP64 1/32–1/64.
-  - **Clock** → drops under vector load.
-  - **Mix** → plain adds → half; unvectorized → $1/w$.
+A **flop** is one addition or multiplication. Here $f$ is the clock rate. The number of flops per cycle depends on the vector width $w$ and the arithmetic units of a core (@sec-cpu).
 
-### Memory bandwidth
-
-- **Bandwidth** $B$ = bytes/s, DRAM ↔ processor; CPU → memory channels:
+The second is **memory bandwidth** $B$, the bytes per second that move between main memory and the processor. On a CPU it is set by the number of memory channels:
 
 $$
 B = n_{\text{channels}} \times (\text{transfers per second}) \times 8\ \text{bytes}
 $$ {#eq-bandwidth}
 
 ::: {.callout-note collapse="true"}
-## Worked example: an illustrative server node
-1. Peak → 2 sockets × 32 cores, 2.5 GHz, 512-bit vectors ($w = 8$), 2 FMA units → @eq-peak:
-
-$$
-P_{\text{peak}} = 64 \times 2.5\times 10^{9} \times (2 \times 8 \times 2) = 5.1 \times 10^{12}\ \text{flop/s} = 5.1\ \text{TFLOP/s}.
-$$
-
-2. Bandwidth → DDR4-3200: 25.6 GB/s per channel × 8 channels × 2 sockets ≈ 410 GB/s (@eq-bandwidth).
-:::
-
-- STREAM sustains 70–90 %. GPU HBM → 1.5–3.5 TB/s, 5–10× a CPU node.
-- **Illustrative** machines for these notes:
-
+## Reference: numbers for real and illustrative machines
 | | CPU node | GPU |
 |---|---|---|
 | Peak, FP64 | 3 TFLOP/s | 10 TFLOP/s |
@@ -58,137 +38,197 @@ $$
 
 : Illustrative machines used in the simulations (not a specific product) {#tbl-machines}
 
+- Example of a server node with 2 sockets × 32 cores at 2.5 GHz, 512-bit vectors ($w = 8$) and 2 FMA units:
+
+$$
+P_{\text{peak}} = 64 \times 2.5\times 10^{9} \times (2 \times 8 \times 2) = 5.1 \times 10^{12}\ \text{flop/s} = 5.1\ \text{TFLOP/s}.
+$$
+
+- This is @eq-peak. By @eq-bandwidth, its DDR4-3200 memory gives 25.6 GB/s per channel. With 8 channels × 2 sockets that is about 410 GB/s.
+- A GPU has 10–60 TFLOP/s in FP64 (double precision). Its HBM memory gives 1.5–3.5 TB/s, 5–10 times a CPU node.
+- The STREAM benchmark sustains 70–90 % of the theoretical bandwidth.
+:::
+
+::: {.callout-note collapse="true"}
+## More: why peak performance misleads
+- **Precision:** FP32 or tensor-core rates are 2–30 times the FP64 rate. On consumer GPUs, FP64 runs at only 1/32–1/64 of the FP32 rate.
+- **Clock:** it drops under heavy vector load.
+- **Instruction mix:** code with only additions reaches half the peak. Unvectorized code reaches $1/w$.
+:::
+
 ## Arithmetic intensity
 
-- Kernel → work $W$ flops, traffic $Q$ bytes:
+A kernel does $W$ flops and moves $Q$ bytes. Their ratio is its **arithmetic intensity**:
 
 $$
 I = \frac{W}{Q} \quad \text{(flop/byte)}
 $$ {#eq-intensity}
 
-- **Algorithm + layout**, not machine; FP64 = 8 bytes:
-  - **AXPY** $y_i \leftarrow a x_i + y_i$ → 2 flops / 24 bytes → 0.08.
-  - **Dot** → 2 / 16 → 0.125.
-  - **7-point stencil** ([Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html)) → 8 / 16–24 → 0.3–0.5.
-  - **Dense matmul** → $2n^3$ flops on $3n^2$ numbers → $I \sim n/12$ → blocked: tens.
-  - **High-order matrix-free** (@sec-matrix-free) → a few, grows with order.
-- **SpMV**, CSR (@sec-solvers) → per nonzero 2 flops, 8 + 4 bytes → even with free vectors:
+It belongs to the algorithm and its data layout, not to the machine. A sparse matrix–vector product (**SpMV**, @sec-solvers) reads an 8-byte value and a 4-byte index for every nonzero and does two flops with them. So its intensity is low:
 
 $$
 I_{\text{SpMV}} \le \frac{2}{8 + 4} = \frac{1}{6} \approx 0.17.
 $$ {#eq-spmv-intensity}
 
+A dense matrix product reuses its data many times and reaches tens of flops per byte.
+
+::: {.callout-note collapse="true"}
+## Reference: intensity of common kernels
+A double (FP64) has 8 bytes.
+
+- **AXPY**, $y_i \leftarrow a x_i + y_i$: 2 flops per 24 bytes, 0.08.
+- **Dot product:** 2 flops per 16 bytes, 0.125.
+- **7-point stencil** ([Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html)): 8 flops per 16–24 bytes, 0.3–0.5.
+- **Dense matrix product:** $2n^3$ flops on $3n^2$ numbers, so $I \sim n/12$. With blocking it reaches tens.
+- **High-order matrix-free operators** (@sec-matrix-free): a few, growing with the order.
+:::
+
 ::: {.callout-note collapse="true"}
 ## Derivation: SpMV intensity with the vectors counted
-1. 27 nonzeros per row (trilinear hexahedra; [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html)) → $2 \times 27 = 54$ flops per row.
-2. Matrix → $27 \times 12 = 324$ bytes. Vectors → row pointer 4, $y_i$ 8, $x$ read once (best case) 8 → $+20$ bytes.
-3. $I = 54/344 \approx 0.157$ → just below the bound of @eq-spmv-intensity.
+1. Trilinear hexahedra give 27 nonzeros per row ([Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html)), so $2 \times 27 = 54$ flops per row.
+2. The matrix needs $27 \times 12 = 324$ bytes. The vectors add 20: the row pointer 4, $y_i$ 8, and $x$ 8 if it is read only once (the best case).
+3. So $I = 54/344 \approx 0.157$, just below the bound of @eq-spmv-intensity.
 :::
 
 ## The roofline model {#sec-roofline}
 
-- Time ≥ flop time, ≥ byte time:
-
-$$
-T_{\text{compute}} = \frac{W}{P_{\text{peak}}}, \qquad T_{\text{memory}} = \frac{Q}{B}.
-$$
-
-- Perfect overlap → slower one wins:
+If computing and moving data overlap perfectly, the slower one sets the time:
 
 $$
 T = \max\left(\frac{W}{P_{\text{peak}}},\ \frac{Q}{B}\right).
 $$ {#eq-time-max}
 
-- $P = W/T$, $W/Q = I$:
+Dividing the work $W$ by this time gives the attainable performance:
 
 $$
 P = \frac{W}{T} = \min\left(P_{\text{peak}},\ I \, B\right).
 $$ {#eq-roofline}
 
-- Log–log → sloped roof $IB$ + flat roof $P_{\text{peak}}$ → meet at the **ridge** = **machine balance**:
+On log–log axes this looks like a roof: a slope $IB$ that ends in a flat top $P_{\text{peak}}$. They meet at the **machine balance**:
 
 $$
 I^\ast = \frac{P_{\text{peak}}}{B}.
 $$ {#eq-ridge}
 
-- $I < I^\ast$ → **memory-bound** → units wait → fewer bytes or more $B$.
-- $I > I^\ast$ → **compute-bound** → more or better-used units.
+- Left of it, the kernel is **memory-bound**. It gets faster with fewer bytes or more bandwidth.
+- Right of it, the kernel is **compute-bound**. It gets faster with more or better-used arithmetic units.
 
 ::: {.callout-note collapse="true"}
-## Assumptions behind @eq-roofline, and when they fail
-1. **Perfect overlap** → else times add → ≤ 2× lower near the ridge.
-2. **DRAM bytes only** → data in cache → higher roof per level.
-3. **Enough parallelism** → one core, small problem → far below.
-4. **Peak reachable** → no SIMD or FMA → lower flat roof.
-5. **Every byte used** → scattered access wastes lines (@sec-cpu).
+## More: assumptions behind the roofline, and when they fail
+The two times are
+
+$$
+T_{\text{compute}} = \frac{W}{P_{\text{peak}}}, \qquad T_{\text{memory}} = \frac{Q}{B}.
+$$
+
+1. **Perfect overlap.** Otherwise the times add, and performance near the ridge is up to 2 times lower.
+2. **All data comes from main memory.** Data in cache sees a higher roof, one for each cache level.
+3. **Enough parallelism.** One core or a small problem stays far below the roof.
+4. **The peak is reachable.** Without SIMD or FMA the flat roof is lower.
+5. **Every byte moved is used.** Scattered access wastes parts of the cache lines (@sec-cpu).
 :::
 
 ## Why most PDE kernels are memory-bound
 
-- Flops grew faster than bandwidth → balance 5–15 flop/byte.
-- SpMV, dot, vector updates, stencils → $I$ = 0.1–0.5 → far left of the ridge.
-- SpMV → CPU node 47 GFLOP/s = **1.6 % of peak**, GPU 314 = 3.1 % → **normal** (@eq-roofline).
-- GPU gain = **bandwidth ratio** 6.7, not peak ratio.
-- **Measure GB/s** vs STREAM → 70–90 % → at its roof.
-- **Fewer bytes** → 32-bit indices, fused loops, matrix-free (@sec-matrix-free), FP32 ([Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html)).
+Arithmetic has become faster than memory, so machines need 5–15 flops per byte to stay busy. SpMV, vector updates and stencils offer only 0.1–0.5. On the illustrative CPU node, SpMV runs at 1.6 % of peak, and nothing is wrong.
+
+For such kernels, a GPU helps by its **bandwidth** ratio, not by its peak ratio. To judge them, measure GB/s and compare with STREAM.
+
+::: {.callout-note collapse="true"}
+## More: numbers, and how to use fewer bytes
+- By @eq-roofline, SpMV reaches 47 GFLOP/s on the CPU node (1.6 % of peak) and 314 on the GPU (3.1 %). The gain is 6.7, the ratio of the bandwidths.
+- A kernel at 70–90 % of the nominal bandwidth is at its roof.
+- To move fewer bytes, use 32-bit indices, fuse loops, use matrix-free operators (@sec-matrix-free) or single precision where it is safe ([Numerical Methods and Finite Elements, Numbers on a computer](https://tuanvnmebu.github.io/finite-elements/01-floating-point.html)).
+:::
 
 ## Latency versus bandwidth
 
-- **Latency** = delay before the first byte → DRAM 80–120 ns, GPU hundreds of ns, network 1–2 $\mu$s (@sec-mpi):
+**Latency** is the delay before the first byte arrives. A transfer of $m$ bytes takes
 
 $$
 T(m) = t_{\text{lat}} + \frac{m}{B}.
 $$ {#eq-latency}
 
-- Small $m$ → latency dominates.
-- Full bandwidth → many requests in flight → **Little's law**:
+Small transfers are dominated by latency. To use the full bandwidth in spite of it, many requests must be under way at once (**Little's law**):
 
 $$
 \text{bytes in flight} = t_{\text{lat}} \times B.
 $$ {#eq-little}
 
-- CPU node → 100 ns × 300 GB/s = 30 kB ≈ 470 lines of 64 B.
-- One core → few tens of misses in flight → 10–30 GB/s → **cannot saturate** → speedup stalls (@sec-openmp).
-- GPU → 500 ns × 2 TB/s = 1 MB → tens of thousands of threads (@sec-gpu).
+A single core cannot keep enough requests under way, so it never fills the memory channels. A GPU needs tens of thousands of threads (@sec-gpu).
+
+::: {.callout-note collapse="true"}
+## More: latency numbers
+- Typical latencies are 80–120 ns for main memory, hundreds of ns on a GPU and 1–2 $\mu$s for a network (@sec-mpi).
+- The CPU node needs 100 ns × 300 GB/s = 30 kB in flight, about 470 cache lines of 64 B.
+- One core can have a few tens of misses in flight, which gives 10–30 GB/s. This is why speedup stalls before all cores are used (@sec-openmp).
+- The GPU needs 500 ns × 2 TB/s = 1 MB in flight.
+:::
 
 ## Time to solution, not flops
 
-- Goal = short **time to solution**, not flop rate.
-  - **Solvers** → Jacobi-CG near the memory roof, thousands of iterations; algebraic multigrid 10–30 → wins (@sec-solvers).
-  - **High order** → more flops per unknown, far fewer unknowns ([Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html)), higher $I$ (@sec-matrix-free).
-- Metrics → **time per iteration**, **DOF/s** (CEED), **iterations**, **total time**.
-- GFLOP/s, GB/s → near the roof? Not: good algorithm?
+The goal is a short time to the answer, not a high flop rate. A simple iterative solver can run close to its roof and still lose, because it needs thousands of iterations. Multigrid needs 10–30 (@sec-solvers).
+
+::: {.callout-note collapse="true"}
+## More: high order, and which numbers to report
+- High-order methods do more flops per unknown. They need far fewer unknowns ([Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html)) and have a higher intensity (@sec-matrix-free).
+- Report time per iteration, unknowns per second (DOF/s, used by the CEED project), the number of iterations and the total time.
+- GFLOP/s and GB/s only tell whether a kernel is near its roof. They do not tell whether the algorithm is good.
+:::
 
 ## Explore: the roofline
 
-{{< sim file="roofline" height="759" caption="Reel: a processor with 64 compute units fed by a memory channel; roofline of the illustrative CPU node and GPU beside it. Scenes: memory-bound, up to the ridge, GPU vs CPU, latency. Sliders: CPU bandwidth and peak." >}}
+{{< sim file="roofline" height="759" caption="Reel: 64 compute units fed by a memory channel, with the roofline beside it. Scenes: memory-bound, up to the ridge, GPU vs CPU, latency. Illustrative machines." >}}
 
 What to look for:
 
-1. **Scene 1** → SpMV 0.157 → channel 100 %, 1 of 64 units → 47 GFLOP/s, 1.6 %.
-2. **Scene 2** → stencil 100 GFLOP/s, PA $p = 4$: 870 → ridge 10: both 100 % → DGEMM: channel 25 %.
-3. **Scene 3** → GPU: DGEMM ×3.3 (peak ratio); $I = 7.1$: GPU at peak, CPU 71 %; SpMV 314 GFLOP/s, ×6.7.
-4. **Scene 4** → 469 lines needed in flight; 1 core: 20 → 12.8 GB/s → full at 24 cores.
-5. **Slider** $B$ = 600 → SpMV ×2, ridge 5; DGEMM unchanged.
+1. **Memory-bound (scene 1).** SpMV fills the memory channel, while 1 of 64 units works.
+2. **Up to the ridge (scene 2).** As the intensity grows, more units work, until arithmetic becomes the limit.
+3. **GPU against CPU (scene 3).** SpMV gains 6.7 times, the ratio of the bandwidths.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** at intensity 0.157, SpMV reaches 47 GFLOP/s, 1.6 % of peak.
+- **Scene 2:** a stencil reaches 100 GFLOP/s and a matrix-free operator (partial assembly, $p = 4$) 870. At the ridge, 10 flop/byte, channel and units are both at 100 %. A dense product (DGEMM) uses only 25 % of the channel.
+- **Scene 3:** DGEMM gains 3.3, the ratio of the peaks. At $I = 7.1$ the GPU is at its peak and the CPU at 71 %. SpMV reaches 314 GFLOP/s.
+- **Scene 4:** 469 lines must be in flight. One core has 20 and gets 12.8 GB/s. The channel is full at 24 cores.
+- **Bandwidth slider:** at $B$ = 600 GB/s, SpMV is twice as fast and the ridge moves to 5. DGEMM does not change.
+:::
 
 ## How to check it
 
+- **Know two numbers of your machine:** its FP64 peak and its STREAM bandwidth. With an FP32 peak every code looks 10 times worse.
+- **Count the bytes and time the kernel.** Bytes divided by time should be 60–90 % of STREAM for a large memory-bound problem. It can never be above it.
+- **Doubt high percentages of peak.** SpMV and stencils reach 1–5 %. A sparse solver "at 40 % of peak" has miscounted flops.
+
+::: {.callout-note collapse="true"}
+## Reference: all checks
 | Check | How | Expect | Symptom of a mistake |
 |---|---|---|---|
 | Two numbers of your machine | vendor **FP64** peak; STREAM triad on all cores or the GPU | sustained bandwidth 70–90 % of theoretical | FP32 or tensor-core peak → every code looks 10× worse |
-| Memory-bound kernel near its roof? | count bytes $Q$, time it → $Q/T$ in GB/s | 60–90 % of STREAM, large problems | far lower → one core, bad thread binding, debug build, scattered access |
+| Memory-bound kernel near its roof? | count bytes $Q$, time it, compute $Q/T$ in GB/s | 60–90 % of STREAM, large problems | far lower → one core, bad thread binding, debug build, scattered access |
 | Measured bandwidth possible? | $Q/T$ vs STREAM | never above it, data out of cache | above → data in cache (too small), bytes miscounted, timer did not wait for the GPU |
-| Expected SpMV time | $T \approx 12\,\mathrm{nnz}/B$ + vectors | $10^7$ rows × 27 nonzeros ≈ 3.4 GB → 11 ms at 300 GB/s, 1.7 ms at 2 TB/s | 10× slower → see rows above |
+| Expected SpMV time | $T \approx 12\,\mathrm{nnz}/B$ + vectors | $10^7$ rows × 27 nonzeros ≈ 3.4 GB: 11 ms at 300 GB/s, 1.7 ms at 2 TB/s | 10× slower → see rows above |
 | GFLOP/s claim plausible? | divide by FP64 peak | SpMV, stencils 1–5 %; dense matmul 70–90 % | sparse solver "at 40 % of peak" → flops miscounted or not FP64 |
 | Problem big enough? | time at 2× and 4× the size | time ∝ size | time nearly constant → latency or launch overheads dominate |
 | Units | GB ($10^9$) vs GiB ($2^{30}$); bytes vs bits | network in Gb/s → divide by 8 | unexplained factors 1.07 or 8 |
 
 : Checks for performance numbers {#tbl-check-performance}
 
-- **Warm up** → first call pays page faults, GPU context, JIT → median of several runs.
+**Warm up** first. The first call pays for page faults, GPU start-up and just-in-time compilation. Report the median of several runs.
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. A kernel is limited by arithmetic or by data: $P = \min(P_{\text{peak}}, IB)$.
+2. Most PDE kernels are limited by data. A few per cent of peak is normal, so measure GB/s.
+3. Judge a code by its time to solution, not by its flop rate.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 | | **Memory-bound** | **Compute-bound** | **Latency-bound** |
 |---|---|---|---|
 | Condition | $I < I^\ast$ | $I > I^\ast$ | too little data, too few parallel requests |
@@ -199,16 +239,10 @@ What to look for:
 | GPU gain over CPU | bandwidth ratio (about 5–10×) | FP64 peak ratio | often none, or a loss |
 
 : Three regimes of the roofline {#tbl-roofline-summary}
-
-::: {.callout-important}
-## Remember
-1. $P = \min(P_{\text{peak}}, IB)$ → kernel $I$ vs machine $I^\ast$.
-2. PDE kernels **memory-bound** → few % of peak normal → measure GB/s.
-3. Judge by **time to solution**, not flop rate.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | flop, FLOP/s | one floating-point add or multiply; per second |
@@ -223,14 +257,15 @@ What to look for:
 | latency | delay before the first byte arrives |
 | Little's law | bytes in flight = latency × bandwidth |
 | time to solution | wall-clock time to the required accuracy |
+:::
 
 ## Check yourself
 
-SpMV, $5 \times 10^6$ rows × 27 nonzeros, GPU 2 TB/s: reported 0.2 ms per product. Plausible? Expected GPU and CPU-node (300 GB/s) times?
+A GPU with 2 TB/s multiplies a sparse matrix with $5 \times 10^6$ rows and 27 nonzeros per row. Someone reports 0.2 ms per product. Is this plausible? Which times do you expect on the GPU and on a CPU node with 300 GB/s?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-344 bytes per row → $Q \approx 5\times 10^6 \times 344 \approx 1.7$ GB → GPU ≥ $1.7/2000\ \text{s} \approx 0.86$ ms; CPU node ≈ $1.7/300\ \text{s} \approx 5.7$ ms.
+Each row needs 344 bytes, so $Q \approx 5\times 10^6 \times 344 \approx 1.7$ GB. The GPU needs at least $1.7/2000\ \text{s} \approx 0.86$ ms, and the CPU node about $1.7/300\ \text{s} \approx 5.7$ ms.
 
-0.2 ms → $1.7\ \text{GB}/0.2\ \text{ms} = 8.6$ TB/s > hardware bandwidth → **not plausible**. Likely: timer stopped before the GPU finished (kernels asynchronous → synchronize before reading the clock), matrix smaller than claimed, or nothing computed. Believable: 0.9–1.5 ms.
+A time of 0.2 ms would mean $1.7\ \text{GB}/0.2\ \text{ms} = 8.6$ TB/s, more than the hardware can deliver. It is **not plausible**. Most likely the timer stopped before the GPU had finished, because kernels run asynchronously. Synchronize before you read the clock. The matrix may also be smaller than claimed. A believable value is 0.9–1.5 ms.
 :::

@@ -1,34 +1,40 @@
 # Matrix-free high-order finite elements {#sec-matrix-free}
 
-- Basics: [Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html) → here: bytes, flops.
+**Key question: why does an assembled matrix fail at high order, and why does a matrix-free method suit a GPU?**
 
-**Key question: why does an assembled matrix fail at high order, and why is sum factorization GPU-friendly?**
+**Short answer.** At high polynomial order, each row of the matrix has hundreds of nonzeros, and reading them takes most of the time. The matrix is not needed. Its action on a vector can be computed from a little data at the quadrature points. This replaces slow memory traffic by fast arithmetic.
 
-{{< sim file="map-assembly" height="457" caption="Concept map: one operator, four assembly levels. Store a matrix (bytes grow with p) or only quadrature data (flops grow with p); precondition without the high-order matrix." >}}
+{{< sim file="map-assembly" height="457" caption="Concept map: one operator, four ways to store it. Storing a matrix costs bytes that grow with the order p. Storing only quadrature data costs some extra flops." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** four levels → same $y=Ax$, to round-off.
-- **Different:** **stored** vs **recomputed** → bytes scarce (@sec-performance) → above $p\approx2$, compute wins.
+- **Same:** all four levels of assembly give the same $y=Ax$, up to round-off.
+- **Different:** what is stored and what is recomputed. Above $p\approx2$, recomputing is faster.
 :::
 
 ## High-order elements in one paragraph
 
-- Hex, degree $p$ → $(p+1)^3$ Gauss–Lobatto nodes ([Numerical Methods and Finite Elements, Interpolation and quadrature](https://tuanvnmebu.github.io/finite-elements/02-interpolation-quadrature.html)).
-- **Tensor-product** basis: $\phi_{ijk}(x,y,z)=\ell_i(x)\,\ell_j(y)\,\ell_k(z)$.
-- Smooth → error $\sim h^{p+1}$ ([Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html)) → raise $p$ = cheap accuracy.
-- Shared nodes → about $p^d$ unknowns per element.
+A hexahedral element of order $p$ has $(p+1)^3$ nodes. Its basis functions are products of 1D polynomials in $x$, $y$ and $z$ (a **tensor-product** basis). For smooth solutions the error falls as $h^{p+1}$, so raising $p$ is a cheap way to gain accuracy.
+
+::: {.callout-note collapse="true"}
+## More: details and links
+- The nodes are Gauss–Lobatto points ([Numerical Methods and Finite Elements, Interpolation and quadrature](https://tuanvnmebu.github.io/finite-elements/02-interpolation-quadrature.html)). The basis is $\phi_{ijk}(x,y,z)=\ell_i(x)\,\ell_j(y)\,\ell_k(z)$.
+- Elements share nodes, so there are about $p^d$ unknowns per element in $d$ dimensions.
+- Assembly basics: [Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html). Error estimates: [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html).
+:::
 
 ## The cost of an assembled matrix
 
-- 1D: $p-1$ interior nodes × $(p+1)$ + shared vertex × $(2p+1)$ → $p(p+2)$ nonzeros per $p$ unknowns:
+Every unknown of an element is coupled to all others of that element. The number of nonzeros per row therefore grows quickly with $p$:
 
 $$
 \text{nonzeros per row (1D)} = p + 2, \qquad \text{nonzeros per row } (d\text{D}) \approx (p + 2)^d,
 $$ {#eq-nnz-high-order}
 
-- CSR (@eq-csr) → $\approx12(p+2)^d$ B per unknown per SpMV:
+In 3D a row has 27 nonzeros at $p=1$, 216 at $p=4$ and 1000 at $p=8$. Each nonzero costs 12 bytes of memory traffic (@eq-csr). So at $p=4$ one product is about 8 times more expensive per unknown than at $p=1$. Computing the matrix entries is even worse.
 
+::: {.callout-note collapse="true"}
+## Reference: bytes per unknown, and where the count comes from
 | Order $p$ (3D) | 1 | 2 | 3 | 4 | 6 | 8 |
 |---|---|---|---|---|---|---|
 | nonzeros per row $(p+2)^3$ | 27 | 64 | 125 | 216 | 512 | 1000 |
@@ -36,54 +42,73 @@ $$ {#eq-nnz-high-order}
 
 : Assembled matrix cost per unknown in 3D {#tbl-fa-cost}
 
-- $p=4$ → 8× heavier than $p=1$; $p=8$ → 35×.
-- **Assembly** worse: $(p+1)^{2d}$ entries × $(p+1)^d$ points → $(p+1)^{3d}$, $p^9$ in 3D.
-- **Element assembly** → no global structure; $(p+1)^{2d}$ per element ≈ $p^d$ per unknown.
+- In 1D an element has $p-1$ interior nodes with $p+1$ nonzeros each, and one shared vertex with $2p+1$. That makes $p(p+2)$ nonzeros for $p$ unknowns.
+- One SpMV reads about $12(p+2)^d$ bytes per unknown. At $p=8$ this is 35 times the cost at $p=1$.
+- Computing an element matrix takes $(p+1)^{2d}$ entries times $(p+1)^d$ quadrature points. That is $(p+1)^{3d}$ operations, or about $p^9$ in 3D.
+- **Element assembly** stores one dense matrix per element without the global structure. It still needs $(p+1)^{2d}$ numbers per element, about $p^d$ per unknown.
+:::
 
 ## Partial assembly
 
-- Diffusion $a(u,v)=\int\nabla v\cdot\kappa\nabla u$ → chain of steps:
+The matrix is a chain of simple steps:
 
 $$
 A = P^{T}\, G^{T} D\, G\, P,
 $$ {#eq-operator-factor}
 
-- Right to left:
-  - $P$ → **gather** → element copies, $(p+1)^d$ values.
-  - $G$ → **gradients** at quadrature points; 1D basis only.
-  - $D$ → **pointwise** $\kappa$ × weight × geometry, symmetric $d\times d$.
-  - $G^{T}$, $P^{T}$ → integrate → **scatter-add**.
-- Only $D$ stored: $d(d+1)/2$ per point (6 in 3D).
-- $q=p+1$ → one point per unknown → **constant** storage.
-- = **partial assembly** (PA): MFEM device kernels, libCEED.
+Read it from right to left:
+
+1. $P$ copies the values of each element out of the global vector.
+2. $G$ computes gradients at the quadrature points.
+3. $D$ multiplies by the coefficient, the weight and the geometry at each point.
+4. $G^{T}$ and $P^{T}$ add the results back into the global vector.
+
+Only $D$ is stored, 6 numbers per point in 3D. The memory per unknown no longer grows with $p$. This is **partial assembly** (PA), used in MFEM and libCEED.
+
+::: {.callout-note collapse="true"}
+## More: details
+- The example is diffusion, $a(u,v)=\int\nabla v\cdot\kappa\nabla u$. $D$ is a symmetric $d\times d$ matrix at each point, with $d(d+1)/2$ numbers.
+- $G$ needs only the values of the 1D basis functions.
+- With $q=p+1$ quadrature points per direction, there is about one point per unknown.
+:::
 
 ## Sum factorization
 
-- $G$ → interpolate $u_{ijk}$ to points $(a,b,c)$; $B_{ai}=\ell_i(x_a)$, $q\times n$, $n=p+1$:
-
-$$
-u_{abc} = \sum_{i,j,k} B_{ai}\, B_{bj}\, B_{ck}\, u_{ijk}.
-$$
-
-- Direct → $q^3$ outputs × $n^3$ terms → $2q^3n^3\approx2n^6$ flops.
-- Each $B$ acts on one index → sum **factorizes**:
+Step 2 looks expensive: every quadrature point needs all $n^3$ values of the element, with $n = p+1$. Because the basis is a product, the sum can be done **one direction at a time**:
 
 $$
 u_{abc} = \sum_k B_{ck} \left( \sum_j B_{bj} \left( \sum_i B_{ai}\, u_{ijk} \right) \right).
 $$ {#eq-sum-factorization}
 
-- Inner, all $(a,j,k)$: $2qn^3$ → middle: $2q^2n^2$ → outer: $2q^3n$; $q=n$:
+First sweep along $x$, then $y$, then $z$, with the small 1D matrix $B$. The cost falls from $2n^6$ to
 
 $$
 W_{\text{interp}} = 2\left(q n^3 + q^2 n^2 + q^3 n\right) = 6\, n^4 \quad \text{instead of} \quad 2 n^6.
 $$ {#eq-sf-cost}
 
-- General → $O(p^{d+1})$ vs $O(p^{2d})$ per element.
-- Gradient ($d$ interpolations) + transpose → $\approx4d^2n^{d+1}$ per element (no reuse).
-- Per unknown → **linear** in $p$ vs $(p+2)^d$ (spectral methods, Orszag 1980).
+flops per element. Per unknown, the work grows only linearly with $p$.
+
+::: {.callout-note collapse="true"}
+## More: counting the operations
+The value at the point $(a,b,c)$ is, with $B_{ai}=\ell_i(x_a)$ of size $q\times n$,
+
+$$
+u_{abc} = \sum_{i,j,k} B_{ai}\, B_{bj}\, B_{ck}\, u_{ijk}.
+$$
+
+- Done directly, $q^3$ points times $n^3$ terms cost $2q^3n^3\approx2n^6$ flops.
+- In @eq-sum-factorization the inner sum costs $2qn^3$, the middle one $2q^2n^2$ and the outer one $2q^3n$. For $q=n$ this gives @eq-sf-cost.
+- In general it is $O(p^{d+1})$ instead of $O(p^{2d})$ per element.
+- A gradient ($d$ interpolations) and its transpose cost about $4d^2n^{d+1}$ per element without reuse.
+- The idea comes from spectral methods (Orszag 1980).
+:::
 
 ## Higher intensity: GPU-friendly
 
+Partial assembly moves far fewer bytes and does a similar number of flops, so its arithmetic intensity is much higher. At $p=4$ it moves 20 times fewer bytes than the assembled matrix. In the model, a GPU then needs 0.07 ns per unknown instead of 1.3. At $p=1$ the assembled matrix is still cheaper.
+
+::: {.callout-note collapse="true"}
+## Reference: assembled matrix against partial assembly
 | Order $p$ (3D) | 1 | 2 | 4 | 8 |
 |---|---|---|---|---|
 | Assembled: bytes / unknown | 344 | 788 | 2612 | 12 020 |
@@ -94,36 +119,51 @@ $$ {#eq-sf-cost}
 
 : Assembled matrix against partial assembly, per unknown and per operator application (model) {#tbl-pa-cost}
 
-- $p=1$ → assembled cheaper (PA pays for generality).
-- $p\ge2$ → PA fewer bytes (20× at $p=4$), similar flops.
-- PA intensity → GPU ridge ≈ 5 (@sec-roofline).
-- $p=4$: $\max(381/10^{13},133/(2\times10^{12}))\approx0.07$ ns (PA) vs 1.3 ns per unknown.
-- Element data in shared memory, registers (@sec-gpu) → HBM: $D$ + vectors.
-- Metric: **DOF/s**, CEED "bake-off" (mass, diffusion).
+- The intensity approaches the ridge of a GPU, about 5 flop/byte (@sec-roofline).
+- The time at $p=4$ is $\max(381/10^{13},133/(2\times10^{12}))\approx0.07$ ns (@sec-performance).
+- Element data fits in shared memory and registers (@sec-gpu). Only $D$ and the vectors come from HBM.
+- Report the speed as unknowns per second (**DOF/s**). The CEED "bake-off" problems use it for mass and diffusion operators.
+:::
 
 ## Preconditioning without a matrix
 
-- AMG needs a matrix → three ways around:
+Algebraic multigrid needs a matrix, and now there is none. The usual way out is a **low-order refined** (LOR) matrix. Put linear elements on the nodes of the high-order mesh and give that sparse matrix to AMG. The iterations then stay bounded as $p$ and $h$ change.
 
-1. **Chebyshev** on matrix-free diagonal (Jacobi weak) → operator applications only → GPU smoother.
-2. **Low-order refined (LOR)** → $p=1$ mesh on high-order nodes (27 per row) → AMG; **spectrally equivalent** → iterations bounded in $p$, $h$ (MFEM).
-3. **$p$-multigrid** → $p\to p/2\to\dots\to1$; Chebyshev above, AMG at $p=1$.
+::: {.callout-note collapse="true"}
+## More: three options
+1. **Chebyshev smoothing** needs only operator applications and the diagonal, which can be computed without the matrix. It suits GPUs. Plain Jacobi is weak.
+2. **LOR with AMG** has 27 nonzeros per row. The low-order operator is **spectrally equivalent** to the high-order one. MFEM provides it.
+3. **$p$-multigrid** lowers the order step by step, from $p$ to $p/2$ and so on down to 1. It uses Chebyshev on the upper levels and AMG at $p=1$.
+:::
 
 ## Explore: memory, flops and sum factorization
 
-{{< sim file="matrix-free" height="776" caption="Reel: element of order p; the assembled matrix rises as a block of rows, partial assembly keeps 6 numbers per point, sum factorization sweeps x, y, z. Slider: order p." >}}
+{{< sim file="matrix-free" height="776" caption="Reel: an element of order p. The assembled matrix grows as a block of rows, partial assembly keeps 6 numbers per point, sum factorization sweeps x, y, z. Slider: order p." >}}
 
 What to look for:
 
-1. **Scene 1** → 125 nodes, 64 unknowns ($p=4$).
-2. **Scene 2** → 64 rows × 216 → 13 824 per element.
-3. **Scene 3** → 3 passes × 1250 = 3750 vs 31 250 (8.3×).
-4. **Scene 4** → bytes cross at $p\approx1.2$; $p=8$ → 124× fewer.
-5. **Flops** → assembled overtakes PA at $p\approx3.7$.
-6. **Intensity** → 0.17 vs 2.9 → GPU 1306 vs 66 ps ($p=4$).
+1. **The matrix (scene 2).** At $p=4$ the 64 unknowns of an element need 13 824 nonzeros.
+2. **Three sweeps (scene 3).** They cost 3750 operations instead of 31 250.
+3. **Raise $p$ (scene 4).** The bytes of the matrix climb steeply, while those of partial assembly fall.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** at $p=4$ an element has 125 nodes and 64 unknowns of its own.
+- **Scene 2:** 64 rows of 216 nonzeros.
+- **Scene 3:** each sweep costs 1250, and the total is 8.3× less.
+- **Scene 4:** the curves of bytes cross at $p\approx1.2$. At $p=8$ partial assembly needs 124× fewer.
+- **Flops:** the assembled matrix needs more flops than PA above $p\approx3.7$.
+- **Intensity** at $p=4$: 0.17 against 2.9 flop/byte. The GPU needs 1306 against 66 ps per unknown.
+:::
 
 ## How to check it
 
+- **Watch the memory.** With partial assembly it is tens of bytes per unknown. If it grows as $(p+2)^3$, a matrix is being assembled somewhere, often for the preconditioner.
+- **Measure DOF/s.** A data-center GPU reaches the order of $10^9$ for diffusion at moderate $p$. Far less means a small problem or data on the host.
+- **Vary $p$ and $h$ and count iterations.** With LOR or $p$-multigrid they stay roughly constant.
+
+::: {.callout-note collapse="true"}
+## Reference: all checks
 | Check | How | Expected | Symptom if wrong |
 |---|---|---|---|
 | Assembly level used | MFEM: level of each bilinear form (examples: `-pa`) | PA (or EA) on GPU runs | full assembly on GPU → slow, large memory, host work |
@@ -132,12 +172,22 @@ What to look for:
 | Throughput vs size | $10^5$, $10^6$, $10^7$ unknowns | saturates above about $10^6$ per GPU | never saturates → launch overhead, host–device copies |
 | Iterations vs $p$, $h$ | fixed tolerance; vary order, refinement | LOR or $p$-multigrid → roughly constant | grow with $p$ → Jacobi only, or LOR mesh off the high-order nodes |
 | Quadrature | points per direction | $q = p + 1$ or $p + 2$ | too few → wrong, unstable; too many → wasted work |
-| High order right? | smoothness; convergence study in $p$ | error falls fast with $p$ | little gain → singularities, interfaces, contact → refine in $h$ |
+| High order right? | smoothness; convergence study in $p$ | error falls fast with $p$ | little gain: singularities, interfaces or contact, so refine in $h$ |
 
 : Checks for matrix-free high-order runs {#tbl-check-matrix-free}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. An assembled matrix has about $(p+2)^d$ nonzeros per row, too many bytes to move at high order.
+2. Partial assembly stores only quadrature data. Sum factorization computes the rest one direction at a time.
+3. Precondition without the high-order matrix, for example with AMG on a low-order refined one.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Full assembly** | **Element assembly** | **Partial assembly** | **Fully matrix-free** |
 |---|---|---|---|---|
 | Stored | global sparse matrix | element matrices | quadrature data $D$ | vectors, mesh |
@@ -149,16 +199,10 @@ What to look for:
 | Best for | $p = 1$, CPUs | low $p$, GPUs | $p \ge 2$, GPUs | memory-limited, very large |
 
 : Assembly levels compared {#tbl-matrix-free-summary}
-
-::: {.callout-important}
-## Remember
-1. Assembled → $(p+2)^d$ per row → bytes per unknown $\sim p^d$.
-2. **PA** + **sum factorization** → constant bytes, $O(p)$ flops → high intensity.
-3. Precondition **without** high-order matrix → LOR-AMG, $p$-multigrid.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | polynomial order $p$ | degree of the element basis |
@@ -174,16 +218,17 @@ What to look for:
 | low-order refined (LOR) | linear elements on high-order nodes → preconditioner |
 | $p$-multigrid | multigrid in the polynomial order |
 | spectral equivalence | mutual bounds, constants independent of $h$, $p$ |
+:::
 
 ## Check yourself
 
-3D diffusion, $p=6$, $10^7$ unknowns, GPU 80 GB, 10 TFLOP/s, 2 TB/s. Memory, time per application: assembled vs PA? Feasible?
+A 3D diffusion problem has order $p=6$ and $10^7$ unknowns. The GPU has 80 GB, 10 TFLOP/s and 2 TB/s. Compare memory and time per operator application for an assembled matrix and for partial assembly. Which is feasible?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-**Assembled:** $(p+2)^3 = 512$ per row → $12 \times 512 + 20 \approx 6160$ B per unknown → about 62 GB for $10^7$ (most of the GPU, before vectors or preconditioner) → one SpMV $62/2000\ \text{s} \approx 31$ ms.
+**Assembled.** A row has $(p+2)^3 = 512$ nonzeros, so $12 \times 512 + 20 \approx 6160$ B per unknown and about 62 GB in total. That is most of the GPU, before any vectors or preconditioner. One SpMV takes $62/2000\ \text{s} \approx 31$ ms.
 
-**Partial assembly:** $68 n^3$ B per element → $68 \times 343/216 \approx 108$ B per unknown → about 1.1 GB. Flops $(36 n^4 + 15 n^3)/p^3 = (36 \times 2401 + 15 \times 343)/216 \approx 424$ per unknown → $4.2$ GFLOP. Time $\max(4.2\times 10^9/10^{13},\ 1.1\times 10^{9}/(2\times 10^{12})) = \max(0.42, 0.54)$ ms $\approx 0.54$ ms.
+**Partial assembly.** In this model it uses $68 n^3$ B per element with $n = 7$, or $68 \times 343/216 \approx 108$ B per unknown and about 1.1 GB. The flops are $(36 n^4 + 15 n^3)/p^3 = (36 \times 2401 + 15 \times 343)/216 \approx 424$ per unknown, $4.2$ GFLOP in total. The time is $\max(4.2\times 10^9/10^{13},\ 1.1\times 10^{9}/(2\times 10^{12})) = \max(0.42, 0.54)$ ms $\approx 0.54$ ms.
 
-→ PA about 57× faster, 57× less memory; assembled barely fits, no room for AMG → never assemble at $p = 6$ → LOR-AMG or $p$-multigrid.
+Partial assembly is about 57× faster and needs 57× less memory. The assembled matrix barely fits and leaves no room for AMG. So never assemble at $p = 6$. Precondition with LOR and AMG, or with $p$-multigrid.
 :::
