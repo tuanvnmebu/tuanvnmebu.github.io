@@ -37,7 +37,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 ## Chapter conventions
 
-- **House style (owner's rule, December 2026):** keyword text with arrows, 3D concept maps, 3D reels; follow `books/_template/STYLE.md` (text rules, chapter skeleton, maps, reels, checks). Where an older rule below asks for longer prose, STYLE.md wins.
+- **House style (owner's rule, December 2026):** few, short, plain sentences with details collapsed, 3D concept maps, 3D reels; follow `books/_template/STYLE.md` (text rules, chapter skeleton, maps, reels, checks). Where an older rule below asks for longer prose, STYLE.md wins.
 
 - Title with a label `{#sec-...}`; numbered display equations `{#eq-...}`; cross-references with `@sec-`, `@eq-`, `@fig-`, `@tbl-`.
 - Keep math in `$...$`.

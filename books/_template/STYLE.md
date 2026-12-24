@@ -1,52 +1,60 @@
 # House style of the books (December 2026)
 
-The owner's rules for every book of the library: **keyword text with arrows**, **3D concept maps**,
-**3D animated reels**. Reference implementation: FSI chapter 6
-(`books/fsi/06-added-mass.qmd`, `sims/map-added-mass.html`, `sims/added-mass.html`) and the
-reels of the Mathematics book. Read those three files before changing a chapter.
+The owner's rules for every book of the library: **few, short, plain sentences**, **3D concept maps**,
+**3D animated reels**. Reference chapter for the text: `books/fluid-dynamics/10-stability.qmd`.
+Reference for maps and reels: `books/fsi/sims/map-added-mass.html`, `sims/added-mass.html`.
 
-## 1. Text: keywords and arrows, not prose
+## 1. Text: say less, and say it in plain words
 
-The owner reads to grasp the key idea at a glance. Long explanatory sentences are out.
+The reader must understand a chapter's main ideas in about three minutes, without decoding anything.
+(24 December 2026: this replaces the earlier rule "keywords with arrows". Chains of fragments were
+short but unreadable, and chapters still held too much.)
 
-- Every statement is a **bullet of keywords**: `cause → consequence`, `A + B`, `A vs B`. Fragments,
-  not sentences. Drop articles and filler ("note that", "it is important", "in other words",
-  "we now", "this means that"). Use symbols and numbers instead of words where clear.
-- One idea per bullet, about 12 words or fewer. Bold the one or two key words of a section.
-- `→` is typed as the Unicode arrow. The PDF header maps the symbols the text font lacks to math glyphs: → ← ↔ ⇒ ⇔ ∝ ≠ ≈ ≪ ≫ ≤ ≥ ∼ ∞ ≡ ∂ ∇ (these may appear in running text; anything else outside `$...$` must be in STIX Two Text). Never `-->`.
-- Keep **every equation** (`$$ ... $$ {#eq-...}`), every label (`{#sec-...}`, `{#eq-...}`,
-  `{#tbl-...}`), every cross-reference (`@sec-...`, `@eq-...`) and every link to another book. Other
-  chapters and books point to these labels: never rename or delete one.
-- Keep derivations, but as **numbered steps** inside the collapsed callout (one line + equation each).
-- Remove: narrative openings, history, repeated explanations of what an equation already says,
-  paragraphs that restate the previous bullet, long citations in running text (keep
-  "Author et al. year" in brackets where a result is attributed).
-- Target: visible text (outside equations, tables, collapsed callouts) about **40–45 %** of the old
-  chapter. Count with the snippet in section 5.
+**Two layers.** The page shows only the main line of thought. Everything else is one click away in a
+collapsed callout: `::: {.callout-note collapse="true"}` with a title that says what is inside
+(`## More: ...`, `## Derivation: ...`, `## Reference: ...`).
 
-Before → after (FSI chapter 6):
+- **Visible text: about 500 to 700 words per chapter** (measured by `tools/text_check.py`, which also
+  counts headings and inline math; tables count separately, at most one small visible table). Only a
+  chapter with many labelled sections or several reels may go to 900.
+- **Plain sentences**, usually 8 to 20 words, with a subject and a verb. Say what happens and why, in
+  the order it happens. The first sentence of a section states its point.
+- **Explain a term the first time**, in half a sentence. Explain what an equation says in words,
+  and define its new symbols, next to the equation.
+- **Arrows** only for a simple cause and effect or a limit (`$\Delta x \to 0$`), at most one per line and
+  never as a replacement for a verb. No `A -> B -> C` chains, also not in collapsed parts you rewrite.
+- **Say each fact once.** If it is in a section, it is not repeated in a table, a list and a summary.
+- One concrete number or example is better than five. Side cases, history, variants, extra numbers
+  and lists of links go into a collapsed callout.
+- Short paragraphs (1 to 3 sentences) are the default. Bullets only for real lists, at most 5 items.
+- Do not simplify until it is wrong: keep the condition under which a statement holds.
+- **Never lose**: equations, labels (`{#sec-...}`, `{#eq-...}`, `{#tbl-...}`), simulations, links to other
+  books, figures. They may move into a collapsed callout. A labelled heading stays a normal visible
+  heading. **Never invent** a number, a result or a citation: only use what the chapter already says.
 
-> When a body accelerates in a fluid at rest, the surrounding fluid must accelerate too. The fluid
-> pushes back with a pressure force proportional to the body's acceleration:
+Before and after (CFL condition):
 
-> - Body accelerates → fluid around it too → force ∝ acceleration:
+> Three-point stencil sees only $[x_{j-1}, x_{j+1}]$ → foot outside → information missing → no weights fix it.
 
-> Two features stand out: the sign is negative, so the error flips sign every step. This is the
-> fingerprint of the added-mass instability ...
-
-> - **Minus** → error flips every step → sawtooth, period $2\Delta t$ = **fingerprint**.
+> In one step the wave travels $a\Delta t$, but the scheme only looks one cell away. If the wave crosses
+> more than one cell, the scheme misses it and the solution blows up.
 
 ### Chapter skeleton (keep the order)
 
 1. `# Title {#sec-...}`
-2. `**Key question: ...?**` (one bold line; at most one short bullet of context before it)
-3. Concept map(s): `{{< sim file="map-..." height="..." caption="Concept map: ..." >}}`
-4. `Same or different?` callout (`callout-tip`): two bullets **Same:** / **Different:**
-5. Sections in keyword style; equations; collapsed `Derivation:` callouts as numbered steps
-6. Reel(s) with `What to look for:` (numbered, one line each, quoting the reel's checked numbers)
-7. `## How to check it`: bullets `**check** → expected → symptom if wrong`
-8. `## Summary` table (short cells), `Remember` callout (3 one-line ideas), `## Key terms` table
-   (meaning in 8 words or fewer), `## Check yourself` (short question, answer as an arrow chain)
+2. `**Key question: ...?**`
+3. `**Short answer.**` two or three sentences that a newcomer understands
+4. Concept map, then the `Same or different?` callout (one short sentence each)
+5. The main sections, 3 to 6 where possible: the point, the equation, what it means. Then collapsed
+   `Derivation:` / `More:` callouts. Merge small sections that carry no label.
+6. Reel(s) with `What to look for:` (at most 3 items, one sentence each; the rest in `More to try`)
+7. `## How to check it`: the 3 or 4 checks that matter most, one or two sentences each; the symptom table
+   and other checks collapsed
+8. `Remember` callout (`callout-important`): 3 plain sentences. It is the summary.
+9. `## Reference` with collapsed callouts: `Comparison table`, `Key terms`
+10. `## Check yourself`: a short question, the answer collapsed, in plain steps
+
+Check with `python3 tools/text_check.py books/<book>/<chapter>.qmd` (compares with the version in git).
 
 Captions: one or two short lines, plain text (no TeX, no `$`), start with `Concept map:` or `Reel:`.
 
@@ -142,15 +150,4 @@ quarto pandoc <chapter>.qmd -f markdown -t latex | grep -c '\\\$'      # must pr
   `\mathrm{d}`, `\operatorname{...}`; no custom macros; no raw HTML in `.qmd` besides shortcodes;
   no emoji; inside pipe tables `\vert` for `|`; inline math with no space after the opening `$` or
   before the closing `$`, and no digit right after the closing `$`.
-- Word count of visible text, before and after:
-
-```bash
-python3 - <<'EOF'
-import re, sys
-def visible(s):
-    s = re.sub(r'::: \{\.callout-[a-z]+ collapse="true"\}.*?\n:::\n', '', s, flags=re.S)
-    s = re.sub(r'\$\$.*?\$\$', '', s, flags=re.S); s = re.sub(r'\{\{<.*?>\}\}', '', s)
-    s = re.sub(r'^\|.*$', '', s, flags=re.M); return len(s.split())
-print(visible(open(sys.argv[1]).read()))
-EOF
-```
+- Text: `python3 tools/text_check.py books/<book>/*.qmd` (word counts, lost labels, equations, links, new numbers).

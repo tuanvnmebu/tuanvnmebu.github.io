@@ -1,20 +1,20 @@
 # Model equations and stability {#sec-stability}
 
-- Blow-up, melting peaks, ripples in flow codes → all seen in 1D.
+**Key question: why does a reasonable-looking scheme explode, why do stable ones smear or wiggle, and how can we predict it?**
 
-**Key question: why does a consistent scheme explode, why do stable ones smear or wiggle, and how to predict it?**
+**Short answer.** At each time step, a scheme multiplies every wave in the solution by a factor. If the factor is above one, the wave grows until the run blows up. If not, the remaining error smears the solution or adds ripples.
 
 {{< sim file="map-stability" height="623" caption="Concept map: consistent + stable = convergent (Lax). Stability from the amplification factor gives the step limits; the error left is dissipation or dispersion. Click a box to open its chapter or book." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** every scheme → same three neighbours $u_{j-1}, u_j, u_{j+1}$.
-- **Different:** **weights** → one number $G$ per wave → growth, decay, speed.
+- **Same:** every scheme uses the same three neighbours.
+- **Different:** their weights decide whether waves grow, fade or lag.
 :::
 
 ## Three model equations
 
-- $u(x,t)$: tracer in blood, or one velocity component.
+A flow carries a quantity $u$ along at speed $a$ (**advection**) and spreads it out with diffusivity $\nu$ (**diffusion**). We test schemes on these 1D versions first:
 
 $$
 \begin{aligned}
@@ -24,21 +24,25 @@ $$
 \end{aligned}
 $$ {#eq-stab-models}
 
-- $a > 0$, $\nu$ constant → skeletons of $(\boldsymbol u\cdot\nabla)\boldsymbol u$ and $\nu\nabla^2\boldsymbol u$ (@sec-conservation).
-- **Advection** → $u = u_0(x - at)$ unchanged; along characteristics $x - at = \text{const}$ → **hyperbolic**; modes keep amplitude.
-- **Diffusion** → mode decays as $e^{-\nu\kappa^2 t}$, short first; felt everywhere → **parabolic**.
-- **Advection–diffusion** → both; ratio **Péclet** $\mathrm{Pe} = aL/\nu$ (momentum: Re). With reactions: [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
-- Perfect on a grid → impossible → question: **how the error shows**.
+Advection keeps the shape of a profile. Diffusion damps it, short waves first.
+
+::: {.callout-note collapse="true"}
+## More: how these relate to the Navier–Stokes equations
+- They are the skeletons of $(\boldsymbol u\cdot\nabla)\boldsymbol u$ and $\nu\nabla^2\boldsymbol u$ (@sec-conservation).
+- Advection is **hyperbolic**: the solution $u = u_0(x - at)$ is constant along the lines $x - at = \text{const}$.
+- Diffusion is **parabolic**: a wave of wavenumber $\kappa$ decays as $e^{-\nu\kappa^2 t}$, and a change is felt everywhere at once.
+- The ratio of the two is the **Péclet number** $\mathrm{Pe} = aL/\nu$ (for momentum, the Reynolds number). With reactions: [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
+:::
 
 ## Four schemes for advection
 
-- $u_j^n \approx u(j\Delta x, n\Delta t)$; **Courant number** = cells per step:
+The **Courant number** $C$ is the number of cells the wave crosses in one time step:
 
 $$
 C = \frac{a\,\Delta t}{\Delta x},
 $$ {#eq-stab-courant}
 
-- Four explicit schemes, old values at $j-1, j, j+1$:
+Four classic schemes combine the old values at $j-1$, $j$ and $j+1$:
 
 $$
 \begin{aligned}
@@ -49,34 +53,42 @@ $$
 \end{aligned}
 $$ {#eq-stab-schemes}
 
-- **FTCS** → forward Euler + central difference (@sec-fd).
-- **Upwind** → from upstream ($a > 0$: left); first order.
-- **Lax–Friedrichs** → FTCS, $u_j^n$ → neighbour average → explosion → stability.
-- **Lax–Wendroff** → Taylor $u^{n+1} = u + \Delta t\,u_t + \tfrac12\Delta t^2 u_{tt}$, $u_{tt} = a^2 u_{xx}$ → second order.
-- Schemes of @eq-stab-schemes → all **consistent** + conserve $\sum_j u_j$ → yet one useless.
+FTCS looks like the obvious choice, yet it always explodes. Upwind uses only the side the flow comes from.
+
+::: {.callout-note collapse="true"}
+## More: where the four schemes come from
+- **FTCS** combines forward Euler in time with a central difference in space (@sec-fd).
+- **Upwind** uses the upstream neighbour (the left one when $a > 0$). It is first order.
+- **Lax–Friedrichs** is FTCS with $u_j^n$ replaced by the average of its neighbours, which makes it stable.
+- **Lax–Wendroff** starts from the Taylor series $u^{n+1} = u + \Delta t\,u_t + \tfrac12\Delta t^2 u_{tt}$ and replaces $u_{tt}$ by $a^2 u_{xx}$. It is second order.
+- All four schemes of @eq-stab-schemes are consistent and conserve $\sum_j u_j$. That is not enough to make them useful.
+:::
 
 ## Von Neumann stability analysis
 
-- Linear, constant coefficients → modes evolve alone → try one:
+In a linear problem each wave evolves on its own, so we follow a single one:
 
 $$
 u_j^n = G^n\,e^{i j\theta}, \qquad \theta = \kappa\,\Delta x \in [0, \pi],
 $$ {#eq-stab-mode}
 
-- **Phase angle** $\theta$ per cell: $\theta \to 0$ long wave; $\theta = \pi$ sawtooth (2 cells).
-- @eq-stab-mode into scheme → **amplification factor** $G(\theta)$ per step; stable ⇔ no growth:
+Here $\theta$ is the phase change per cell: near 0 for a long wave, $\pi$ for a sawtooth. Each time step multiplies the wave by the **amplification factor** $G$. The scheme is stable when no wave grows:
 
 $$
 \lvert G(\theta)\rvert \le 1 \quad\text{for all } \theta .
 $$ {#eq-stab-vn}
 
-- Upwind, $u_{j-1}^n = G^n e^{ij\theta}e^{-i\theta}$:
+FTCS fails this test for any time step. The other three pass when $C \le 1$ (for $a > 0$).
+
+::: {.callout-note collapse="true"}
+## Reference: amplification factor of each scheme
+Example, upwind: insert the wave of @eq-stab-mode, so that $u_{j-1}^n = G^n e^{ij\theta}e^{-i\theta}$, into the scheme.
 
 $$
 G = 1 - C\big(1 - e^{-i\theta}\big) = 1 - C + C\,e^{-i\theta}.
 $$
 
-- Circle: centre $1 - C$, radius $C$ → inside ⇔ $0 \le C \le 1$.
+This is a circle with centre $1 - C$ and radius $C$. It stays inside the unit circle when $0 \le C \le 1$.
 
 | Scheme | $G(\theta)$ | $\lvert G\rvert^2$ | Stable if | Order |
 |---|---|---|---|---|
@@ -87,6 +99,9 @@ $$
 
 : Amplification factors of the advection schemes {#tbl-stab-G}
 
+The analysis is exact for linear equations with constant coefficients on a periodic grid. For Navier–Stokes, use the local speed as if it were constant and keep a safety margin.
+:::
+
 ::: {.callout-note collapse="true"}
 ## Derivation: the amplification factors and their moduli
 1. **FTCS.** $u_{j\pm1}^n = G^n e^{ij\theta}e^{\pm i\theta}$ → $G = 1 - \tfrac{C}{2}(e^{i\theta} - e^{-i\theta}) = 1 - iC\sin\theta$ → $\lvert G\rvert^2 = 1 + C^2\sin^2\theta > 1$ for every $\theta \ne 0, \pi$, every $C \ne 0$. Worst mode $\theta = \pi/2$ (4 cells per wave).
@@ -96,38 +111,44 @@ $$
 5. **Exact.** Shift of $C$ cells per step → $G_{\text{exact}} = e^{-iC\theta}$ (unit circle). At $C = 1$ upwind, Lax–Friedrichs, Lax–Wendroff → $u_j^{n+1} = u_{j-1}^n$, $G = e^{-i\theta}$ → exact.
 :::
 
-- Exact: linear, constant coefficients, periodic grid. Navier–Stokes → frozen local $a$ → guide → safety factors.
-
 ## The CFL condition
 
-- Courant, Friedrichs, Lewy (1928): exact value comes from $x_j - a\Delta t$.
-- Three-point stencil sees only $[x_{j-1}, x_{j+1}]$ → foot outside → information missing → no weights fix it.
-- **Numerical domain of dependence must contain the physical one**:
+In one step the wave travels $a\Delta t$, but the scheme only looks one cell away. If the wave crosses more than one cell, the scheme misses it:
 
 $$
 C = \frac{\lvert a\rvert\,\Delta t}{\Delta x} \le 1 .
 $$ {#eq-stab-cfl}
 
-- **Necessary, not sufficient** → FTCS satisfies it, still unstable.
-- Implicit → whole grid → any $C$ stable; large $C$ → time error.
-- Fastest cell → $\Delta t \le C_{\max}\min(\Delta x/\lvert\boldsymbol u\rvert)$, $C_{\max}$ 0.5–1; 2D upwind → $\Delta t\,(\lvert u\rvert/\Delta x + \lvert v\rvert/\Delta y) \le 1$.
+This is necessary but not sufficient: FTCS can satisfy it and still explode.
+
+::: {.callout-note collapse="true"}
+## More: the CFL condition in practice
+- Courant, Friedrichs and Lewy (1928) stated it this way: the numerical domain of dependence must contain the physical one. The exact value comes from the point $x_j - a\Delta t$, which must lie inside $[x_{j-1}, x_{j+1}]$.
+- An implicit scheme uses the whole grid, so it can be stable for any $C$. A large $C$ still gives a large time error.
+- In a flow code, $\Delta t \le C_{\max}\min(\Delta x/\lvert\boldsymbol u\rvert)$ with $C_{\max}$ between 0.5 and 1. For 2D upwind, $\Delta t\,(\lvert u\rvert/\Delta x + \lvert v\rvert/\Delta y) \le 1$.
+:::
 
 ## Diffusion: FTCS and Crank–Nicolson
 
-- Forward Euler + central second difference:
+For diffusion, the simple explicit scheme works:
 
 $$
 u_j^{n+1} = u_j^n + d\,\big(u_{j+1}^n - 2u_j^n + u_{j-1}^n\big), \qquad d = \frac{\nu\,\Delta t}{\Delta x^2},
 $$ {#eq-stab-ftcs-diff}
 
-- **Diffusion number** $d$; $G = 1 - 4d\sin^2(\theta/2)$ → real; $G(\pi) = 1 - 4d$:
+But its time step is limited by the square of the cell size:
 
 $$
 d = \frac{\nu\,\Delta t}{\Delta x^2} \le \frac12 \quad\Longleftrightarrow\quad \Delta t \le \frac{\Delta x^2}{2\nu}.
 $$ {#eq-stab-diff-limit}
 
-- Halve cells → quarter step = **stiffness**, as in [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html); [Heat and Mass Transfer, Diffusion](https://tuanvnmebu.github.io/heat-mass-transfer/06-diffusion.html).
-- **Crank–Nicolson** → trapezoidal in time, tridiagonal solve:
+Halving the cells forces four times as many steps. The implicit **Crank–Nicolson** scheme is stable for any step.
+
+::: {.callout-note collapse="true"}
+## More: Crank–Nicolson, and why stable does not mean damping
+For the explicit scheme, $G = 1 - 4d\sin^2(\theta/2)$, so the sawtooth has $G(\pi) = 1 - 4d$. This gives the limit above.
+
+Crank–Nicolson averages the old and new time levels and solves a tridiagonal system:
 
 $$
 u_j^{n+1} - u_j^n = \tfrac{d}{2}\big(u_{j+1}^{n+1} - 2u_j^{n+1} + u_{j-1}^{n+1}\big) + \tfrac{d}{2}\big(u_{j+1}^n - 2u_j^n + u_{j-1}^n\big),
@@ -135,50 +156,57 @@ u_j^{n+1} - u_j^n = \tfrac{d}{2}\big(u_{j+1}^{n+1} - 2u_j^{n+1} + u_{j-1}^{n+1}\
 G = \frac{1 - 2d\sin^2(\theta/2)}{1 + 2d\sin^2(\theta/2)} .
 $$ {#eq-stab-cn}
 
-- $\lvert G\rvert \le 1$ any $d$ → unconditionally stable, second order.
-- $d = 5$ → $G(\pi) = -0.82$ vs exact $e^{-d\pi^2} \approx 4\times10^{-22}$ → noise flips sign, survives → **stable, not damping**.
-- Backward Euler damps (**L-stable**); trapezoidal only A-stable.
+Its $\lvert G\rvert$ is at most 1 for any $d$, and it is second order. But at $d = 5$ the sawtooth has $G(\pi) = -0.82$, while the exact factor is $e^{-d\pi^2} \approx 4\times10^{-22}$. The noise survives and changes sign at every step.
+
+Backward Euler does damp such noise (it is **L-stable**). The trapezoidal rule is only A-stable.
+
+The small time step forced by fine cells is called **stiffness**. See [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html) and [Heat and Mass Transfer, Diffusion](https://tuanvnmebu.github.io/heat-mass-transfer/06-diffusion.html).
+:::
 
 ## Advection–diffusion and the cell Péclet number
 
-- Central + forward Euler → $G = 1 - 2d(1 - \cos\theta) - iC\sin\theta$ → stable ⇔
-
-$$
-C^2 \le 2d \le 1 .
-$$ {#eq-stab-ad-limit}
-
-- **Steady** solution: downstream weight < 0 once **cell Péclet** > 2:
+When both act together, compare them over one cell:
 
 $$
 \mathrm{Pe}_\Delta = \frac{a\,\Delta x}{\nu} = \frac{C}{d}
 $$ {#eq-stab-cell-pe}
 
-- → node-to-node wiggles at layers; = Galerkin FE condition $\mathrm{Pe}_h = \lvert a\rvert h/(2\nu) \le 1$: [Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html); momentum → **cell Reynolds** $\mathrm{Re}_\Delta = \lvert u\rvert\Delta x/\nu$.
-- Artery: $u = 0.5$ m/s, $\Delta x = 0.2$ mm → $\mathrm{Re}_\Delta \approx 30$ → upwind, limit (@sec-convection), SUPG or refine.
+Above 2, central differences wiggle from node to node near thin layers. Blood in an artery reaches about 30 on a 0.2 mm grid, so it needs upwinding, a limiter (@sec-convection) or a finer mesh.
+
+::: {.callout-note collapse="true"}
+## More: time-step limit and links to finite elements
+Central differences with forward Euler have $G = 1 - 2d(1 - \cos\theta) - iC\sin\theta$, which is stable when
+
+$$
+C^2 \le 2d \le 1 .
+$$ {#eq-stab-ad-limit}
+
+The wiggles of the steady solution appear because the weight of the downstream neighbour becomes negative.
+
+- The finite element version of the limit is $\mathrm{Pe}_h = \lvert a\rvert h/(2\nu) \le 1$: [Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html).
+- For momentum the same ratio is the **cell Reynolds number** $\mathrm{Re}_\Delta = \lvert u\rvert\Delta x/\nu$. The artery value uses $u = 0.5$ m/s and $\Delta x = 0.2$ mm.
+:::
 
 ## The Lax equivalence theorem
 
-- **Consistency** → truncation error → 0 with $\Delta x, \Delta t$ (@sec-fd).
-- **Stability** → errors of any step stay bounded over a fixed time, grid refined.
-- **Convergence** → discrete → exact; wanted, not directly checkable.
-- **Lax equivalence** (Lax and Richtmyer 1956): well-posed linear problem + consistent scheme → **stable ⇔ convergent**.
-- Taylor + von Neumann → convergence. FTCS: consistent, divergent for every $\Delta t$.
-- Navier–Stokes → no theorem; same two checks in practice.
+A scheme is **consistent** if it approaches the right equation as the grid is refined (@sec-fd). For a well-posed linear problem, a consistent scheme approaches the exact solution (**converges**) exactly when it is stable (Lax and Richtmyer 1956). Navier–Stokes has no such theorem, but the same two checks are used in practice.
 
 ## The modified equation: dissipation and dispersion
 
-- Error left → **character** > size.
-- **Modified equation** (Warming and Hyett 1974) = PDE the grid solution really solves; upwind:
+The **modified equation** is the one a scheme really solves (Warming and Hyett 1974). For upwind, it has an extra diffusion term:
 
 $$
 \frac{\partial u}{\partial t} + a\frac{\partial u}{\partial x} = \nu_{\text{num}}\frac{\partial^2 u}{\partial x^2} + \dots, \qquad \nu_{\text{num}} = \frac{a\,\Delta x}{2}\,(1 - C).
 $$ {#eq-stab-modeq-upwind}
 
-- **Numerical diffusivity** ∝ $\Delta x$ → stable, smears; $C = 1$ → 0; $C > 1$ → negative → unstable.
+A stable scheme makes two kinds of error:
+
+- **Dissipation** (even derivatives) smears fronts, as in upwind and Lax–Friedrichs.
+- **Dispersion** (odd derivatives) gives short waves the wrong speed. Ripples trail behind fronts, as in Lax–Wendroff.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the modified equation of the upwind scheme
-1. Scheme: $\big(u_j^{n+1} - u_j^n\big)/\Delta t + a\big(u_j^n - u_{j-1}^n\big)/\Delta x = 0$; smooth $u$ satisfies it at grid points.
+1. Scheme: $\big(u_j^{n+1} - u_j^n\big)/\Delta t + a\big(u_j^n - u_{j-1}^n\big)/\Delta x = 0$; a smooth $u$ satisfies it at grid points.
 2. Taylor about $(x_j, t^n)$:
 
 $$
@@ -200,11 +228,14 @@ $$
    - Lax–Wendroff: $u_{xx}$ terms cancel → $u_t + a u_x = -\tfrac{a\Delta x^2}{6}(1 - C^2)\,u_{xxx}$.
 :::
 
-- **Even** ($u_{xx}$) → amplitude → **dissipation**: smear, no new extrema → upwind, LF.
-- **Odd** ($u_{xxx}$) → speed per wavelength → **dispersion** → ripples → LW, central.
-- LW speed $a\big(1 - \tfrac{1}{6}(1 - C^2)\theta^2\big)$ → short waves lag → ripples **trail**.
-- $\lvert G\rvert$ → dissipation; phase → $c_{\text{num}}/a = -\arg G/(C\theta)$. FE mesh modes: [Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html).
-- Rule: **≥ 10 cells per wave** (second order); far more for first order.
+::: {.callout-note collapse="true"}
+## More: wave speed and resolution
+- The numerical diffusivity is proportional to $\Delta x$. It vanishes at $C = 1$ and is negative, hence unstable, for $C > 1$.
+- $\lvert G\rvert$ measures dissipation. The phase gives the speed: $c_{\text{num}}/a = -\arg G/(C\theta)$.
+- Lax–Wendroff waves move at $a\big(1 - \tfrac{1}{6}(1 - C^2)\theta^2\big)$, so short waves lag behind.
+- Use at least 10 cells per wave for a second-order scheme, and far more for a first-order one.
+- The same idea for finite element mesh modes: [Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html).
+:::
 
 ## Explore: four schemes, one pulse
 
@@ -212,26 +243,37 @@ $$
 
 What to look for ($N = 100$, $C = 0.5$, one period = 200 steps):
 
-1. **Scene 1, upwind** → peak **0.514** = modified equation: $\nu_{\text{num}} = 0.0025$ → $\sqrt{0.0018/0.0068}$; square stays in $(0, 1)$.
-2. **Scene 1, LF** → peak **0.340**; $G(\pi) = -1$ → sawtooth undamped.
-3. **Scene 1, LW** → peak 0.937; square **1.223 / $-0.223$**, trailing ripples.
-4. **Scene 1, FTCS** → $\max\lvert G\rvert = 1.118$ → 32.8 at a quarter period, $3.5\times10^8$ at one; mass 1.000000 → **conservation ≠ stability**.
-5. **Scene 2** → ten-cell wave, one period: upwind $4.4\times10^{-5}$, LF $9\times10^{-14}$, LW 0.50 at $0.953a$, FTCS ≈ 4000.
-6. **Scene 3** → foot leaves the cone at $C = 1$; at $C = 1.2$: $\max\lvert G\rvert$ upwind 1.40, LW 1.88.
-7. **Scene 4** → upwind, LF, LW exact (error $8.6\times10^{-16}$); FTCS → $7\times10^{13}$.
-8. **Sliders** → $C = 1.05$: upwind max 861 after a period. $N = 200$: peaks 0.647, 0.440, 0.991 → first order slow.
+1. **Upwind smears.** The smooth pulse falls to 0.514 of its height, without ripples.
+2. **Lax–Wendroff ripples.** The square pulse overshoots to 1.223.
+3. **FTCS explodes** to $3.5\times10^8$, although it conserves mass perfectly.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the upwind peak agrees with the modified equation, $\nu_{\text{num}} = 0.0025$ and $\sqrt{0.0018/0.0068}$. Lax–Friedrichs falls to 0.340. The Lax–Wendroff smooth peak is 0.937 and the square undershoot is $-0.223$. FTCS has $\max\lvert G\rvert = 1.118$ and reaches 32.8 at a quarter period.
+- **Scene 2:** a wave of ten cells after one period keeps an amplitude of $4.4\times10^{-5}$ with upwind, $9\times10^{-14}$ with Lax–Friedrichs, and 0.50 with Lax–Wendroff (speed $0.953a$). FTCS reaches about 4000.
+- **Scene 3:** the foot of the characteristic leaves the cone at $C = 1$. At $C = 1.2$, $\max\lvert G\rvert$ is 1.40 for upwind and 1.88 for Lax–Wendroff.
+- **Scene 4:** at $C = 1$, upwind, Lax–Friedrichs and Lax–Wendroff are exact (error $8.6\times10^{-16}$). FTCS reaches $7\times10^{13}$.
+- **Sliders:** at $C = 1.05$ the upwind maximum is 861 after one period. With $N = 200$ the peaks are 0.647, 0.440 and 0.991, so first-order schemes improve slowly.
+:::
 
 ## How to check it
 
-- **Model problems first** → smooth + square pulse, one period; one sine diffused → $e^{-\nu\kappa^2 t}$.
-- **$C = 1$ unit test** → exact one-cell shift → else wrong indexing or sign.
-- **Reverse $a$** → stencil must flip → else downwind → explodes.
-- **Order on smooth data** → $L_1$ error after one period, Gaussian, $C = 0.5$, $N$ = 100 → 800: upwind 0.58, 0.71, 0.82 (→ 1 slowly), LW 1.91, 1.98, 2.00.
-- **Order on a jump** → upwind 0.50, LW 0.60 (theory 1/2, 2/3) → discontinuous data cannot verify a formal order (@sec-verification; [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html)).
-- **Conservation** → $\sum_j u_j\Delta x$ to round-off → also while FTCS explodes.
-- **Step limits of the real mesh** → print max $C$ and (explicit viscous) max $d$. Blood, $\nu = 3.3\times10^{-6}$ m²/s: 0.2 mm cell → viscous step 6 ms; 20 μm wall cell → 0.06 ms → treat viscous terms implicitly.
-- **Numerical vs physical diffusion** → $\nu_{\text{num}} \approx \lvert u\rvert\Delta x/2$ > $\nu$ → lower effective Re → wrong jets, recirculation, wall shear.
+- **Test at $C = 1$.** Each step must shift the profile by exactly one cell. If not, suspect the indexing or a sign.
+- **Print the largest $C$ and $d$ on the real mesh.** Thin wall cells often break the diffusion limit first.
+- **Compare numerical and physical diffusion.** If $\nu_{\text{num}} \approx \lvert u\rvert\Delta x/2$ is larger than $\nu$, jets, recirculation and wall shear will be wrong.
 
+::: {.callout-note collapse="true"}
+## More checks, with numbers
+- **Model problems first.** Advect a smooth and a square pulse for one period. Diffuse one sine wave and compare with $e^{-\nu\kappa^2 t}$.
+- **Order on smooth data** (Gaussian, $C = 0.5$, $L_1$ error, $N$ from 100 to 800): upwind gives 0.58, 0.71, 0.82, slowly approaching 1. Lax–Wendroff gives 1.91, 1.98, 2.00.
+- **Order on a jump:** upwind gives 0.50 and Lax–Wendroff 0.60 (theory 1/2 and 2/3). Discontinuous data cannot verify the formal order (@sec-verification; [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html)).
+- **Reverse the flow.** The upwind stencil must switch sides, otherwise the run explodes.
+- **Conservation:** $\sum_j u_j\Delta x$ is constant to round-off, even while FTCS explodes.
+- **Viscous step for blood**, $\nu = 3.3\times10^{-6}$ m²/s: 6 ms for a 0.2 mm cell, but 0.06 ms for a 20 μm wall cell. Treat the viscous terms implicitly there.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 | Symptom | Likely cause |
 |---|---|
 | growing sawtooth or four-cell pattern, mass still conserved | unstable scheme: FTCS-type central convection with forward Euler, $C > 1$, or $d > \tfrac12$ |
@@ -243,9 +285,19 @@ What to look for ($N = 100$, $C = 0.5$, one period = 200 steps):
 | result changes with $\Delta t$ on a fixed mesh | time error, or numerical diffusion that depends on $C$ |
 
 : Symptoms of stability and accuracy problems {#tbl-stab-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. A consistent scheme converges only if it is stable, which means that no wave may grow: $\lvert G\rvert \le 1$.
+2. Explicit schemes limit the time step: $C \le 1$ for advection and $d \le \tfrac12$ for diffusion.
+3. A stable scheme still smears or ripples. Know which one yours does.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **FTCS** | **Upwind** | **Lax–Friedrichs** | **Lax–Wendroff** | **Crank–Nicolson (diffusion)** |
 |---|---|---|---|---|---|
 | Stencil in time | explicit | explicit | explicit | explicit | implicit, tridiagonal |
@@ -256,16 +308,10 @@ What to look for ($N = 100$, $C = 0.5$, one period = 200 steps):
 | Exact at $C = 1$ | no | yes | yes | yes | – |
 
 : The model schemes side by side {#tbl-stab-summary}
-
-::: {.callout-important}
-## Remember
-1. **Consistent + stable = convergent** (Lax) → $\lvert G(\theta)\rvert \le 1$ for all $\theta$ → $C \le 1$ (CFL), $d \le \tfrac12$.
-2. Stable scheme → **modified equation** → even terms **dissipate** (upwind, $\nu_{\text{num}} = a\Delta x(1 - C)/2$), odd terms **disperse** (LW ripples).
-3. Central convection wiggles at **cell Péclet / Reynolds > 2** → blood: always → upwind, limit or stabilise → check the added error.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | advection equation | $u_t + a u_x = 0$; carries profiles unchanged |
@@ -286,18 +332,19 @@ What to look for ($N = 100$, $C = 0.5$, one period = 200 steps):
 | numerical diffusion | even-derivative error; smears |
 | numerical dispersion | odd-derivative error; wrong speeds, ripples |
 | cell Péclet / cell Reynolds number | $a\Delta x/\nu$; central oscillates above 2 |
+:::
 
 ## Check yourself
 
-Tracer in blood: $a = 0.5$ m/s, $\Delta x = 0.2$ mm, $\nu = 3.3\times10^{-6}$ m²/s. (a) Largest stable step, explicit upwind? (b) $\nu_{\text{num}}$ at $C = 0.5$ vs $\nu$? (c) Central convection safe? (d) Wall cells 20 μm, explicit viscous term: which limit wins?
+A tracer moves in blood with $a = 0.5$ m/s, $\Delta x = 0.2$ mm and $\nu = 3.3\times10^{-6}$ m²/s. (a) What is the largest stable step for explicit upwind? (b) At $C = 0.5$, how does $\nu_{\text{num}}$ compare with $\nu$? (c) Is central convection safe? (d) With 20 μm wall cells and an explicit viscous term, which limit wins?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) $C \le 1$ → $\Delta t \le \Delta x/a = 2\times10^{-4}/0.5 = 4\times10^{-4}$ s.
+(a) $C \le 1$ gives $\Delta t \le \Delta x/a = 2\times10^{-4}/0.5 = 4\times10^{-4}$ s.
 
-(b) $\nu_{\text{num}} = a\Delta x(1 - C)/2 = 0.5\times2\times10^{-4}\times0.5/2 = 2.5\times10^{-5}$ m²/s → 7.6 × physical → fluid behaves almost 8× more viscous.
+(b) $\nu_{\text{num}} = a\Delta x(1 - C)/2 = 0.5\times2\times10^{-4}\times0.5/2 = 2.5\times10^{-5}$ m²/s. This is 7.6 times the physical value, so the scheme adds far more diffusion than the blood has.
 
-(c) No → $a\Delta x/\nu = 0.5\times2\times10^{-4}/3.3\times10^{-6} \approx 30 \gg 2$ → node-to-node oscillations → limited scheme (@sec-convection) or finer grid.
+(c) No. $a\Delta x/\nu = 0.5\times2\times10^{-4}/3.3\times10^{-6} \approx 30$, far above 2. Expect node-to-node oscillations. Use a limited scheme (@sec-convection) or a finer grid.
 
-(d) Viscous $\Delta x^2/(2\nu) = (2\times10^{-5})^2/(6.6\times10^{-6}) \approx 6\times10^{-5}$ s vs convective $2\times10^{-5}/0.5 = 4\times10^{-5}$ s at full speed → near the wall $u$ ≪ 0.5 m/s → convective limit relaxes, viscous does not → viscous wins → implicit viscous term.
+(d) The viscous limit is $\Delta x^2/(2\nu) = (2\times10^{-5})^2/(6.6\times10^{-6}) \approx 6\times10^{-5}$ s. The convective limit is $2\times10^{-5}/0.5 = 4\times10^{-5}$ s at full speed. But near the wall $u$ is much smaller than 0.5 m/s, so the convective limit relaxes and the viscous one does not. The viscous limit wins, so treat that term implicitly.
 :::

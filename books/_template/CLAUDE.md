@@ -19,7 +19,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 - `01-first-chapter.qmd`: example chapter showing every building block. Use it as the pattern for new chapters.
 - `authoring-guide.qmd`: appendix with syntax for authors.
 - `styles.css`: website fonts and sizes (Times-style STIX Two). `mathjax-font.html`: matching math font.
-- `STYLE.md` (in `books/_template/`): **the house style of every book** (keyword text with arrows, 3D concept maps, 3D reels, checks). Read it before writing or changing a chapter.
+- `STYLE.md` (in `books/_template/`): **the house style of every book** (few, short, plain sentences with details collapsed, 3D concept maps, 3D reels, checks). Read it before writing or changing a chapter.
 - `sims/*.html`: the **reels** (dark animated 3D panels, `sims/lib/reel.js` + `reel.css`) and the concept maps `sims/map-*.html` (`sims/lib/map3d.js` + `map3d.css`). The engines are copies of the masters in the repository's `tools/simlib/`: edit the masters and run `bash tools/sync_simlib.sh`. `sims/lib/plot.js`, `sim.css`, `cmap.js` remain only for pages not yet converted.
 - `sims/*.png`: screenshot of each reel and map, used in the PDF.
 - `sims/overview-map.html`: the chapter map on the Overview page (`map3d` data at the top; no source box).
@@ -31,7 +31,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 - Title with a label `{#sec-...}`; numbered display equations `{#eq-...}`; cross-references with `@sec-`, `@eq-`, `@fig-`, `@tbl-`.
 - Keep math in `$...$`.
-- **Keyword style** (owner's rule, December 2026): bullets of keywords joined by `→`, not explanatory prose; one idea per bullet; derivations as numbered steps in collapsed callouts. Details and the chapter skeleton: `STYLE.md`.
+- **Plain and short** (owner's rule, December 2026): 500–700 visible words per chapter in plain sentences; details, derivations and look-up tables in collapsed callouts. Details and the chapter skeleton: `STYLE.md`.
 - One reel per key experiment, plus a summary table that compares the cases side by side.
 - Concept maps: the Overview has a "The big picture" map, and every chapter has at least one concept tree showing what the ideas share and where they differ (e.g. fluid and solid obey the same balance laws and differ only in the constitutive law). 3D maps drawn by `sims/lib/map3d.js` from a data list (`STYLE.md`, section 2), embedded with the sim shortcode, PNGs from `tools/screenshots.py`.
 - Before the Summary, a "How to check it" section: limits to recover, balance and convergence checks, expected magnitudes, typical mistakes and their symptoms.
