@@ -1,124 +1,131 @@
 # From networks to continuum {#sec-network-continuum}
 
-- Continuum clot model → one $W(\boldsymbol F)$ per quadrature point; mesoscale (@sec-mesoscale) → every fibre, too costly.
+**Key question: how does a fibre network become a strain energy $W(\boldsymbol F)$ for a continuum code, and when does that shortcut fail?**
 
-**Key question: how does a network become a strain energy $W(\boldsymbol F)$ for a continuum code, and when does that shortcut fail?**
+**Short answer.** Take a piece of network that is large compared with its mesh but small compared with the clot. Deform it, let it relax, and record its energy per volume. A formula fitted to this energy can then replace the fibres in a large simulation. It is reliable only for the kinds and sizes of deformation used in the fit.
 
 {{< sim file="map-scales" height="576" caption="Concept map: one free energy at three resolutions. RVE homogenisation gives W(F); affine works for dense flexible networks, fails for sparse stiff ones." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** one stored free energy → $W(\boldsymbol F)$ = relaxed network energy per reference volume.
-- **Different:** resolution → continuum keeps average $\boldsymbol F$, forgets non-affine motion.
+- **Same:** both descriptions store the same energy. $W(\boldsymbol F)$ is the energy of the relaxed network per volume.
+- **Different:** the continuum keeps only the average deformation and forgets how single fibres move.
 :::
 
 ## Two models of one clot
 
-- **Continuum** ([FSI, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)) → mm to cm, one stress–strain law per point.
-- **Mesoscale** → single fibres; 1 mm³ of clot ≈ $10^9$ μm³ → too large fibre by fibre.
-- Bridge: **homogenisation**, assuming **separation of scales**:
+A **continuum** model describes a whole clot in a vessel ([FSI, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)) and needs one stress–strain law. A **mesoscale** model (@sec-mesoscale) follows each fibre, which is too costly for a whole clot. The bridge between them is **homogenisation**. It requires three well-separated lengths:
 
 $$
 \ell_{\mathrm{mesh}} \ll \ell_{\mathrm{RVE}} \ll L
 $$ {#eq-scale-separation}
 
-- $\ell_{\mathrm{mesh}}$ ≈ 1 μm (branch spacing); $\ell_{\mathrm{RVE}}$: **representative volume element** (RVE), same response for any piece; $L$: clot, vessel scale.
-- First fails → samples disagree. Second fails → no local $W(\boldsymbol F)$ (tear tip, thin cap).
+The mesh is about 1 μm wide, and $L$ is the size of the clot or vessel. In between lies the **representative volume element** (RVE), a piece large enough that every sample gives the same average response.
+
+::: {.callout-note collapse="true"}
+## More: what happens when a condition fails
+If the RVE is not much larger than the mesh, different samples disagree. If it is not much smaller than $L$, as at the tip of a tear or in a thin cap, no local law $W(\boldsymbol F)$ exists. A clot of 1 mm³ contains $10^9$ μm³, far too much for single fibres.
+:::
 
 ## From network energy to a strain energy
 
-- RVE of volume $V_0$; impose $\bar{\boldsymbol F}$ on its boundary: **affine** ($\boldsymbol x_a = \bar{\boldsymbol F}\boldsymbol X_a$), **periodic** (usually better) or **traction**.
-- Interior nodes relax → minimum of $E_{\mathrm{net}}$ (stretching, bending, cross-links):
+Impose an average deformation $\bar{\boldsymbol F}$ on the boundary of an RVE of volume $V_0$. Let all inner nodes relax. The remaining energy per volume is the strain energy:
 
 $$
 \bar W(\bar{\boldsymbol F}) = \frac{1}{V_0}\,\min_{\text{interior nodes}} E_{\mathrm{net}}\big(\boldsymbol x \,\vert\, \boldsymbol x_a = \bar{\boldsymbol F}\boldsymbol X_a \text{ on the boundary}\big)
 $$ {#eq-rve-energy}
 
-- Entropic springs → $E_{\mathrm{net}}$ is a free energy (@sec-free-energy, @sec-polymers) → so is $\bar W$.
-- **Hill–Mandel condition** (Hill 1963) → macroscopic stress power = boundary-force power:
-
-$$
-\bar{\boldsymbol P} : \delta\bar{\boldsymbol F} = \frac{1}{V_0}\sum_{a \in \partial} \boldsymbol f_a\cdot\delta\boldsymbol x_a
-$$ {#eq-hill-mandel}
-
-- $\boldsymbol f_a$: force holding node $a$; affine BC → boundary-force or bond **virial** form:
+The stress follows either from the forces $\boldsymbol f_a$ that hold the boundary nodes, or from the tensions $T_b$ in the bonds:
 
 $$
 \bar{\boldsymbol P} = \frac{1}{V_0}\sum_{a\in\partial}\boldsymbol f_a\otimes\boldsymbol X_a = \frac{\partial\bar W}{\partial\bar{\boldsymbol F}}, \qquad
 \bar{\boldsymbol\sigma} = \frac{1}{v}\sum_{\text{bonds } b} T_b\,\frac{\boldsymbol r_b\otimes\boldsymbol r_b}{\ell_b}
 $$ {#eq-rve-stress}
 
-- Virial: deformed volume $v$, tension $T_b$ (positive), bond vector $\boldsymbol r_b$, length $\ell_b$ → as for atoms ([Molecular Dynamics, Measuring properties](https://tuanvnmebu.github.io/molecular-dynamics/06-measuring.html)).
-- Both forms agree in equilibrium → **cheap test** of an RVE code.
+Both must agree when the network is relaxed. This is a cheap test of the code.
+
+::: {.callout-note collapse="true"}
+## More: boundary conditions, energy balance and use in a solver
+- The boundary can follow $\bar{\boldsymbol F}$ (**affine**), be **periodic** (usually better) or carry a given **traction**. $E_{\mathrm{net}}$ contains stretching, bending and cross-links. If the springs are entropic it is a free energy, and so is $\bar W$ (@sec-free-energy, @sec-polymers).
+- The **Hill–Mandel condition** (Hill 1963) requires that the macroscopic stress does the same work as the boundary forces:
+
+$$
+\bar{\boldsymbol P} : \delta\bar{\boldsymbol F} = \frac{1}{V_0}\sum_{a \in \partial} \boldsymbol f_a\cdot\delta\boldsymbol x_a
+$$ {#eq-hill-mandel}
+
+- In the second form of @eq-rve-stress, $v$ is the deformed volume, $\boldsymbol r_b$ the bond vector and $\ell_b$ its length. It is the virial stress of MD ([Molecular Dynamics, Measuring properties](https://tuanvnmebu.github.io/molecular-dynamics/06-measuring.html)).
+- The result enters a continuum code like any other energy ([Hyperelasticity, Strain energy and the neo-Hookean solid](https://tuanvnmebu.github.io/hyperelasticity/04-neo-hookean.html)). The solver also needs the tangent $\partial\bar{\boldsymbol P}/\partial\bar{\boldsymbol F}$ ([Hyperelasticity, Hyperelastic walls in a simulation](https://tuanvnmebu.github.io/hyperelasticity/07-walls-in-simulation.html); [Finite Elements, Nonlinear solids](https://tuanvnmebu.github.io/finite-elements/11-nonlinear-solids.html)).
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the average stress is the derivative of the RVE energy
-1. Interior minimiser $\boldsymbol x^\star(\bar{\boldsymbol F})$ → $V_0\bar W(\bar{\boldsymbol F}) = E_{\mathrm{net}}(\boldsymbol x^\star(\bar{\boldsymbol F}), \bar{\boldsymbol F}\boldsymbol X_\partial)$.
-2. Chain rule:
+1. Let $\boldsymbol x^\star(\bar{\boldsymbol F})$ be the relaxed positions of the inner nodes. Then $V_0\bar W(\bar{\boldsymbol F}) = E_{\mathrm{net}}(\boldsymbol x^\star(\bar{\boldsymbol F}), \bar{\boldsymbol F}\boldsymbol X_\partial)$.
+2. Apply the chain rule:
 
 $$
 V_0\,\delta\bar W = \sum_{i\ \mathrm{interior}}\frac{\partial E_{\mathrm{net}}}{\partial\boldsymbol x_i}\cdot\delta\boldsymbol x_i^\star + \sum_{a\in\partial}\frac{\partial E_{\mathrm{net}}}{\partial\boldsymbol x_a}\cdot\delta\bar{\boldsymbol F}\boldsymbol X_a .
 $$
 
-3. Minimum → interior forces $\partial E_{\mathrm{net}}/\partial\boldsymbol x_i = \boldsymbol 0$ → first sum drops; rearrangement absent from the first derivative (envelope theorem).
-4. $\boldsymbol f_a = \partial E_{\mathrm{net}}/\partial\boldsymbol x_a$ and $\boldsymbol f_a\cdot\delta\bar{\boldsymbol F}\boldsymbol X_a = (\boldsymbol f_a\otimes\boldsymbol X_a):\delta\bar{\boldsymbol F}$ → $\partial\bar W/\partial\bar{\boldsymbol F} = V_0^{-1}\sum_a\boldsymbol f_a\otimes\boldsymbol X_a = \bar{\boldsymbol P}$ → @eq-rve-stress, satisfies @eq-hill-mandel.
-5. Interior not relaxed (forces left over), or energy dissipated (friction, bond rupture) → stress depends on the path, not on $\bar{\boldsymbol F}$ alone → no strain energy.
+3. At the minimum the forces on the inner nodes vanish, $\partial E_{\mathrm{net}}/\partial\boldsymbol x_i = \boldsymbol 0$, so the first sum drops out. The rearrangement of the nodes does not appear in the first derivative (envelope theorem).
+4. The boundary forces are $\boldsymbol f_a = \partial E_{\mathrm{net}}/\partial\boldsymbol x_a$, and $\boldsymbol f_a\cdot\delta\bar{\boldsymbol F}\boldsymbol X_a = (\boldsymbol f_a\otimes\boldsymbol X_a):\delta\bar{\boldsymbol F}$. So $\partial\bar W/\partial\bar{\boldsymbol F} = V_0^{-1}\sum_a\boldsymbol f_a\otimes\boldsymbol X_a = \bar{\boldsymbol P}$. This is @eq-rve-stress, and it satisfies @eq-hill-mandel.
+5. The argument fails if the inner nodes are not relaxed, or if energy is dissipated by friction or bond rupture. The stress then depends on the path, not on $\bar{\boldsymbol F}$ alone, and there is no strain energy.
 :::
-
-- Continuum machinery unchanged ([Hyperelasticity, Strain energy and the neo-Hookean solid](https://tuanvnmebu.github.io/hyperelasticity/04-neo-hookean.html)); solver also needs the tangent $\partial\bar{\boldsymbol P}/\partial\bar{\boldsymbol F}$ ([Hyperelasticity, Hyperelastic walls in a simulation](https://tuanvnmebu.github.io/hyperelasticity/07-walls-in-simulation.html); [Finite Elements, Nonlinear solids](https://tuanvnmebu.github.io/finite-elements/11-nonlinear-solids.html)).
 
 ## The affine shortcut
 
-- Strands follow $\bar{\boldsymbol F}$ ($\boldsymbol R = \bar{\boldsymbol F}\boldsymbol R_0$) → no minimisation → average over directions $\boldsymbol d$ ($n$ strands per volume, density $\rho$, strand energy $w$):
+If every strand simply follows the average deformation, no relaxation is needed. We average the energy $w$ of one strand over all directions $\boldsymbol d$, for $n$ strands per volume:
 
 $$
 W(\boldsymbol F) = n\int_{\vert\boldsymbol d\vert = 1} w(\lambda_{\boldsymbol d})\,\rho(\boldsymbol d)\,\mathrm{d}A, \qquad \lambda_{\boldsymbol d}^2 = \boldsymbol d\cdot\boldsymbol C\,\boldsymbol d
 $$ {#eq-orientation-average}
 
-- $w$ quadratic in $\lambda$ → directions enter only through the **structure tensor**:
+For Gaussian chains with random directions this gives exactly the neo-Hookean solid (@eq-network-energy) with $\mu = nk_BT$ (@eq-affine-modulus).
+
+::: {.callout-note collapse="true"}
+## Reference: structure tensor, 8-chain, microsphere and dispersed fibres
+If $w$ is quadratic in the stretch, the directions (with density $\rho$) enter only through the **structure tensor**:
 
 $$
 \boldsymbol H = \int \boldsymbol d\otimes\boldsymbol d\;\rho(\boldsymbol d)\,\mathrm{d}A, \qquad \operatorname{tr}\boldsymbol H = 1, \qquad \langle\lambda_{\boldsymbol d}^2\rangle = \boldsymbol H:\boldsymbol C
 $$ {#eq-structure-tensor}
 
-- **Gaussian, isotropic** → $\boldsymbol H = \boldsymbol I/3$ → $\langle\lambda^2\rangle = I_1/3$ → $W = \tfrac{nk_BT}{2}(I_1 - 3)$: neo-Hookean (@eq-network-energy), $\mu = nk_BT$ (@eq-affine-modulus). Only approximation: affinity.
-- **Finite extensibility** (@eq-inverse-langevin) → not quadratic → integrate @eq-orientation-average:
-  - **8-chain** (Arruda and Boyce 1993) → one diagonal strand, $\lambda_{\mathrm{ch}} = \sqrt{I_1/3}$ (@eq-8chain) → good for rubber.
-  - **Microsphere** (Miehe, Göktepe and Lulei 2004) → quadrature over directions, non-affine correction, anisotropy.
-- **Dispersed fibres** (mean direction $\boldsymbol a_0$) → HGO fibre strain ([Hyperelasticity, Arterial walls: fibres and the HGO model](https://tuanvnmebu.github.io/hyperelasticity/06-arteries-hgo.html)); $\kappa_{\mathrm f} = 1/3$ → isotropic:
+- **Random directions:** $\boldsymbol H = \boldsymbol I/3$ and $\langle\lambda^2\rangle = I_1/3$, so $W = \tfrac{nk_BT}{2}(I_1 - 3)$. Affinity is then the only approximation beyond Gaussian chains.
+- **Finite chain length** (@eq-inverse-langevin) is not quadratic, so @eq-orientation-average must be integrated. The **8-chain** model (Arruda and Boyce 1993) uses one diagonal strand with $\lambda_{\mathrm{ch}} = \sqrt{I_1/3}$ (@eq-8chain) and works well for rubber. The **microsphere** model (Miehe, Göktepe and Lulei 2004) sums over many directions and can include non-affine motion and anisotropy.
+- **Dispersed fibres** around a mean direction $\boldsymbol a_0$ give the fibre strain of the HGO model ([Hyperelasticity, Arterial walls: fibres and the HGO model](https://tuanvnmebu.github.io/hyperelasticity/06-arteries-hgo.html)). $\kappa_{\mathrm f} = 1/3$ is isotropic:
 
 $$
 \boldsymbol H = \kappa_{\mathrm f}\boldsymbol I + (1 - 3\kappa_{\mathrm f})\,\boldsymbol a_0\otimes\boldsymbol a_0, \qquad \boldsymbol H:\boldsymbol C - 1 = \kappa_{\mathrm f}I_1 + (1 - 3\kappa_{\mathrm f})I_4 - 1
 $$
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: why an isotropic Gaussian network is exactly neo-Hookean
-1. Directions even over the sphere → symmetry: $\langle d_id_j\rangle = c\,\delta_{ij}$; trace → $c = 1/3$.
-2. $\langle\vert\boldsymbol F\boldsymbol d\vert^2\rangle = \langle\boldsymbol d\cdot\boldsymbol C\boldsymbol d\rangle = C_{ij}\langle d_id_j\rangle = \operatorname{tr}\boldsymbol C/3 = I_1/3$.
-3. Gaussian strand, reference end-to-end $R_0$: free energy $\tfrac{3k_BT}{2Nb^2}\vert\boldsymbol F\boldsymbol R_0\vert^2$ above zero length.
-4. Average over directions and over $R_0$, $\langle R_0^2\rangle = Nb^2$ → $\tfrac{3k_BT}{2Nb^2}\,Nb^2\,\tfrac{I_1}{3} = \tfrac{k_BT}{2}I_1$ per strand.
-5. Subtract the reference value ($I_1 = 3$), multiply by $n$ → $W = \tfrac{nk_BT}{2}(I_1 - 3)$.
-6. Assumptions: affine strands, Gaussian (far from full stretch), isotropic reference → each fails somewhere in a clot.
+1. The directions are spread evenly over the sphere. By symmetry $\langle d_id_j\rangle = c\,\delta_{ij}$, and the trace gives $c = 1/3$.
+2. The mean squared stretch is therefore $\langle\vert\boldsymbol F\boldsymbol d\vert^2\rangle = \langle\boldsymbol d\cdot\boldsymbol C\boldsymbol d\rangle = C_{ij}\langle d_id_j\rangle = \operatorname{tr}\boldsymbol C/3 = I_1/3$.
+3. A Gaussian strand with reference end-to-end vector $\boldsymbol R_0$ has the free energy $\tfrac{3k_BT}{2Nb^2}\vert\boldsymbol F\boldsymbol R_0\vert^2$, measured from zero length.
+4. Average over the directions and over the length $R_0$, with $\langle R_0^2\rangle = Nb^2$. This gives $\tfrac{3k_BT}{2Nb^2}\,Nb^2\,\tfrac{I_1}{3} = \tfrac{k_BT}{2}I_1$ per strand.
+5. Subtract the reference value ($I_1 = 3$) and multiply by $n$. The result is $W = \tfrac{nk_BT}{2}(I_1 - 3)$.
+6. The argument assumes affine strands, Gaussian chains far from full stretch, and an isotropic reference state. Each of these fails somewhere in a clot.
 :::
 
 ## When the affine shortcut fails
 
-- Fibre networks find softer paths → **lower modulus** (up to orders of magnitude), other shape.
-- **Sparse, semiflexible** → below isostatic (@eq-maxwell-count) → floppy modes → bend, not stretch.
-  - Fibrin: 3 segments per branch point ≪ 6 → soft at small strain (Head et al. 2003; Onck et al. 2005; Broedersz and MacKintosh 2014).
-  - Larger strain → fibres rotate → bending → stretching → stiffening (@eq-stiffening).
-- **Tension–compression asymmetry** → fibres buckle (@sec-networks) → isotropic $W(I_1)$ fails; tension-only fibre terms (HGO) work.
-- **Volume change** → stretched fibrin expels water (Brown et al. 2009) → poroelasticity ([Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html)).
-- **Rate effects** → relaxing fibres, cross-links, bonds (@sec-adhesion), fluid flow → $\bar W$ + Prony branches ([Viscoelasticity, Maxwell, standard linear solid and Wiechert models](https://tuanvnmebu.github.io/viscoelasticity/06-models.html)) in the hereditary integral ([Viscoelasticity, Boltzmann superposition](https://tuanvnmebu.github.io/viscoelasticity/07-superposition.html)).
-- **Damage** → rupture, unfolding → reloading ≠ first loading → no strain energy.
+A real fibre network finds softer ways to deform: its fibres bend instead of stretching. In fibrin, with only three segments per branch point, the affine modulus can be too high by orders of magnitude.
+
+A strain energy itself also has limits. It cannot describe fluid leaving the clot, slow relaxation, or damage.
+
+::: {.callout-note collapse="true"}
+## More: each failure and its remedy
+- **Sparse networks** are below the rigidity threshold (@eq-maxwell-count; 3 segments per node against 6), so they bend at small strain (Head et al. 2003; Onck et al. 2005; Broedersz and MacKintosh 2014). At larger strain the fibres rotate and stretch, and the network stiffens (@eq-stiffening).
+- **Tension and compression differ,** because fibres buckle (@sec-networks). A law $W(I_1)$ cannot show this. Fibre terms that act only in tension, as in HGO, can.
+- **Volume loss:** stretched fibrin expels water (Brown et al. 2009). Use poroelasticity ([Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html)).
+- **Rate effects** from fibres, bonds (@sec-adhesion) and fluid: add Prony branches to $\bar W$ ([Viscoelasticity, Maxwell, standard linear solid and Wiechert models](https://tuanvnmebu.github.io/viscoelasticity/06-models.html)) and use the hereditary integral ([Viscoelasticity, Boltzmann superposition](https://tuanvnmebu.github.io/viscoelasticity/07-superposition.html)).
+- **Damage:** after rupture or unfolding, reloading differs from the first loading, so no strain energy exists.
+:::
 
 ## Fitting a strain energy to network data
 
-- Affine not trusted → stretch RVE numerically → fit; uniaxial, incompressible ([Hyperelasticity, Incompressibility and simple tests](https://tuanvnmebu.github.io/hyperelasticity/05-incompressibility.html)):
-
-$$
-P = 2\big(W_1 + W_2/\lambda\big)\big(\lambda - 1/\lambda^2\big), \qquad I_1 = \lambda^2 + 2/\lambda
-$$
+When the affine shortcut fails, deform the RVE numerically and fit a formula. For uniaxial tension of an incompressible solid, three common laws are
 
 $$
 \begin{aligned}
@@ -128,36 +135,54 @@ $$
 \end{aligned}
 $$ {#eq-fit-models}
 
-- 8-chain = nominal @eq-8chain-stress. Same initial slope → $\mu$ or $a$ = small-strain shear modulus.
-- Amplitude linear → closed-form least squares; $N$ or $b$ by 1D search.
-- 8-chain **locks** at $\lambda_{\mathrm{ch}} = \sqrt N$; exponential never locks; both → neo-Hookean ($N\to\infty$, $b\to 0$).
-- Rules:
-  1. **Fit the solver's range**, no further → exponential, locking laws extrapolate worst.
-  2. **Several modes** → uniaxial cannot split $I_1$, $I_2$ (Mooney–Rivlin trap).
-  3. **Fitting constants** → 8-chain $N \approx 1$ ≠ one Kuhn segment.
-  4. **Error + RVE scatter** → 3 % fit, 20 % between networks → meaningless.
+Four rules keep the fit honest:
+
+1. **Cover the full range** of the later simulation. Laws with an exponential or a locking point extrapolate badly.
+2. **Use several kinds of test.** A uniaxial test alone cannot separate $I_1$ from $I_2$.
+3. **Do not read physics into fitted constants.**
+4. **Report the fit error and the scatter** between networks.
+
+::: {.callout-note collapse="true"}
+## More: the general formula and properties of the three laws
+For any $W(I_1, I_2)$ ([Hyperelasticity, Incompressibility and simple tests](https://tuanvnmebu.github.io/hyperelasticity/05-incompressibility.html)):
+
+$$
+P = 2\big(W_1 + W_2/\lambda\big)\big(\lambda - 1/\lambda^2\big), \qquad I_1 = \lambda^2 + 2/\lambda
+$$
+
+- The 8-chain law is the nominal form of @eq-8chain-stress. In all three laws, $\mu$ or $a$ is the small-strain shear modulus.
+- The amplitude enters linearly, so least squares gives it directly. $N$ or $b$ needs a search in one variable.
+- The 8-chain law locks at $\lambda_{\mathrm{ch}} = \sqrt N$, the exponential never does. Both become neo-Hookean, for $N\to\infty$ and $b\to 0$.
+- A fitted $N \approx 1$ does not mean one Kuhn segment per strand. A fit error of 3 % means little if networks differ by 20 %.
+:::
 
 ## Explore: stretch a network and fit it
 
-- 2D version of the fibre network of @sec-networks, between grips; steps relaxed; grip force per height = $P$; colour = tension.
-- Cube: fitted $W$, same stretch; arrows = end forces.
-- 3D laws on a 2D network → **phenomenological**, like experimental data.
-
 {{< sim file="rve-fit" height="908" caption="Reel: 2D fibre network (18 by 12 nodes, p = 0.8) stretched to 1.6 beside a fitted continuum cube; five more networks faint. Scenes: stretch, fit in range, beyond range, which modulus. Sliders: fit range, bond fraction p." >}}
 
-What to look for (defaults: $p = 0.8$, $\kappa_f = 0.01$, slack 0.10, fit to 1.3):
+What to look for:
 
-1. **Scene 1** → toe ($\lambda \le 1.06$): bending 23 to 28 % of energy → 1.2 % at 1.6; taut fibres 34 → 73 % = **recruitment**.
-2. **Scene 2** → neo-Hookean $\mu = 0.167$, 13 % error; 8-chain ($\mu = 0.0199$, $N = 1.15$), exponential ($a = 0.095$, $b = 3.73$) ≈ 5 %; moduli 8.4-fold apart.
-3. **Scene 3** → 8-chain locks at 1.43; exponential 2.36 at 1.6 = 5.7 × network's 0.413.
-4. **Scene 4** → fit end 1.06 → 1.6: $\mu$ 0.031 → 0.273 (first point 0.019) → $\mu$ belongs to law + range.
-5. **Slider** $p = 0.6$ → $P(1.3)$ 0.150 → 0.056; longer toe.
-6. **Faint lines** → 6 networks: $P(1.3)$ 0.145 to 0.199 → RVE too small.
+1. **Soft start.** At small stretch the fibres straighten and bend. Then more and more of them become taut.
+2. **Fit in range.** Up to a stretch of 1.3 the 8-chain and exponential laws fit within about 5 %.
+3. **Beyond the range.** At 1.6 the exponential law gives 5.7 times the network's stress, and the 8-chain law has already locked.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Set-up:** a 2D version of the network of @sec-networks between grips, relaxed at each step, with $p = 0.8$, $\kappa_f = 0.01$ and slack 0.10. $P$ is the grip force per height. 3D laws on a 2D network are purely **phenomenological**, as with experimental data.
+- **Scene 1:** up to $\lambda = 1.06$ bending holds 23 to 28 % of the energy, at 1.6 only 1.2 %. The share of taut fibres grows from 34 to 73 % (**recruitment**).
+- **Scene 2:** neo-Hookean gives $\mu = 0.167$ with 13 % error. The 8-chain fit has $\mu = 0.0199$ and $N = 1.15$, the exponential $a = 0.095$ and $b = 3.73$. The fitted moduli differ 8.4-fold.
+- **Scene 3:** the 8-chain law locks at 1.43. The exponential gives 2.36 at 1.6, the network 0.413.
+- **Scene 4:** as the fit range ends at 1.06 up to 1.6, $\mu$ goes from 0.031 to 0.273 (first point 0.019). So $\mu$ belongs to the law and the range.
+- **Slider** $p = 0.6$: $P(1.3)$ falls from 0.150 to 0.056, with a longer soft start.
+- **Faint lines:** six networks give $P(1.3)$ from 0.145 to 0.199, so this RVE is too small.
+:::
 
 ## Passing parameters between scales
 
-- Clot model = chain of hand-overs → each needs its own check.
+Molecular simulations give the network its fibre and bond properties. The network gives the continuum its energy, relaxation times and permeability. Test every hand-over against its own experiment.
 
+::: {.callout-note collapse="true"}
+## Reference: hand-overs, and which scale fits which question
 | From | To | What is passed | Check against |
 |---|---|---|---|
 | atomistic or coarse-grained MD | mesoscale network | force–extension of protofibrils and fibres, unfolding forces and length increments, bond energies and rates, persistence lengths | single-molecule and single-fibre experiments (AFM, optical tweezers) |
@@ -176,35 +201,54 @@ What to look for (defaults: $p = 0.8$, $\kappa_f = 0.01$, slack 0.10, fit to 1.3
 
 : Which scale for which question {#tbl-which-scale}
 
-- **Concurrent (FE$^2$)** → RVE per quadrature point (@eq-rve-energy, @eq-rve-stress) → no formula, costly → hot spots only.
-- **Offline** (immersed clot, [FSI, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)) → fit $W$ over expected range → run → check range.
+- **Concurrent** (FE$^2$): an RVE at every quadrature point (@eq-rve-energy, @eq-rve-stress). It needs no formula but is costly, so use it only at hot spots.
+- **Offline**, for example for an immersed clot ([FSI, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)): fit $W$ over the expected range, run, and check the range afterwards.
+:::
 
 ## A checklist for a multiscale clot model
 
-1. **Scales** → state $\ell_{\mathrm{mesh}}$, $\ell_{\mathrm{RVE}}$, $L$ (@eq-scale-separation).
-2. **RVE** → several networks, two sizes; BCs: affine stiffest, traction softest.
-3. **Reference** → zero stress, or stated prestress (platelets, @sec-mesoscale).
-4. **Modes** → uniaxial, shear, equibiaxial, dilation, over the continuum's range.
-5. **Volume, time** → volume loss → poroelastic; slow relaxation → viscoelastic.
-6. **Units** → stress = fibre stiffness / mesh-size area.
-7. **Validation** → experiment not used in any fit.
+::: {.callout-note collapse="true"}
+## Reference: seven points to state in a report
+1. **Scales:** give $\ell_{\mathrm{mesh}}$, $\ell_{\mathrm{RVE}}$ and $L$ (@eq-scale-separation).
+2. **RVE:** use several networks and two sizes. Affine boundaries are the stiffest, traction boundaries the softest.
+3. **Reference state:** zero stress, or a stated prestress from platelets (@sec-mesoscale).
+4. **Tests:** uniaxial, shear, equibiaxial and dilation, over the range of the continuum model.
+5. **Volume and time:** volume loss needs poroelasticity, slow relaxation viscoelasticity.
+6. **Units:** stress is fibre force over the area of a mesh cell.
+7. **Validation:** an experiment not used in any fit.
+:::
 
 ## How to check it
 
-- **Zero at rest** → reference stress 0 or stated prestress → reel subtracts $P_0 = -0.0028$ (crimped fibres).
-- **Affine bound** → small-strain modulus below affine ($nk_BT$, @eq-affine-modulus).
-  - Reel lattice: moduli $\sqrt3k/4$, $\sqrt3k/2$ × $p$ → $E = 1.15\,pk$ → $\mu = E/3 < 0.31$ ($p = 0.8$).
-  - Reel: 0.019 to 0.031; 0.17 with straight fibres. Above → over-constrained RVE, wrong stress.
-- **Exact limits** → Gaussian, isotropic → $\tfrac{nk_BT}{2}(I_1 - 3)$, every mode; neo-Hookean data → $N \to \infty$, $b \to 0$.
-- **Two routes** → boundary forces = virial (@eq-rve-stress); mismatch → unrelaxed, or bending forces missing.
-- **Converged** → residual force ≪ bond tension (reel: $10^{-6}$); else noisy curve.
-- **Sample scatter** → reel: $\mu$ 0.160 to 0.231 over 6 networks (±16 %).
-- **Extrapolation** → plot each law over full range, all modes → locking → solver divergence.
-- **Model-bound parameters** → reel: moduli 8.4-fold apart, same data.
-- **Magnitudes** → fibrin, plasma clots: tens of Pa to a few kPa → far off → units, mesh size.
+- **Two routes to the stress** (@eq-rve-stress) must agree. If not, the network is not relaxed.
+- **Affine bound.** The small-strain modulus must lie below the affine value.
+- **Known limit.** Random Gaussian chains must give the neo-Hookean law.
+- **Range.** After the large simulation, check that no element left the fitted range.
 
-## Summary
+::: {.callout-note collapse="true"}
+## More checks
+- **Zero at rest:** the reference stress must be 0 or a stated prestress. The reel subtracts $P_0 = -0.0028$ from its crimped fibres.
+- **Affine bound in the reel:** the lattice moduli $\sqrt3k/4$ and $\sqrt3k/2$ times $p$ give $E = 1.15\,pk$, so $\mu = E/3 < 0.31$ for $p = 0.8$. The network has 0.019 to 0.031, and 0.17 with straight fibres. A value above the bound means an over-constrained RVE or a wrong stress.
+- **Fit code:** data from a neo-Hookean solid must return $N \to \infty$ and $b \to 0$.
+- **Two routes disagree:** the bending forces may be missing in one of them.
+- **Convergence:** residual forces must be far below bond tensions ($10^{-6}$ in the reel).
+- **Scatter in the reel:** $\mu$ from 0.160 to 0.231 over six networks (±16 %).
+- **Extrapolation:** plot each law over the full range and in all kinds of test. Locking makes a solver diverge.
+- **Parameters belong to their law:** the reel's moduli differ 8.4-fold for the same data.
+- **Magnitudes:** fibrin and plasma clots have tens of Pa to a few kPa. Values far off point to units or mesh size.
+:::
 
+::: {.callout-important}
+## Remember
+1. The strain energy of a network is its relaxed energy per volume, and the boundary forces give the stress.
+2. The affine shortcut is right for Gaussian chains but far too stiff for sparse fibrin.
+3. A fitted law is valid only in its range and for its kinds of test.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Affine shortcut** | **Offline RVE fit** | **Concurrent (FE squared)** |
 |---|---|---|---|
 | Idea | average strand energies, $\boldsymbol R = \boldsymbol F\boldsymbol R_0$ | deform RVE, fit $W(\boldsymbol F)$ | RVE at every quadrature point |
@@ -216,16 +260,10 @@ What to look for (defaults: $p = 0.8$, $\kappa_f = 0.01$, slack 0.10, fit to 1.3
 | Use for | rubber-like gels, first estimates, bounds | continuum and FSI clot models | tears, thin caps, large gradients |
 
 : Three ways from a network to a continuum, side by side {#tbl-network-continuum-summary}
-
-::: {.callout-important}
-## Remember
-1. $W(\boldsymbol F)$ = relaxed network free energy per volume → stress from boundary forces.
-2. Affine → exact for Gaussian chains → **too stiff** for sparse fibrin.
-3. Fitted law = its range + modes + RVE → parameters stay with their model.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | separation of scales | $\ell_{\mathrm{mesh}} \ll \ell_{\mathrm{RVE}} \ll L$; local law valid |
@@ -241,18 +279,19 @@ What to look for (defaults: $p = 0.8$, $\kappa_f = 0.01$, slack 0.10, fit to 1.3
 | locking stretch | stretch where 8-chain or Gent law diverges |
 | phenomenological fit | formula fitted without claiming its assumptions |
 | FE squared | concurrent: RVE at every quadrature point |
+:::
 
 ## Check yourself
 
-Reel network: $P \approx 0.020$ ($\lambda = 1.1$), 0.150 (1.3), 0.41 (1.6).
+A network gives $P \approx 0.020$ at $\lambda = 1.1$, 0.150 at 1.3 and 0.41 at 1.6.
 
-1. Neo-Hookean through 1.3 only → $P$ at 1.1?
-2. Exponential (@eq-fit-models) through 1.1 and 1.3 → $P$ at 1.6?
-3. FSI clot reaches 1.6; use fit 2?
+1. Fit a neo-Hookean law through the point at 1.3 only. What does it predict at 1.1?
+2. Fit the exponential law (@eq-fit-models) through the points at 1.1 and 1.3. What does it predict at 1.6?
+3. In an FSI run the clot reaches 1.6. Should you use fit 2?
 
 ::: {.callout-tip collapse="true"}
-## Show answers
-1. $\lambda - \lambda^{-2} = 1.3 - 0.5917 = 0.7083$ → $\mu = 0.150/0.7083 = 0.212$ → at 1.1: $\lambda - \lambda^{-2} = 0.2736$, $P = 0.212 \times 0.2736 = 0.058$ → almost 3 × the measured 0.020 → one parameter cannot follow the toe.
-2. At 1.1: $I_1 - 3 = 0.0282$, $\lambda - \lambda^{-2} = 0.2736$; at 1.3: 0.2285 and 0.7083 → stress ratio $7.5 = e^{0.2003\,b} \times 2.589$ → $b = \ln 2.897/0.2003 = 5.31$ → $a = 0.020/(e^{5.31 \times 0.0282} \times 0.2736) = 0.063$ → at 1.6: $I_1 - 3 = 0.81$, $\lambda - \lambda^{-2} = 1.209$ → $P = 0.063 \times e^{4.30} \times 1.209 = 5.6$ → about 14 × the measured 0.41.
-3. Do not use it → fitted to 1.3, exponential = worst extrapolator → refit over the whole FSI range, more than one mode → law shaped like the network (toe, then nearly linear: fibre recruitment) → several random networks → after the run, check no element left the fitted range.
+## Show answer
+1. At 1.3, $\lambda - \lambda^{-2} = 1.3 - 0.5917 = 0.7083$, so $\mu = 0.150/0.7083 = 0.212$. At 1.1, $\lambda - \lambda^{-2} = 0.2736$ and $P = 0.212 \times 0.2736 = 0.058$. This is almost 3 times the measured 0.020. One parameter cannot follow the soft start.
+2. $I_1 - 3$ is 0.0282 at 1.1 and 0.2285 at 1.3. The stress ratio is $7.5 = e^{0.2003\,b} \times 2.589$, so $b = \ln 2.897/0.2003 = 5.31$ and $a = 0.020/(e^{5.31 \times 0.0282} \times 0.2736) = 0.063$. At 1.6, $I_1 - 3 = 0.81$ and $\lambda - \lambda^{-2} = 1.209$, so $P = 0.063 \times e^{4.30} \times 1.209 = 5.6$. This is about 14 times the measured 0.41.
+3. No. It was fitted up to 1.3, and an exponential extrapolates badly. Refit over the whole FSI range with more than one kind of test. Choose a law with the shape of the network's curve, a soft start and then nearly linear. Average over several random networks, and check after the run that no element left the fitted range.
 :::

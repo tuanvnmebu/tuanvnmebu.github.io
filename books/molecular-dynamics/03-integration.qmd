@@ -1,25 +1,31 @@
 # Integration, boundaries and neighbours {#sec-integration}
 
-- Newton (@sec-what-is-md) + potential (@sec-potentials) → problem set; three numerical choices remain.
+**Key question: how does the program move the atoms accurately and cheaply, in a small box that stands for bulk material?**
 
-**Key question: how does the program advance the atoms accurately and cheaply, in a small box standing for bulk?**
+**Short answer.** The velocity Verlet scheme solves Newton's equations (@sec-what-is-md) in tiny steps without losing energy. Periodic copies of the box remove the surfaces. A list of nearby atoms avoids testing every pair.
 
 {{< sim file="map-integration" height="473" caption="Concept map: one time step needs an integrator, a periodic box and a neighbour list. Too large a step and a lazy list both make the NVE energy drift; too small a box keeps the energy but breaks the physics." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** one step, three parts → one test: NVE energy.
-- **Different:** failure → large step: blow-up; lazy list: drift; small box: wrong physics, energy fine.
+- **Same:** time step, box and neighbour list are all needed in every step.
+- **Different:** a large time step or an outdated list spoils the energy. A box that is too small does not, so it is harder to notice.
 :::
 
 ## From a differential equation to a time step
 
-- $\boldsymbol r$, $\boldsymbol v$: $t$ → $t + \Delta t$; cost = forces → **one force call per step**, stable, wobble but **no drift**.
-- Euler ($\boldsymbol r \leftarrow \boldsymbol r + \Delta t\,\boldsymbol v$, $\boldsymbol v \leftarrow \boldsymbol v + \Delta t\,\boldsymbol F/m$) → energy grows ([Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html)); Runge–Kutta → more force calls, still drifts.
+The program must move all atoms from time $t$ to $t + \Delta t$. Computing the forces is by far the most expensive part, so we want one force calculation per step. We also want an energy that does not drift over millions of steps. In the simple Euler scheme it grows steadily.
+
+::: {.callout-note collapse="true"}
+## More: why not other schemes?
+A symplectic scheme conserves almost exactly a **shadow energy** $\tilde H = H + O(\Delta t^2)$, so the true energy $H$ stays close to it.
+
+Euler uses $\boldsymbol r \leftarrow \boldsymbol r + \Delta t\,\boldsymbol v$ and $\boldsymbol v \leftarrow \boldsymbol v + \Delta t\,\boldsymbol F/m$. See [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html). Runge–Kutta schemes need more force calculations per step and still drift.
+:::
 
 ## Velocity Verlet
 
-- LAMMPS `run_style verlet` + `fix nve` → **half kick, drift, half kick**:
+The standard scheme does half a velocity update, a full position update, and the second half of the velocity update:
 
 $$
 \begin{aligned}
@@ -30,7 +36,7 @@ $$
 \end{aligned}
 $$ {#eq-vv}
 
-- One force call; $\boldsymbol r$, $\boldsymbol v$ at the same times; velocity → average of old and new force.
+It needs one force calculation per step. In LAMMPS this is `run_style verlet` with `fix nve`.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: velocity Verlet from Taylor series
@@ -43,43 +49,38 @@ $$
 \end{aligned}
 $$
 
-2. Add → odd terms cancel → the original (Störmer–)Verlet rule, no velocities needed:
+2. Add the two. The odd terms cancel, which leaves the original (Störmer–)Verlet rule. It needs no velocities:
 
 $$
 \boldsymbol r(t + \Delta t) = 2\boldsymbol r(t) - \boldsymbol r(t - \Delta t) + \frac{\Delta t^2}{m}\boldsymbol F(t) + O(\Delta t^4),
 $$
 
-3. First expansion to second order, $\boldsymbol r(t+\Delta t) = \boldsymbol r(t) + \Delta t\,\boldsymbol v(t) + \frac{\Delta t^2}{2m}\boldsymbol F(t)$ → first two lines of @eq-vv combined.
-4. Velocity: trapezoidal rule on $\dot{\boldsymbol v} = \boldsymbol F/m$ → $\boldsymbol v(t + \Delta t) = \boldsymbol v(t) + \frac{\Delta t}{2m}\left[\boldsymbol F(t) + \boldsymbol F(t + \Delta t)\right]$ → first and last lines of @eq-vv combined.
-5. Eliminate the velocities from steps 3 and 4 → Störmer–Verlet again → same trajectory.
-6. Error per step $O(\Delta t^4)$ in positions → $O(\Delta t^2)$ after a fixed time.
+3. Keep the first expansion to second order, $\boldsymbol r(t+\Delta t) = \boldsymbol r(t) + \Delta t\,\boldsymbol v(t) + \frac{\Delta t^2}{2m}\boldsymbol F(t)$. This is what the first two lines of @eq-vv give together.
+4. For the velocity, apply the trapezoidal rule to $\dot{\boldsymbol v} = \boldsymbol F/m$. The result is $\boldsymbol v(t + \Delta t) = \boldsymbol v(t) + \frac{\Delta t}{2m}\left[\boldsymbol F(t) + \boldsymbol F(t + \Delta t)\right]$. This is what the first and last lines of @eq-vv give together.
+5. Eliminating the velocities from steps 3 and 4 gives Störmer–Verlet again. Both methods therefore follow the same trajectory.
+6. The error per step is $O(\Delta t^4)$ in the positions. After a fixed time it adds up to $O(\Delta t^2)$.
 :::
 
 ## Why Verlet does not drift
 
-- **Time reversible** → reverse all velocities → path retraced to the start.
-- **Symplectic** → keeps phase-space volume → conserves a **shadow energy** $\tilde H = H + O(\Delta t^2)$.
-- → $H$ **wobbles** $\propto \Delta t^2$, **never drifts**.
-- Drift → forces not smooth (cutoff, @sec-potentials), forces missing (list, below), $\Delta t$ too large, single precision.
+Velocity Verlet keeps two properties of Newton's equations. It is **time reversible**: reverse all velocities and the atoms return to their start. It is also **symplectic**: it preserves volume in phase space.
+
+As a result the energy **wobbles** by an amount proportional to $\Delta t^2$, but it does not drift.
+
+So a drift always has another cause: a time step that is too large, forces that jump at the cutoff (@sec-potentials), pairs missing from the neighbour list, or single-precision arithmetic.
 
 ## Choosing the time step
 
-- Harmonic vibration $\omega$ → Verlet stable only if
+For a vibration of frequency $\omega$ and period $T_{\mathrm{vib}}$, Verlet is stable only if
 
 $$
 \omega\, \Delta t < 2, \qquad \text{that is} \qquad \Delta t < \frac{T_{\mathrm{vib}}}{\pi} .
 $$ {#eq-stability}
 
+Stable does not mean accurate. This limit allows only about 3 steps per period, while good results need **50–100 steps per fastest period**. For metals that means 1–2 fs.
+
 ::: {.callout-note collapse="true"}
-## Derivation: the stability limit
-1. $\ddot x = -\omega^2 x$ in Störmer–Verlet: $x_{n+1} - 2x_n + x_{n-1} = -\omega^2\Delta t^2 x_n$.
-2. Try $x_n = \lambda^n$ → $\lambda^2 - (2 - \omega^2\Delta t^2)\lambda + 1 = 0$; the two roots multiply to 1.
-3. $|2 - \omega^2\Delta t^2| \le 2$ → complex roots with $|\lambda| = 1$ → bounded oscillation.
-4. $\omega^2\Delta t^2 > 4$ → real roots, one with $|\lambda| > 1$ → exponential growth → hence $\omega\Delta t < 2$.
-:::
-
-- **Stable ≠ accurate** (limit: 3 steps per period) → **50–100 steps per fastest period**.
-
+## Reference: typical time steps
 | System | Fastest motion | Its period | Typical $\Delta t$ |
 |---|---|---|---|
 | Cu, Al, Ni with EAM | highest lattice vibration | about 0.1–0.15 ps | 1–2 fs |
@@ -88,67 +89,109 @@ $$ {#eq-stability}
 | high-energy collisions (radiation damage, sputtering) | close approach of fast atoms | much shorter | adaptive, below 1 fs |
 
 : Typical time steps {#tbl-timestep}
+:::
+
+::: {.callout-note collapse="true"}
+## Derivation: the stability limit
+1. Insert $\ddot x = -\omega^2 x$ into Störmer–Verlet: $x_{n+1} - 2x_n + x_{n-1} = -\omega^2\Delta t^2 x_n$.
+2. Try $x_n = \lambda^n$. This gives $\lambda^2 - (2 - \omega^2\Delta t^2)\lambda + 1 = 0$, whose two roots multiply to 1.
+3. If $|2 - \omega^2\Delta t^2| \le 2$, the roots are complex with $|\lambda| = 1$, and the oscillation stays bounded.
+4. If $\omega^2\Delta t^2 > 4$, the roots are real and one has $|\lambda| > 1$, so the solution grows exponentially. Stability therefore requires $\omega\Delta t < 2$.
+:::
 
 ## Periodic boundaries
 
-- $10^4$ atoms → 22 wide → mostly surface → **periodic boundary conditions**: copies all around, **no surfaces**.
-- Each pair → **nearest image**; per direction $L$:
+A cube of $10^4$ atoms is only about 22 atoms wide, so about a quarter of its atoms lie on the surface. To model bulk material we surround the box with copies of itself (**periodic boundary conditions**).
+
+Each pair interacts through its nearest copy. In a direction with box length $L$:
 
 $$
 \Delta x \leftarrow \Delta x - L \cdot \operatorname{round}\!\left(\frac{\Delta x}{L}\right)
 $$ {#eq-mi}
 
-- **Minimum image** → at most one image within the cutoff:
+This **minimum image** rule needs a box larger than twice the cutoff:
 
 $$
 r_c < \frac{L}{2} .
 $$ {#eq-half-box}
 
-- LAMMPS → **ghost atoms** instead of @eq-mi: copies within cutoff + skin of each face.
-- Box $< 2 r_c$ → still runs → atom meets its own images → unphysical.
-- Edge $\ge 2(r_c + r_s)$; defect → converge with box size; nothing longer than $L$.
-- `boundary`: `p` periodic, `f` fixed, `s` shrink-wrapped → Cu film, bond: `p p` + `f` or `s`.
-- Diffusion → **unwrapped** positions (`xu yu zu`; @sec-measuring).
+A smaller box still runs without a warning, but atoms then feel their own copies.
+
+::: {.callout-note collapse="true"}
+## More: periodic boxes in practice
+- LAMMPS stores copies of nearby atoms (**ghost atoms**) within the cutoff plus skin of each face, and does not use @eq-mi directly.
+- Make every edge at least $2(r_c + r_s)$, where $r_s$ is the skin defined below. With defects, enlarge the box until the result stops changing. Nothing longer than $L$ can appear.
+- `boundary` options: `p` periodic, `f` fixed, `s` shrink-wrapped. A Cu film or bond uses `p p` in the plane and `f` or `s` across it.
+- Diffusion needs **unwrapped** positions (`xu yu zu`; @sec-measuring).
+:::
 
 ## Neighbour lists and cell lists
 
-- All pairs → $N^2/2$ per step → $5\times10^{11}$ for $10^6$ atoms.
-- Cu: $r_c \approx 5.5$ Å, $\rho = 4/a_0^3 = 0.085$ Å$^{-3}$ → $\tfrac43\pi r_c^3 \rho \approx 60$ partners.
-- **Verlet list** → atoms within $r_c + r_s$ (**skin** $r_s$), reused many steps.
-- Atoms move $< r_s/2$ → pairs close in by $< r_s$:
+Testing all pairs costs about $N^2/2$ operations. For a million atoms that is $5\times10^{11}$ per step, yet each copper atom has only about 60 partners within its cutoff.
+
+The program therefore stores a **neighbour list** of all atoms within $r_c + r_s$. The margin $r_s$ is called the **skin**. The list stays valid while atoms have not moved too far:
 
 $$
 \text{rebuild when} \quad \max_i |\boldsymbol r_i(t) - \boldsymbol r_i(t_{\mathrm{build}})| > \frac{r_s}{2} .
 $$ {#eq-skin}
 
-- **Cell list** → cells $\ge r_c + r_s$ → own + neighbouring cells (9 in 2D, 27 in 3D) → cost **∝ N**.
-- `neighbor 2.0 bin` → skin 2 Å (`metal`); `neigh_modify every 1 delay 0 check yes` → @eq-skin every step.
-- **Dangerous build** → an atom may have moved > half the skin → pairs missed.
-- Larger skin → fewer rebuilds, longer lists ($0.3\sigma$ in `lj` units).
+To build the list, atoms are sorted into cells, and only the neighbouring cells are searched. The cost then grows in proportion to $N$.
+
+::: {.callout-note collapse="true"}
+## More: numbers and LAMMPS settings
+- If no atom has moved more than $r_s/2$, no pair can have come closer by more than $r_s$. This is why @eq-skin is safe.
+- For Cu, $r_c \approx 5.5$ Å and $\rho = 4/a_0^3 = 0.085$ Å$^{-3}$, so $\tfrac43\pi r_c^3 \rho \approx 60$.
+- Cells are at least $r_c + r_s$ wide. Each atom searches 9 cells in 2D and 27 in 3D.
+- `neighbor 2.0 bin` sets a skin of 2 Å (`metal` units). `neigh_modify every 1 delay 0 check yes` applies @eq-skin at every step.
+- A **dangerous build** means that an atom may have moved more than half the skin before the rebuild, so pairs may have been missed.
+- A larger skin gives fewer rebuilds but longer lists. In `lj` units the default is $0.3\sigma$.
+:::
 
 ## Explore: time step, periodic images and neighbour lists
 
-{{< sim file="nve-timestep" height="833" caption="Reel: 256 Lennard-Jones atoms in a periodic 3D box (reduced units, density 0.7, T about 1, cutoff 2.5, skin 0.3), no thermostat. Scenes: there and back, time step, periodic box, neighbour list. Sliders: test time step, lazy-list skin." >}}
+{{< sim file="nve-timestep" height="833" caption="Reel: 256 Lennard-Jones atoms in a periodic 3D box without a thermostat (reduced units). Scenes: there and back, time step, periodic box, neighbour list. Sliders: test time step, lazy-list skin." >}}
 
 What to look for:
 
-1. **Scene 1** → $\Delta t = 0.005\tau$ (118 steps per vibration) → $|E - E_0|/N \le 3.9\times10^{-4}\varepsilon$; reversed → start regained to $5\times10^{-12}\sigma$.
-2. **Scene 2** → max error $1.4\times10^{-4}$, $5.7\times10^{-4}$, $2.4\times10^{-3}\varepsilon$ ($\Delta t = 0.0025$, 0.005, 0.01) → ×4.1, ×4.2.
-3. **Scene 2** → $\Delta t = 0.03\tau$ (20 steps per vibration) → $T$ 1.0 → 1.5 → blown up, step 80; slider: 0.025 survives.
-4. **Scene 3** → $L = 7.15\sigma > 5.6\sigma$; 1192 ghosts; 5–16 of ~45 neighbours are images.
-5. **Scene 4** → lazy list (skin 0.1, every 20 steps) → 8/8 builds dangerous, 22 pairs missed → drift $-0.012\varepsilon/\tau$; slider: skin 0.3 → none.
+1. **There and back.** With reversed velocities the atoms return to their start.
+2. **Time step.** Doubling $\Delta t$ makes the energy error about four times larger. At $0.03\tau$ the run blows up.
+3. **Lazy list.** With a thin skin and rare rebuilds, pairs are missed and the energy drifts.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Set-up:** density 0.7, $T$ about 1, cutoff 2.5, skin 0.3.
+- **Scene 1:** at $\Delta t = 0.005\tau$ (118 steps per vibration) $|E - E_0|/N \le 3.9\times10^{-4}\varepsilon$, and the start is recovered to $5\times10^{-12}\sigma$.
+- **Scene 2:** the largest error is $1.4\times10^{-4}$, $5.7\times10^{-4}$ and $2.4\times10^{-3}\varepsilon$ for $\Delta t = 0.0025$, 0.005 and 0.01. At $0.03\tau$ (20 steps per vibration) $T$ rises from 1.0 to 1.5 and the run fails at step 80. At 0.025 it survives.
+- **Scene 3:** $L = 7.15\sigma$ is larger than the required $5.6\sigma$. There are 1192 ghosts, and 5–16 of the roughly 45 neighbours of an atom are images.
+- **Scene 4:** a skin of 0.1 with a rebuild every 20 steps makes 8 of 8 builds dangerous. It misses 22 pairs, and the energy drifts by $-0.012\varepsilon/\tau$. A skin of 0.3 misses none.
+:::
 
 ## How to check it
 
-- **NVE run** (10–50 ps) → drift ≪ 1% of $k_B T$ per atom (Cu, 300 K: 0.3 meV) → else a drift cause above.
-- **Halve $\Delta t$** → wobble 4× smaller → else another error dominates.
-- **`Dangerous builds = 0`** → else check every step, larger skin.
-- **Box edge** $> 2(r_c + r_s)$ → Cu EAM: 15 Å = 5 cells; defects → larger box, same result.
-- **`ERROR: Lost atoms`** → $\Delta t$ too large or in ps (`timestep 1.0`, `metal`), overlapping atoms, wrong potential mapping → minimise first.
-- **Step-0 energy far above $-E_{\mathrm{coh}}$ per atom** → overlapping atoms → look in OVITO.
+- **Run without a thermostat** for 10–50 ps. The energy must not drift.
+- **Halve $\Delta t$.** The energy wobble must become four times smaller.
+- **Read the log.** `Dangerous builds` must be 0. If not, check the list at every step or enlarge the skin.
 
-## Summary
+::: {.callout-note collapse="true"}
+## More checks
+- **Box size:** each edge must exceed $2(r_c + r_s)$.
+- **Size of the drift:** far below 1 % of $k_B T$ per atom. For Cu at 300 K that is 0.3 meV.
+- **Smallest box for Cu EAM:** 15 Å, or 5 unit cells. With defects, a larger box must give the same result.
+- **`ERROR: Lost atoms`:** $\Delta t$ is too large or in the wrong unit (`timestep 1.0` means 1 ps in `metal` units), atoms overlap, or the potential is mapped wrongly. Minimise the energy first.
+- **Energy at step 0 far above $-E_{\mathrm{coh}}$ per atom:** atoms overlap. Look at them in OVITO.
+:::
 
+::: {.callout-important}
+## Remember
+1. Velocity Verlet makes the energy wobble but not drift. A drift means that something else is wrong.
+2. Use 50–100 steps per fastest vibration, which is 1–2 fs for metals.
+3. Periodic copies remove the surfaces, and neighbour lists make the cost proportional to $N$.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Healthy run** | **Time step too large** | **Box too small** | **Lazy neighbour list** |
 |---|---|---|---|---|
 | Total energy (NVE) | wobbles $\propto \Delta t^2$, no drift | large wobble, drift, blow-up | conserved, physics wrong | drifts steadily |
@@ -157,16 +200,10 @@ What to look for:
 | Fix | – | $\Delta t \approx$ period/50 to /100 | box $> 2(r_c + r_s)$, then converge | check every step, or larger skin |
 
 : Four NVE runs compared side by side {#tbl-integration-summary}
-
-::: {.callout-important}
-## Remember
-1. Verlet → reversible, symplectic → wobble $\propto \Delta t^2$, **no drift**; drift = another fault.
-2. $\Delta t$ ≈ fastest period / 50–100 → 1–2 fs for metals.
-3. Periodic box → no surfaces; list + cells → cost ∝ $N$, if rebuilt in time.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | velocity Verlet | half kick, drift, new forces, half kick (@eq-vv) |
@@ -181,14 +218,15 @@ What to look for:
 | skin $r_s$ | margin keeping the list valid between rebuilds |
 | cell list (bins) | grid of cells → list built in $O(N)$ |
 | dangerous build | rebuild after interactions may have been missed |
+:::
 
 ## Check yourself
 
-Cu: cutoff 5.5 Å, skin 2 Å, $a_0 = 3.615$ Å, 4 atoms per cell. (1) Smallest box, in cells? (2) Atoms within the cutoff? On the list? (3) At 3.4 Å/ps → 1 fs steps to half the skin?
+Copper has a cutoff of 5.5 Å, a skin of 2 Å, $a_0 = 3.615$ Å and 4 atoms per cell. (1) What is the smallest box, in unit cells? (2) How many atoms lie within the cutoff, and how many on the list? (3) At 3.4 Å/ps, how many steps of 1 fs does an atom need to cross half the skin?
 
 ::: {.callout-tip collapse="true"}
-## Show answers
-1. $2(r_c + r_s) = 15$ Å → $15/3.615 \approx 4.2$ unit cells → at least 5 cells per direction (18 Å, 500 atoms), more for defects.
-2. $\rho = 4/3.615^3 = 0.0847$ Å$^{-3}$ → within the cutoff: $\tfrac43\pi(5.5)^3 \times 0.0847 \approx 59$ atoms → within $r_c + r_s = 7.5$ Å: $\tfrac43\pi(7.5)^3 \times 0.0847 \approx 150$ atoms → list about 2.5× longer than needed = price of reusing it.
-3. Half the skin = 1 Å → $1/3.4 \approx 0.3$ ps ≈ 300 steps → crystal atoms vibrate rather than travel → rebuilds even rarer; fastest atoms 2–3× faster than average → LAMMPS checks every step, rebuilds only when @eq-skin says so.
+## Show answer
+1. $2(r_c + r_s) = 15$ Å and $15/3.615 \approx 4.2$, so at least 5 cells per direction (18 Å, 500 atoms). Use more with defects.
+2. The density is $\rho = 4/3.615^3 = 0.0847$ Å$^{-3}$. Within the cutoff there are $\tfrac43\pi(5.5)^3 \times 0.0847 \approx 59$ atoms. Within $r_c + r_s = 7.5$ Å there are $\tfrac43\pi(7.5)^3 \times 0.0847 \approx 150$. The list is about 2.5 times longer than needed, which is the price of reusing it.
+3. Half the skin is 1 Å, and $1/3.4 \approx 0.3$ ps, or about 300 steps. In a crystal the atoms vibrate rather than travel, so rebuilds are even rarer. The fastest atoms move 2–3 times faster than average, so LAMMPS checks every step and rebuilds only when @eq-skin requires it.
 :::

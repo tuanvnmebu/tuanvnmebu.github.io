@@ -2,68 +2,73 @@
 
 **Key question: what does a molecular dynamics simulation compute, and what can it not compute?**
 
+**Short answer.** Molecular dynamics (MD) treats atoms as small moving masses and follows them with Newton's law. It shows how matter behaves over nanometres and nanoseconds. It has no electrons, and it misses events that are rare on this short time scale.
+
 {{< sim file="map-scales" height="656" caption="Concept map: four descriptions of the same matter, from electrons to fields. Dashed links: what each level passes on. Click a box to open its chapter or book." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** matter + conservation of mass, momentum, energy.
-- **Different:** carrier of the physics (electrons, atoms, events, fields) + what is modelled.
+- **Same:** every level describes the same matter and conserves mass, momentum and energy.
+- **Different:** each level follows something else: electrons, atoms, hops or fields.
 :::
 
 ## Atoms as classical particles
 
-- Atom = **point mass** ($\boldsymbol r_i$, $\boldsymbol v_i$); electrons → **potential energy** $U(\boldsymbol r_1, \dots, \boldsymbol r_N)$.
-- Electrons far lighter → adjust instantly → energy from nuclei only (**Born–Oppenheimer**).
-- Nuclei classical → valid when de Broglie wavelength ≪ spacing:
+In MD each atom is a **point mass** with a position $\boldsymbol r_i$ and a velocity $\boldsymbol v_i$. The electrons do not appear. Their effect is contained in a **potential energy** $U(\boldsymbol r_1, \dots, \boldsymbol r_N)$ that depends only on where the atoms are. This works for copper at room temperature, but hydrogen shows quantum effects.
+
+::: {.callout-note collapse="true"}
+## More: when is an atom classical?
+- Electrons are far lighter than nuclei, so they adjust almost instantly. The energy then depends on the nuclei only (**Born–Oppenheimer** picture).
+- A nucleus is classical when its thermal de Broglie wavelength is much shorter than the atomic spacing $a$:
 
 $$
 \lambda = \frac{h}{\sqrt{2\pi m k_B T}} \ll a
 $$ {#eq-debroglie}
 
-- Cu, 300 K: $\lambda \approx 0.13$ Å ≪ 2.55 Å → classical. Hydrogen: $\lambda \approx 1$ Å → quantum.
-- Each vibration gets full $k_B T$ → heat capacity right only above Debye temperature (Cu: 340 K).
+- At 300 K copper has $\lambda \approx 0.13$ Å against a spacing of 2.55 Å. Hydrogen has $\lambda \approx 1$ Å.
+- In classical MD every vibration holds the full $k_B T$. The heat capacity is therefore right only above the Debye temperature (340 K for Cu).
+:::
 
 ## Newton's law with forces from a potential
 
-- Force = $-\nabla U$; Newton for every atom:
+The force on an atom is the downhill slope of the potential energy. Newton's law then holds for every atom:
 
 $$
 m_i \frac{\mathrm{d}^2 \boldsymbol r_i}{\mathrm{d}t^2} = \boldsymbol F_i = -\nabla_i U(\boldsymbol r_1, \dots, \boldsymbol r_N), \qquad i = 1, \dots, N
 $$ {#eq-newton}
 
-- = **all of MD**: $3N$ coupled ODEs from initial positions + velocities.
-- Forces from a potential → **total energy** conserved:
+This is all of MD: many coupled equations, solved from given starting positions and velocities. Because the forces come from a potential, the total energy stays constant:
 
 $$
 E = K + U = \sum_i \tfrac12 m_i |\boldsymbol v_i|^2 + U(\boldsymbol r_1, \dots, \boldsymbol r_N) = \text{constant}
 $$ {#eq-energy}
 
+This gives the first check of any run. Without a thermostat (an **NVE** run), $E$ may only fluctuate slightly (@sec-integration).
+
 ::: {.callout-note collapse="true"}
 ## Derivation: why the total energy is conserved
-1. Kinetic part: $\mathrm{d}K/\mathrm{d}t = \sum_i m_i \boldsymbol v_i \cdot \dot{\boldsymbol v}_i$.
-2. Potential part, chain rule: $\mathrm{d}U/\mathrm{d}t = \sum_i \nabla_i U \cdot \dot{\boldsymbol r}_i = \sum_i \nabla_i U \cdot \boldsymbol v_i$.
-3. Newton $m_i \dot{\boldsymbol v}_i = -\nabla_i U$ → the two terms cancel atom by atom:
+1. The kinetic energy changes at the rate $\mathrm{d}K/\mathrm{d}t = \sum_i m_i \boldsymbol v_i \cdot \dot{\boldsymbol v}_i$.
+2. By the chain rule, the potential energy changes at the rate $\mathrm{d}U/\mathrm{d}t = \sum_i \nabla_i U \cdot \dot{\boldsymbol r}_i = \sum_i \nabla_i U \cdot \boldsymbol v_i$.
+3. Newton's law $m_i \dot{\boldsymbol v}_i = -\nabla_i U$ makes the two terms cancel atom by atom:
 
 $$
 \frac{\mathrm{d}E}{\mathrm{d}t} = \sum_i \boldsymbol v_i \cdot \left( m_i \dot{\boldsymbol v}_i + \nabla_i U \right) = 0 .
 $$
 
-4. $K$ turns into $U$ and back; the sum never changes.
-5. $U$ depends only on relative positions → internal forces cancel in pairs → total momentum conserved too.
+4. So $K$ turns into $U$ and back, but their sum never changes.
+5. $U$ depends only on relative positions, so the internal forces cancel in pairs. The total momentum is therefore conserved too.
 :::
-
-- **First check**: no thermostat (**NVE**) → $E$ constant up to small fluctuations (@sec-integration).
 
 ## Phase space and the trajectory
 
-- Positions + momenta $\boldsymbol p_i = m_i \boldsymbol v_i$ → one point in $6N$-dimensional **phase space**; its path = **trajectory**.
-- **Deterministic** but **chaotic** → other seed or core count → other positions: normal.
-- → MD computes **averages** ($T$, pressure, $D$), not one atom's path (@sec-ensembles).
+All positions and momenta together form one point in **phase space**, and its path is the **trajectory**. The motion is **chaotic**: another random seed or number of cores leads to different positions later. This is normal. MD predicts **averages** such as temperature, pressure and diffusion, not the path of one atom (@sec-ensembles).
 
 ## Scales: femtoseconds, nanometres, nanoseconds
 
-- Vibrations 0.1–1 ps → $\Delta t$ = fraction of the shortest → 1–2 fs for metals (@sec-integration):
+Atoms vibrate with periods of about 0.1–1 ps, and each time step must be a small fraction of that. For metals a step is 1–2 fs. A typical run has $10^4$–$10^7$ atoms, a box of 5–50 nm, and lasts 0.1–10 ns.
 
+::: {.callout-note collapse="true"}
+## Reference: typical scales, cost and reduced units
 | Quantity | Typical value | Why |
 |---|---|---|
 | time step $\Delta t$ | 1–2 fs ($10^{-15}$ s) | must resolve the fastest vibration, about 0.15 ps in Cu |
@@ -74,26 +79,30 @@ $$
 
 : Typical scales of a classical MD simulation of a metal {#tbl-scales}
 
-- $10^6$ atoms, 1 ns → $10^{12}$ atom-steps ≈ 300 core-hours → parallel: [High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html), [High-Performance Computing for Simulation, Performance portability](https://tuanvnmebu.github.io/hpc/06-portability.html).
-- Reels: Lennard-Jones (@sec-potentials), **reduced units** → $\sigma$, $\varepsilon$, $m$, time
+- One million atoms for 1 ns need $10^{12}$ atom-steps, about 300 core-hours. Hence parallel computing: [High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html) and [High-Performance Computing for Simulation, Performance portability](https://tuanvnmebu.github.io/hpc/06-portability.html).
+- The reels use a Lennard-Jones model (@sec-potentials) in **reduced units**. Length is measured in $\sigma$, energy in $\varepsilon$, mass in $m$, and time in
 
 $$
 \tau = \sigma \sqrt{m/\varepsilon} .
 $$ {#eq-tau}
 
-- Argon ($\sigma = 3.4$ Å, $\varepsilon/k_B = 120$ K, 40 g/mol) → $\tau \approx 2.15$ ps, $T = 1$ ↔ 120 K.
+- For argon ($\sigma = 3.4$ Å, $\varepsilon/k_B = 120$ K, 40 g/mol), $\tau \approx 2.15$ ps, and $T = 1$ means 120 K.
+:::
 
 ## What MD can and cannot do
 
-- Barrier $E_a$ → rate:
+An atom that must cross an energy barrier $E_a$ does so at the rate
 
 $$
 \Gamma \approx \nu\, e^{-E_a / k_B T},
 $$ {#eq-rate}
 
-- $\nu \approx 10^{13}$ s$^{-1}$; $E_a = 1$ eV, 300 K → $e^{-E_a/k_BT} \approx 10^{-17}$ → one event per few hours.
-- 10 ns sees nothing = **time-scale gap**, main limit of MD (electromigration: years).
+where $\nu \approx 10^{13}$ s$^{-1}$ is the number of attempts per second. For a barrier of 1 eV at 300 K, one atom hops about once in a few hours. A run of 10 ns sees nothing. This **time-scale gap** is the main limit of MD.
 
+MD is good at structure, melting, fast diffusion, elastic constants and mechanisms. It has no electric current and no electronic heat conduction, and it is never better than its potential.
+
+::: {.callout-note collapse="true"}
+## Reference: what MD can and cannot give
 | MD can | MD cannot (directly) |
 |---|---|
 | give structure: crystal, liquid, grain boundary, interface | reach events slower than about a microsecond (rare events with $E_a \gg k_B T$) |
@@ -104,42 +113,63 @@ $$ {#eq-rate}
 
 : What classical MD can and cannot give {#tbl-can-cannot}
 
-- **No current** → electron wind = extra force on atoms, size from elsewhere (@sec-electromigration).
-- **Heat conduction** of metals → mostly electrons ([Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html)) → MD gives only the lattice part.
+- Without a current, the electron wind of electromigration must be added as an extra force. Its size comes from elsewhere (@sec-electromigration).
+- Heat in metals is carried mostly by electrons ([Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html)). MD gives only the lattice part.
+:::
 
 ## Where MD sits: the multiscale chain
 
-- Hop → failure after years → four levels, each hands results on (map, @tbl-md-summary):
-  - **DFT** → electrons → fit $U$, barriers, wind force.
-  - **MD** → atoms → structure, barriers, $D$ at high $T$.
-  - **Kinetic Monte Carlo** (kMC) → hops at rates @eq-rate → seconds.
-  - **Continuum** (FE) → fields ([Heat and Mass Transfer, Coupled heat, mass, charge and mechanics](https://tuanvnmebu.github.io/heat-mass-transfer/10-coupled-transport.html)) → lifetimes in years.
+No single method goes from one atomic hop to a failure after years. Four methods share the work (@tbl-md-summary), and each passes its results on:
+
+- **DFT** follows electrons and gives accurate energies.
+- **MD** follows atoms and gives structure, barriers and fast diffusion.
+- **Kinetic Monte Carlo** (kMC) follows only the hops, at the rates of @eq-rate, and reaches seconds.
+- **Continuum models** (finite elements) follow fields and reach years ([Heat and Mass Transfer, Coupled heat, mass, charge and mechanics](https://tuanvnmebu.github.io/heat-mass-transfer/10-coupled-transport.html)).
 
 ## Explore: solid, liquid and gas
 
-- 180 LJ atoms in 2D; colour = neighbours within $1.5\sigma$; thermostat (@sec-ensembles) → toward a target $T$.
-
 {{< sim file="lj-phases" height="828" caption="Reel: 180 Lennard-Jones atoms in 2D, reduced units, time step 0.005, Berendsen thermostat. One run: T = 0.2, thermostat off (NVE), T = 0.45, T = 1.0." >}}
 
-What to look for:
+What to look for (colour shows the number of close neighbours):
 
-1. **Scene 1** → $T = 0.20$, $U/N = -2.63\varepsilon$, 5.4 neighbours, bonds broken ≈ 0.
-2. **Scene 2** → $K/N$ swings 0.174–0.234, $U/N$ mirrors, $E/N = -2.4318$ within 0.0001 → @eq-energy.
-3. **Scene 3** → $T = 0.45$ in $4\tau$; $U/N$ climbs to $-1.95$ at **same** $T$ → $0.68 - 0.25$ (vibration) → **latent heat** $\approx 0.4\varepsilon$.
-4. **Scene 3** → 13 % of bonds break within $5\tau$ → liquid.
-5. **Scene 4** → $T = 1.0$ → 1.7 neighbours, 83 % broken, $U/N \approx -0.66$ (collisions).
+1. **Thermostat off.** Kinetic and potential energy swing in opposite directions, but their sum stays constant.
+2. **Melting.** At $T = 0.45$ the potential energy rises while the temperature stays the same. This is **latent heat**, the energy that breaks the order.
+3. **Gas.** At $T = 1.0$ atoms have only 1.7 neighbours and touch only in collisions.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Set-up:** 180 atoms. A neighbour is an atom within $1.5\sigma$. The thermostat (@sec-ensembles) drives the temperature to its target.
+- **Scene 1** ($T = 0.20$): $U/N = -2.63\varepsilon$, 5.4 neighbours per atom, almost no broken bonds.
+- **Scene 2:** $K/N$ swings between 0.174 and 0.234, and $E/N = -2.4318$ stays within 0.0001 (@eq-energy).
+- **Scene 3:** the new temperature is reached in $4\tau$, and $U/N$ climbs to $-1.95$. Of the rise of 0.68, vibration explains 0.25. The rest, about $0.4\varepsilon$, is latent heat. In the liquid 13 % of the bonds break within $5\tau$.
+- **Scene 4:** 83 % of the bonds break, and $U/N \approx -0.66$.
+:::
 
 ## How to check it
 
-- **Units** → `units metal`: eV, K, ps, bar; `units lj`: reduced → Cu, 300 K: kinetic 0.039, potential $-3.5$ eV/atom → a thousand times off → units.
-- **Per atom or total?** → `metal`, `real`: totals; `lj`: per atom (`thermo_modify norm`).
-- **NVE** → `TotEng` flat, no drift → drift → time step, cutoff, neighbour list (@sec-integration).
-- **$T$ fluctuates** → $\sqrt{2/(3N)}$: 1.3 % (4 K at 300 K) for 4000 atoms → zero or tens of percent → problem (@sec-ensembles).
-- **Other seed** → same averages within error bars.
-- **Event rate first** → $\nu e^{-E_a/k_BT}$ × run length × sites ≪ 1 → MD will not see it.
+- **Total energy.** Without a thermostat it must stay flat. A drift points to the time step, cutoff or neighbour list (@sec-integration).
+- **Units.** Copper at 300 K has a potential energy near $-3.5$ eV per atom. Values a thousand times off mean wrong units.
+- **Estimate the event rate first.** If rate × run length × number of sites is far below 1, MD will not see the event.
 
-## Summary
+::: {.callout-note collapse="true"}
+## More checks
+- **Another seed** must give the same averages within the error bars.
+- **LAMMPS units:** `units metal` uses eV, K, ps and bar. `units lj` is reduced. The kinetic energy of Cu at 300 K is 0.039 eV per atom.
+- **Per atom or total?** `metal` and `real` print totals, `lj` prints values per atom (`thermo_modify norm`).
+- **Temperature must fluctuate**, with relative size $\sqrt{2/(3N)}$. For 4000 atoms this is 1.3 %, or 4 K at 300 K. Zero or tens of percent means a problem (@sec-ensembles).
+:::
 
+::: {.callout-important}
+## Remember
+1. MD solves Newton's law for every atom, with forces from a potential.
+2. It reaches nanometres and nanoseconds, so events with high energy barriers are out of reach.
+3. It supplies barriers, diffusivities and structure to models at larger scales.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **DFT** | **Molecular dynamics** | **Kinetic Monte Carlo** | **Continuum (FE)** |
 |---|---|---|---|---|
 | Follows | electrons and nuclei | atoms (classical) | hops between sites | fields: $\boldsymbol\sigma$, $c$, $j$, $T$ |
@@ -149,16 +179,10 @@ What to look for:
 | Gives for electromigration | barriers, forces, wind force | structure, barriers, $D(T)$ | void nucleation, microstructure | stress build-up, lifetime |
 
 : Four descriptions of the same matter, side by side {#tbl-md-summary}
-
-::: {.callout-important}
-## Remember
-1. MD = **Newton for every atom**, forces from $U$ → rest = choices around it.
-2. fs steps, nm boxes, ns runs → barriers $\gg k_B T$ **out of reach**.
-3. MD **feeds** kMC and FE → barriers, diffusivities, structure.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | molecular dynamics (MD) | Newton's equations solved for all atoms |
@@ -172,14 +196,17 @@ What to look for:
 | rare event | barrier $\gg k_B T$, too slow for MD |
 | time-scale gap | MD nanoseconds vs real seconds to years |
 | multiscale chain | DFT → MD → kMC → continuum, parameters passed on |
+:::
 
 ## Check yourself
 
-Grain-boundary Cu atom: barrier 0.9 eV, $\nu = 10^{13}$ s$^{-1}$, 1000 boundary atoms. Hops in 10 ns at 400 K? At 900 K?
+A grain boundary contains 1000 copper atoms. Each must cross a barrier of 0.9 eV to hop, with $\nu = 10^{13}$ s$^{-1}$. How many hops happen in 10 ns at 400 K? And at 900 K?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-400 K → $k_B T = 8.617\times10^{-5} \times 400 = 0.0345$ eV → $E_a/k_BT = 26.1$ → $e^{-26.1} \approx 4.6\times10^{-12}$ → 46 s$^{-1}$ per atom → $4.6\times10^{-7}$ hops per atom in 10 ns → $5\times10^{-4}$ for 1000 atoms → **almost certainly none**.
+**At 400 K:** $k_B T = 8.617\times10^{-5} \times 400 = 0.0345$ eV, so $E_a/k_BT = 26.1$ and $e^{-26.1} \approx 4.6\times10^{-12}$. Each atom hops 46 times per second. In 10 ns that is $4.6\times10^{-7}$ hops per atom, or $5\times10^{-4}$ for all 1000. Almost certainly none.
 
-900 K → $k_B T = 0.0776$ eV → $E_a/k_BT = 11.6$ → $e^{-11.6} \approx 9\times10^{-6}$ → about $9\times10^{7}$ s$^{-1}$ per atom → 0.9 hops per atom in 10 ns → **roughly 900 hops** → enough for statistics → measure diffusion at high $T$, extrapolate with Arrhenius (@sec-electromigration).
+**At 900 K:** $k_B T = 0.0776$ eV, so $E_a/k_BT = 11.6$ and $e^{-11.6} \approx 9\times10^{-6}$. Each atom hops about $9\times10^{7}$ times per second, or 0.9 times in 10 ns. That is roughly 900 hops, enough for statistics.
+
+So we measure diffusion at high temperature and extrapolate to low temperature (@sec-electromigration).
 :::

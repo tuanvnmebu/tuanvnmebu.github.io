@@ -1,54 +1,58 @@
 # Overview {.unnumbered}
 
-- Vessel wall, clot → **soft solids, large deformation**: artery +10 % per heartbeat, clot over 2× length.
-- Small strain fails → rotation counted as strain; stiffening missed.
-- **Hyperelasticity** → exact strain + stress from a stored energy $W$.
-- Neo-Hookean + fibre models → wall, clot in most cardiovascular FSI codes.
-- For → solver builders → **understanding, not code**; right vs wrong → **How to check it**.
-- Links:
-  - Builds on [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/) → small strain.
-  - Rate effects → [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/); chains → [Soft Matter and Statistical Physics, Networks and gels](https://tuanvnmebu.github.io/soft-matter/04-networks-gels.html).
-  - Feeds [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/), [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/) → wall coupled to blood ([Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)).
+Vessel walls and blood clots are soft. An artery widens by about 10 % at every heartbeat, and a clot can stretch to more than twice its length. Ordinary small-strain elasticity fails here: it counts rotation as strain and misses how tissue stiffens.
+
+**Hyperelasticity** measures the deformation exactly and derives the stress from a stored energy $W$. Most cardiovascular fluid–structure codes use such models for walls and clots.
+
+These notes are for people who build or use such solvers. They aim at understanding, not at code. Every chapter ends with ways to tell a right result from a wrong one.
+
+::: {.callout-note collapse="true"}
+## Related books
+- Small strain comes first: [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/).
+- Rate effects: [Viscoelasticity](https://tuanvnmebu.github.io/viscoelasticity/).
+- The polymer chains behind the models: [Soft Matter and Statistical Physics, Networks and gels](https://tuanvnmebu.github.io/soft-matter/04-networks-gels.html).
+- The solver: [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/).
+- The wall coupled to blood: [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/) and [Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html).
+:::
 
 ## Map of the notes
 
 {{< sim file="overview-map" height="510" caption="Map of the notes. On the website, click a box to open its chapter; drag to turn the map." >}}
 
-- **A. Large deformation** → why small strain fails → kinematics: $\boldsymbol F$, strains, invariants → stress measures: solver's vs reported.
-- **B. Hyperelastic models** → energy → stress, neo-Hookean → incompressibility, closed-form tests → HGO artery.
-- **C. Into the simulation** → tangent → locking → wall in FSI, prestress → thick-walled tube test.
+- **A. Large deformation:** why small strain fails, how to describe a large deformation, and which stress to use.
+- **B. Hyperelastic models:** the stored energy, the neo-Hookean solid, incompressibility, and the fibre model of an artery.
+- **C. Into the simulation:** what the solver needs, locking, prestress, and a tube with an exact solution.
 
 ## The big picture
 
 {{< sim file="map-big-picture" height="552" caption="Concept map: same route from motion to stress for every model; only the stored energy W differs (isotropic + fibre + volumetric parts). Click a box to open its chapter." >}}
 
-- Same route → $\boldsymbol F$ → strain $\boldsymbol C$ (rotation-free) → $W(\boldsymbol C)$ → $\boldsymbol S = 2\,\partial W/\partial\boldsymbol C$ → $\boldsymbol P$, $\boldsymbol\sigma$.
-- Material to material → only **$W$** changes.
-- Vessel wall → isotropic matrix + collagen fibres + volume penalty.
-- Clot → isotropic strain-stiffening + volume penalty.
+Every model follows the same route. The motion gives $\boldsymbol F$, from which we remove the rotation to get the strain $\boldsymbol C$. The energy $W(\boldsymbol C)$ then gives the stress $\boldsymbol S = 2\,\partial W/\partial\boldsymbol C$, which is converted to the stress we report.
+
+From one material to another only $W$ changes. A vessel wall has a soft matrix, collagen fibres and a term that keeps the volume. A clot has an isotropic stiffening term and a volume term.
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** kinematics, stress measures, energy → stress (neo-Hookean to HGO).
-- **Different:** only $W$; small strain → all reduce to Hooke, shear modulus $\mu$.
+- **Same:** the description of the motion, the stress measures, and the step from energy to stress.
+- **Different:** only the energy $W$. At small strain the isotropic models all reduce to Hooke's law with shear modulus $\mu$.
 :::
 
 ## How to use these notes
 
-::: {.callout-note}
-## Website and PDF
-- **Website:** reels run live → play, drag; maps → chapters.
-- **PDF** (sidebar download) → screenshots, for printing.
-:::
+Each chapter opens with a key question and a short answer. Open the collapsed boxes for derivations and details. A chapter closes with a summary, key terms and a question to check yourself.
 
-- Chapter → key question, map, **Same or different?**, equations, reel, **How to check it**.
-- Ends → summary, **remember**, **key terms**, **check yourself**.
+::: {.callout-note collapse="true"}
+## Website and PDF
+- **Website:** the reels run live, so you can play and drag them. Click a map to open a chapter.
+- **PDF** (download in the sidebar): shows screenshots and is meant for printing.
+:::
 
 ## Notation
 
-- Bold → vectors, tensors.
-- Capitals, index 0 → undeformed (reference) body; lower case → deformed (current) body.
+Bold letters are vectors and tensors. Capital letters and the index 0 refer to the undeformed (reference) body, lower-case letters to the deformed (current) body.
 
+::: {.callout-note collapse="true"}
+## Reference: main symbols
 | Symbol | Meaning | Units |
 |:---:|---|---|
 | $\boldsymbol X$, $\boldsymbol x$ | position of a material point before and after deformation | m |
@@ -75,10 +79,14 @@
 | $\mathbb C$ | material tangent (fourth-order tensor), $4\,\partial^2 W/\partial\boldsymbol C\,\partial\boldsymbol C$ | Pa |
 
 : Main symbols {#tbl-notation}
+:::
 
 ## Sources and further reading
 
-Author's own words, from these standard texts and papers.
+The text is in the author's own words and draws on standard textbooks and papers.
+
+::: {.callout-note collapse="true"}
+## Reference: textbooks and papers
 
 **Textbooks**
 
@@ -99,5 +107,6 @@ Author's own words, from these standard texts and papers.
 - P. A. Janmey, M. E. McCormick, S. Rammensee, J. L. Leight, P. C. Georges and F. C. MacKintosh, Negative normal stress in semiflexible biopolymer gels, *Nature Materials* 6:48–51, 2007.
 - D. R. Nolan, A. L. Gower, M. Destrade, R. W. Ogden and J. P. McGarry, A robust anisotropic hyperelastic formulation for the modelling of soft tissue, *Journal of the Mechanical Behavior of Biomedical Materials* 39:48–60, 2014.
 - M. W. Gee, C. Förster and W. A. Wall, A computational strategy for prestressing patient-specific biomechanical problems under finite deformation, *International Journal for Numerical Methods in Biomedical Engineering* 26, 2010.
+:::
 
 © 2026 Anh Tuan Le. All rights reserved.

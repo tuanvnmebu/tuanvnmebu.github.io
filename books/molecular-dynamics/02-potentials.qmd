@@ -1,65 +1,61 @@
 # Interatomic potentials {#sec-potentials}
 
-- @sec-what-is-md → whole material = one function $U$.
-
 **Key question: what energy function describes the atoms, and how do we know it is good enough?**
+
+**Short answer.** A potential is a formula with fitted parameters that gives the energy of any arrangement of atoms. It alone makes the simulated material copper and not argon (@sec-what-is-md). Simple pair formulas work for noble gases but fail for metals, which need a term for the surrounding electrons.
 
 {{< sim file="map-potentials" height="461" caption="Concept map: one energy function, three families. Pair potentials make every bond equal and fail for metals; EAM adds an embedding energy; reactive and learned potentials add physics at higher cost." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** forces $= -\nabla U$, a cutoff, fitted parameters.
-- **Different:** what one atom's energy depends on → distances, density, angles, charges, or a learned descriptor.
+- **Same:** every potential gives forces as $-\nabla U$, has a cutoff, and contains fitted parameters.
+- **Different:** what the energy of an atom depends on: distances only, or also the electron density, angles and charges.
 :::
 
 ## What a potential is
 
-- Formula + fitted parameters → energy of any arrangement → $\boldsymbol F_i = -\nabla_i U$.
-- Simplest → **pairs**, functions of $r_{ij} = |\boldsymbol r_i - \boldsymbol r_j|$:
+The simplest potentials add up an energy $\phi$ for every pair of atoms, which depends only on their distance $r_{ij} = |\boldsymbol r_i - \boldsymbol r_j|$:
 
 $$
 U = \sum_{i<j} \phi(r_{ij}), \qquad
 \boldsymbol F_i = -\sum_{j \ne i} \phi'(r_{ij})\, \frac{\boldsymbol r_i - \boldsymbol r_j}{r_{ij}}
 $$ {#eq-pair}
 
-- Force along the bond: $\phi' < 0$ → repels; $\phi' > 0$ → attracts.
+The force acts along the bond. Where the energy falls with distance ($\phi' < 0$), the atoms repel each other. Where it rises, they attract.
 
 ## Pair potentials: Lennard-Jones and Morse
 
-- **Lennard-Jones** (LJ) → noble gases, method tests:
+The **Lennard-Jones** potential describes noble gases and is the standard test model:
 
 $$
 \phi_{\mathrm{LJ}}(r) = 4\varepsilon \left[ \left(\frac{\sigma}{r}\right)^{12} - \left(\frac{\sigma}{r}\right)^{6} \right]
 $$ {#eq-lj}
 
-- $r^{-6}$ → van der Waals (physical); $r^{-12}$ → convenient repulsive wall.
-- Zero at $r = \sigma$; minimum $-\varepsilon$ at
+The term $r^{-6}$ is the real van der Waals attraction. The term $r^{-12}$ is just a convenient steep wall. The energy is lowest, $-\varepsilon$, at the distance
 
 $$
 r_{\min} = 2^{1/6}\sigma \approx 1.122\,\sigma, \qquad k = \phi''(r_{\min}) = \frac{72\,\varepsilon}{2^{1/3}\sigma^2} \approx 57.1\,\frac{\varepsilon}{\sigma^2}
 $$ {#eq-lj-min}
 
-::: {.callout-note collapse="true"}
-## Derivation: minimum and stiffness of the Lennard-Jones potential
-1. $x = \sigma/r$ → $\phi = 4\varepsilon(x^{12} - x^6)$, $\phi'(r) = \frac{4\varepsilon}{r}(-12x^{12} + 6x^6)$.
-2. $\phi' = 0$ → $x^6 = 1/2$ → $r_{\min} = 2^{1/6}\sigma$, $\phi(r_{\min}) = 4\varepsilon(\tfrac14 - \tfrac12) = -\varepsilon$.
-3. $\phi''(r) = \frac{4\varepsilon}{r^2}(156x^{12} - 42x^6)$; at the minimum $x^6 = 1/2$, $x^{12} = 1/4$ → $\phi'' = \frac{4\varepsilon}{r_{\min}^2}(39 - 21) = \frac{72\varepsilon}{2^{1/3}\sigma^2}$.
-4. Near the minimum → spring of stiffness $k$; two atoms of mass $m$ (reduced mass $m/2$) → period $2\pi\sqrt{m/(2k)} \approx 0.59\,\tau$.
-:::
+Here $k$ is the stiffness of the bond near its minimum.
 
-- **Morse** → depth $D_e$, position $r_0$, width $1/\alpha$ independent:
+The **Morse** potential has separate parameters for depth, position and width, so its stiffness can be chosen freely:
 
 $$
 \phi_{\mathrm{M}}(r) = D_e \left[ e^{-2\alpha(r - r_0)} - 2\, e^{-\alpha(r - r_0)} \right], \qquad k = 2 D_e \alpha^2
 $$ {#eq-morse}
 
-- Stiffness free of depth → simple bonds, interfaces.
+::: {.callout-note collapse="true"}
+## Derivation: minimum and stiffness of the Lennard-Jones potential
+1. Write $x = \sigma/r$. Then $\phi = 4\varepsilon(x^{12} - x^6)$ and $\phi'(r) = \frac{4\varepsilon}{r}(-12x^{12} + 6x^6)$.
+2. At the minimum $\phi' = 0$, which requires $x^6 = 1/2$. This gives $r_{\min} = 2^{1/6}\sigma$ and $\phi(r_{\min}) = 4\varepsilon(\tfrac14 - \tfrac12) = -\varepsilon$.
+3. The second derivative is $\phi''(r) = \frac{4\varepsilon}{r^2}(156x^{12} - 42x^6)$. At the minimum $x^6 = 1/2$ and $x^{12} = 1/4$, so $\phi'' = \frac{4\varepsilon}{r_{\min}^2}(39 - 21) = \frac{72\varepsilon}{2^{1/3}\sigma^2}$.
+4. Near the minimum the bond acts like a spring with this stiffness $k$. Two atoms of mass $m$ have the reduced mass $m/2$, so they vibrate with the period $2\pi\sqrt{m/(2k)} \approx 0.59\,\tau$.
+:::
 
 ## Cutoff and shifting
 
-- Pairs beyond a **cutoff** $r_c$ ignored → fixed neighbour count → affordable (@sec-integration).
-- LJ: $r_c = 2.5\sigma$ → $\phi(r_c) = -0.016\varepsilon$ (under 2 %).
-- Plain truncation → energy **jumps** at each crossing → NVE drifts. Fixes:
+Distant pairs contribute little, so pairs beyond a **cutoff** $r_c$ are ignored to save time (@sec-integration). If the potential is simply cut, the energy jumps each time a pair crosses $r_c$, and the total energy drifts. Shifting the curve removes the jump:
 
 $$
 \begin{aligned}
@@ -69,66 +65,91 @@ $$
 \qquad (r < r_c)
 $$ {#eq-shift}
 
-- Shifted energy → force still jumps; shifted force → both continuous, curve bent.
-- EAM → vanishes smoothly at its cutoff (Cu: about 5.5 Å).
-- LAMMPS `pair_modify shift yes`; tail → pressure → **compare LJ at equal cutoff and shift**.
+::: {.callout-note collapse="true"}
+## More: cutoffs in practice
+- For Lennard-Jones with $r_c = 2.5\sigma$ the neglected value is $\phi(r_c) = -0.016\varepsilon$, under 2 % of the depth.
+- With a shifted energy the force still jumps. With a shifted force both are continuous, but the curve is slightly changed.
+- EAM potentials go smoothly to zero at their cutoff (about 5.5 Å for Cu).
+- In LAMMPS use `pair_modify shift yes`. A tail correction affects the pressure. Compare Lennard-Jones results only at equal cutoff and shift.
+:::
 
 ## Why pair potentials fail for metals
 
-- Pair → every bond equal; metal → shared electrons → more neighbours → weaker bonds:
+With a pair potential every bond has the same strength. In a metal the atoms share their electrons, so an atom with many neighbours has weaker bonds. Pair potentials therefore make clear errors for copper:
 
-1. **Cauchy relation** → pair, cubic crystal ([Continuum Mechanics, Anisotropic elasticity](https://tuanvnmebu.github.io/continuum-elasticity/11-anisotropy.html)), zero pressure → $C_{12} = C_{44}$; Cu: 122 vs 76 GPa.
-2. **Vacancy** → pair: $E_v^f \approx E_{\mathrm{coh}}$; Cu: 1.3 vs 3.5 eV (ratio 0.35).
-3. **Coordination** → Cu$_2$ about 2 eV vs bulk bond $2E_{\mathrm{coh}}/12 \approx 0.6$ eV → surfaces relax inward.
+1. **Elastic constants.** They force $C_{12} = C_{44}$ (the **Cauchy relation**). Copper has 122 and 76 GPa.
+2. **Vacancies.** They make removing an atom cost about the cohesive energy, 3.5 eV. The real value is 1.3 eV.
+3. **Surfaces.** They miss that bonds get stronger where neighbours are missing.
+
+::: {.callout-note collapse="true"}
+## More: conditions and the third point in numbers
+- The Cauchy relation holds for pair forces in a cubic crystal at zero pressure ([Continuum Mechanics, Anisotropic elasticity](https://tuanvnmebu.github.io/continuum-elasticity/11-anisotropy.html)).
+- For copper the ratio of vacancy energy to cohesive energy is about 0.35.
+- A Cu$_2$ molecule has a bond of about 2 eV, while a bond in the bulk is worth $2E_{\mathrm{coh}}/12 \approx 0.6$ eV. The stronger bonds at a surface pull its atoms inward.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: why a pair potential forces $C_{12} = C_{44}$
-1. Small homogeneous strain, atomic volume $\Omega$; energy per atom $\tfrac12\sum_n \phi(r_n)$ over the neighbour vectors $\boldsymbol r_n$ → expand to second order in the strain:
+1. Apply a small homogeneous strain to a crystal with atomic volume $\Omega$. The energy per atom is $\tfrac12\sum_n \phi(r_n)$ over the neighbour vectors $\boldsymbol r_n$. Expand it to second order in the strain:
 
 $$
 C_{ijkl} = \frac{1}{2\Omega} \sum_n \left[ \phi''(r_n) - \frac{\phi'(r_n)}{r_n} \right] \frac{r_{n,i}\, r_{n,j}\, r_{n,k}\, r_{n,l}}{r_n^2} + (\text{terms proportional to the stress}).
 $$
 
-2. Zero stress → extra terms vanish → sum of products $r_{n,i} r_{n,j} r_{n,k} r_{n,l}$ → unchanged by swapping any two indices.
-3. → $C_{1122} = C_{1212}$ → Voigt notation: $C_{12} = C_{44}$.
-4. Needs only central pair forces + every atom a centre of inversion → all cubic metals. Many-body term → breaks the symmetry → $C_{12} \ne C_{44}$.
+2. At zero stress the extra terms vanish. What remains is a sum of products $r_{n,i} r_{n,j} r_{n,k} r_{n,l}$, which does not change when any two indices are swapped.
+3. Therefore $C_{1122} = C_{1212}$. In Voigt notation this is $C_{12} = C_{44}$.
+4. The argument needs only central pair forces and a centre of inversion at every atom, which all cubic metals have. A many-body term breaks the symmetry and allows $C_{12} \ne C_{44}$.
 :::
 
 ## The embedded-atom method
 
-- **EAM** (Daw and Baskes) → pair term + **embedding energy** in the neighbours' electron density:
+The **embedded-atom method** (EAM, Daw and Baskes) keeps a pair term and adds an **embedding energy** $F$. This is the energy gained by placing an atom in the electron density $\bar\rho_i$ of its neighbours:
 
 $$
 U = \sum_i F\!\left(\bar\rho_i\right) + \frac12 \sum_i \sum_{j \ne i} \phi(r_{ij}), \qquad \bar\rho_i = \sum_{j \ne i} f(r_{ij})
 $$ {#eq-eam}
 
-- $f(r)$ → density from one neighbour; $\phi(r)$ → core repulsion.
-- $F(\bar\rho)$ → negative, **convex** → extra neighbour gains less → what pairs lack.
-- $F = -A\sqrt{\bar\rho}$, $\bar\rho = Zf$ → **bond** $\propto 1/\sqrt{Z}$ → Cu dimer about 2 eV.
-- Convex $F$ → $C_{12} \ne C_{44}$, $E_v^f < E_{\mathrm{coh}}$.
-- Force → densities at $i$ and $j$:
+$F$ is convex: each further neighbour lowers the energy less than the one before. So bonds weaken as the number of neighbours grows, as in a real metal. This also breaks the Cauchy relation and lowers the vacancy energy.
+
+::: {.callout-note collapse="true"}
+## More: a simple embedding function, forces and tables
+- With $F = -A\sqrt{\bar\rho}$ and $\bar\rho = Zf$ for $Z$ neighbours, the bond strength varies as $1/\sqrt{Z}$. For a Cu dimer this gives about 2 eV.
+- $f(r)$ is the density from one neighbour, and $\phi(r)$ is mostly core repulsion.
+- The force needs the densities at both atoms:
 
 $$
 \boldsymbol F_i = -\sum_{j \ne i} \left[ F'(\bar\rho_i) f'(r_{ij}) + F'(\bar\rho_j) f'(r_{ij}) + \phi'(r_{ij}) \right] \frac{\boldsymbol r_i - \boldsymbol r_j}{r_{ij}}
 $$ {#eq-eam-force}
 
-- Two passes: densities, then forces → exchange boundary densities ([High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html)).
-- Real EAM → **tables** fitted to experiment + DFT (Cu: Mishin et al. 2001) → `pair_style eam/alloy`.
+- The program therefore makes two passes, densities first and then forces. Parallel runs must exchange the densities at domain boundaries ([High-Performance Computing for Simulation, Distributed memory: MPI and domain decomposition](https://tuanvnmebu.github.io/hpc/05-mpi.html)).
+- Real EAM potentials are **tables** fitted to experiments and DFT, for example Mishin et al. (2001) for Cu. LAMMPS reads them with `pair_style eam/alloy`.
+:::
 
 ## Explore: pair energy, cutoff and coordination
 
-{{< sim file="potential-explorer" height="824" caption="Reel: Lennard-Jones and Morse pairs vibrating in their wells; an atom crossing the cutoff sphere of another (truncated, shifted energy, shifted force); an fcc atom losing neighbours, EAM-type bonds (illustrative, normalised to Cu). Sliders: pair energy, cutoff." >}}
+{{< sim file="potential-explorer" height="824" caption="Reel: Lennard-Jones and Morse pairs vibrating in their wells, an atom crossing a cutoff sphere, and an fcc atom losing neighbours with EAM-type bonds. Sliders: pair energy, cutoff." >}}
 
 What to look for:
 
-1. **Scene 1** → $r_{\min} = 1.122\sigma$, $k = 57.1$ (@eq-lj-min) → harmonic period $0.588\,\tau$.
-2. **Slider $E$** → $-0.95$: $0.607\,\tau$; $-0.60$: $0.813\,\tau$; $-0.30$: $1.267\,\tau$ → wider outside → slower.
-3. **Scene 2** → Morse, $k = 57.2$ → $0.758\,\tau$ vs LJ $0.813\,\tau$ at $E = -0.60$.
-4. **Scene 3** → truncated: total energy $-0.0163\varepsilon$ inside $r_c = 2.5\sigma$; shifted: flat; force jump $0.039\,\varepsilon/\sigma$.
-5. **Scene 4** → $Z$ 12 → 9 → 1: pair bond 0.59 eV flat; EAM-type 0.59 → 0.68 → 2.04 eV.
+1. **Vibration.** A pair with more energy swings wider and slower, because the well is softer on the outside.
+2. **Cutoff.** With plain truncation the total energy jumps by $0.0163\varepsilon$ at $r_c = 2.5\sigma$. With a shift it stays flat.
+3. **Fewer neighbours.** The pair bond stays at 0.59 eV. The EAM-type bond grows to 2.04 eV for the last neighbour.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** $r_{\min} = 1.122\sigma$ and $k = 57.1$ (@eq-lj-min) give a period of $0.588\,\tau$ for small vibrations.
+- **Energy slider:** the period is $0.607\,\tau$ at $E = -0.95$, $0.813\,\tau$ at $-0.60$ and $1.267\,\tau$ at $-0.30$.
+- **Scene 2:** a Morse pair with $k = 57.2$ has a period of $0.758\,\tau$ at $E = -0.60$, against $0.813\,\tau$ for Lennard-Jones.
+- **Scene 3:** with a shifted energy the force still jumps by $0.039\,\varepsilon/\sigma$.
+- **Scene 4:** with 9 neighbours the EAM-type bond is 0.68 eV. The curve is illustrative and normalised to Cu.
+:::
 
 ## Other families
 
+Covalent solids such as silicon need bond angles, and chemical reactions need changing charges. **Machine-learned** potentials learn the energy from DFT data and can come close to its accuracy, at a higher cost.
+
+::: {.callout-note collapse="true"}
+## Reference: families, uses and cost
 | Family | Energy of an atom depends on | Typical use | Cost, roughly | LAMMPS `pair_style` |
 |---|---|---|---|---|
 | Lennard-Jones | distances to neighbours | noble gases, model systems, method tests | 1 (reference) | `lj/cut` |
@@ -141,13 +162,18 @@ What to look for:
 
 : Common families of interatomic potentials {#tbl-families}
 
-- Cu–Cu hybrid bond → EAM for Cu (grain boundaries, voids, pads); dielectric (SiO$_2$, SiCN) → reactive or ML potential, or a fixed wall.
-- Sources → NIST Interatomic Potentials Repository, OpenKIM.
+- For a Cu–Cu hybrid bond, EAM covers the copper with its grain boundaries and voids. The dielectric (SiO$_2$, SiCN) needs a reactive or machine-learned potential, or is replaced by a fixed wall.
+- Sources of potentials: the NIST Interatomic Potentials Repository and OpenKIM.
+:::
 
 ## How to check it
 
-- Before production runs:
+- **Reproduce the paper.** Compute the lattice constant, cohesive energy and elastic constants. They must agree with the potential's own paper within a few percent.
+- **Test one property close to your application**, such as a grain-boundary energy, against DFT.
+- **Check the element order** in `pair_coeff`. A wrong order gives no error message, only a wrong lattice constant and a large pressure.
 
+::: {.callout-note collapse="true"}
+## Reference: validation checklist for copper
 | Check | How (LAMMPS) | Reference for Cu, roughly |
 |---|---|---|
 | lattice constant $a_0$ | minimise energy with the box free (`fix box/relax`) at 0 K | 3.615 Å |
@@ -160,18 +186,28 @@ What to look for:
 | melting point | solid–liquid coexistence run | 1358 K (experiment) |
 
 : Validation checklist for a copper potential {#tbl-validate}
+:::
 
-- **Fitted values** → within a few % of **the potential's paper**.
-- **One property near the application** (grain boundary, interface) → vs DFT.
-- **Element mapping** → `pair_coeff * * Cu.eam.alloy Cu`, types in order → wrong order silent → $a_0$ off, large pressure.
-- **Pair style vs file** → `eam`, `eam/alloy`, `eam/fs` differ → error or nonsense.
-- **Units** → EAM files in `metal` (eV, Å).
-- **Built $a_0$ ≠ potential's** → thousands of bar at start → relax the box.
-- **Cutoff** → LJ: report $r_c$, shift, tail correction.
-- **Outside the fit** → two potentials disagree → trust neither.
+::: {.callout-note collapse="true"}
+## More checks
+- **Element mapping:** `pair_coeff * * Cu.eam.alloy Cu` lists the elements in the order of the atom types.
+- **File format:** `eam`, `eam/alloy` and `eam/fs` are different. EAM files use `metal` units (eV, Å).
+- **Lattice constant:** if the crystal is not built with the potential's own $a_0$, the run starts with thousands of bar. Relax the box first.
+- **Lennard-Jones:** report $r_c$, the shift and the tail correction.
+- **Outside the fitted range:** run two potentials. If they disagree, trust neither.
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. The potential is the only source of the material's behaviour. The results cannot be better than it.
+2. Pair potentials make all bonds equal, which fails for metals. EAM adds the energy of an atom in the electron density of its neighbours.
+3. Validate a potential before you use it, including one property close to your application.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Lennard-Jones** | **Morse** | **EAM** | **Machine-learned** |
 |---|---|---|---|---|
 | Energy | $\sum \phi(r_{ij})$, @eq-lj | $\sum \phi(r_{ij})$, @eq-morse | $\sum F(\bar\rho_i) + \tfrac12\sum\phi(r_{ij})$, @eq-eam | learned function of the neighbourhood |
@@ -182,16 +218,10 @@ What to look for:
 | Cost | lowest | lowest | about 2× | 10–1000× |
 
 : Four potentials compared side by side {#tbl-pot-summary}
-
-::: {.callout-important}
-## Remember
-1. Potential = **only** source of the material → results no better.
-2. Pair → every bond equal → fails for metals → EAM adds $F(\bar\rho)$.
-3. **Validate first** → $a_0$, $E_{\mathrm{coh}}$, $C_{ij}$, $E_v^f$ + one property near the application.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | pair potential $\phi(r)$ | energy of two atoms vs their distance only |
@@ -205,14 +235,15 @@ What to look for:
 | embedding function $F(\bar\rho)$ | energy in host density $\bar\rho$; convex |
 | transferability | quality away from the fitting data |
 | `pair_coeff` element mapping | element names assigning atom types to the file |
+:::
 
 ## Check yourself
 
-1. Argon: $\varepsilon/k_B = 120$ K, $\sigma = 3.4$ Å, $m = 40$ g/mol → pair period (@eq-lj-min)? Time step?
-2. LJ fitted to Cu's $a_0$ and $B$ → which two @tbl-validate values are certainly wrong? Why?
+1. For argon, $\varepsilon/k_B = 120$ K, $\sigma = 3.4$ Å and $m = 40$ g/mol. What is the vibration period of a pair (@eq-lj-min)? What time step fits?
+2. Someone fits Lennard-Jones to copper's lattice constant and bulk modulus. Which two values in @tbl-validate are certainly wrong, and why?
 
 ::: {.callout-tip collapse="true"}
-## Show answers
-1. $k = 57.1\,\varepsilon/\sigma^2$, $\varepsilon = 120 \times 1.381\times10^{-23} = 1.66\times10^{-21}$ J, $\sigma^2 = 1.16\times10^{-19}$ m² → $k \approx 0.82$ N/m → $\mu = m/2 = 3.3\times10^{-26}$ kg → $\omega = \sqrt{k/\mu} \approx 5.0\times10^{12}$ s$^{-1}$ → period $2\pi/\omega \approx 1.3$ ps (= $0.59\,\tau$, $\tau = 2.15$ ps) → time step 1/100 to 1/50 of it → 10–25 fs; common $0.005\,\tau \approx 11$ fs fits.
-2. Cauchy → $C_{12} = C_{44}$ vs Cu 122 and 76 GPa → at least one wrong. Vacancy → $E_v^f \approx E_{\mathrm{coh}} \approx 3.5$ eV vs about 1.3 eV. Both ← bond strength independent of coordination.
+## Show answer
+1. $\varepsilon = 120 \times 1.381\times10^{-23} = 1.66\times10^{-21}$ J and $\sigma^2 = 1.16\times10^{-19}$ m², so $k = 57.1\,\varepsilon/\sigma^2 \approx 0.82$ N/m. The reduced mass is $\mu = m/2 = 3.3\times10^{-26}$ kg, so $\omega = \sqrt{k/\mu} \approx 5.0\times10^{12}$ s$^{-1}$. The period is $2\pi/\omega \approx 1.3$ ps, which is $0.59\,\tau$ with $\tau = 2.15$ ps. A step of 1/100 to 1/50 of it is 10–25 fs. The common choice $0.005\,\tau \approx 11$ fs fits.
+2. The elastic constants: a pair potential forces $C_{12} = C_{44}$, but copper has 122 and 76 GPa, so at least one is wrong. The vacancy energy: it comes out near $E_{\mathrm{coh}} \approx 3.5$ eV instead of about 1.3 eV. Both errors arise because the bond strength does not depend on the number of neighbours.
 :::

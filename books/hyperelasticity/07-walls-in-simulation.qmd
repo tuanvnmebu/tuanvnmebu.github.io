@@ -1,18 +1,20 @@
 # Hyperelastic walls in a simulation {#sec-walls}
 
-**Key question: what does a solver need from a hyperelastic model, what goes wrong in an FSI wall, and how to check it?**
+**Key question: what does a solver need from a hyperelastic model, what goes wrong in an FSI wall, and how do we check it?**
+
+**Short answer.** The solver sends the deformation $\boldsymbol F$ to a material routine and gets back the stress and its derivative, the tangent. The hard parts lie around it: keeping the volume, starting from an image of an already loaded vessel, and passing forces to the blood. A thick-walled tube has an exact solution that tests nearly everything.
 
 {{< sim file="map-solver" height="611" caption="Concept map: one material routine for every model; Newton uses its stress and tangent; around it sit the volume treatment, the wall model, prestress, the coupling to the fluid and verification." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** one routine, $\boldsymbol F$ in → stress + tangent out; weak form, Newton, volume, coupling shared.
-- **Different:** formulas inside → neo-Hookean, Yeoh, HGO.
+- **Same:** every model uses the same solver, and only fills in one material routine.
+- **Different:** the formulas for stress and tangent inside that routine.
 :::
 
 ## What the solver needs
 
-- Total Lagrangian → unknown $\boldsymbol u$ on reference body $\Omega_0$; virtual work, every admissible $\delta\boldsymbol u$:
+The solver looks for the displacement $\boldsymbol u$ on the undeformed body $\Omega_0$. Equilibrium is written as virtual work, for every admissible test displacement $\delta\boldsymbol u$:
 
 $$
 \int_{\Omega_0}\boldsymbol S : \delta\boldsymbol E\;\mathrm dV
@@ -20,28 +22,34 @@ $$
 \qquad \delta\boldsymbol E = \operatorname{sym}\left(\boldsymbol F^T\nabla_0\delta\boldsymbol u\right)
 $$ {#eq-weak}
 
-- Left → conjugate pair $\boldsymbol S$, $\boldsymbol E$ (@sec-stress); right → body force + traction $\boldsymbol t_0$ per **reference** area; FSI → + inertia $\int\rho_0\ddot{\boldsymbol u}\cdot\delta\boldsymbol u\,\mathrm dV$.
-- Nonlinear 3 ways → material $\boldsymbol S(\boldsymbol E)$, geometric ($\delta\boldsymbol E$ holds $\boldsymbol F$), follower pressure.
-- **Material routine**, every quadrature point → in: $\boldsymbol F$ (+ $\boldsymbol a_0$); out: $\boldsymbol S$ or $\boldsymbol P=\boldsymbol F\boldsymbol S$ (residual) + $\mathbb C$ or $\partial\boldsymbol P/\partial\boldsymbol F$ (stiffness).
-- $\boldsymbol P$-based codes (MFEM's `AssembleH`) → **first elasticity tensor** from $\mathbb C$:
+The left side is the work of the internal stress. The right side is the work of body forces and of the traction $\boldsymbol t_0$ per undeformed area. At every integration point the material routine receives $\boldsymbol F$ and returns the stress and the tangent.
+
+::: {.callout-note collapse="true"}
+## More: nonlinearity, inertia and codes based on $\boldsymbol P$
+- The problem is nonlinear in three ways: the material law, the geometry ($\delta\boldsymbol E$ contains $\boldsymbol F$), and the pressure that follows the surface.
+- FSI adds the inertia term $\int\rho_0\ddot{\boldsymbol u}\cdot\delta\boldsymbol u\,\mathrm dV$.
+- $\boldsymbol S$ and $\boldsymbol E$ are a conjugate pair (@sec-stress). Fibre models also need $\boldsymbol a_0$ as input.
+- Codes that use $\boldsymbol P=\boldsymbol F\boldsymbol S$, such as MFEM (`AssembleH`), need the **first elasticity tensor**. Its first term is **geometric** (from the current stress) and its second is **material**:
 
 $$
 \mathbb A_{iJkL} = \frac{\partial P_{iJ}}{\partial F_{kL}} = \delta_{ik}\,S_{JL} + F_{iM}\,\mathbb C_{MJNL}\,F_{kN}
 $$ {#eq-A-tensor}
-
-- 1st term **geometric** (initial stress), 2nd **material**.
+:::
 
 ## The material tangent
 
-- Change of $\boldsymbol S$ with strain:
+The **material tangent** $\mathbb C$ tells how the stress changes for a small change of strain:
 
 $$
 \mathbb C = 2\,\frac{\partial\boldsymbol S}{\partial\boldsymbol C} = 4\,\frac{\partial^2 W}{\partial\boldsymbol C\,\partial\boldsymbol C},
 \qquad \Delta\boldsymbol S = \mathbb C : \Delta\boldsymbol E
 $$ {#eq-tangent}
 
-- Minor symmetries + **major symmetry** (2nd derivative of one $W$) → symmetric stiffness, except the pressure load.
-- Neo-Hookean form A (@sec-neo-hookean), $\boldsymbol S=\mu(\boldsymbol I-\boldsymbol C^{-1})+\lambda_{\mathrm L}\ln J\,\boldsymbol C^{-1}$:
+It is the second derivative of the energy, so the material stiffness is symmetric.
+
+::: {.callout-note collapse="true"}
+## Reference: tangents of the neo-Hookean and HGO models
+For neo-Hookean form A (@sec-neo-hookean), $\boldsymbol S=\mu(\boldsymbol I-\boldsymbol C^{-1})+\lambda_{\mathrm L}\ln J\,\boldsymbol C^{-1}$ and
 
 $$
 \mathbb C = \lambda_{\mathrm L}\,\boldsymbol C^{-1}\otimes\boldsymbol C^{-1} + 2\left(\mu - \lambda_{\mathrm L}\ln J\right)\mathbb I_{C^{-1}},
@@ -49,12 +57,22 @@ $$
 \left(\mathbb I_{C^{-1}}\right)_{IJKL} = \tfrac12\left(C^{-1}_{IK}C^{-1}_{JL} + C^{-1}_{IL}C^{-1}_{JK}\right)
 $$ {#eq-nh-tangent}
 
-- Push forward → **spatial tangent** (updated Lagrangian) $\mathbb c=\tfrac{\lambda_{\mathrm L}}{J}\boldsymbol I\otimes\boldsymbol I+\tfrac{2}{J}(\mu-\lambda_{\mathrm L}\ln J)\,\mathbb I$ → at $\boldsymbol F=\boldsymbol I$: Hooke's law.
+Codes on the deformed body use the **spatial tangent** $\mathbb c=\tfrac{\lambda_{\mathrm L}}{J}\boldsymbol I\otimes\boldsymbol I+\tfrac{2}{J}(\mu-\lambda_{\mathrm L}\ln J)\,\mathbb I$. At $\boldsymbol F=\boldsymbol I$ this is Hooke's law.
+
+HGO fibres with the full $I_4$ add a compact term, active only for $I_4>1$:
+
+$$
+\mathbb C_f = 4\,\psi_4'\,\boldsymbol A_0\otimes\boldsymbol A_0, \qquad
+\psi_4' = \frac{\partial\psi_4}{\partial I_4} = k_1\left[1 + 2k_2(I_4 - 1)^2\right]e^{\,k_2(I_4 - 1)^2}
+$$ {#eq-fibre-tangent}
+
+The tangents of $\bar I_1$ models and of dispersed fibres are long (Holzapfel 2000). Check them with finite differences. A follower pressure load can make the total stiffness unsymmetric.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the neo-Hookean tangent
-1. $\boldsymbol C\boldsymbol C^{-1} = \boldsymbol I$ → $\delta(\boldsymbol C^{-1}) = -\boldsymbol C^{-1}\delta\boldsymbol C\,\boldsymbol C^{-1}$ → symmetrised: $\partial C^{-1}_{IJ}/\partial C_{KL} = -(\mathbb I_{C^{-1}})_{IJKL}$.
-2. @eq-dI-dC → $\partial\ln J/\partial\boldsymbol C = \tfrac12\boldsymbol C^{-1}$.
+1. Differentiate $\boldsymbol C\boldsymbol C^{-1} = \boldsymbol I$. This gives $\delta(\boldsymbol C^{-1}) = -\boldsymbol C^{-1}\delta\boldsymbol C\,\boldsymbol C^{-1}$. In symmetrised form, $\partial C^{-1}_{IJ}/\partial C_{KL} = -(\mathbb I_{C^{-1}})_{IJKL}$.
+2. From @eq-dI-dC, $\partial\ln J/\partial\boldsymbol C = \tfrac12\boldsymbol C^{-1}$.
 3. Differentiate $\boldsymbol S$ term by term:
 
 $$
@@ -65,68 +83,71 @@ $$
 \end{aligned}
 $$
 
-4. × 2 → @eq-nh-tangent.
+4. Multiplying by 2 gives @eq-nh-tangent.
 :::
-
-- HGO fibres, full $I_4$ → compact extra tangent:
-
-$$
-\mathbb C_f = 4\,\psi_4'\,\boldsymbol A_0\otimes\boldsymbol A_0, \qquad
-\psi_4' = \frac{\partial\psi_4}{\partial I_4} = k_1\left[1 + 2k_2(I_4 - 1)^2\right]e^{\,k_2(I_4 - 1)^2}
-$$ {#eq-fibre-tangent}
-
-- Active only for $I_4>1$.
-- Decoupled $\bar I_1$, dispersion → long tangents (Holzapfel 2000) → **check** by finite differences.
 
 ## Newton's method and the consistent tangent
 
-- $\boldsymbol R(\boldsymbol u)=\boldsymbol f_{\mathrm{int}}(\boldsymbol u)-\boldsymbol f_{\mathrm{ext}}(\boldsymbol u)=\boldsymbol 0$ → Newton loop:
+The solver balances internal and external forces with **Newton's method**. It evaluates the imbalance (residual), solves a linear system with the stiffness, corrects the displacement and repeats.
 
-1. Last converged $\boldsymbol u$ (+ load increment) → every quadrature point: $\boldsymbol F$ → $\boldsymbol S$, $\mathbb C$.
-2. Assemble $\boldsymbol R$, $\boldsymbol K=\partial\boldsymbol R/\partial\boldsymbol u$ → material ($\mathbb C$) + geometric ($\boldsymbol S$) + load stiffness.
-3. $\boldsymbol K\,\Delta\boldsymbol u=-\boldsymbol R$ → $\boldsymbol u\leftarrow\boldsymbol u+\Delta\boldsymbol u$ → repeat until $\|\boldsymbol R\|$, $\|\Delta\boldsymbol u\|$ small.
+If the tangent is the exact derivative (**consistent tangent**), the error drops very fast near the solution: $10^{-1}, 10^{-3}, 10^{-7}, 10^{-14}$. If a term is wrong, it creeps down: $10^{-1}, 3\times10^{-2}, 10^{-2}, \ldots$ Watching this is the best way to find a wrong tangent.
 
-- Exact derivative = **consistent tangent** → **quadratic**: $10^{-1}, 10^{-3}, 10^{-7}, 10^{-14}$.
-- Missing term, wrong factor 2 → **linear**: $10^{-1}, 3\times10^{-2}, 10^{-2}, \ldots$ → **best diagnostic**.
-- Theory → [Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html), [Numerical Methods and Finite Elements, Nonlinear solids](https://tuanvnmebu.github.io/finite-elements/11-nonlinear-solids.html).
+::: {.callout-note collapse="true"}
+## More: the steps of one Newton loop
+The equation is $\boldsymbol R(\boldsymbol u)=\boldsymbol f_{\mathrm{int}}(\boldsymbol u)-\boldsymbol f_{\mathrm{ext}}(\boldsymbol u)=\boldsymbol 0$.
+
+1. Start from the last converged $\boldsymbol u$ and add a load increment. Compute $\boldsymbol F$, $\boldsymbol S$ and $\mathbb C$ at every quadrature point.
+2. Assemble $\boldsymbol R$ and $\boldsymbol K=\partial\boldsymbol R/\partial\boldsymbol u$. The stiffness has a material part ($\mathbb C$), a geometric part ($\boldsymbol S$) and a load part (pressure).
+3. Solve $\boldsymbol K\,\Delta\boldsymbol u=-\boldsymbol R$ and update $\boldsymbol u$. Repeat until $\|\boldsymbol R\|$ and $\|\Delta\boldsymbol u\|$ are small.
+
+Theory: [Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html) and [Numerical Methods and Finite Elements, Nonlinear solids](https://tuanvnmebu.github.io/finite-elements/11-nonlinear-solids.html).
+:::
 
 ## Near incompressibility in the solver
 
-- Locking (@sec-incompressibility) → two cures. **Mixed u–p** → pressure = own field:
+Simple elements lock when the volume is nearly fixed (@sec-incompressibility). There are two common cures. **Mixed u–p** makes the pressure a separate unknown:
 
 $$
 \Pi(\boldsymbol u, p) = \int_{\Omega_0}\left[W_{\mathrm{iso}}(\boldsymbol F) - p\,(J - 1) - \frac{p^2}{2\kappa}\right]\mathrm dV - \Pi_{\mathrm{ext}}(\boldsymbol u)
 $$ {#eq-mixed}
 
-- $\partial\Pi/\partial p=0$ → $p=-\kappa(J-1)$; $\kappa\to\infty$ → exact $J=1$.
-- **Inf–sup** ([Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html)) → Taylor–Hood works; equal-order linear → checkerboard. MFEM: `IncompressibleNeoHookeanIntegrator`.
-- **F-bar** → $\bar{\boldsymbol F}=(\bar J/J)^{1/3}\boldsymbol F$, $\bar J$ element-wide → one constraint per element → no locking (linear quads, hexes); tangent **not symmetric**.
-- **Immersed** ([Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)) → divergence-free velocity → incompressible in the limit; volumetric term only curbs discrete volume error.
+**F-bar** keeps only displacements but uses one average volume ratio $\bar J$ per element.
+
+::: {.callout-note collapse="true"}
+## More: how the two cures work
+- **Mixed u–p:** setting $\partial\Pi/\partial p=0$ gives $p=-\kappa(J-1)$. As $\kappa\to\infty$ this enforces $J=1$ exactly.
+- The displacement and pressure spaces must satisfy the **inf–sup condition**. Taylor–Hood elements do. Equal-order linear elements give a checkerboard pressure. See [Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html). MFEM offers `IncompressibleNeoHookeanIntegrator`.
+- **F-bar:** $\bar{\boldsymbol F}=(\bar J/J)^{1/3}\boldsymbol F$. It cures linear quadrilaterals and hexahedra, but its tangent is **not symmetric**.
+- **Immersed methods** ([Fluid–Structure Interaction, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)) move the solid with a divergence-free velocity, so it is incompressible in the limit. The volume term only limits the discrete volume error.
+:::
 
 ## The wall inside an FSI model
 
-- **Shell or solid** ($h\approx R/10$):
-  - shell → cheap, compliance + pulse wave → often enough;
-  - 3D solid → stress through the wall, plaques, clots → $\ge 2$ quadratic elements across.
-- **Coupling** → velocities match, $\boldsymbol\sigma_s\boldsymbol n=\boldsymbol\sigma_f\boldsymbol n$ on the current interface:
-  - fluid traction per **deformed** area → Nanson factor (@sec-stress);
-  - pressure (kPa) + wall shear (Pa; [Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)) → shear matters for biology, clots;
-  - wall ≈ blood density → **added mass** → strong coupling ([Fluid–Structure Interaction, The added-mass effect](https://tuanvnmebu.github.io/fsi/06-added-mass.html)).
-- **Prestress** → imaged vessel already inflated:
-  - used as stress-free → inflated twice → too large, on the soft foot of the J-curve;
-  - **unloaded geometry** → guess → inflate → compare with image → correct;
-  - **prestress** in equilibrium at imaging pressure (Gee, Förster, Wall 2010; [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)) → working point;
-  - neo-Hookean fits the **incremental** stiffness, not inflation from zero (@sec-incompressibility).
-- **Parameters**:
-  - *artery* → measured diameter change over the pulse → calibrate at the working point; wall stress → HGO;
-  - Moens–Korteweg ([Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html)) $c\approx\sqrt{E_{\mathrm{inc}}\,h/(2\rho R)}$, $\rho$ blood → a few m/s;
-  - *clot* → moduli span orders of magnitude → comparable data + sensitivity study;
-  - *density* → wall, clot ≈ blood (1000–1100 kg/m$^3$) → added mass.
+- **Shell or solid?** A shell is cheap and often enough for the wall motion and pulse wave. Use 3D solid elements for the stress through the wall, plaques and clots.
+- **Coupling.** Velocities and tractions must match at the interface. The fluid traction acts per deformed area, so it needs the Nanson factor (@sec-stress).
+- **Prestress.** A vessel in a medical image is already under pressure. If we treat this shape as stress-free, the model inflates it twice. Recover the unloaded shape first, or add a prestress.
+- **Parameters.** Calibrate the wall with the measured diameter change over a pulse.
+
+::: {.callout-note collapse="true"}
+## More: mesh, coupling and prestress
+- **Mesh:** the wall thickness is about a tenth of the radius. Use at least two quadratic elements across it.
+- **Loads:** pressure is of order kPa and wall shear of order Pa. The shear still matters for biology and clots ([Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)).
+- **Added mass:** the wall is about as dense as blood, so partitioned solvers need strong coupling ([Fluid–Structure Interaction, The added-mass effect](https://tuanvnmebu.github.io/fsi/06-added-mass.html)).
+- **Unloaded shape:** guess it, inflate it, compare with the image and correct.
+- **Prestress:** put the imaged shape in equilibrium at the imaging pressure (Gee, Förster, Wall 2010; [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)). Without it the wall works on the soft foot of its J-curve.
+:::
+
+::: {.callout-note collapse="true"}
+## More: choosing parameters
+- **Artery:** a neo-Hookean wall can represent the **incremental** stiffness around the working pressure, not the inflation from zero (@sec-incompressibility). Use HGO if you need wall stress.
+- **Pulse wave:** the Moens–Korteweg speed ([Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html)) is $c\approx\sqrt{E_{\mathrm{inc}}\,h/(2\rho R)}$ with $\rho$ the blood density. Expect a few m/s.
+- **Clot:** measured moduli span orders of magnitude. Use data from comparable clots and a sensitivity study.
+- **Density:** wall and clot are close to blood, 1000–1100 kg/m$^3$.
+:::
 
 ## Verification: inflation of a thick-walled tube
 
-- Exact answer → run first. Thick incompressible neo-Hookean tube, radii $A$, $B$, $\lambda_z=1$ (plane strain), pressure $p_{\mathrm{in}}$.
-- Incompressible → $r^2-a^2=R^2-A^2$; hoop stretch $\lambda=r/R$, $\lambda_a=a/A$, $\lambda_b=b/B$:
+Run this test first, because its answer is exact. The tube is incompressible and neo-Hookean, with initial radii $A$ and $B$ and fixed length. A pressure $p_{\mathrm{in}}$ inflates it to radii $a$ and $b$. The hoop stretch is $\lambda=r/R$, equal to $\lambda_a$ inside and $\lambda_b$ outside:
 
 $$
 \begin{aligned}
@@ -136,58 +157,74 @@ p_{\mathrm{in}} &= \mu\left[\ln\frac{\lambda_a}{\lambda_b} + \frac{1}{2\lambda_b
 \end{aligned}
 $$ {#eq-thick-tube}
 
+Load a quarter ring in steps with a pressure that follows the surface. Compare the inner radius and the stresses, then refine the mesh. For any material the mean hoop stress must equal $p_{\mathrm{in}}\,a/(b-a)$.
+
 ::: {.callout-note collapse="true"}
 ## Derivation: the thick-walled tube
-1. Radial equilibrium (current configuration): $\mathrm d\sigma_{rr}/\mathrm dr + (\sigma_{rr} - \sigma_{\theta\theta})/r = 0$; $\sigma_{rr}(a) = -p_{\mathrm{in}}$, $\sigma_{rr}(b) = 0$.
+The volume between two radii is conserved, so $r^2-a^2=R^2-A^2$.
+
+1. Radial equilibrium in the current configuration reads $\mathrm d\sigma_{rr}/\mathrm dr + (\sigma_{rr} - \sigma_{\theta\theta})/r = 0$. The boundary values are $\sigma_{rr}(a) = -p_{\mathrm{in}}$ and $\sigma_{rr}(b) = 0$.
 2. Integrate across the wall:
 
 $$
 p_{\mathrm{in}} = \int_a^b\left(\sigma_{\theta\theta} - \sigma_{rr}\right)\frac{\mathrm dr}{r}.
 $$
 
-3. Incompressible, $\lambda_z = 1$ → principal stretches $(\lambda^{-1}, \lambda, 1)$ → $\sigma_{\theta\theta} - \sigma_{rr} = \lambda\,\hat W'(\lambda)$, $\hat W(\lambda) = W(\lambda^{-1}, \lambda, 1)$.
-4. $r^2 - R^2 = \text{const}$ → $\mathrm dr/r = -\mathrm d\lambda/[\lambda(\lambda^2 - 1)]$:
+3. The wall is incompressible and $\lambda_z = 1$, so the principal stretches are $(\lambda^{-1}, \lambda, 1)$. With $\hat W(\lambda) = W(\lambda^{-1}, \lambda, 1)$ the stress difference is $\sigma_{\theta\theta} - \sigma_{rr} = \lambda\,\hat W'(\lambda)$.
+4. Because $r^2 - R^2 = \text{const}$, $\mathrm dr/r = -\mathrm d\lambda/[\lambda(\lambda^2 - 1)]$. Changing the variable gives
 
 $$
 p_{\mathrm{in}} = \int_{\lambda_b}^{\lambda_a}\frac{\hat W'(\lambda)}{\lambda^2 - 1}\,\mathrm d\lambda .
 $$
 
-5. Neo-Hookean: $\hat W'(\lambda) = \mu(\lambda - \lambda^{-3})$ → integrand $\mu(\lambda^{-1} + \lambda^{-3})$ → @eq-thick-tube.
-6. Any other $W$ (HGO, $\hat W'$ from @eq-hgo-biaxial) → same 1D integral, numerically → the reel's HGO wall. Thin-wall limit → @eq-tube-nh.
+5. For the neo-Hookean solid $\hat W'(\lambda) = \mu(\lambda - \lambda^{-3})$. The integrand becomes $\mu(\lambda^{-1} + \lambda^{-3})$, and the integral is @eq-thick-tube.
+6. Any other $W$ leads to the same 1D integral, solved numerically. The reel does this for its HGO wall, with $\hat W'$ from @eq-hgo-biaxial. In the thin-wall limit the result becomes @eq-tube-nh.
 :::
-
-- Quarter ring, follower pressure in increments → compare $a(p_{\mathrm{in}})$, stresses → refine → error falls at the expected rate.
-- **Any material**, by equilibrium → mean hoop stress $=p_{\mathrm{in}}\,a/(b-a)$.
 
 ## Explore: an artery over a cardiac cycle
 
-{{< sim file="artery-cycle" height="967" caption="Reel: a thick-walled artery under a pulsatile pressure, HGO wall vs neo-Hookean wall matched at the mean pressure, coloured by hoop stress. Scenes: same mean, hypertension, no equilibrium, stress in the wall. Illustrative parameters." >}}
+{{< sim file="artery-cycle" height="967" caption="Reel: a thick-walled artery under a pulsating pressure, HGO wall vs neo-Hookean wall matched at the mean pressure, coloured by hoop stress. Illustrative parameters." >}}
 
 What to look for:
 
-1. **Scene 1** (120/80) → same 6.65 mm at 96.9 mmHg → distension HGO 7.9 % vs neo-Hookean 17.2 %.
-2. **Scene 2** (160/100) → 9.7 % vs 54.0 %; systolic slope 111 vs 5.9 mmHg/mm → fibres stiffen.
-3. **Scene 3** (180/110) → neo-Hookean **no equilibrium** above $\mu\ln(B/A)=176.8$ mmHg (thick-wall $\mu H/R$, @sec-incompressibility); HGO 10.2 %.
-4. **Scene 4** (120 mmHg) → HGO hoop stress inner 125.9 vs outer 64.4 kPa → residual stress evens it (@sec-hgo).
-5. **Scene 4** → mean 87.5 kPa $=p_{\mathrm{in}}a/(b-a)$, any material.
-6. **Diameter plot** → HGO flattens the systolic peak.
+1. **Same mean pressure, different motion.** At 120/80 mmHg the HGO wall widens by 7.9 % and the neo-Hookean wall by 17.2 %.
+2. **Hypertension.** At 160/100 mmHg this becomes 9.7 % against 54.0 %.
+3. **No equilibrium.** Above 176.8 mmHg the neo-Hookean wall cannot hold the pressure.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** both walls have an inner radius of 6.65 mm at 96.9 mmHg.
+- **Scene 2:** the systolic slope is 111 mmHg/mm for HGO and 5.9 mmHg/mm for neo-Hookean.
+- **Scene 3** (180/110 mmHg): the limit is $\mu\ln(B/A)$, the thick-wall version of $\mu H/R$ (@sec-incompressibility). The HGO wall widens by 10.2 %.
+- **Scene 4** (120 mmHg): the HGO hoop stress is 125.9 kPa inside and 64.4 kPa outside. Residual stress would even this out (@sec-hgo). The mean is 87.5 kPa for any material.
+- **Diameter plot:** the HGO wall flattens the systolic peak.
+:::
 
 ## How to check it
 
-- **Units** → one set (mm, kPa, mN, ms or SI); 1 mmHg = 133.3 Pa.
-- **Energy form** → code's $W$ = source of the constants (@sec-neo-hookean, @sec-hgo): $\mu$ vs $C_{10}$, $\lambda_{\mathrm L}$ vs $\kappa$, $I_4$ vs $\bar I_4$.
-- **Material point** → $\boldsymbol F=\boldsymbol I$, rotation: zero stress; small strain → $\mu$, $\kappa$; one element vs closed forms (@sec-incompressibility), $N_1=\gamma\sigma_{12}$.
-- **Tangent** → $[\boldsymbol S(\boldsymbol E+h\Delta\boldsymbol E)-\boldsymbol S(\boldsymbol E-h\Delta\boldsymbol E)]/(2h)=\mathbb C:\Delta\boldsymbol E$ to several digits ($\mathbb A$, $\Delta\boldsymbol F$ for $\boldsymbol P$ codes) → quadratic Newton.
-- **Volume** → $|J-1|$ small; $\kappa/\mu\approx100$–1000, raise $\kappa$ → no change → else locking.
-- **Thick tube** → @eq-thick-tube + refinement; $A=2.6$, $B=3.4$, $a=3.2$ mm, $\mu=50$ kPa → $p_{\mathrm{in}}=6.51$ kPa.
-- **Interface** → fluid force = solid load (Nanson), pressure along current normal.
-- **Prestress** → imaging pressure → reproduces the image.
-- **Magnitudes** → diameter change a few % to 10 %; hoop stress about 100 kPa ($pr/h$); wave speed a few m/s.
-- **Sensitivity** → clots: result over the plausible range.
+- **Compare the energy formula** in the code with the source of your constants.
+- **Watch Newton.** Fast (quadratic) convergence near the solution confirms the tangent.
+- **Run the thick tube.** With $A=2.6$, $B=3.4$, $a=3.2$ mm and $\mu=50$ kPa the pressure is 6.51 kPa.
+- **Reload the image.** At the imaging pressure the model must reproduce the imaged shape.
 
+::: {.callout-note collapse="true"}
+## More checks
+- **Units:** use one set (mm, kPa, mN, ms or SI). 1 mmHg = 133.3 Pa.
+- **Constants** (@sec-neo-hookean, @sec-hgo): do not confuse $\mu$ with $C_{10}$, $\lambda_{\mathrm L}$ with $\kappa$, or $I_4$ with $\bar I_4$.
+- **Material point:** zero stress at $\boldsymbol F=\boldsymbol I$ and under rotation, and the right $\mu$ and $\kappa$ at small strain. One element must match the closed forms (@sec-incompressibility), including $\sigma_{11}-\sigma_{22}=\gamma\sigma_{12}$.
+- **Tangent:** $[\boldsymbol S(\boldsymbol E+h\Delta\boldsymbol E)-\boldsymbol S(\boldsymbol E-h\Delta\boldsymbol E)]/(2h)$ must equal $\mathbb C:\Delta\boldsymbol E$ to several digits. For codes based on $\boldsymbol P$, use $\mathbb A$ and $\Delta\boldsymbol F$.
+- **Volume:** $|J-1|$ is small, and raising $\kappa/\mu$ from about 100 to 1000 does not change the result. Otherwise suspect locking.
+- **Thick tube:** compare with @eq-thick-tube on refined meshes. The error must fall at the expected rate.
+- **Interface:** the fluid force must equal the solid load, and the pressure must act along the current normal.
+- **Magnitudes:** diameter change of a few percent up to 10 %, hoop stress near 100 kPa, wave speed of a few m/s.
+- **Clots:** repeat the run over the plausible range of stiffness.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 | Symptom | Likely cause |
 |---|---|
-| stress in the unloaded state | $W \neq 0$ at $\boldsymbol F = \boldsymbol I$ (missing $-\mu\ln J$; 2D invariant without the "+1") |
+| stress in the unloaded state | $\partial W/\partial\boldsymbol F \neq \boldsymbol 0$ at $\boldsymbol F = \boldsymbol I$ (missing $-\mu\ln J$; 2D invariant without the "+1") |
 | stress in parts that only move | small-strain kinematics ("geometric nonlinearity" off) |
 | Newton converges linearly | inconsistent tangent: wrong factor in $\mathbb C$, missing geometric or pressure-load term |
 | NaN after a few steps | exponential overflow or $J \leq 0$ in a distorted element; load step too large |
@@ -198,9 +235,19 @@ What to look for:
 | circumferential and axial stresses swapped | fibre angle measured from the wrong axis |
 
 : Symptoms of common errors {#tbl-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. The solver needs the stress and its exact derivative. Then Newton's method converges fast.
+2. Treat the volume with a method that does not lock, and check that the result does not depend on $\kappa$.
+3. An imaged vessel is already loaded, so it needs a prestress. Verify the code on the thick tube first.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Displacement only** | **F-bar** | **Mixed u–p** | **Exactly incompressible u–p** |
 |---|---|---|---|---|
 | Unknowns | $\boldsymbol u$ | $\boldsymbol u$ | $\boldsymbol u$, $p$ | $\boldsymbol u$, $p$ |
@@ -211,16 +258,10 @@ What to look for:
 | Main check | $J$, $\kappa$ sweep | $J$, $\kappa$ sweep | smooth $p$, inf–sup | smooth $p$, $J = 1$ |
 
 : Ways to handle the volume in a hyperelastic solver {#tbl-walls-summary}
-
-::: {.callout-important}
-## Remember
-1. Solver needs **stress** + **consistent tangent** → quadratic Newton.
-2. Near incompressible → mixed u–p or F-bar → $J\approx1$, $\kappa$-independent.
-3. Imaged wall = loaded → **prestress**; verify on the thick tube.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | total Lagrangian weak form | virtual work on the reference body: $\boldsymbol S$, $\delta\boldsymbol E$ |
@@ -235,17 +276,19 @@ What to look for:
 | added-mass effect | partitioned FSI unstable when densities are similar |
 | prestress, zero-pressure geometry | load already present in the imaged vessel |
 | Moens–Korteweg speed | pulse-wave speed $\sqrt{E h/(2\rho R)}$, thin elastic tube |
+:::
 
 ## Check yourself
 
-Thick neo-Hookean tube, plane strain: $A=2.6$ mm, $B=3.4$ mm, $\mu=50$ kPa, final $a=3.2$ mm. Pressure? Inner, outer hoop stress? Equilibrium check?
+A thick neo-Hookean tube in plane strain has $A=2.6$ mm, $B=3.4$ mm and $\mu=50$ kPa. It is inflated to $a=3.2$ mm. Find the pressure and the hoop stress at both surfaces. Does the mean satisfy equilibrium?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-- Incompressibility → $b^2 = B^2 + a^2 - A^2 = 11.56 + 10.24 - 6.76 = 15.04$ → $b = 3.878$ mm, wall $0.678$ mm.
-- Stretches → $\lambda_a = 3.2/2.6 = 1.2308$, $\lambda_b = 3.878/3.4 = 1.1406$.
-- @eq-thick-tube → $p_{\mathrm{in}} = 50\,[\ln(1.2308/1.1406) + 1/(2 \times 1.3010) - 1/(2 \times 1.5148)] = 50\,[0.0760 + 0.3843 - 0.3301] = 6.51$ kPa ≈ 48.9 mmHg.
-- Hoop → inner $\sigma_{\theta\theta}(a) = -6.51 + 50\,(1.5148 - 0.6602) = 36.2$ kPa; outer $\sigma_{\theta\theta}(b) = 0 + 50\,(1.3010 - 0.7686) = 26.6$ kPa.
-- Check → mean $= p_{\mathrm{in}}\,a/(b - a) = 6.51 \times 3.2/0.678 = 30.7$ kPa → between 36.2 and 26.6, as it must.
-- Off by more than the discretisation error → units, follower-load direction, volumetric treatment.
+- The volume is conserved: $b^2 = B^2 + a^2 - A^2 = 11.56 + 10.24 - 6.76 = 15.04$, so $b = 3.878$ mm. The wall is $0.678$ mm thick.
+- The stretches are $\lambda_a = 3.2/2.6 = 1.2308$ and $\lambda_b = 3.878/3.4 = 1.1406$.
+- @eq-thick-tube gives $p_{\mathrm{in}} = 50\,[\ln(1.2308/1.1406) + 1/(2 \times 1.3010) - 1/(2 \times 1.5148)] = 50\,[0.0760 + 0.3843 - 0.3301] = 6.51$ kPa, about 48.9 mmHg.
+- The inner hoop stress is $\sigma_{\theta\theta}(a) = -6.51 + 50\,(1.5148 - 0.6602) = 36.2$ kPa. The outer one is $\sigma_{\theta\theta}(b) = 0 + 50\,(1.3010 - 0.7686) = 26.6$ kPa.
+- The mean must be $p_{\mathrm{in}}\,a/(b - a) = 6.51 \times 3.2/0.678 = 30.7$ kPa. It lies between 36.2 and 26.6, as it must.
+
+If a code misses these values by more than its mesh error, check the units, the direction of the pressure load and the volume treatment.
 :::

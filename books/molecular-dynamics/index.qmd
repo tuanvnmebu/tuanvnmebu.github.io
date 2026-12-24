@@ -1,50 +1,57 @@
 # Overview {.unnumbered}
 
-- **Molecular dynamics** (MD) → atoms = classical particles → forces from **interatomic potential** → Newton, tiny steps.
-- Trajectory → $T$, $P$, structure, diffusion, stiffness, strength.
-- **Electromigration**, Cu–Cu hybrid bonds → MD = middle of multiscale chain:
-  - Cu hops: grain boundaries, surfaces, interface → barriers, diffusivities for FE ([Heat and Mass Transfer, Coupled heat, mass, charge and mechanics](https://tuanvnmebu.github.io/heat-mass-transfer/10-coupled-transport.html)).
-- Run **LAMMPS** or direct a coding assistant → **understanding, not code**; right vs wrong → **How to check it**.
-- Links → [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/), [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/); many cores, GPUs → [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/).
+**Molecular dynamics** (MD) treats atoms as small moving masses. Their forces come from an interatomic potential, and Newton's law moves them in tiny time steps. From their motion we get temperature, pressure, structure, diffusion, stiffness and strength.
+
+The main application here is **electromigration** in Cu–Cu hybrid bonds: a current slowly moves copper atoms until voids form. MD shows how the atoms hop and provides barriers and diffusivities for larger models.
+
+These notes are for people who run **LAMMPS** or direct a coding assistant to do it. They aim at understanding, not at code. Every chapter shows how to tell a right result from a wrong one.
+
+::: {.callout-note collapse="true"}
+## Related books
+- Continuum models that use the results: [Continuum Mechanics](https://tuanvnmebu.github.io/continuum-elasticity/) and [Numerical Methods and Finite Elements](https://tuanvnmebu.github.io/finite-elements/).
+- Finite element models of electromigration: [Heat and Mass Transfer, Coupled heat, mass, charge and mechanics](https://tuanvnmebu.github.io/heat-mass-transfer/10-coupled-transport.html).
+- Many cores and GPUs: [High-Performance Computing for Simulation](https://tuanvnmebu.github.io/hpc/).
+:::
 
 ## Map of the notes
 
 {{< sim file="overview-map" height="503" caption="Map of the notes. On the website, click a box to open its chapter; drag to turn the map." >}}
 
-- **A. Fundamentals** → what MD computes → potential → Verlet, periodic box, neighbour lists → $T$, $P$, thermostats, barostats.
-- **B. LAMMPS and applications** → input + log → structure, diffusion, mechanics + error bars → electromigration in Cu.
+- **A. Fundamentals:** what MD computes, the potential, the time step and periodic box, and how temperature and pressure are controlled.
+- **B. LAMMPS and applications:** how to read an input and a log, how to measure properties with error bars, and electromigration in copper.
 
 ## The big picture
 
 {{< sim file="map-big-picture" height="574" caption="Concept map: one equation of motion, three choices, one trajectory, many measurements. On the website, click a box to open its chapter." >}}
 
-- Every run → **same equation**: $m_i\,\ddot{\boldsymbol r}_i=-\nabla_i U$.
-- Rest → **choices**:
-  - Potential → material (@sec-potentials).
-  - Time step, box, neighbour list → accuracy + cost (@sec-integration).
-  - Ensemble → what is fixed; thermostat = modified equation (@sec-ensembles).
-- Trajectory → properties = time averages: $g(r)$, $D$, stress (@sec-measuring).
-- Continuum → same balance laws ([Continuum Mechanics, Balance laws and virtual work](https://tuanvnmebu.github.io/continuum-elasticity/07-balance-laws.html)), constitutive law, no atoms → **virial stress** = bridge.
+Every run solves the **same equation**, $m_i\,\ddot{\boldsymbol r}_i=-\nabla_i U$. What you choose is
+
+- the **potential**, which decides the material (@sec-potentials);
+- the **time step, box and neighbour list**, which decide accuracy and cost (@sec-integration);
+- the **ensemble**, which decides what is held fixed (@sec-ensembles).
+
+Properties are then averages along the trajectory (@sec-measuring). A continuum model uses the same balance laws ([Continuum Mechanics, Balance laws and virtual work](https://tuanvnmebu.github.io/continuum-elasticity/07-balance-laws.html)) but has no atoms. The **virial stress** links the two.
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** solid, liquid, gas; Cu, argon; NVE, NVT → one equation.
-- **Different:** potential, $T$, density, boundaries, thermostat.
+- **Same:** solids, liquids and gases, copper and argon, all follow one equation of motion.
+- **Different:** the potential, temperature, density, boundaries and thermostat.
 :::
 
 ## How to use these notes
 
-::: {.callout-note}
-## Website and PDF
-- **Website:** reels run live → play, drag; maps → chapters.
-- **PDF** (sidebar download) → screenshots, for printing.
-:::
+Each chapter opens with a key question and a short answer. Open the collapsed boxes for derivations and details. A chapter closes with a summary, key terms and a question to check yourself.
 
-- Chapter → key question, map, **Same or different?**, equations, reel, **How to check it**.
-- Ends → summary, **remember**, **key terms**, **check yourself**.
+::: {.callout-note collapse="true"}
+## Website and PDF
+- **Website:** the reels run live, so you can play and drag them. Click a map to open a chapter.
+- **PDF** (download in the sidebar): shows screenshots and is meant for printing.
+:::
 
 ## Notation
 
+::: {.callout-note collapse="true"}
+## Reference: main symbols and units
 | Symbol | Meaning | Units (LAMMPS `metal`) |
 |:---:|---|---|
 | $N$ | number of atoms | – |
@@ -69,11 +76,16 @@
 
 : Main symbols {#tbl-notation}
 
-- Simulations of chapters 1, 3, 4, 6 → **reduced Lennard-Jones units**: lengths in $\sigma$, energies in $\varepsilon$, masses in $m$, temperature in $\varepsilon/k_B$, time in $\tau = \sigma\sqrt{m/\varepsilon}$ (≈ 2 ps for argon).
+The simulations of chapters 1, 3, 4 and 6 use **reduced Lennard-Jones units**: lengths in $\sigma$, energies in $\varepsilon$, masses in $m$, temperature in $\varepsilon/k_B$ and time in $\tau = \sigma\sqrt{m/\varepsilon}$ (about 2 ps for argon).
+:::
 
 ## Sources and further reading
 
-Author's own words, from standard texts and papers. Main textbooks:
+The text is in the author's own words and draws on standard textbooks and papers.
+
+::: {.callout-note collapse="true"}
+## Reference: textbooks, software and papers
+Main textbooks:
 
 - M. P. Allen and D. J. Tildesley, *Computer Simulation of Liquids*, 2nd ed., Oxford University Press, 2017.
 - D. Frenkel and B. Smit, *Understanding Molecular Simulation: From Algorithms to Applications*, 3rd ed., Academic Press, 2023.
@@ -106,5 +118,6 @@ Electromigration:
 - J. R. Black, Electromigration – a brief survey and some recent results, *IEEE Transactions on Electron Devices* 16, 338 (1969).
 - P. S. Ho and T. Kwok, Electromigration in metals, *Reports on Progress in Physics* 52, 301 (1989).
 - M. A. Korhonen, P. Børgesen, K. N. Tu and C.-Y. Li, Stress evolution due to electromigration in confined metal lines, *Journal of Applied Physics* 73, 3790 (1993).
+:::
 
 © 2026 Anh Tuan Le. All rights reserved.
