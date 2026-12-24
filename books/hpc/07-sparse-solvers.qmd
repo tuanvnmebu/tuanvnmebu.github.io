@@ -14,16 +14,20 @@
 
 ## Storing a sparse matrix: CSR
 
-In a finite element matrix, a row has nonzeros only for unknowns that share an element, typically 7–100 of them. The **CSR** format stores each nonzero (8 bytes) with its column index (4 bytes), and where each of the $n$ rows starts:
+**Store only the nonzeros.** The **CSR** format stores each nonzero (8 bytes) with its column index (4 bytes), and where each of the $n$ rows starts.
 
 $$
 M_{\text{CSR}} = 12\,\mathrm{nnz} + 4\,(n + 1)\ \text{bytes}.
 $$ {#eq-csr}
 
+::: {.callout-note collapse="true"}
+## Details: nonzeros per row, an example, details of CSR
+In a finite element matrix, a row has nonzeros only for unknowns that share an element, typically 7–100 of them.
+
 A 3D elasticity problem with $10^6$ nodes needs 2.9 GB for the matrix alone.
 
-::: {.callout-note collapse="true"}
-## More: details of CSR
+**Details of CSR**
+
 - Why the matrix is sparse: [Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html).
 - The three arrays are called `values`, `col` and `rowptr`.
 - With $10^6$ trilinear hexahedral nodes, a scalar problem has $2.7\times10^7$ nonzeros and 330 MB. Elasticity has $2.4\times10^8$ nonzeros.
@@ -32,26 +36,33 @@ A 3D elasticity problem with $10^6$ nodes needs 2.9 GB for the matrix alone.
 
 ## SpMV, the heart of every iteration
 
-The product $y=Ax$ does 2 flops per 12 bytes, so memory bandwidth $B$ limits it (@eq-spmv-intensity). Its time is simply the matrix size divided by the bandwidth:
+**Memory bandwidth $B$ limits the product $y=Ax$,** which does 2 flops per 12 bytes (@eq-spmv-intensity). Its time is simply the matrix size divided by the bandwidth.
 
 $$
 T_{\text{SpMV}} \approx \frac{12\,\mathrm{nnz}}{B}.
 $$ {#eq-spmv-time}
 
+::: {.callout-note collapse="true"}
+## Details: in parallel
 In parallel, a halo exchange comes first (@sec-mpi).
+:::
 
 ## Krylov methods and their reductions
 
-A **Krylov method** builds the best solution it can from $b, Ab, A^2b, \dots$ For symmetric positive definite problems, such as diffusion and elasticity, the method is **conjugate gradients** (CG). Each iteration costs one SpMV, limited by bandwidth, and two global sums, limited by latency (@eq-allreduce). What can be improved is the **number of iterations**, about
+**What can be improved is the number of iterations.** Each iteration of a Krylov method such as conjugate gradients costs one SpMV and two global sums. For Poisson and elasticity problems, halving the mesh size $h$ doubles the iterations.
 
 $$
 k \approx \tfrac12 \sqrt{\kappa}\, \ln\frac{2}{\varepsilon}
 $$ {#eq-cg-iterations}
 
-where $\varepsilon$ is the tolerance and $\kappa$ the **condition number** of $A$. For Poisson and elasticity problems, $\kappa$ grows as $h^{-2}$. So halving the mesh size $h$ doubles the iterations.
-
 ::: {.callout-note collapse="true"}
-## Reference: Krylov methods, and the growth of work
+## Details: Krylov methods and CG, the condition number, growth of work
+A **Krylov method** builds the best solution it can from $b, Ab, A^2b, \dots$ For symmetric positive definite problems, such as diffusion and elasticity, the method is **conjugate gradients** (CG). Each iteration costs one SpMV, limited by bandwidth, and two global sums, limited by latency (@eq-allreduce). What can be improved is the **number of iterations** $k$ (@eq-cg-iterations).
+
+Here $\varepsilon$ is the tolerance and $\kappa$ the **condition number** of $A$. For Poisson and elasticity problems, $\kappa$ grows as $h^{-2}$. So halving the mesh size $h$ doubles the iterations.
+
+**Krylov methods, and the growth of work**
+
 | Method | For | Work per iteration | Global reductions per iteration |
 |---|---|---|---|
 | Conjugate gradients (CG) | symmetric positive definite: diffusion, elasticity | 1 SpMV, 1 preconditioner, 3 vector updates | 2 |
@@ -64,10 +75,9 @@ where $\varepsilon$ is the tolerance and $\kappa$ the **condition number** of $A
 - Each CG iteration reduces the error by about $(\sqrt\kappa-1)/(\sqrt\kappa+1)$.
 - In 3D the total work grows as $n^{4/3}$. In weak scaling the iterations grow as $N^{1/3}$, so the method cannot scale.
 - Basics: [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: the CG iteration count
+**Derivation: the CG iteration count**
+
 1. In the energy norm, CG satisfies $\lVert e_k\rVert_A \le 2\left(\frac{\sqrt\kappa - 1}{\sqrt\kappa + 1}\right)^{k} \lVert e_0\rVert_A$.
 2. For $\kappa \gg 1$, $\ln\frac{\sqrt\kappa - 1}{\sqrt\kappa + 1} \approx -\frac{2}{\sqrt\kappa}$, so the bound is about $2\,e^{-2k/\sqrt\kappa}$.
 3. Setting the bound equal to $\varepsilon$ gives $k = \tfrac12\sqrt\kappa\,\ln(2/\varepsilon)$, which is @eq-cg-iterations.
@@ -75,10 +85,14 @@ where $\varepsilon$ is the tolerance and $\kappa$ the **condition number** of $A
 
 ## Preconditioning
 
-A **preconditioner** $M$ is an approximation of $A$ whose inverse is cheap to apply. The Krylov method then works on $M^{-1}A$. A good $M$ makes the condition number independent of the mesh size. Jacobi and ILU do not achieve this. Multigrid does.
+**A preconditioner $M$ is an approximation of $A$ whose inverse is cheap to apply.** A good $M$ makes the condition number independent of the mesh size. Jacobi and ILU do not achieve this, but multigrid does.
 
 ::: {.callout-note collapse="true"}
-## Reference: preconditioners compared
+## Details: how it is used, preconditioners compared
+The Krylov method then works on $M^{-1}A$.
+
+**Preconditioners compared**
+
 | Preconditioner | Idea | Iterations as $h \to 0$ | Parallel and GPU behaviour |
 |---|---|---|---|
 | Jacobi | $M = \operatorname{diag}(A)$ | still grow like $1/h$ | perfectly parallel, trivial on GPUs |
@@ -94,23 +108,26 @@ A **preconditioner** $M$ is an approximation of $A$ whose inverse is cheap to ap
 
 ### Smoothing
 
-A simple iteration such as weighted **Jacobi** removes rough, wiggly error within a few sweeps. On smooth error it is hopelessly slow. For the 1D model problem with $n$ cells, one sweep multiplies the error wave number $k$ by
+**A simple iteration such as weighted Jacobi** removes rough, wiggly error within a few sweeps. On smooth error it is hopelessly slow.
 
 $$
 \lambda_k = 1 - 2\omega \sin^2\!\left(\frac{k\pi}{2n}\right).
 $$ {#eq-jacobi-damping}
 
+::: {.callout-note collapse="true"}
+## Details: numbers for the model problem, derivation of the damping factor
+For the 1D model problem with $n$ cells, one sweep multiplies the error wave number $k$ by $\lambda_k$ (@eq-jacobi-damping).
+
 With $\omega=2/3$, all waves in the rough half shrink at least threefold per sweep. The smoothest one needs 17 000 sweeps for a reduction by $10^6$ at $n=64$.
 
-::: {.callout-note collapse="true"}
-## More: the model problem
+**The model problem**
+
 - The equation is $-u''=f$ with $h=1/n$ and $A=h^{-2}\operatorname{tridiag}(-1,2,-1)$. Its eigenvectors are $v_k(x_j)=\sin(k\pi x_j)$, from $k=1$ (smooth) to $n-1$ (rough).
 - One Jacobi sweep is $x\leftarrow x+\omega D^{-1}(b-Ax)$. The rough half is $k\ge n/2$, with $|\lambda_k|\le1/3$.
 - For the smoothest mode $\lambda_1\approx1-\omega\pi^2/(2n^2)$. At $n=256$ it needs 275 000 sweeps.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: the damping factor of a sweep
+**Derivation: the damping factor of a sweep**
+
 1. One sweep changes the error as $e \leftarrow (I - \omega D^{-1} A)\, e$, with $D = \operatorname{diag}(A) = 2h^{-2} I$.
 2. For the mode $v_k$, $A v_k = \frac{4}{h^2}\sin^2\!\left(\frac{k\pi}{2n}\right) v_k$, so $D^{-1} A\, v_k = 2\sin^2\!\left(\frac{k\pi}{2n}\right) v_k$. This gives @eq-jacobi-damping.
 3. In 2D with the 5-point stencil (the reel), mode $(k, l)$ has the factor $1 - \omega\left[\sin^2\frac{k\pi}{2n} + \sin^2\frac{l\pi}{2n}\right]$. Mode $(1, 1)$ is damped exactly as in 1D.
@@ -118,25 +135,32 @@ With $\omega=2/3$, all waves in the rough half shrink at least threefold per swe
 
 ### Coarse-grid correction
 
-Smooth error looks rough on a coarser grid, and there smoothing works again. A **V-cycle** uses this idea on a whole sequence of grids:
+**Smooth error looks rough on a coarser grid, and there smoothing works again.** A **V-cycle** uses this idea on a whole sequence of grids.
 
+::: {.callout-note collapse="true"}
+## Details: the four steps of a V-cycle
 1. Smooth the error with a few sweeps.
 2. Compute the residual $r=b-Ax$ and transfer it to the coarser grid.
 3. Solve for the correction there, by the same procedure. On the coarsest grid, solve directly.
 4. Transfer the correction back, add it, and smooth again.
+:::
 
 ### Cost of a V-cycle
 
-Each coarser grid has $2^d$ times fewer points, so all of them together cost little more than the finest one, $W_0$:
+**All coarser grids together cost little more than the finest one.** For elliptic problems, one cycle reduces the error by a fixed factor on any mesh, so the work is proportional to $n$, which is optimal.
 
 $$
 W_{\text{V}} = W_0\left(1 + 2^{-d} + 2^{-2d} + \cdots\right) = \frac{W_0}{1 - 2^{-d}},
 $$ {#eq-vcycle-work}
 
+::: {.callout-note collapse="true"}
+## Details: the sum in 3D, the reduction per cycle, names and numbers
+Each coarser grid has $2^d$ times fewer points, so all of them together cost little more than the finest one, $W_0$.
+
 In 3D the total is only $\tfrac87W_0$. For elliptic problems, one cycle reduces the error to 0.1–0.2 of its value on **any** mesh. The work is therefore proportional to $n$, which is optimal. In practice, one V-cycle is the preconditioner of CG or GMRES.
 
-::: {.callout-note collapse="true"}
-## More: names and numbers
+**Names and numbers**
+
 - Transfer to the coarse grid is called **restriction** (a weighted average), transfer back **prolongation**. The numbers of sweeps before and after are $\nu_1$ and $\nu_2$. The coarse problem is $A_ce_c=r_c$.
 - The total work is $2W_0$ in 1D, $\tfrac43W_0$ in 2D and $\tfrac87W_0$ in 3D.
 - A typical elliptic problem is the pressure equation of a flow solver ([Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html)).
@@ -144,10 +168,14 @@ In 3D the total is only $\tfrac87W_0$. For elliptic problems, one cycle reduces 
 
 ## Algebraic multigrid (AMG)
 
-Geometric multigrid needs a sequence of meshes. **Algebraic multigrid** builds the coarse levels from the matrix entries alone, so it works on any mesh. The usual library is hypre's **BoomerAMG**. For elasticity it must be told about the **rigid-body modes**, otherwise the iteration count grows.
+**AMG needs no sequence of meshes.** It builds the coarse levels from the matrix entries alone, so it works on any mesh.
 
 ::: {.callout-note collapse="true"}
-## More: how AMG builds its levels, and its options
+## Details: BoomerAMG, rigid-body modes, saddle-point systems, direct solvers
+Geometric multigrid needs a sequence of meshes. **Algebraic multigrid** builds the coarse levels from the matrix entries alone, so it works on any mesh. The usual library is hypre's **BoomerAMG**. For elasticity it must be told about the **rigid-body modes**, otherwise the iteration count grows.
+
+**How AMG builds its levels, and its options**
+
 1. **Strength:** a large $|a_{ij}|$ in row $i$ means that unknown $i$ depends strongly on $j$.
 2. **Coarsening:** some unknowns become coarse points. hypre uses the parallel methods PMIS and HMIS.
 3. **Interpolation:** the matrix $P$ is computed from the matrix entries.
@@ -158,10 +186,9 @@ Geometric multigrid needs a sequence of meshes. **Algebraic multigrid** builds t
 - The **operator complexity** $\sum_\ell\mathrm{nnz}(A_\ell)/\mathrm{nnz}(A_0)$ should be 1.2–3. More means a lot of memory and slow cycles.
 - 3D elasticity has six rigid-body modes ([Numerical Methods and Finite Elements, Linear elasticity in 2D and 3D](https://tuanvnmebu.github.io/finite-elements/08-elasticity-fem.html)). Use MFEM's elasticity options or PETSc's `MatSetNearNullSpace`.
 - GPU builds offer fewer AMG options (@sec-portability).
-:::
 
-::: {.callout-note collapse="true"}
-## More: saddle-point systems for flow and FSI
+**Saddle-point systems for flow and FSI**
+
 Incompressible flow ([Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html); [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html)) and FSI lead to a system with a zero block, a **saddle point**:
 
 $$
@@ -182,39 +209,51 @@ $$ {#eq-block-precond}
 - **Stokes:** take $\hat S$ as the pressure mass matrix divided by $\mu$ and solve with MINRES. The iterations do not depend on the mesh.
 - **Navier–Stokes:** use a pressure convection–diffusion or least-squares commutator $\hat S$ with GMRES.
 - **FSI** adds blocks for the solid and the coupling ([Fluid–Structure Interaction, Monolithic coupling](https://tuanvnmebu.github.io/fsi/08-monolithic.html)). MFEM and PETSc (`fieldsplit`) let you choose a preconditioner for each block.
-:::
 
-::: {.callout-note collapse="true"}
-## More: direct solvers
+**Direct solvers**
+
 Sparse LU and Cholesky (MUMPS, SuperLU_DIST, STRUMPACK, PARDISO) are exact and robust. Factorization creates many new nonzeros (**fill-in**). In 3D the memory grows as $n^{4/3}$ and the work as $n^2$. Use them for small, hard problems (up to about $10^6$ unknowns), for the coarsest multigrid level and for debugging.
 :::
 
 ## Explore: smoothing and coarse-grid correction
 
+**Watch the two halves work together.** Two sweeps nearly remove the wiggles, but the large hump stays. The coarse grids compute the hump, and subtracting it leaves 0.122 of the error.
+
 {{< sim file="multigrid" height="893" caption="Reel: the error of a 2D Poisson solve as a surface on grids n = 32, 16, 8, 4. Scenes: smooth, down, up, race of Jacobi, CG and multigrid. Slider: mesh of the residual plot." >}}
 
-What to look for:
+::: {.callout-note collapse="true"}
+## Details: what to look for, numbers of each scene
+**What to look for**
 
 1. **Smoothing (scene 1).** Two sweeps nearly remove the wiggles, but the large hump stays.
 2. **Coarse-grid correction (scenes 2 and 3).** The coarse grids compute the hump, and subtracting it leaves 0.122 of the error.
 3. **The race (scene 4).** Multigrid needs 8 cycles, CG 66 iterations and Jacobi 2,993.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** the wiggles fall from 0.108 to 0.0058, the hump only from 0.997 to 0.991. Reducing the hump by $10^6$ would take 4,297 sweeps.
 - **Scene 2:** the ripple shrinks by 0.65 on $n=16$ and by 0.11 on $n=8$. On $n=4$ only the hump remains (0.81) and is solved exactly.
 - **Scene 4:** all methods reduce the residual to $10^{-6}$ at $n=32$. The bound for CG is 148.
 - **Mesh slider**, 16 to 128: multigrid needs 8, 8, 7 and 7 cycles. CG goes from 37 to 184, and Jacobi from 847 to 34,123.
 :::
 
+::: {.callout-important}
+## Remember
+1. One Krylov iteration can hardly be made cheaper, so the iteration count decides.
+2. Smoothing removes rough error, and coarse grids remove smooth error. Together they solve in work proportional to $n$.
+3. Check that the iterations do not grow with the mesh. Give AMG the rigid-body modes, and use block preconditioners for flow and FSI.
+:::
+
 ## How to check it
 
+Refine the mesh two or three times and count iterations: with AMG and CG they stay roughly constant, typically 10–40. Plot the residual on a log scale, where it should be a straight line. Print the true residual $\lVert b - A x\rVert / \lVert b\rVert$ at the end.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Refine the mesh two or three times and count iterations.** With AMG and CG they stay roughly constant, typically 10–40. If they double with each refinement, the preconditioner does not scale.
 - **Plot the residual on a log scale.** It should be a straight line. A fast drop followed by a plateau means that the smooth error remains.
 - **Print the true residual** $\lVert b - A x\rVert / \lVert b\rVert$ at the end. The preconditioned residual can be small while the true one is not.
 
-::: {.callout-note collapse="true"}
-## Reference: all checks
 | Check | How | Expected | Symptom of a mistake |
 |---|---|---|---|
 | Mesh independence | 2–3 uniform refinements; record iterations | AMG-preconditioned CG, Poisson or elasticity: about constant, typically 10–40 to $10^{-8}$ | doubling per refinement → preconditioner not scalable (Jacobi, ILU, or AMG set up wrongly) |
@@ -231,17 +270,8 @@ What to look for:
 : Checks for sparse solvers {#tbl-check-solvers}
 :::
 
-::: {.callout-important}
-## Remember
-1. One Krylov iteration can hardly be made cheaper, so the iteration count decides.
-2. Smoothing removes rough error, and coarse grids remove smooth error. Together they solve in work proportional to $n$.
-3. Check that the iterations do not grow with the mesh. Give AMG the rigid-body modes, and use block preconditioners for flow and FSI.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 |  | **Jacobi + CG** | **ILU + GMRES** | **AMG + CG** | **Sparse direct** |
 |---|---|---|---|---|
 | Iterations as $h \to 0$ | grow like $1/h$ | grow, more slowly | about constant | – (one factorization) |
@@ -256,7 +286,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | CSR | values, column indices, row pointers |
@@ -276,12 +306,12 @@ What to look for:
 | fill-in | new nonzeros created by factorization |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: iteration counts under refinement
 (a) You refine a 3D Poisson problem from $h$ to $h/4$. How much longer do CG with Jacobi and CG with AMG take? (b) An elasticity problem with BoomerAMG and CG needs 12, 25 and 50 iterations on successive refinements. What is the mistake?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 (a) There are 64 times more unknowns. With **Jacobi**, the iterations grow as $1/h$, so 4 times. The time grows by about $4 \times 64 = 256$. With **AMG**, the count stays about constant and the work is proportional to $n$. The time grows by about 64, a little more because of the coarse levels and the setup.
 
 (b) A count that doubles with each refinement shows that the preconditioner does not scale. BoomerAMG was probably set up as for a scalar problem, without the rigid-body modes or the options for systems. Turn on MFEM's elasticity options, or give GAMG the near-null space in PETSc. The count should return to a roughly constant few tens.

@@ -2,7 +2,7 @@
 
 **Key question: how does one code run fast on NVIDIA, AMD and Intel GPUs and on CPUs, and when does the GPU really win?**
 
-**Short answer.** A portability layer lets you write a loop once and compile it for each kind of device. That solves the language problem. The speed still depends on you: all data must stay on the GPU. A single step that runs on the CPU brings slow copies back.
+**Short answer.** A portability layer lets you write a loop once and compile it for each kind of device, which solves the language problem. The speed still depends on you: all data must stay on the GPU. A single step that runs on the CPU brings slow copies back.
 
 {{< sim file="map-portability" height="632" caption="Concept map: one source runs on many devices through a portability layer. It is fast only if the data stays in device memory." >}}
 
@@ -14,10 +14,14 @@
 
 ## Native GPU programming models
 
-Each vendor has its own language: **CUDA** for NVIDIA, **HIP** for AMD, and **SYCL** mainly for Intel. A code written only in CUDA runs only on NVIDIA GPUs. Supporting every vendor this way means several versions of every kernel.
+**Each vendor has its own language:** **CUDA** for NVIDIA, **HIP** for AMD, and **SYCL** mainly for Intel. Supporting every vendor this way means several versions of every kernel.
 
 ::: {.callout-note collapse="true"}
-## Reference: native programming models
+## Details: a CUDA-only code, native programming models
+A code written only in CUDA runs only on NVIDIA GPUs.
+
+**Native programming models**
+
 | Model | Vendor and hardware | How it looks | Notes |
 |---|---|---|---|
 | CUDA | NVIDIA, NVIDIA GPUs only | C++ with kernels and launch syntax, compiled by `nvcc` | most mature; most libraries |
@@ -31,10 +35,14 @@ Each vendor has its own language: **CUDA** for NVIDIA, **HIP** for AMD, and **SY
 
 ## Portability layers
 
-With a layer such as **Kokkos**, you write the loop body once. The **backend** chosen at build time turns it into a CUDA, HIP or SYCL kernel, or into an OpenMP loop. A good layer also handles the data: it allocates device memory and picks the array layout that suits the device.
+**Write the loop body once.** With a layer such as **Kokkos**, the **backend** chosen at build time turns it into a CUDA, HIP or SYCL kernel, or into an OpenMP loop.
 
 ::: {.callout-note collapse="true"}
-## Reference: portability layers and who uses them
+## Details: how a layer handles the data, layers and who uses them
+A good layer also handles the data: it allocates device memory and picks the array layout that suits the device.
+
+**Portability layers and who uses them**
+
 | Layer | From | Key idea | Used by |
 |---|---|---|---|
 | Kokkos | Sandia | `parallel_for`, `parallel_reduce`, `parallel_scan`; *Views* laid out per device (coalesced on GPU, @sec-gpu; cache-friendly on CPU); backends CUDA, HIP, SYCL, OpenMP, serial | LAMMPS KOKKOS, Trilinos, optionally PETSc |
@@ -47,12 +55,16 @@ With a layer such as **Kokkos**, you write the loop body once. The **backend** c
 
 ## MFEM on a GPU: device and memory manager
 
-MFEM selects the device at run time with a string such as `cpu`, `cuda` or `hip`. The library must have been built for it. Its **memory manager** keeps a copy of each vector on the host and one on the device, and copies only when needed.
-
-This makes porting easy but hides mistakes. If one line in the time loop reads a vector on the host, the data crosses the link in every step. The `debug` device finds such lines without a GPU.
+**MFEM's memory manager** keeps a copy of each vector on the host and one on the device, and copies only when needed. This makes porting easy but hides mistakes: if one line in the time loop reads a vector on the host, the data crosses the link in every step.
 
 ::: {.callout-note collapse="true"}
-## Reference: access requests, and what runs on the device
+## Details: selecting the device, the debug device, access requests
+MFEM selects the device at run time with a string such as `cpu`, `cuda` or `hip`. The library must have been built for it.
+
+The `debug` device finds such lines without a GPU.
+
+**Access requests, and what runs on the device**
+
 | Access | Meaning | Copies made |
 |---|---|---|
 | `Read()` | read on the active device | host to device, only if the device copy is out of date |
@@ -69,15 +81,17 @@ This makes porting easy but hides mistakes. If one line in the time loop reads a
 
 ## LAMMPS: the GPU package and the KOKKOS package
 
-LAMMPS has two GPU packages, and most surprises come from confusing them.
+**LAMMPS has two GPU packages, and most surprises come from confusing them.** The **GPU package** sends positions and forces over the link in every step. The **KOKKOS package** keeps the whole step and its data on the GPU.
 
+::: {.callout-note collapse="true"}
+## Details: the two packages side by side, PETSc and hypre, device-aware MPI
 - The **GPU package** computes mainly the forces on the GPU. Positions and forces cross the link in **every step**.
 - The **KOKKOS package** runs the whole step on the GPU, and the data stays there.
 
 With KOKKOS, one style without a `/kk` version forces copies at each call and can erase the gain. The log warns about this.
 
-::: {.callout-note collapse="true"}
-## Reference: the two packages side by side
+**The two packages side by side**
+
 |  | **GPU package** | **KOKKOS package** |
 |---|---|---|
 | What runs on the GPU | pair forces, neighbour lists, parts of long-range solvers (PPPM) | the whole time step for styles that have a Kokkos version (pair, fixes, computes, integration, communication buffers) |
@@ -91,10 +105,9 @@ With KOKKOS, one style without a `/kk` version forces copies at each call and ca
 
 - Check every style in the log, including fixes for electromigration. With the GPU package, check that the pair style has a `/gpu` version.
 - Background: [Molecular Dynamics with LAMMPS, Anatomy of a LAMMPS simulation](https://tuanvnmebu.github.io/molecular-dynamics/05-lammps.html).
-:::
 
-::: {.callout-note collapse="true"}
-## Reference: PETSc and hypre on GPUs
+**PETSc and hypre on GPUs**
+
 PETSc chooses GPU or host through run-time types:
 
 | GPU | Vector type | Matrix type |
@@ -108,10 +121,9 @@ PETSc chooses GPU or host through run-time types:
 - Krylov methods with simple preconditioners run on the device. Others run on the host and cause copies. `-log_view` shows the GPU share of the flops and the copies.
 - hypre is built for one backend (CUDA, HIP or SYCL). BoomerAMG runs on the device with parallel coarsening, GPU interpolation and Jacobi or polynomial smoothing.
 - Gauss–Seidel smoothing and some interpolations are made for CPUs. On a GPU use the GPU defaults, not options tuned on a CPU.
-:::
 
-::: {.callout-note collapse="true"}
-## More: device-aware MPI and unified memory
+**Device-aware MPI and unified memory**
+
 **GPU-aware MPI** sends straight from device memory. Standard MPI must copy a halo to the host, send it and copy it back. The direct way saves two copies and has lower latency. Both the MPI library and the application must have it switched on:
 
 - If only the application has it on, the run crashes (segmentation fault) at the first device pointer.
@@ -122,28 +134,43 @@ PETSc chooses GPU or host through run-time types:
 
 ## What portability costs
 
-Memory-bound kernels run about as fast as native ones, while complex kernels need tuning for each backend. The larger cost is hidden. A feature without a device version may silently run on the host.
+**The larger cost is hidden:** a feature without a device version may silently run on the host.
 
 ::: {.callout-note collapse="true"}
-## More: other costs
+## Details: speed against native kernels, other costs
+Memory-bound kernels run about as fast as native ones, while complex kernels need tuning for each backend.
+
+**Other costs**
+
 - **Builds:** the whole software stack needs the same backend and GPU architecture (@sec-build-run).
 - **Debugging:** with two memories and asynchronous kernels, an error often shows up long after its cause.
 :::
 
 ## Explore: where the time goes in one step
 
-The reel models one implicit step. The time on the GPU has three parts: the computation, a fixed cost for launching kernels, and the copies over the link. For large problems without copies, the GPU wins by its bandwidth ratio, 6.7. Below about 78 000 unknowns the fixed cost dominates and the CPU node is faster.
+**The time on the GPU has three parts:** the computation, a fixed cost for launching kernels, and the copies over the link. For large problems without copies, the GPU wins by its bandwidth ratio, 6.7.
+
+$$
+\begin{aligned}
+T_{\text{CPU}} &= \frac{Q}{B_{\text{CPU}}} + 2N_{\text{it}}\,t_{\text{red}}, \qquad Q = 200\,N_{\text{it}}\,n,\\
+T_{\text{GPU}} &= \underbrace{\frac{Q}{B_{\text{GPU}}}}_{\text{compute}} + \underbrace{N_{\text{it}}\,\big(6\,t_{\text{launch}} + 2\,t_{\text{sync}}\big)}_{\text{launches, syncs}} + \underbrace{\frac{16\,c\,n}{B_{\text{link}}}}_{\text{transfers}}
+\end{aligned}
+$$ {#eq-step-cost}
 
 {{< sim file="gpu-cost" height="887" caption="Reel: one implicit step on an illustrative CPU node and GPU. Scenes: CPU node, data stays on the GPU, copies in every step, a faster link. Sliders: unknowns, doubles copied." >}}
 
-What to look for:
+::: {.callout-note collapse="true"}
+## Details: small problems, what to look for, the cost model, break-even size
+The reel models one implicit step. Below about 78 000 unknowns the fixed cost dominates and the CPU node is faster.
+
+**What to look for**
 
 1. **Data stays on the GPU (scene 2).** The step takes 1.50 ms, against 6.73 ms on the CPU node: 4.5× faster.
 2. **Copies in every step (scene 3).** The copies take 1.28 ms, more than the computation. The gain falls to 2.4×.
 3. **Small problems (plot).** At $10^4$ unknowns the CPU node is 4× faster.
 
-::: {.callout-note collapse="true"}
-## Reference: the cost model
+**The cost model**
+
 One step has $N_{\text{it}} = 10$ iterations:
 
 | Per iteration | CPU node | GPU | Link |
@@ -155,23 +182,14 @@ One step has $N_{\text{it}} = 10$ iterations:
 
 : Illustrative step model {#tbl-step-model}
 
-$$
-\begin{aligned}
-T_{\text{CPU}} &= \frac{Q}{B_{\text{CPU}}} + 2N_{\text{it}}\,t_{\text{red}}, \qquad Q = 200\,N_{\text{it}}\,n,\\
-T_{\text{GPU}} &= \underbrace{\frac{Q}{B_{\text{GPU}}}}_{\text{compute}} + \underbrace{N_{\text{it}}\,\big(6\,t_{\text{launch}} + 2\,t_{\text{sync}}\big)}_{\text{launches, syncs}} + \underbrace{\frac{16\,c\,n}{B_{\text{link}}}}_{\text{transfers}}
-\end{aligned}
-$$ {#eq-step-cost}
-
 Here $c$ is the number of doubles per unknown copied each way. Without copies, the two times are equal at the break-even size
 
 $$
 n^\ast = \frac{6\,t_{\text{launch}} + 2\,(t_{\text{sync}} - t_{\text{red}})}{200\,\big(1/B_{\text{CPU}} - 1/B_{\text{GPU}}\big)} \approx 7.8\times 10^4 .
 $$ {#eq-break-even}
 
-:::
+**Derivation: the break-even size**
 
-::: {.callout-note collapse="true"}
-## Derivation: the break-even size
 1. Without copies ($c = 0$), set $T_{\text{GPU}} = T_{\text{CPU}}$ in @eq-step-cost.
 2. Divide by $N_{\text{it}}$. The iterations cancel, so $n^\ast$ does not depend on their number.
 3. Collect the terms with $n$:
@@ -184,10 +202,9 @@ This is @eq-break-even.
 
 4. In numbers, $44\ \mu\text{s} / (5.67\times 10^{-10}\ \text{s}) = 7.8\times 10^4$.
 5. With copies the denominator loses $16\,c/(N_{\text{it}} B_{\text{link}})$, so $n^\ast$ grows. For PCIe and $N_{\text{it}} = 10$ there is no break-even for $c \ge 8.9$.
-:::
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** 2.0 GB pass through the CPU node's memory.
 - **Scene 2:** 1.00 ms computing, 0.30 ms launches and 0.20 ms synchronization.
 - **Scene 3:** 32 MB are copied. With $c = 6$ the gain is only 1.3×.
@@ -195,14 +212,23 @@ This is @eq-break-even.
 - **Plot:** the break-even size is about $7.8\times 10^4$. At $10^7$ unknowns the gain is 6.4×.
 :::
 
+::: {.callout-important}
+## Remember
+1. A portability layer gives one source for many devices. The backend is chosen when you build.
+2. A GPU run is fast only if every step runs on the device. One host-only operation brings the copies back.
+3. Check the active device, the copies in the timeline and the speedup.
+:::
+
 ## How to check it
 
+Check at start-up or in the log that the right backend is active. A timeline profiler should show copies only at setup and for output. For a large memory-bound problem, expect 3–10× against a CPU node.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Is the right backend active?** MFEM prints its device at start-up, LAMMPS names its accelerator package in the log, and PETSc reports the GPU share of the flops.
 - **Are there copies in the loop?** A timeline profiler should show them only at setup and for output.
 - **Is the speedup plausible?** For a large memory-bound problem, expect 3–10× against a CPU node. Below 2×, suspect copies, a small problem or steps that run on the CPU.
 
-::: {.callout-note collapse="true"}
-## Reference: all checks
 | Check | How | What to expect | Symptom of a mistake |
 |---|---|---|---|
 | Backend really selected | MFEM: device configuration printed at start-up (device and memory types). LAMMPS: log reports the accelerator package. PETSc: `-log_view` GPU flop fraction | `cuda` or `hip` device; LAMMPS reports KOKKOS or GPU mode; GPU flop fraction near 100% in solves | `cpu` device; no accelerator lines; GPU flop fraction near 0 |
@@ -216,17 +242,8 @@ This is @eq-break-even.
 : Checks for portable GPU runs {#tbl-check-portability}
 :::
 
-::: {.callout-important}
-## Remember
-1. A portability layer gives one source for many devices. The backend is chosen when you build.
-2. A GPU run is fast only if every step runs on the device. One host-only operation brings the copies back.
-3. Check the active device, the copies in the timeline and the speedup.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 |  | **CPU node only** | **GPU, data resident** | **GPU, copies every step** |
 |---|---|---|---|
 | Where data lives | host memory | device memory for the whole run | moves across the link each step |
@@ -239,7 +256,7 @@ This is @eq-break-even.
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | CUDA, HIP, SYCL | native GPU models: NVIDIA, AMD, Khronos standard |
@@ -256,12 +273,12 @@ This is @eq-break-even.
 | break-even size $n^\ast$ | problem size above which the GPU wins |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: an MFEM run that is only 1.6× faster
 An MFEM run has $2 \times 10^6$ unknowns and 10 iterations per step. It copies 4 doubles per unknown each way in every step. The GPU is only 1.6× faster than the CPU node. Why? What would you expect without copies, and where would you look?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 **CPU node.** $200 \times 10 \times 2\times 10^6 = 4$ GB at 300 GB/s take 13.3 ms. With 0.06 ms of reductions, a step takes 13.4 ms.
 
 **GPU.** 4 GB at 2 TB/s take 2 ms. Launches add 0.3 ms and synchronizations 0.2 ms, so 2.5 ms in total.

@@ -14,10 +14,14 @@
 
 ## The toolchain
 
-The bottom layers are the compiler, MPI and the basic math libraries. Use **one compiler and one MPI** for the whole stack. Mixing them gives link errors or crashes. Also launch the program with the MPI it was built with. Otherwise you get $N$ separate copies that each report "rank 0 of 1".
+**Use one compiler and one MPI for the whole stack.** Mixing them gives link errors or crashes.
 
 ::: {.callout-note collapse="true"}
-## Reference: the layers below your application
+## Details: the bottom layers, launching with the right MPI, the layers below your application
+The bottom layers are the compiler, MPI and the basic math libraries. Also launch the program with the MPI it was built with. Otherwise you get $N$ separate copies that each report "rank 0 of 1".
+
+**The layers below your application**
+
 | Component | Common choices | Role |
 |---|---|---|
 | C/C++/Fortran compiler | GCC; Clang/LLVM; Intel oneAPI (`icx`, `icpx`, `ifx`); NVIDIA HPC SDK (`nvc++`, `nvfortran`); Cray compiler wrappers (`cc`, `CC`, `ftn`) on HPE systems | translates the host code |
@@ -34,10 +38,14 @@ An **MPI wrapper** such as `mpicxx` is the compiler plus the paths to MPI.
 
 ## Configure, build, install
 
-Every library follows the same three steps. **Configure** chooses the options, **build** compiles, and **install** copies the result to a folder (the **prefix**) where the next library finds it. On a GPU node, the architecture option must match the GPU of the node. The wrong one gives the error "no kernel image is available".
+**Every library follows the same three steps.** **Configure** chooses the options, **build** compiles, and **install** copies the result to a folder (the **prefix**) where the next library finds it.
 
 ::: {.callout-note collapse="true"}
-## Reference: build options and GPU architectures
+## Details: the GPU architecture option, build options
+On a GPU node, the architecture option must match the GPU of the node. The wrong one gives the error "no kernel image is available".
+
+**Build options and GPU architectures**
+
 | Option | Where | Meaning |
 |---|---|---|
 | `CMAKE_BUILD_TYPE=Release` | any CMake project | optimized build (`Debug` is typically 3–10 times slower) |
@@ -71,10 +79,14 @@ Every library follows the same three steps. **Configure** chooses the options, *
 
 ## Spack and environment modules
 
-**Modules** (Lmod) set the paths to the software installed on a cluster. Load the same modules in the job as for the build. Otherwise the program stops with "cannot open shared object file". **Spack** builds a whole stack from one line, the **spec**, which names the package, its options and its dependencies.
+**Modules** set the paths to the installed software, and **Spack** builds a whole stack from one line, the **spec**.
 
 ::: {.callout-note collapse="true"}
-## Reference: reading a Spack spec
+## Details: loading the same modules, reading a Spack spec
+**Modules** (Lmod) set the paths to the software installed on a cluster. Load the same modules in the job as for the build. Otherwise the program stops with "cannot open shared object file". **Spack** builds a whole stack from one line, the **spec**, which names the package, its options and its dependencies.
+
+**Reading a Spack spec**
+
 | Part | Meaning |
 |---|---|
 | `mfem` | the package |
@@ -90,10 +102,14 @@ Tell Spack to use the MPI and CUDA of the system (as **externals**), because the
 
 ## CPU stack vs GPU stack
 
-The GPU stack is the CPU stack with one more requirement in every layer. The most common mistake is a GPU build of MFEM on top of a CPU build of hypre. It may compile, but it then fails, or it copies the data to the host at every solve.
+**The GPU stack is the CPU stack with one more requirement in every layer.** The most common mistake is a GPU build of MFEM on top of a CPU build of hypre.
 
 ::: {.callout-note collapse="true"}
-## Reference: both stacks, layer by layer
+## Details: what the mistake does, both stacks layer by layer
+It may compile, but it then fails, or it copies the data to the host at every solve.
+
+**Both stacks, layer by layer**
+
 | Layer | CPU node | GPU node |
 |---|---|---|
 | Modules | compiler, MPI | compiler, MPI (GPU-aware), CUDA or ROCm |
@@ -111,15 +127,19 @@ MFEM passes device pointers to hypre, so both need the same backend.
 
 ## Running with Slurm
 
-In Slurm, a **task** is one MPI rank. You request nodes, tasks per node, cores per task (for its threads) and GPUs per task.
+**In Slurm, a task is one MPI rank.** Use one rank per core on a CPU node, and one rank per GPU on a GPU node.
+
+::: {.callout-note collapse="true"}
+## Details: what you request, examples, binding, Slurm options and typical layouts
+You request nodes, tasks per node, cores per task (for its threads) and GPUs per task.
 
 - On a **CPU node**, use one rank per core, for example 128 ranks on 128 cores.
 - On a **GPU node**, use one rank per GPU, for example 4 ranks with 16 cores each on a node with 4 GPUs and 64 cores.
 
 Bind each rank to the cores next to its GPU.
 
-::: {.callout-note collapse="true"}
-## Reference: Slurm options and typical layouts
+**Slurm options and typical layouts**
+
 | Slurm concept or option | Meaning | Relates to |
 |---|---|---|
 | node | one computer of the cluster | @sec-cpu |
@@ -149,6 +169,10 @@ Bind each rank to the cores next to its GPU.
 
 ## Planning a job
 
+**The key number is the load per rank $n/N$.** Too large, and the job does not fit in memory. Too small, and overhead takes over.
+
+::: {.callout-note collapse="true"}
+## Details: the two limits, formulas for load, memory, time and cost, derivation
 The key number is the **load per rank** $n/N$: unknowns (or atoms) divided by ranks or GPUs. It has two limits.
 
 - **Too large:** it does not fit in memory. This sets the minimum number of nodes.
@@ -156,8 +180,8 @@ The key number is the **load per rank** $n/N$: unknowns (or atoms) divided by ra
 
 Between these limits, more nodes give a shorter run for nearly the same bill.
 
-::: {.callout-note collapse="true"}
-## Reference: the formulas for load, memory, time and cost
+**The formulas for load, memory, time and cost**
+
 With $k$ nodes of $r$ ranks each:
 
 $$
@@ -176,10 +200,8 @@ $$
 T = N_t\,t_u\Big(\frac{n}{N} + n_{1/2}\Big), \qquad E = \frac{n/N}{n/N + n_{1/2}}, \qquad \text{cost} = k\,c\,T
 $$ {#eq-job-cost}
 
-:::
+**Derivation: why too many nodes cost more**
 
-::: {.callout-note collapse="true"}
-## Derivation: why too many nodes cost more
 1. In one solve or step, a rank does useful work $(n/N)\,t_u$ plus overhead $n_{1/2}\,t_u$. This gives @eq-job-cost for $N_t$ of them.
 2. The useful share $E$ is $1/2$ at $n/N = n_{1/2}$. For MFEM on a CPU, $n_{\mathrm{ok}} = 4\,n_{1/2}$ gives $E = 0.8$. For $n \gg n_{1/2}$, $E$ is close to $S/N$ of @sec-scaling.
 3. Insert $N = k\,r$ into $k\,c\,T$:
@@ -194,16 +216,20 @@ $$
 
 ## Explore: plan a job
 
+**Watch time and bill move apart.** From 4 to 256 CPU nodes, the run falls from 2.37 h to 12.7 min, but the bill grows from 1215 to 6950 core-hours.
+
 {{< sim file="job-planner" height="892" caption="Reel: a job on 8 racks of illustrative nodes, with ranks, GPUs and memory. Scenes: CPU nodes, GPU nodes, does it fit, LAMMPS. Sliders: problem size, nodes." >}}
 
+::: {.callout-note collapse="true"}
+## Details: what to look for, more to try, assumptions of the reel
 What to look for (a finite element job, at first with 32 million unknowns):
 
 1. **CPU nodes (scene 1).** Going from 4 to 256 nodes cuts the run from 2.37 h to 12.7 min, but the bill grows from 1215 to 6950 core-hours.
 2. **GPU nodes (scene 2).** Four nodes finish in 5.2 min. With 64 nodes, only 55 % of the time is useful.
 3. **Does it fit (scene 3)?** Ten billion unknowns need 64 GPU nodes. On 32 they do not fit.
 
-::: {.callout-note collapse="true"}
-## More to try, and the assumptions of the reel
+**More to try, and the assumptions of the reel**
+
 | | **MFEM + hypre** | **LAMMPS** |
 |---|---|---|
 | Memory $b$ | 1.5 kB per unknown | 1 kB per atom |
@@ -223,10 +249,14 @@ What to look for (a finite element job, at first with 32 million unknowns):
 
 ## Is the GPU really used?
 
-A GPU job can run without error and never touch the GPU. During the run, `nvidia-smi` or `rocm-smi` should show one process per GPU, with memory in use and high utilization. One busy GPU and three idle ones point to a binding mistake.
+**A GPU job can run without error and never touch the GPU.** During the run, `nvidia-smi` or `rocm-smi` should show one process per GPU, with memory in use and high utilization.
 
 ::: {.callout-note collapse="true"}
-## Reference: checklist before trusting a GPU timing
+## Details: a binding mistake, checklist before trusting a GPU timing
+One busy GPU and three idle ones point to a binding mistake.
+
+**Checklist before trusting a GPU timing**
+
 | Check | Where to look | Good sign |
 |---|---|---|
 | Build | configure summary of **every** library (hypre, PETSc, MFEM, LAMMPS package) | CUDA/HIP on, the node's architecture; CUDA/HIP runtime linked |
@@ -240,15 +270,24 @@ A GPU job can run without error and never touch the GPU. During the run, `nvidia
 : Before trusting a GPU timing {#tbl-gpu-checklist}
 :::
 
+::: {.callout-important}
+## Remember
+1. Build the stack from the bottom up with one compiler, one MPI and one GPU backend and architecture.
+2. One Slurm task is one MPI rank. Give each rank its own cores, or one GPU.
+3. Memory sets the minimum number of nodes, and overhead sets the maximum.
+:::
+
 ## How to check it
 
+Use an optimized build: debug builds are 3–10 times slower. Ranks times threads must equal the cores. Compute the load per rank $n/N$ before you submit, and start with a short run on one node.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Optimized build.** Look for `Release`, and `--with-debugging=0` in PETSc, whose default is a debug build. Debug builds are 3–10 times slower.
 - **Layout.** Ranks times threads must equal the cores. Set `OMP_NUM_THREADS` to `--cpus-per-task`.
 - **Load per rank.** Compute $n/N$ before you submit, and compare it with the two limits.
 - **Start small.** Do a short run on one node, and compare the answer with a workstation.
 
-::: {.callout-note collapse="true"}
-## Reference: all checks
 | Check | How | What to expect | Symptom of a mistake |
 |---|---|---|---|
 | Optimized build | Build type in the configure log; PETSc's log warns about debug builds | `Release`, `--with-debugging=0` | Everything 3–10 times slower than expected |
@@ -266,17 +305,8 @@ A GPU job can run without error and never touch the GPU. During the run, `nvidia
 The load per rank is defined in @eq-load-per-rank. The memory limit is @eq-memory-per-rank.
 :::
 
-::: {.callout-important}
-## Remember
-1. Build the stack from the bottom up with one compiler, one MPI and one GPU backend and architecture.
-2. One Slurm task is one MPI rank. Give each rank its own cores, or one GPU.
-3. Memory sets the minimum number of nodes, and overhead sets the maximum.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 |  | **CPU-node job** | **GPU-node job** |
 |---|---|---|
 | Extra toolkit | none | CUDA or ROCm; GPU-aware MPI |
@@ -291,7 +321,7 @@ The load per rank is defined in @eq-load-per-rank. The memory limit is @eq-memor
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | toolchain | compiler, MPI, base libraries of a stack |
@@ -311,12 +341,12 @@ The load per rank is defined in @eq-load-per-rank. The memory limit is @eq-memor
 | $n_{1/2}$ | load at 50 % efficiency; cost doubled |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: a GPU run that is slower than the CPU
 An MFEM "GPU run" uses 1 node with 4 GPUs and 64 cores. The job has 64 tasks, `--gpus-per-node=4`, no `OMP_NUM_THREADS` and a CPU build of hypre. The speedup is 0.8. What is wrong, and what is the right request?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 - **64 ranks on 4 GPUs** means 16 ranks share each GPU, or all use GPU 0. MFEM wants **one rank per GPU**: 4 tasks per node, each with 1 GPU and 16 CPUs.
 - **CPU hypre** runs the solver on the host, so data crosses the PCIe link at every solve. Build hypre with CUDA or HIP for the same architecture as MFEM.
 - **`OMP_NUM_THREADS` is unset**, so OpenMP libraries may start one thread per core in each rank. The node is oversubscribed. Set it to the cores per rank, or to 1.

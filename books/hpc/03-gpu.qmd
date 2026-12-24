@@ -14,16 +14,18 @@
 
 ## Many simple cores
 
-A GPU has about 100 cores, called **streaming multiprocessors** (SMs) by NVIDIA and compute units (CUs) by AMD. Each has tens of arithmetic lanes and a small on-chip memory. All share a fast main memory (**HBM**). The peak follows the same rule as for a CPU:
+**Thousands of simple lanes.** A GPU has about 100 cores, each with tens of arithmetic lanes and a small on-chip memory. Each lane is simple and slow: the speed comes from having thousands of them.
 
 $$
 P_{\text{peak}} = N_{\text{SM}} \times n_{\text{FP64 lanes}} \times 2 \times f.
 $$ {#eq-gpu-peak}
 
-Each lane is simple and slow. The speed comes from having thousands of them.
-
 ::: {.callout-note collapse="true"}
-## More: inside one SM
+## Details: names of the cores, shared memory, inside one SM
+A GPU has about 100 cores, called **streaming multiprocessors** (SMs) by NVIDIA and compute units (CUs) by AMD. Each has tens of arithmetic lanes and a small on-chip memory. All share a fast main memory (**HBM**). The peak follows the same rule as for a CPU.
+
+**Inside one SM**
+
 - An SM has tens of FP32 and FP64 lanes and 65 536 registers of 4 B, 256 KB in total.
 - It has 100–250 KB of on-chip memory, used as L1 cache and shared memory. Its schedulers pick the next group of threads every cycle.
 - All SMs share an L2 cache of tens of MB and tens of GB to 100 GB of HBM. The clock is 1.4–2 GHz.
@@ -32,12 +34,16 @@ Each lane is simple and slow. The speed comes from having thousands of them.
 
 ## SIMT: threads, warps and blocks
 
+**A GPU runs its threads in groups of 32, called warps.** All 32 execute the same instruction, each on its own data. If an `if` sends them different ways, the warp runs both branches one after the other.
+
+::: {.callout-note collapse="true"}
+## Details: kernels and launches, divergence, GPU vocabulary
 A GPU function, or **kernel**, describes the work of one thread, for example one row of $y = Ax$. One launch starts thousands to millions of threads. They run in groups of 32, called **warps**: all 32 execute the same instruction, each on its own data.
 
 If an `if` sends threads of one warp different ways, the warp runs both branches one after the other. This is **divergence**, and it can halve the speed.
 
-::: {.callout-note collapse="true"}
-## Reference: GPU vocabulary
+**GPU vocabulary**
+
 | CUDA (NVIDIA) | HIP / AMD | Meaning |
 |---|---|---|
 | grid | grid | all threads of one kernel launch |
@@ -56,48 +62,53 @@ If an `if` sends threads of one warp different ways, the warp runs both branches
 
 ## Latency hiding by massive threading
 
-A load from HBM takes hundreds of cycles. Instead of waiting, the SM switches to another warp that is ready, at no cost. This only works with very many threads. Little's law (@eq-little) asks for about 125 000 threads with one load each.
-
-::: {.callout-important}
-## Rule of thumb
-A kernel needs $10^5$–$10^6$ independent items to use the full bandwidth. With fewer, a CPU is often as fast.
-:::
+**Instead of waiting for memory, a GPU switches to another warp.** A load from HBM takes hundreds of cycles. Hiding it only works with very many threads: a kernel needs $10^5$–$10^6$ independent items to use the full bandwidth.
 
 ::: {.callout-note collapse="true"}
-## More: the estimate
+## Details: Little's law, the rule of thumb, the estimate
+A load from HBM takes hundreds of cycles. Instead of waiting, the SM switches to another warp that is ready, at no cost. This only works with very many threads. Little's law (@eq-little) asks for about 125 000 threads with one load each.
+
+**Rule of thumb**
+
+A kernel needs $10^5$–$10^6$ independent items to use the full bandwidth. With fewer, a CPU is often as fast.
+
+**The estimate**
+
 An SM holds 32–64 warps at once (**resident** warps). With 2 TB/s and a latency of 500 ns, $2\times10^{12}\times500\times10^{-9}=10^6$ bytes must be in flight. At 8 B per load this is about 125 000 threads, more than 1000 per SM.
 :::
 
 ## Memory coalescing
 
-GPU memory moves in **sectors** of 32 bytes. When a warp loads data, the hardware fetches every sector that its 32 addresses touch. If neighbouring threads read neighbouring addresses, few sectors are needed: the access is **coalesced**. For elements of $b$ bytes read with stride $s$, the used fraction is
+**Neighbouring threads should read neighbouring addresses.** GPU memory moves in **sectors** of 32 bytes, and the hardware fetches every sector that the 32 addresses of a warp touch. With few sectors the access is **coalesced**, and little is wasted.
 
 $$
 \eta = \frac{32\,b}{32 \min(32,\ s\,b)} = \max\left(\frac{1}{s},\ \frac{b}{32}\right).
 $$ {#eq-coalescing}
 
+::: {.callout-note collapse="true"}
+## Details: effective bandwidth, storing x, y, z, derivation, shared memory and occupancy
+GPU memory moves in **sectors** of 32 bytes. When a warp loads data, the hardware fetches every sector that its 32 addresses touch. If neighbouring threads read neighbouring addresses, few sectors are needed: the access is **coalesced**. For elements of $b$ bytes read with stride $s$, the used fraction is $\eta$ (@eq-coalescing).
+
 The effective bandwidth is $\eta B$. Doubles read with a large stride use only 25% of it, which takes away most of the advantage over a CPU node.
 
 A common case is storing $(x, y, z)$ together and reading only $x$. This has stride 3 and an efficiency of 1/3. Storing all $x$ first, then all $y$ and all $z$ fixes it.
 
-::: {.callout-note collapse="true"}
-## Derivation: coalescing efficiency
+**Derivation: coalescing efficiency**
+
 1. Thread $t$ reads element $ts$, which starts at byte $t\,s\,b$. The warp spans $32\,s\,b$ bytes.
 2. For $s\,b \le 32$, neighbours share sectors and the warp touches $s\,b$ sectors (if the start is aligned).
 3. For $s\,b \ge 32$, each thread needs its own sector, so 32 in total.
 4. The warp uses $32\,b$ of the $32\min(32,\ s\,b)$ bytes moved, which gives @eq-coalescing.
-:::
 
-::: {.callout-note collapse="true"}
-## More: layouts and indirect access
+**Layouts and indirect access**
+
 - Four sectors form a 128-byte line. Floats with a large stride use only 12.5%.
 - A strided kernel on a 2 TB/s GPU gets about 0.5 TB/s, roughly a CPU node.
 - $(x, y, z)$ together is an **array of structures**, and three separate arrays are a **structure of arrays**. If $y$ and $z$ are read next, they often come from cache. Kokkos chooses the layout for you (@sec-portability), also in the LAMMPS KOKKOS package.
 - Indirect access, $x[\mathrm{dof}[e][k]]$ ([Numerical Methods and Finite Elements, Elements, shape functions and assembly](https://tuanvnmebu.github.io/finite-elements/07-elements-assembly.html)) or neighbour atoms, is partly coalesced. Good numbering helps.
-:::
 
-::: {.callout-note collapse="true"}
-## More: shared memory and occupancy
+**Shared memory and occupancy**
+
 **Shared memory** is a small fast memory that the program manages itself. A block loads a tile once, coalesced, and reuses it. This makes dense products (@eq-blocking) and sum factorization (@sec-matrix-free) fast.
 
 **Occupancy** is the number of resident threads divided by the maximum. Registers often limit it. With $r$ registers per thread:
@@ -111,10 +122,14 @@ So $r=32$ gives 100%, $r=64$ gives 50% and $r=128$ gives 25%. Shared memory can 
 
 ## Host and device: the transfer bottleneck
 
-The CPU (**host**) and the GPU (**device**) usually have separate memories, and the link between them is 40 to 80 times slower than HBM. For the SpMV of @sec-performance, copying the matrix takes about 80 times longer than the product. So copy the data **once** and keep it on the device for the whole run.
+**Copy the data once and keep it on the device for the whole run.** The CPU (**host**) and the GPU (**device**) usually have separate memories, and the link between them is 40 to 80 times slower than HBM.
 
 ::: {.callout-note collapse="true"}
-## Reference: link speeds, launch cost and shared-memory chips
+## Details: cost of a copy, link speeds, when a GPU wins and when it loses
+For the SpMV of @sec-performance, copying the matrix takes about 80 times longer than the product.
+
+**Link speeds, launch cost and shared-memory chips**
+
 | Link | Typical bandwidth per direction | Compared with HBM (2 TB/s) |
 |---|---|---|
 | PCIe 4.0 x16 | about 25 GB/s sustained (32 GB/s theoretical) | 80 times slower |
@@ -126,10 +141,9 @@ The CPU (**host**) and the GPU (**device**) usually have separate memories, and 
 - The matrix of 1.7 GB takes 0.9 ms to multiply and $1.7/25\approx68$ ms to copy. Even copying only the vector $x$ (40 MB) takes 1.6 ms.
 - On the MI300A (shared memory) and Grace Hopper (coherent link) the gap is smaller.
 - A kernel launch costs about a microsecond. Launches are **asynchronous**, so synchronize before you read a timer.
-:::
 
-::: {.callout-note collapse="true"}
-## Reference: when a GPU wins and when it loses
+**When a GPU wins and when it loses**
+
 | The GPU wins when | The GPU loses when |
 |---|---|
 | the problem is large: typically $10^6$ or more unknowns or atoms per GPU | the problem is small: launch and latency costs dominate |
@@ -144,30 +158,43 @@ The CPU (**host**) and the GPU (**device**) usually have separate memories, and 
 
 ## Explore: coalescing
 
+**Watch the sectors.** With coalesced access the 32 threads need only 8 sectors. Reading only x of (x, y, z) needs 24, and two thirds of the bandwidth is wasted.
+
 {{< sim file="coalescing" height="869" caption="Reel: a warp of 32 threads loads from memory in 32-byte sectors. Scenes: coalesced, x of (x, y, z), stride sweep, scattered access. Slider: element size. Illustrative GPU, 2 TB/s." >}}
 
-What to look for:
+::: {.callout-note collapse="true"}
+## Details: what to look for, numbers of each scene
+**What to look for**
 
 1. **Coalesced (scene 1).** The 32 threads need only 8 sectors, at the full 2 TB/s.
 2. **Only x of (x, y, z) (scene 2).** They need 24 sectors, and two thirds of the bandwidth is wasted.
 3. **Scattered (scene 4).** They need 30 sectors. After renumbering, 10 are enough.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** floats need 4 sectors. At the end, a start shifted by one element needs 9 sectors: 88.9%, 1.78 TB/s.
 - **Scene 2:** 33.3%, 0.67 TB/s.
 - **Scene 3:** from stride 4 on, 32 sectors are needed. The efficiency stays at the floor of 25%, 0.50 TB/s (@eq-coalescing).
 - **Scene 4:** 26.7% before renumbering and 80% after it.
 :::
 
+::: {.callout-important}
+## Remember
+1. A GPU hides slow memory behind many threads, so it needs $10^5$–$10^6$ independent items per kernel.
+2. Neighbouring threads should read neighbouring addresses. Otherwise most of the bandwidth is wasted.
+3. Keep the data on the device. One copy per step can cost more than the computation.
+:::
+
 ## How to check it
 
+First check that the code runs on the GPU at all: look at `nvidia-smi` during the run. Copies should appear only at the start and for output. The problem must be large enough: unknowns per second flatten above about $10^6$ per GPU.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Is it running on the GPU at all?** Look at `nvidia-smi` (AMD: `rocm-smi`) during the run. If no process is listed, the build or the device setting is wrong.
 - **Look for copies in a timeline profiler.** Copies should appear only at the start and for output, not in every time step.
 - **Check that the problem is large enough.** Unknowns per second rise with size and flatten above about $10^6$ per GPU.
 
-::: {.callout-note collapse="true"}
-## Reference: all checks
 | Check | How | What to expect | Symptom of a mistake |
 |---|---|---|---|
 | Running on the GPU at all? | `nvidia-smi` (AMD: `rocm-smi`) during the run | process listed, GPU memory used, high utilization in solves | no process, 0 MB, 0% → CPU-only build or device backend not selected |
@@ -182,17 +209,8 @@ What to look for:
 : Checks for GPU runs {#tbl-check-gpu}
 :::
 
-::: {.callout-important}
-## Remember
-1. A GPU hides slow memory behind many threads, so it needs $10^5$–$10^6$ independent items per kernel.
-2. Neighbouring threads should read neighbouring addresses. Otherwise most of the bandwidth is wasted.
-3. Keep the data on the device. One copy per step can cost more than the computation.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 |  | **CPU node** | **GPU** |
 |---|---|---|
 | Parallel units | tens of cores × 4–8 SIMD lanes | about 100 SMs × many lanes; $10^4$–$10^5$ resident threads |
@@ -208,7 +226,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | streaming multiprocessor (SM), compute unit (CU) | the GPU's core; runs many warps at once |
@@ -227,12 +245,12 @@ What to look for:
 | PCIe, NVLink | host–device link; fast GPU links |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: occupancy and a wasted stride
 (a) A kernel uses 96 registers per thread. An SM has 65 536 registers and holds at most 2048 threads. What limits the occupancy? (b) Points are stored as doubles $(x,y,z)$, and a kernel reads only $x$. How much bandwidth is useful?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 (a) The registers allow $65\,536 / 96 \approx 682$ threads. Only whole warps count, so 21 warps or 672 threads. The occupancy is at most $672/2048 \approx 33\%$. The profiler may show less, because registers are allocated in chunks. This is not a verdict: look at the achieved bandwidth.
 
 (b) The stride is 3 doubles, 24 B. A warp spans $32 \times 24 = 768$ B, or 24 sectors, and uses $32 \times 8 = 256$ B. So $\eta = 1/3$, about 0.67 of 2 TB/s (scene 2 of the reel). If $y$ and $z$ are read next, they come mostly from cache. With three separate arrays every load is fully coalesced.

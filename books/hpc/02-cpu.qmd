@@ -14,10 +14,14 @@
 
 ## Cores, clock and pipelines
 
-A node has one or two **sockets**, each a chip with many **cores**. A core works like an assembly line (**pipeline**): one operation takes several cycles, but a new one can start every cycle. This only helps if the operations do not wait for each other. In a simple sum each addition needs the previous result, so the core finishes only one every 4 cycles.
+**A core works like an assembly line (pipeline).** One operation takes several cycles, but a new one can start every cycle. This only helps if the operations do not wait for each other.
 
 ::: {.callout-note collapse="true"}
-## More: how a core hides waiting
+## Details: sockets and cores, a sum that waits, how a core hides waiting
+A node has one or two **sockets**, each a chip with many **cores**. In a simple sum each addition needs the previous result, so the core finishes only one every 4 cycles.
+
+**How a core hides waiting**
+
 - A socket has 16–96 cores or more. The clock runs at 2–4 GHz, so a cycle takes 0.3–0.5 ns.
 - **Superscalar** cores start 4–6 instructions per cycle.
 - **Out-of-order execution** runs later, independent instructions while one waits. This hides L1 and L2 cache delays, but not main memory.
@@ -27,16 +31,20 @@ A node has one or two **sockets**, each a chip with many **cores**. A core works
 
 ## SIMD and FMA: many flops per instruction
 
-A **SIMD** instruction works on $w$ numbers at once, held in a wide register. With 512-bit registers, $w$ is 8 doubles. A **fused multiply–add** (FMA) does $ab + c$ in one step, which counts as 2 flops. Together they set the peak of a core:
+**One instruction, many numbers.** A **SIMD** instruction works on $w$ numbers at once, held in a wide register. A **fused multiply–add** (FMA) does $ab + c$ in one step, which counts as 2 flops.
 
 $$
 P_{\text{core}} = f \times w \times 2 \times n_{\text{FMA}}.
 $$ {#eq-core-peak}
 
+::: {.callout-note collapse="true"}
+## Details: numbers for one core, SIMD widths, what vectorizes
+With 512-bit registers, $w$ is 8 doubles. Together they set the peak of a core.
+
 At 2.5 GHz with $w = 8$ and two FMA units this is 80 GFLOP/s, 32 times the 2.5 of scalar code. Only compute-bound kernels gain this much. In SpMV the core waits for memory anyway.
 
-::: {.callout-note collapse="true"}
-## Reference: SIMD widths, and what vectorizes
+**SIMD widths, and what vectorizes**
+
 | Instruction set | Register width | Doubles per instruction $w$ | Found in |
 |---|---|---|---|
 | SSE2, ARM NEON | 128 bit | 2 | every x86 CPU; ARM CPUs |
@@ -53,16 +61,20 @@ At 2.5 GHz with $w = 8$ and two FMA units this is 80 GFLOP/s, 32 times the 2.5 o
 
 ## The memory hierarchy
 
-Main memory (**DRAM**) answers in about 100 ns, or 200–400 cycles. Small, fast **caches** near the core keep recently used data. Finding the data there (a **hit**) costs a few cycles. Otherwise (a **miss**) the core asks the next level. The average time depends on the fraction of misses $r_{\text{miss}}$:
+**Caches hide slow memory.** Small, fast caches near the core keep recently used data, because main memory answers only after 200–400 cycles. A few misses matter a lot.
 
 $$
 t_{\text{avg}} = t_{\text{hit}} + r_{\text{miss}}\, t_{\text{miss}},
 $$ {#eq-amat}
 
+::: {.callout-note collapse="true"}
+## Details: hits and misses, an example, the levels of the hierarchy
+Main memory (**DRAM**) answers in about 100 ns, or 200–400 cycles. Small, fast **caches** near the core keep recently used data. Finding the data there (a **hit**) costs a few cycles. Otherwise (a **miss**) the core asks the next level. The average time depends on the fraction of misses $r_{\text{miss}}$.
+
 A few misses matter a lot. With 1.5 ns for a hit and 100 ns for a miss, 12.5 % misses already give 14 ns on average.
 
-::: {.callout-note collapse="true"}
-## Reference: the levels of the hierarchy
+**The levels of the hierarchy**
+
 | Level | Typical size | Typical latency | Shared by |
 |---|---|---|---|
 | registers | a few kB | 0 cycles | one core |
@@ -78,13 +90,17 @@ In the example, 2 % misses give 3.5 ns. Going from 2 % to 12.5 % makes access 4 
 
 ## Cache lines and locality
 
-Memory moves in **cache lines** of 64 bytes, which is 8 doubles. Reading one number brings its 7 neighbours for free, if you use them soon. C and C++ store a matrix row by row, Fortran column by column.
+**Memory moves in cache lines of 64 bytes, which is 8 doubles.** Reading one number brings its 7 neighbours for free, if you use them soon.
+
+::: {.callout-note collapse="true"}
+## Details: storage order in C and Fortran, misses along and across, prefetching
+C and C++ store a matrix row by row, Fortran column by column.
 
 - An inner loop **along** the storage order misses once in 8 accesses.
 - An inner loop **across** it jumps to a new line every time. If a whole sweep does not fit in cache, each access misses, and the memory traffic is 8 times larger.
 
-::: {.callout-note collapse="true"}
-## More: storage order, prefetching and numbering
+**Storage order, prefetching and numbering**
+
 - **Row-major** (C, C++) puts $A[i][j]$ at position $i \cdot n + j$. **Column-major** (Fortran) stores columns contiguously.
 - **Spatial locality** means that neighbours are used soon, **temporal locality** that the same value is used again soon.
 - The **prefetcher** recognises regular streams (contiguous or constant stride) and loads them early.
@@ -94,10 +110,14 @@ Memory moves in **cache lines** of 64 bytes, which is 8 doubles. Reading one num
 
 ## Blocking: making data fit
 
-Some operations, such as a transpose or a dense matrix product, must cross the storage order. **Blocking** cuts them into tiles that fit in cache, so each line is fully used. BLAS libraries do this and reach 70–90 % of peak. Call them instead of writing your own product.
+**Some operations must cross the storage order,** such as a transpose or a dense matrix product. **Blocking** cuts them into tiles that fit in cache, so each line is fully used.
 
 ::: {.callout-note collapse="true"}
-## Derivation: intensity of a blocked product
+## Details: BLAS libraries, intensity of a blocked product
+BLAS libraries do this and reach 70–90 % of peak. Call them instead of writing your own product.
+
+**Derivation: intensity of a blocked product**
+
 1. One tile of $A$ times one tile of $B$ takes $b^3$ multiply–adds, or $2b^3$ flops.
 2. This loads two tiles, $2b^2$ numbers or $16 b^2$ bytes, if the tiles stay in cache.
 3. The intensity therefore grows with the tile size, until the tiles no longer fit:
@@ -111,12 +131,16 @@ For $b = 64$, three tiles of 32 kB fit in L2 and @eq-blocking gives $I \approx 8
 
 ## Sockets, NUMA and bandwidth saturation
 
-Each socket has its own memory, and reading the other socket's memory is slower (**NUMA**). Data is placed near the core that first **writes** it. If one thread initializes everything, half the bandwidth is lost (@sec-openmp).
+**Each socket has its own memory,** and reading the other socket's memory is slower (**NUMA**). The cores of a socket share its bandwidth, and about 8–20 cores already use all of it.
+
+::: {.callout-note collapse="true"}
+## Details: first touch, saturation, numbers
+Data is placed near the core that first **writes** it. If one thread initializes everything, half the bandwidth is lost (@sec-openmp).
 
 The cores of a socket share its bandwidth. For memory-bound work, about 8–20 cores already use all of it, and more cores do not help.
 
-::: {.callout-note collapse="true"}
-## More: numbers for saturation
+**Numbers for saturation**
+
 The speedup $S$ of memory-bound work on $N$ cores is limited:
 
 $$
@@ -132,16 +156,20 @@ $$ {#eq-bw-saturation}
 
 ## Explore: cache lines
 
+**Watch where each access goes.** Along the rows, only one access in 8 goes to main memory. If the cache is too small, every access goes there.
+
 {{< sim file="cache-sim" height="804" caption="Reel: a 16 by 16 array of doubles below three small caches and a register. Scenes: along the rows, across the rows, 4 by 4 tiles, and a cache that is too small." >}}
 
-What to look for:
+::: {.callout-note collapse="true"}
+## Details: what to look for, numbers of each scene
+**What to look for**
 
 1. **Along the rows (scene 1).** Only one access in 8 goes to main memory. The average is 13.8 ns.
 2. **Tiles (scene 3).** Crossing the rows in small tiles gives the same 13.8 ns.
 3. **Cache too small (scene 4).** Every access goes to main memory: 100 ns, 8 times less bandwidth.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1** (stride 1): 224 L1 hits and 32 misses (12.5 %). Every byte is used, at the full 20 GB/s.
 - **Scene 2** (stride 16): a column needs 16 lines, more than L1 and L2 hold. L3 has 16 lines and serves 224 accesses, 30.0 ns on average. The DRAM traffic is the same as in scene 1.
 - **Scene 3:** a tile needs 4 lines, exactly the size of L1, so there are again 224 L1 hits.
@@ -149,14 +177,23 @@ What to look for:
 - **Plot:** the time jumps when the cache drops below 16 lines for stride 16, and below 4 for tiles. Stride 1 has no jump.
 :::
 
+::: {.callout-important}
+## Remember
+1. A core reaches its peak only with independent, vectorized work, and only in compute-bound kernels.
+2. Data comes in 64-byte lines. Loop along the storage order, keep neighbours close and use blocking.
+3. A few cores fill the bandwidth of a socket. Memory lives where it was first written.
+:::
+
 ## How to check it
 
+Use an optimized build, made for the compute nodes: a debug build is 3–10 times slower. Measure STREAM on all cores, pinned: the bandwidth should rise and flatten after 8–20 cores per socket.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Use an optimized build.** A debug build is 3–10 times slower.
 - **Build for the compute nodes.** The wrong `-march` gives "Illegal instruction" or slow compute-bound kernels.
 - **Measure STREAM on all cores, pinned.** Bandwidth should rise and flatten after 8–20 cores per socket. If it does not, the threads are unpinned or the memory sits on one socket.
 
-::: {.callout-note collapse="true"}
-## Reference: all checks
 | Check | How | What to expect | Symptom of a mistake |
 |---|---|---|---|
 | Optimized build | Release: CMake `CMAKE_BUILD_TYPE=Release`, `-O2`/`-O3`; PETSc `--with-debugging=0`; MFEM without debug | debug builds 3–10× slower | far slower than colleagues on the same machine |
@@ -170,17 +207,8 @@ What to look for:
 : Checks for CPU performance {#tbl-check-cpu}
 :::
 
-::: {.callout-important}
-## Remember
-1. A core reaches its peak only with independent, vectorized work, and only in compute-bound kernels.
-2. Data comes in 64-byte lines. Loop along the storage order, keep neighbours close and use blocking.
-3. A few cores fill the bandwidth of a socket. Memory lives where it was first written.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 |  | **Row-wise** (along storage) | **Column-wise** (across storage) | **Blocked** (tiles) |
 |---|---|---|---|
 | Stride between accesses | 1 double (8 B) | $n$ doubles | 1 or $n$, inside a small tile |
@@ -193,7 +221,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | core, socket, node | processor; chip of cores; computer of sockets |
@@ -211,12 +239,12 @@ What to look for:
 | bandwidth saturation | few cores use all socket bandwidth |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: strides, cache sizes and a column sweep
 In the reel with stride 16, main memory is read 32 times when L3 has 16 lines, but 256 times when it has 12. (a) Why such a jump? (b) A C code sweeps a matrix of $10\,000 \times 10\,000$ doubles column by column on a core with 2 MB of L2 and 48 KB of L1. Is the DRAM traffic 8 times larger?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 (a) One column touches 16 different lines, one per row. With 16 slots, all of them are still cached when the next column starts, so the next 7 columns hit. With 12 slots, each line is evicted just before it is needed again, because the cache drops the least recently used line. Nothing is reused. The effect is all or nothing.
 
 (b) One column needs $10\,000$ lines × 64 B = 640 kB. This fits in L2 but not in L1. The next 7 columns hit in L2, so the DRAM traffic is about the same as row by row. Every access still misses L1 and pays the L2 latency, so the loop is slower, but not 8 times.
