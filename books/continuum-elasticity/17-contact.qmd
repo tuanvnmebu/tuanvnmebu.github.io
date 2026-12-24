@@ -1,56 +1,49 @@
 # Contact, friction and cohesive zones {#sec-contact}
 
-- Loads enter through contact: bolt, stent strut, AFM probe on a clot.
-
 **Key question: how do loads pass between two bodies that touch, and what holds a clot on a vessel wall?**
+
+**Short answer.** Two touching bodies can push on each other but, without adhesion, cannot pull. The size of the contact area is not known in advance, which makes contact nonlinear. A bonded interface can also pull, until the energy needed to break it has been supplied.
 
 {{< sim file="map-contact" height="529" caption="Concept map: an interface can push, pull apart or slide; each law is an inequality with a switch. Pull-off and peel force are set by an energy, not by a strength." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** contact, friction, cohesion → inequality + switch → nonlinear.
-- **Different:** contact → push only; adhesion, cohesion → pull up to $w$, $G_c$; friction → sideways.
+- **Same:** contact, friction and cohesion are all laws with a limit and a switch, so they are nonlinear.
+- **Different:** contact only pushes, friction acts sideways, and an adhesive or cohesive interface can also pull.
 :::
 
 ## Contact conditions
 
-- **Gap** $g$ (normal) + **pressure** $p$ (compression positive) → push, never pull.
+At each point of the interface we need the gap $g$ and the contact pressure $p$. Either there is a gap and no pressure, or pressure and no gap:
 
-::: {.callout-important}
-## Key result: the contact conditions (Signorini, or Karush–Kuhn–Tucker)
 $$
 \boxed{g\ge 0,\qquad p\ge 0,\qquad p\,g=0}
 $$ {#eq-contact-kkt}
-Apart: $g>0$, $p=0$. Touching: $g=0$, $p\ge0$. No $p<0$ → no adhesion.
-:::
 
-- Zone unknown → 2× load ≠ 2× area → **no superposition** (@sec-bvp).
-- Solver iterates: guess zone → solve → check @eq-contact-kkt → correct.
+Which points touch is part of the solution. Twice the load does not give twice the area, so superposition (@sec-bvp) fails. A solver guesses the contact zone, checks @eq-contact-kkt and corrects the guess.
 
 ## Hertz contact
 
-- Smooth, elastic, frictionless [@hertz1882] → patch $a$ ≪ radii → half-spaces; two combinations:
+Press a smooth elastic sphere onto a flat. The contact is a small circle of radius $a$ that grows with the depth $\delta$. Hertz found the force and the pressure [@hertz1882]:
+
+$$
+\boxed{a=\sqrt{R\,\delta},\qquad F=\tfrac43\,E^*\sqrt R\;\delta^{3/2},\qquad p(r)=p_0\sqrt{1-r^2/a^2},\quad p_0=\frac{3F}{2\pi a^2}=\frac{2E^*a}{\pi R}}
+$$ {#eq-contact-hertz}
+
+$R$ is the radius of the sphere, and $E^*=E/(1-\nu^2)$ if one body is rigid. The pressure forms a dome with its peak $p_0$ at the centre. The force grows as $\delta^{3/2}$, faster than linearly, because a deeper contact is also wider.
+
+This law is used to measure the modulus of clots, cells and gels with a small bead. It assumes a thick sample, a shallow contact, no adhesion and no friction.
+
+::: {.callout-note collapse="true"}
+## Reference: two elastic bodies and other indenters
+For two elastic bodies with radii $R_1$ and $R_2$, use the combinations
+
 $$
 \frac{1}{R}=\frac{1}{R_1}+\frac{1}{R_2},\qquad
 \frac{1}{E^*}=\frac{1-\nu_1^2}{E_1}+\frac{1-\nu_2^2}{E_2}.
 $$
-- Flat → $R_2\to\infty$; rigid bead → $E^*=E/(1-\nu^2)$ of the clot.
 
-::: {.callout-important}
-## Key result: Hertz contact of a sphere on a flat
-$$
-\boxed{a=\sqrt{R\,\delta},\qquad F=\tfrac43\,E^*\sqrt R\;\delta^{3/2},\qquad p(r)=p_0\sqrt{1-r^2/a^2},\quad p_0=\frac{3F}{2\pi a^2}=\frac{2E^*a}{\pi R}}
-$$ {#eq-contact-hertz}
-Also $a=(3FR/4E^*)^{1/3}$. Dome, peak at centre; mean $\tfrac23p_0$.
-:::
-
-::: {.callout-tip}
-## Physical meaning: why the force grows as $\delta^{3/2}$
-- Deeper → wider: $a=\sqrt{R\delta}$ → stiffness $\mathrm dF/\mathrm d\delta=2E^*a$ grows.
-- $F\sim E^*a\,\delta\sim E^*\sqrt R\,\delta^{3/2}$; also $a\propto F^{1/3}$.
-:::
-
-- Max shear ≈ $0.31p_0$ at depth $0.48a$ → first yield (@sec-plasticity), rolling fatigue (@sec-fracture).
+A flat has $R_2\to\infty$.
 
 | Rigid indenter | Force–depth law | Note |
 |---|---|---|
@@ -60,45 +53,66 @@ Also $a=(3FR/4E^*)^{1/3}$. Dome, peak at centre; mean $\tfrac23p_0$.
 
 : Indentation of an elastic half-space by a rigid indenter, $E^*=E/(1-\nu^2)$ {#tbl-contact-indenters}
 
-::: {.callout-note .app}
-## Application: indenting a clot to measure its modulus
-- AFM bead: cantilever → $F$, piezo → $\delta$.
-- Fit @eq-contact-hertz (first part) → $E^*$; also cells, gels, stiffness maps [@johnson2017].
+- The mean pressure is $\tfrac23p_0$, and $a=(3FR/4E^*)^{1/3}$.
+- The contact stiffness $\mathrm dF/\mathrm d\delta=2E^*a$ grows with the contact radius.
+- The largest shear stress is about $0.31p_0$ at a depth of $0.48a$. Yielding (@sec-plasticity) and rolling fatigue (@sec-fracture) start there, below the surface.
 :::
 
-::: {.callout-warning}
-## Pitfall: what Hertz assumes, and soft materials violate
-1. $\delta$ < 10 % of thickness → else too stiff.
-2. Adhesion → wider contact, less force, unclear contact point → biased fit; $F<0$ on withdrawal → JKR.
-3. Viscoelastic ([Viscoelasticity, Elastic, viscous and viscoelastic](https://tuanvnmebu.github.io/viscoelasticity/01-elastic-viscous.html)) + poroelastic → fast = undrained, slow = drained (@sec-poro).
+::: {.callout-note collapse="true"}
+## More: indenting soft materials
+In an atomic force microscope (AFM), a cantilever gives $F$ and a piezo gives $\delta$. Fitting the first part of the curve to @eq-contact-hertz gives $E^*$, also as a stiffness map [@johnson2017]. Three things go wrong with soft samples:
+
+1. **Thin sample:** if $\delta$ exceeds 10 % of the thickness, the sample looks too stiff.
+2. **Adhesion:** the contact is wider and the force smaller, and the contact point is unclear. If $F<0$ on withdrawal, use JKR (below).
+3. **Time:** soft tissue is viscoelastic ([Viscoelasticity, Elastic, viscous and viscoelastic](https://tuanvnmebu.github.io/viscoelasticity/01-elastic-viscous.html)) and contains fluid. Fast loading measures the undrained response and slow loading the drained one (@sec-poro).
+:::
+
+::: {.callout-note collapse="true"}
+## Worked example: AFM indentation of a soft gel
+A probe with $R=2.5\ \mu$m sinks $\delta=500$ nm into a gel or fibrin clot at $F=1$ nN. What is $E$? Is Hertz valid? Is the test drained?
+
+**Hertz.** Solve @eq-contact-hertz for the modulus:
+
+$$
+E^*=\frac{3F}{4\sqrt R\,\delta^{3/2}}=\frac{3\times10^{-9}}{4\times(1.58\times10^{-3})\times(3.54\times10^{-10})}\approx1.3\ \text{kPa}.
+$$
+
+With $\nu=0.5$, $E=E^*(1-\nu^2)\approx1.0$ kPa.
+
+**Validity.** The contact radius is $a=\sqrt{R\delta}=1.1\ \mu$m and $\delta/R=0.2$. This is at the edge of Hertz theory, so fit only the first part of the curve. The sample should be thicker than 11 $\mu$m.
+
+**Drained or undrained.** Fluid needs the time $t_p\sim a^2/c$ to leave (@sec-poro). With $c\sim10^{-9}$ m²/s this is $(1.1\times10^{-6})^2/10^{-9}\approx1$ ms, much shorter than a 1 s test. The response is **drained**. Then $\nu$ is 0.2 to 0.3, and $E$ changes by about 25 %.
 :::
 
 ## Adhesion: JKR
 
-- Soft + small → surface energy matters → **JKR** [@johnson1985] = Hertz at $a$ + flat punch pulled back; $w$ = work of adhesion:
+Small, soft bodies stick. The **JKR** theory [@johnson1985] adds the **work of adhesion** $w$, the energy needed to separate a unit area:
 
 $$
 F=\frac{4E^*a^3}{3R}-\sqrt{8\pi wE^*a^3},\qquad \delta=\frac{a^2}{R}-\sqrt{\frac{2\pi wa}{E^*}},\qquad F_{po}=-\tfrac32\,\pi wR
 $$ {#eq-contact-jkr}
 
-- Punch → **tensile ring**, **neck**; touch → jump to $a_0=(9\pi wR^2/2E^*)^{1/3}$.
-- Retract, soft cantilever → $F<0$ → **pull-off** at the minimum → **no $E^*$**.
+Adhesion widens the contact and forms a neck when the bodies are pulled apart. They separate suddenly at the pull-off force $F_{po}$. This force does not depend on the modulus.
+
+::: {.callout-note collapse="true"}
+## More: how JKR is built
+JKR adds two solutions: a Hertz contact of radius $a$, and a flat punch of the same radius that is pulled back. The punch creates a ring of tension at the edge, which pulls up the neck. On first touch the contact jumps to $a_0=(9\pi wR^2/2E^*)^{1/3}$. With a soft cantilever, pull-off occurs at the minimum of the force.
+:::
 
 ## Friction
 
-- Below a limit **stick** (traction $\boldsymbol t_T$); beyond → **slip** against velocity $\boldsymbol v_T$.
+Below a limit the surfaces **stick**. At the limit they **slip**, and the friction force opposes the sliding velocity $\boldsymbol v_T$. In Coulomb's law the limit is proportional to the pressure:
 
-::: {.callout-important}
-## Key result: Coulomb friction
 $$
 \boxed{|\boldsymbol t_T|\le\mu_f\,p;\qquad
 |\boldsymbol t_T|<\mu_f\,p\ \Rightarrow\ \boldsymbol v_T=\boldsymbol 0\ \text{(stick)};\qquad
 |\boldsymbol t_T|=\mu_f\,p\ \Rightarrow\ \boldsymbol t_T=-\mu_f\,p\,\frac{\boldsymbol v_T}{|\boldsymbol v_T|}\ \text{(slip)}}
 $$ {#eq-contact-coulomb}
-:::
 
-- Like plasticity (@sec-plasticity): friction cone ↔ yield surface; slip on the boundary only.
+Here $\boldsymbol t_T$ is the tangential traction and $\mu_f$ the friction coefficient.
 
+::: {.callout-note collapse="true"}
+## Reference: typical friction coefficients
 | Pair | $\mu_f$ | Note |
 |---|---|---|
 | steel on steel, dry | 0.5–0.8 | about 0.1 lubricated |
@@ -108,14 +122,17 @@ $$ {#eq-contact-coulomb}
 
 : Typical friction coefficients, orders of magnitude {#tbl-contact-friction}
 
-::: {.callout-warning}
-## Pitfall: friction makes the stiffness matrix unsymmetric
-- Slip depends on $p$ + direction → **unsymmetric** tangent → unsymmetric solver ($\mu_f$ > 0.2).
+Coulomb friction has the structure of plasticity (@sec-plasticity): nothing moves inside a limit surface, and slip occurs only on it.
+
+Slip depends on the pressure and on the direction, so the tangent stiffness is **unsymmetric**. Use an unsymmetric solver when $\mu_f$ exceeds about 0.2.
 :::
 
 ## Enforcing contact in finite elements
 
+The simplest method is a **penalty**: a stiff spring that resists penetration. It leaves a small penetration. Many codes combine it with a Lagrange multiplier to remove this error.
 
+::: {.callout-note collapse="true"}
+## Reference: methods for contact, and a stent in an artery
 | Method | Idea | Trade-off |
 |---|---|---|
 | penalty | a stiff spring resists penetration, $p=\epsilon_N\langle-g\rangle$ | no extra unknowns; a small penetration remains; ill-conditioned if $\epsilon_N$ is too large (@sec-linalg) |
@@ -124,98 +141,82 @@ $$ {#eq-contact-coulomb}
 
 : Methods for imposing $g\ge0$ {#tbl-contact-methods}
 
-- **Node-to-surface** vs **surface-to-surface** (mortar) → smoother pressures. Master = stiffer, coarser.
-
-::: {.callout-note .app}
-## Application: a stent in an artery, a clot on a wall
-- Contrast ≥ $10^5$, large strain, friction, moving area [@migliavacca2002].
-- Soft side = fine slave; surface-to-surface + augmented Lagrangian; small steps.
+- **Surface-to-surface** (mortar) contact gives smoother pressures than node-to-surface contact. Choose the stiffer, coarser side as master.
+- **A stent in an artery** combines a stiffness contrast of at least $10^5$, large strain, friction and a moving contact area [@migliavacca2002]. Give the soft side the fine slave mesh, use surface-to-surface contact with the augmented Lagrangian, and take small steps.
 :::
 
 ## Cohesive zone models
 
-- Glue, composite layers, clot on injured wall → carry **tension** until opened.
-- **Traction–separation law** $T(\Delta)$: peak $T_{max}$ → 0 at $\Delta_f$ [@dugdale1960; @barenblatt1962].
+Glue, or a clot on an injured wall, can carry tension until it breaks. A **cohesive law** gives the traction $T$ as a function of the opening $\Delta$. It rises to a peak $T_{max}$ and falls to zero at $\Delta_f$ [@dugdale1960; @barenblatt1962]. The area under the curve is the **fracture energy**:
 
-::: {.callout-important}
-## Key result: the bilinear traction–separation law
 $$
 \boxed{G_c=\int_0^{\Delta_f}T(\Delta)\,\mathrm d\Delta=\tfrac12\,T_{max}\,\Delta_f}
 $$ {#eq-contact-cz}
-Area = **fracture energy** $G_c$ (J/m²). Unload after softening → reduced slope (damage).
-:::
 
-::: {.callout-tip}
-## Physical meaning: two parameters, two questions
-- $T_{max}$ → **when**; $G_c$ → **energy** → running debond.
-:::
+The peak decides when damage starts. The energy decides the force needed to keep a debond running. For a strip of modulus $E$ and thickness $t$ dragged along a wall, as a clot is by the flow, this force per width is
 
-- Strip pulled along a wall (**lap shear**, clot dragged by flow) → constant force per width:
 $$
 \boxed{P_c=\sqrt{2\,E\,t\,G_c}}
 $$ {#eq-contact-peel}
-- $E$, $t$ = modulus, thickness of the strip.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the steady debond force from an energy balance
-1. Front advances $\mathrm da$ at constant force $P$ (per width) → bonded, unstressed length becomes free with strain $\varepsilon=P/(Et)$.
-2. Work of the load: grip moves $\varepsilon\,\mathrm da$ → $P\,\varepsilon\,\mathrm da=P^2\mathrm da/(Et)$.
-3. Energy stored in the new free length: $\tfrac12P\varepsilon\,\mathrm da=P^2\mathrm da/(2Et)$.
-4. Released = difference = $P^2\mathrm da/(2Et)$ → set equal to $G_c\,\mathrm da$ → $P^2=2EtG_c$ → @eq-contact-peel.
-5. Energy release rate of @sec-fracture in simplest form → no $T_{max}$, no shape of the cohesive law.
+1. The front advances by $\mathrm da$ at constant force $P$ (per width). A bonded, unstressed length becomes free and stretches by $\varepsilon=P/(Et)$.
+2. The grip moves by $\varepsilon\,\mathrm da$, so the load does the work $P\,\varepsilon\,\mathrm da=P^2\mathrm da/(Et)$.
+3. The new free length stores $\tfrac12P\varepsilon\,\mathrm da=P^2\mathrm da/(2Et)$.
+4. The difference, $P^2\mathrm da/(2Et)$, is available for breaking the bond. Setting it equal to $G_c\,\mathrm da$ gives $P^2=2EtG_c$, which is @eq-contact-peel.
+5. This is the energy release rate of @sec-fracture in its simplest form. Neither $T_{max}$ nor the shape of the cohesive law appears.
 :::
 
-::: {.callout-note .app}
-## Application: a clot that leaves the wall becomes an embolus
-- Platelet + fibrin bonds ([Soft Matter and Statistical Physics, Adhesion and bond kinetics](https://tuanvnmebu.github.io/soft-matter/06-adhesion-bonds.html)) vs drag → bond or clot (@sec-fracture) fails → **embolus** [@tutwiler2020].
-:::
-
-::: {.callout-warning}
-## Pitfall: resolve the cohesive zone
-- **Process zone** $\ell_{cz}\sim EG_c/T_{max}^2$ → ≥ 3–5 elements, else load oscillates or too high.
+::: {.callout-note collapse="true"}
+## More: emboli, and meshing a cohesive zone
+- Platelet and fibrin bonds hold a clot against the drag of the flow ([Soft Matter and Statistical Physics, Adhesion and bond kinetics](https://tuanvnmebu.github.io/soft-matter/06-adhesion-bonds.html)). If the bonds or the clot itself fail (@sec-fracture), the piece that travels away is an **embolus** [@tutwiler2020].
+- If the interface is unloaded after softening has begun, it returns along a lower slope. This represents damage.
+- Softening happens in a **process zone** of length $\ell_{cz}\sim EG_c/T_{max}^2$. Use at least 3 to 5 elements there. Otherwise the load oscillates or is too high.
 :::
 
 ## Explore: pressing, pulling off and peeling a clot
 
-{{< sim file="clot-adhesion" height="823" caption="Reel: a glass bead (R = 25 µm) on an AFM cantilever presses into a clot, cut open; then with adhesion it sticks and pulls off; then two clot strips are dragged off a vessel wall. Scenes: Hertz press, JKR adhesion, pull-off, peel. Sliders: clot modulus E, work of adhesion w." >}}
+{{< sim file="clot-adhesion" height="823" caption="Reel: a glass bead (R = 25 µm) pressed into a clot, and two clot strips dragged off a wall. Scenes: Hertz press, JKR adhesion, pull-off, peel. Sliders: E, work of adhesion w." >}}
 
 What to look for:
 
-1. **Scene 1** → $E^*=12.54$ kPa; 2 µm → $a=7.07$ µm, 236 nN, $p_0=2.26$ kPa (@eq-contact-hertz).
-2. **4 µm** → 669 nN = ×2.83. **Slider $E=40$ kPa** → 946 nN = ×4.
-3. **Scene 2** → jump-in $a_0=8.90$ µm; 2 µm → $a=10.34$ µm, 149 nN (Hertz 236).
-4. **Scene 3** → neck, blue ring → pull-off $-118$ nN at $a_c=5.61$ µm, $\delta=-0.42$ µm (@eq-contact-jkr).
-5. **Slider $E=40$ kPa** → still $-118$ nN.
-6. **Scene 4** → $T_{max}=1$, 3 kPa → one plateau 4.47 N/m (peaks 4.47, 4.48); $E=40$ kPa → 8.94.
+1. **Scene 1:** at 2 µm depth the force is 236 nN. At 4 µm it is 669 nN, 2.83 times more.
+2. **Scene 3:** the bead pulls up a neck and jumps off at $-118$ nN. Changing the modulus does not change this force.
+3. **Scene 4:** two interfaces with different peak tractions need the same force to keep peeling, 4.47 N/m.
 
-## Worked example: AFM indentation of a soft gel
-
-::: {.callout-note .example}
-## Problem
-Probe $R=2.5\ \mu$m into a gel or fibrin clot: $\delta=500$ nm at $F=1$ nN. $E$? Hertz valid? Drained or undrained?
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** $E^*=12.54$ kPa. At 2 µm, $a=7.07$ µm and $p_0=2.26$ kPa (@eq-contact-hertz). With $E=40$ kPa the force is 946 nN, four times larger.
+- **Scene 2:** with adhesion the contact jumps to $a_0=8.90$ µm. At 2 µm depth, $a=10.34$ µm and the force is 149 nN, against 236 nN without adhesion.
+- **Scene 3:** pull-off happens at $a_c=5.61$ µm and $\delta=-0.42$ µm (@eq-contact-jkr).
+- **Scene 4:** the peak tractions are 1 and 3 kPa, and the peak forces 4.47 and 4.48 N/m. With $E=40$ kPa the plateau is 8.94 N/m.
 :::
-
-**Hertz.** @eq-contact-hertz →
-$$
-E^*=\frac{3F}{4\sqrt R\,\delta^{3/2}}=\frac{3\times10^{-9}}{4\times(1.58\times10^{-3})\times(3.54\times10^{-10})}\approx1.3\ \text{kPa}.
-$$
-$\nu=0.5$ → $E=E^*(1-\nu^2)\approx1.0$ kPa.
-
-**Validity.** $a=\sqrt{R\delta}=1.1\ \mu$m, $\delta/R=0.2$ → edge of Hertz → fit first part; thickness > 11 $\mu$m; $F<0$ on withdrawal → JKR.
-
-**Drained or undrained.** $t_p\sim a^2/c$ (@sec-poro), $c\sim10^{-9}$ m²/s → $(1.1\times10^{-6})^2/10^{-9}\approx1$ ms ≪ 1 s → **drained** → $\nu$ 0.2–0.3 → $E$ ~25 % different.
 
 ## How to check it
 
-- **Log–log slope** → 1.5 sphere, 1 punch, 2 cone → else adhesion or thin sample.
-- **Magnitudes** → 10 kPa, 25 µm, 2 µm → 236 nN, $p_0$ ~ $E$.
-- **Balance** → $\tfrac23p_0\cdot\pi a^2=F$; no tension, no penetration.
-- **Pull-off** → 118 nN at any $E$ → else not JKR.
-- **Cohesive** → plateau $\sqrt{2EtG_c}$; oscillates → < 3–5 elements.
-- **Mistakes** → $E$ for $E^*$ (×1.33); $\delta$ > $0.1R$; rate ignored (~25 %).
+- **Plot force against depth on log–log axes.** The slope must be 1.5 for a sphere, 1 for a flat punch and 2 for a cone. Another slope points to adhesion or a thin sample.
+- **Check the balance.** The pressure must add up to the force, $\tfrac23p_0\cdot\pi a^2=F$, without tension or penetration.
+- **Check the peel force.** Its plateau must equal $\sqrt{2EtG_c}$. If it oscillates, refine the cohesive zone.
 
-## Summary
+::: {.callout-note collapse="true"}
+## More checks
+- **Magnitudes:** a 25 µm bead pressed 2 µm into a 10 kPa clot needs 236 nN, and $p_0$ is a fraction of $E$.
+- **Pull-off:** in the reel it is 118 nN for any modulus. If yours depends on $E$, the contact is not of the JKR type.
+- **Common mistakes:** $E$ used for $E^*$ (a factor of 1.33 at $\nu=0.5$), $\delta$ above $0.1R$, and the loading rate ignored (about 25 %).
+:::
 
+::: {.callout-important}
+## Remember
+1. In contact the touching area is unknown, so the problem is nonlinear even for small strains.
+2. A Hertz contact stiffens with depth, $F\propto\delta^{3/2}$. Adhesion adds a pull-off force that does not depend on the modulus.
+3. For a bonded interface, the peak traction starts the damage and the fracture energy keeps it running.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 |  | **Hertz contact** | **Coulomb friction** | **Cohesive zone** |
 |---|---|---|---|
 | Direction | normal, compression | tangential | normal or shear, tension |
@@ -225,16 +226,10 @@ $\nu=0.5$ → $E=E^*(1-\nu^2)\approx1.0$ kPa.
 | Where used | indentation of clots, cells, gels; bearings | bolted joints, stent on wall, tyres | glued joints, delamination, clot detaching from a wall |
 
 : Three interface laws side by side {#tbl-contact-summary}
-
-::: {.callout-important}
-## Remember
-1. **Contact = inequality** → unknown zone → nonlinear.
-2. **Hertz stiffens** → $F\propto\delta^{3/2}$ → clot modulus; adhesion → pull-off $\tfrac32\pi wR$.
-3. **$T_{max}$ starts, $G_c$ sets** → running debond $\sqrt{2EtG_c}$.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | gap $g$ | normal distance between surfaces; $g\ge0$ |
@@ -249,24 +244,25 @@ $\nu=0.5$ → $E=E^*(1-\nu^2)\approx1.0$ kPa.
 | cohesive zone | interface carrying traction until opened $\Delta_f$ |
 | traction–separation law | $T(\Delta)$: traction vs opening |
 | fracture energy $G_c$ | work per broken area; area under $T(\Delta)$ |
+:::
 
+::: {.callout-note collapse="true"}
 ## Further reading
-
-- Contact: @johnson1985 [chs. 3–5], @hertz1882; @bower2009 [secs. 5.6 and 8.6].
-- Cohesive zones: @dugdale1960, @barenblatt1962, @anderson2017. Clots: @johnson2017, @tutwiler2020.
+Contact: @johnson1985 [chs. 3–5], @hertz1882, @bower2009 [secs. 5.6 and 8.6]. Cohesive zones: @dugdale1960, @barenblatt1962, @anderson2017. Clots: @johnson2017, @tutwiler2020.
+:::
 
 ## Check yourself
 
-Depth doubled → force factor? Why not 2?
+You double the indentation depth of a sphere. By what factor does the force grow, and why not by 2?
 
 ::: {.callout-tip .answer collapse="true"}
 ## Show answer
-@eq-contact-hertz → $F\propto\delta^{3/2}$ → $2^{3/2}\approx2.83$ → $a$ grows ×$\sqrt2$ → stiffness $2E^*a$ grows → reel: 236 → 669 nN.
+By @eq-contact-hertz, $F\propto\delta^{3/2}$, so the force grows by $2^{3/2}\approx2.83$. The contact radius also grows, by $\sqrt2$, and with it the stiffness $2E^*a$. In the reel the force goes from 236 to 669 nN.
 :::
 
 ::: {.callout-tip .answer collapse="true"}
 ## More questions
-1. *Why $a\propto F^{1/3}$?* $a^2=R\delta$ → $F\propto E^*a^3/R$ → $a\propto(FR/E^*)^{1/3}$.
-2. *Where does a ball first yield a metal plate?* Below surface, $0.48a$ deep, shear $0.31p_0$.
-3. *$T_{max}$ vs $G_c$ in a peel test?* $T_{max}$ → end of linear rise; $G_c$ → plateau $\sqrt{2EtG_c}$.
+1. *Why is $a\propto F^{1/3}$?* Insert $a^2=R\delta$ into the force law. Then $F\propto E^*a^3/R$, so $a\propto(FR/E^*)^{1/3}$.
+2. *Where does a ball first yield a metal plate?* Below the surface, at a depth of $0.48a$, where the shear stress is $0.31p_0$.
+3. *What do $T_{max}$ and $G_c$ do in a peel test?* $T_{max}$ sets the end of the linear rise. $G_c$ sets the plateau $\sqrt{2EtG_c}$.
 :::

@@ -2,41 +2,40 @@
 
 **Key question: what changes when inertia matters, and how fast does a disturbance travel through a solid or along an artery?**
 
+**Short answer.** Stiffness pulls a body back and inertia makes it overshoot, so it vibrates. If the body is long, the disturbance travels as a wave. In every case the speed is the square root of stiffness divided by inertia.
+
 {{< sim file="map-waves" height="555" caption="Concept map: every wave speed is √(stiffness / inertia). Body waves, slender bodies, the pulse wave and vibrations differ only in which stiffness and which mass." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** every speed = $\sqrt{\text{stiffness}/\text{inertia}}$.
-- **Different:** stiffness = bulk, shear, tension, vessel wall; inertia = material, blood.
+- **Same:** every wave speed has the form $\sqrt{\text{stiffness}/\text{inertia}}$.
+- **Different:** the stiffness can be bulk, shear, tension or a vessel wall, and the inertia can be the material or the blood.
 :::
 
 ## Modal analysis
 
-- FE + inertia → $\mathbf M$, $\mathbf C$, $\mathbf K$ (@sec-linalg):
+After discretization, a vibrating body has a mass matrix $\mathbf M$, a damping matrix $\mathbf C$ and a stiffness matrix $\mathbf K$:
 
 $$
 \mathbf M\ddot{\mathbf u}+\mathbf C\dot{\mathbf u}+\mathbf K\mathbf u=\mathbf f(t),
 $$
 
-- No damping, no load → all points **in step**:
+Without damping or load, the body can vibrate in special shapes in which all points move in step. Each shape $\boldsymbol\phi_k$ is a **mode** with its own frequency $f_k=\omega_k/2\pi$:
 
-::: {.callout-important}
-## Key result: natural frequencies and modes
 $$
 \boxed{\mathbf K\boldsymbol\phi_k=\omega_k^2\,\mathbf M\boldsymbol\phi_k}
 \qquad\Longleftrightarrow\qquad
 K_{ij}\phi_j=\omega^2M_{ij}\phi_j
 $$ {#eq-waves-modal}
 
-- **Mode** = $f_k=\omega_k/2\pi$ + shape $\boldsymbol\phi_k$; orthogonal → $\mathbf u=\sum_kq_k\boldsymbol\phi_k$ → independent oscillators:
+Any motion is a sum of modes, and each mode behaves as an independent oscillator with a damping ratio $\zeta_k$:
 
 $$
 \ddot q_k+2\zeta_k\omega_k\dot q_k+\omega_k^2q_k=\boldsymbol\phi_k^T\mathbf f(t).
 $$
-:::
 
-- $\omega_1^2=\min\boldsymbol\phi^T\mathbf K\boldsymbol\phi/\boldsymbol\phi^T\mathbf M\boldsymbol\phi$ (Rayleigh, @sec-linalg) → coarse mesh **too high**, converges from above ([Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html)).
-
+::: {.callout-note collapse="true"}
+## Reference: what a modal analysis reports
 | Quantity | Meaning |
 |---|---|
 | natural frequency $f_k$ | $\omega_k/2\pi$; check the first one by hand |
@@ -46,10 +45,24 @@ $$
 
 : What a modal analysis reports {#tbl-waves-modal}
 
+The lowest frequency minimizes the Rayleigh quotient, $\omega_1^2=\min\boldsymbol\phi^T\mathbf K\boldsymbol\phi/\boldsymbol\phi^T\mathbf M\boldsymbol\phi$ (@sec-linalg). A coarse mesh therefore gives frequencies that are too high, and they fall as the mesh is refined ([Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html)).
+:::
+
+::: {.callout-note collapse="true"}
+## Worked example: a modal analysis in finite elements
+How do we set up a model for the first natural frequencies of a bracket, and when can we trust them?
+
+**Set-up.** Use an eigenvalue step with the real supports. In mm–N–s units the density of steel is $7.85\times10^{-9}$ t/mm³.
+
+**Checks.** Compare $f_1$ with a hand estimate. Refine until the change is below 1 %. Make sure that no mode is only a local vibration of a small detail, such as a fillet. Keep enough modes to cover about 90 % of the effective mass.
+:::
+
 ## Continuous systems
 
-- String, bar, beam → infinitely many modes; stiffness vs inertia.
+Strings, bars and beams have infinitely many modes. For a quick estimate of the first frequency, compute the sag $\delta_{st}$ under the body's own weight: $f_1\approx\frac{1}{2\pi}\sqrt{g/\delta_{st}}$. A floor that sags by 4 mm vibrates at about 8 Hz.
 
+::: {.callout-note collapse="true"}
+## Reference: natural frequencies of simple systems
 | System | Natural frequencies $f_n$ (Hz) | Note |
 |---|---|---|
 | string, tension $T$, mass per length $\mu$, fixed ends | $\dfrac{n}{2L}\sqrt{T/\mu}$ | harmonic series |
@@ -60,31 +73,34 @@ $$
 
 : Natural frequencies of simple systems {#tbl-waves-frequencies}
 
-- **Quick estimate** → own-weight sag $\delta_{st}$ → $f_1\approx\frac{1}{2\pi}\sqrt{g/\delta_{st}}\approx15.8/\sqrt{\delta_{st}\,[\text{mm}]}$ Hz → floor, 4 mm → 8 Hz ≈ walking.
+With the sag in mm, the estimate reads $f_1\approx15.8/\sqrt{\delta_{st}\,[\text{mm}]}$ Hz. Walking can excite a floor in this range.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the wave equation of a bar
-1. Piece $\mathrm dx$: mass × acceleration = change of axial force → $\rho A\,\ddot u\,\mathrm dx=\partial N/\partial x\,\mathrm dx$.
-2. Hooke → $N=EA\,u'$ → wave equation:
+1. For a piece $\mathrm dx$, mass times acceleration equals the change of axial force: $\rho A\,\ddot u\,\mathrm dx=\partial N/\partial x\,\mathrm dx$.
+2. With Hooke's law $N=EA\,u'$ this becomes the wave equation:
 
 $$
 \frac{\partial^2u}{\partial t^2}=c^2\,\frac{\partial^2u}{\partial x^2},\qquad c=\sqrt{E/\rho}.
 $$
 
-3. Any $u=F(x-ct)+G(x+ct)$ solves it → two shapes travelling unchanged at $c$.
-4. Fixed ends → the two combine into standing waves → modes of the table.
+3. Any function $u=F(x-ct)+G(x+ct)$ solves it. These are two shapes that travel in opposite directions, unchanged, at speed $c$.
+4. Between fixed ends the two combine into standing waves, which are the modes in the table.
 :::
 
 ## Damping and resonance
 
-- Mode driven at $\omega$ → dynamic amplification:
+Drive a mode at a frequency $\omega$ close to its own, and its motion grows far beyond the static value:
 
 $$
 \frac{|q|}{q_{\text{static}}}=\frac{1}{\sqrt{(1-r^2)^2+(2\zeta r)^2}},\qquad r=\frac{\omega}{\omega_k},
 $$
 
-- Peak ≈ $1/2\zeta$ → steel, 2 % damping → **25 ×** static.
+At **resonance** the factor is about $1/2\zeta$. With 2 % damping it is 25.
 
+::: {.callout-note collapse="true"}
+## Reference: damping models
 | Model | Form | Comment |
 |---|---|---|
 | modal damping | $\zeta_k$ per mode | simplest; 1–5 % for structures, from tests or codes |
@@ -93,21 +109,29 @@ $$
 | viscoelastic material | relaxation function of the material | physical; frequency dependent ([Viscoelasticity, Dynamic loading: storage modulus, loss modulus, tan δ](https://tuanvnmebu.github.io/viscoelasticity/09-dynamic.html)) |
 
 : Damping models used in finite element analysis {#tbl-waves-damping}
+:::
 
 ## Elastic waves
 
-- Navier + inertia (@sec-bvp) → divergence, curl → **two kinds**:
+With inertia, the Navier equation (@sec-bvp) carries two kinds of wave. **P-waves** compress the material along their direction. **S-waves** shear it sideways:
 
-::: {.callout-important}
-## Key result: wave speeds in an isotropic solid
 $$
 \boxed{c_P=\sqrt{\frac{\lambda+2\mu}{\rho}}}\quad\text{(P-wave: longitudinal, changes volume)},\qquad
 \boxed{c_S=\sqrt{\frac{\mu}{\rho}}}\quad\text{(S-wave: shear, changes shape only)}
 $$ {#eq-waves-bodywaves}
 
-- Thin bar → $\sqrt{E/\rho}$; surface (Rayleigh) wave → just below $c_S$.
-:::
+In soft tissue the difference is huge. Volume changes meet the stiffness of water, about 2 GPa, so P-waves travel at about 1540 m/s and serve for ultrasound images. Shear meets only a few kPa, so S-waves travel at a few m/s. **Elastography** measures them to find the stiffness.
 
+A wave reflects where the **impedance** $Z=\rho c$ changes. The reflection coefficient compares the reflected pressure with the incoming one:
+
+$$
+\boxed{\Gamma=\frac{Z_2-Z_1}{Z_2+Z_1}}
+$$ {#eq-waves-reflection}
+
+With equal impedances nothing reflects. A closed end ($\Gamma=+1$) doubles the pressure.
+
+::: {.callout-note collapse="true"}
+## Reference: wave speeds and special cases
 | Material | $c_P$ (m/s) | $c_S$ (m/s) | Note |
 |---|:---:|:---:|---|
 | steel | 5900 | 3200 | |
@@ -117,107 +141,93 @@ $$ {#eq-waves-bodywaves}
 
 : Wave speeds, approximate {#tbl-waves-speeds}
 
-::: {.callout-tip}
-## Physical meaning: two waves, two stiffnesses
-- P: $\lambda+2\mu\approx K$ = water, 2 GPa; S: $\mu$, kPa.
-- Stiffness $10^6$ → speed $10^3$.
-- Imaging → P; **elastography** → S.
+- In a thin bar the speed is $\sqrt{E/\rho}$. Surface (Rayleigh) waves travel just below $c_S$.
+- A stiffness ratio of $10^6$ between P- and S-waves gives a speed ratio of $10^3$.
+- In a tube the impedance is $\rho c/A$. A free end has $\Gamma=-1$, and the pressure wave returns inverted.
 :::
 
-- **Impedance** jump → echo; $Z=\rho c$, tube $\rho c/A$:
+::: {.callout-note collapse="true"}
+## Worked example: shear-wave elastography of liver and clot
+A shear wave travels at 1.5 m/s in the liver and 3 m/s in a thrombus. How stiff are they?
 
-$$
-\boxed{\Gamma=\frac{Z_2-Z_1}{Z_2+Z_1}}
-$$ {#eq-waves-reflection}
+**Inversion.** Use $\mu=\rho c_S^2$ with $\rho\approx1050$ kg/m³, and $E=3\mu$ for an incompressible material. The liver has $\mu\approx2.4$ kPa and $E\approx7$ kPa. The thrombus has $\mu\approx9.5$ kPa and $E\approx28$ kPa.
 
-- Matched → $\Gamma=0$ → all passes.
-- Closed end → $\Gamma=+1$ → **2 ×** pressure.
-- Free end → $\Gamma=-1$ → inverted.
+**Assumptions.** The tissue is linear, isotropic, incompressible and homogeneous. In a viscoelastic tissue $c_S$ rises with frequency, so the result is the modulus at the test frequency (50 to 500 Hz).
+
+**Use for clots.** A fresh clot (10 kPa) has 1.8 m/s and a retracted one (40 kPa) 3.6 m/s. The speed therefore indicates the age of a thrombus.
+:::
 
 ## Application: the pulse wave
 
-- Heartbeat → wall bulges → **pressure pulse** ≫ blood speed; wall stiffness vs blood inertia ([Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)).
-
-::: {.callout-important}
-## Key result: Moens–Korteweg pulse wave velocity
-- Thin tube: $R$, $h$, $E$, blood $\rho$:
+Each heartbeat makes the artery wall bulge, and this bulge travels much faster than the blood itself. The wall provides the stiffness and the blood the inertia. For a thin tube with radius $R$, thickness $h$, modulus $E$ and blood density $\rho$ (**Moens–Korteweg**):
 
 $$
 \boxed{c=\sqrt{\frac{E\,h}{2\rho R}}}
 $$ {#eq-waves-mk}
-:::
+
+A young artery has about 4 m/s. Above 10 m/s the arteries have stiffened. Echoes then return while the heart is still ejecting blood, which raises the systolic pressure.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: mass and momentum in a distensible tube
-1. Mass: $\partial A/\partial t+\partial(AU)/\partial x=0$ ($A$ lumen area, $U$ mean blood velocity).
-2. Momentum (small disturbances, no viscosity): $\rho\,\partial U/\partial t+\partial p/\partial x=0$.
-3. Wall, Laplace's law (@sec-plates): $\mathrm dp$ → hoop stress $+R\,\mathrm dp/h$ → hoop strain $+R\,\mathrm dp/Eh$ → $\mathrm dA/A=2\,\mathrm dR/R=2R\,\mathrm dp/Eh$.
-4. Eliminate $U$ → wave equation for $p$ with
+1. Mass: $\partial A/\partial t+\partial(AU)/\partial x=0$, with lumen area $A$ and mean blood velocity $U$.
+2. Momentum, for small disturbances without viscosity: $\rho\,\partial U/\partial t+\partial p/\partial x=0$.
+3. Wall, from Laplace's law (@sec-plates): a pressure rise $\mathrm dp$ raises the hoop stress by $R\,\mathrm dp/h$ and the hoop strain by $R\,\mathrm dp/Eh$. Hence $\mathrm dA/A=2\,\mathrm dR/R=2R\,\mathrm dp/Eh$.
+4. Eliminating $U$ gives a wave equation for $p$ with
 
 $$
 c^2=\frac{A}{\rho\,\mathrm dA/\mathrm dp}=\frac{Eh}{2\rho R},
 $$
 
-the Bramwell–Hill form of @eq-waves-mk.
+The first expression is the Bramwell–Hill form of @eq-waves-mk.
+
+**Numbers.** With $E=0.4$ MPa and $h/R=0.1$, $c=\sqrt{0.4\times10^6\times0.1/(2\times1060)}=4.3$ m/s. With 1.6 MPa it is 8.7 m/s. The wavelength is several metres, so incoming and reflected waves overlap. An occluding clot has $\Gamma$ close to 1 and nearly doubles the pressure.
+
+More: [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html).
 :::
-
-- **Numbers** → young, $E=0.4$ MPa, $h/R=0.1$ → $c=\sqrt{0.4\times10^6\times0.1/(2\times1060)}=4.3$ m/s; 1.6 MPa → 8.7 m/s; > 10 m/s → stiffened.
-- **Reflections** → wavelength metres → overlap; stiff → echo during ejection → higher systolic.
-- **Occluding clot** → $\Gamma=1$ → pressure nearly × 2.
-
-::: {.callout-note .app}
-## Application: shear-wave elastography of a clot
-- Push → shear wave → tracked → $c_S$ → $\mu=\rho c_S^2$, $E=3\mu$.
-- Fresh (10 kPa) 1.8 m/s; retracted (40 kPa) 3.6 m/s → thrombus age.
-:::
-
-## Worked example: shear-wave elastography of liver and clot
-
-::: {.callout-note .example}
-## Worked example: from wave speed to stiffness
-Shear wave 1.5 m/s in liver, 3 m/s in a thrombus. Stiffnesses? Assumptions?
-:::
-
-**Inversion.** $\mu=\rho c_S^2$, $\rho\approx1050$ kg/m³ → liver $\mu\approx2.4$, $E\approx7$ kPa; thrombus $\mu\approx9.5$, $E\approx28$ kPa.
-
-**Assumptions.** Linear, isotropic, incompressible, homogeneous; viscoelastic → $c_S$ rises with frequency.
-
-**What it means.** Modulus **at the test frequency** (50–500 Hz).
-
-## Worked example: a modal analysis in finite elements
-
-::: {.callout-note .example}
-## Worked example: set-up and checks
-First natural frequencies of a bracket in FE: set-up? How to trust them?
-:::
-
-**Set-up.** Eigenvalue step; real supports; mm–N–s steel density $7.85\times10^{-9}$.
-
-**Checks.** $f_1$ vs hand; refine to < 1 %; no local fillet modes; effective mass ≈ 90 %.
 
 ## Explore: P and S waves, a clot, an artery
 
-{{< sim file="pulse-wave" height="852" caption="Reel: P and S waves in steel, a shear wave in a fresh and a retracted clot, one pressure pulse in a young and a stiff 0.5 m artery, and its echo from a matched end, a bifurcation and an occluding clot. Sliders: stiff wall E, wall thickness h/R." >}}
+{{< sim file="pulse-wave" height="852" caption="Reel: P and S waves in steel, a shear wave in two clots, a pressure pulse in a young and a stiff artery, and its echo. Sliders: stiff wall E, wall thickness h/R." >}}
 
 What to look for:
 
-1. **Scene 1** → steel 0.5 m: P 85 µs, S 156 µs; along vs across.
-2. **Scene 2** → 10 mm: fresh clot 5.6 ms (1.78 m/s); 4 × $E$ → 2.8 ms.
-3. **Scene 3** → 0.4 MPa: 4.34 m/s, 115 ms; 1.5 MPa: 8.41 m/s, 59 ms.
-4. **Slider** $h/R$ → same as $E$ → $c\propto\sqrt{Eh/R}$.
-5. **Scene 4** → peak at the end: 1.00, 1.12, clot **1.75** × pulse.
+1. **Scene 1:** in steel the P-wave arrives first, after 85 µs. The S-wave needs 156 µs.
+2. **Scene 2:** a clot that is four times stiffer carries the shear wave twice as fast.
+3. **Scene 4:** at an occluding clot the pressure rises to 1.75 times the pulse.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the bar is 0.5 m long. The P-wave moves points along its path, the S-wave across it.
+- **Scene 2:** over 10 mm the wave needs 5.6 ms in the fresh clot (1.78 m/s) and 2.8 ms in the retracted one.
+- **Scene 3:** the artery is 0.5 m long. The pulse travels at 4.34 m/s with $E=0.4$ MPa and arrives after 115 ms. With 1.5 MPa it travels at 8.41 m/s and needs 59 ms.
+- **Slider $h/R$:** it acts like $E$, because $c\propto\sqrt{Eh/R}$.
+- **Scene 4:** the peak at the end is 1.00 for a matched end and 1.12 for a bifurcation.
+:::
 
 ## How to check it
 
-- **Hand estimate** → $f_1$ within ×2; ×10 off → density units.
-- **Free model** → six zeros; more → loose part.
-- **Refinement** → frequencies fall; rising → error.
-- **Speeds** → $c_P\approx1500$, $c_S$ few, pulse 4–12 m/s; hundreds → Pa vs MPa.
-- **Reflection** → $-1\le\Gamma\le1$; closed → 2 ×.
-- **Mistakes** → $E$ for $\mu$ (×3); $\omega$ vs $f$ ($2\pi$).
+- **Estimate $f_1$ by hand.** It should agree within a factor of 2. An error by a factor of 10 or more often comes from the density units.
+- **Run the model without supports.** It must have six zero frequencies. More zeros mean a loose part.
+- **Compare speeds.** Expect $c_P\approx1500$ m/s and $c_S$ of a few m/s in soft tissue, and 4 to 12 m/s for the pulse.
 
-## Summary
+::: {.callout-note collapse="true"}
+## More checks
+- **Refinement:** frequencies must fall. If they rise, there is an error.
+- **Reflection:** $\Gamma$ lies between $-1$ and 1, and a closed end doubles the pressure.
+- **Common mistakes:** $E$ used for $\mu$ (a factor of 3), $\omega$ confused with $f$ (a factor of $2\pi$), and Pa confused with MPa.
+:::
 
+::: {.callout-important}
+## Remember
+1. A vibrating body is a set of independent oscillators, its modes. Near a natural frequency the response grows to about $1/2\zeta$ times the static one.
+2. Every wave speed is the square root of stiffness over inertia.
+3. A jump in impedance reflects a wave. An occluding clot nearly doubles the pressure.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 | Wave or vibration | Speed or frequency | Stiffness | Inertia | Example |
 |---|---|---|---|---|
 | P-wave | $\sqrt{(\lambda+2\mu)/\rho}$ | bulk + shear | material | ultrasound imaging, 1540 m/s in tissue |
@@ -228,16 +238,10 @@ What to look for:
 | vibration | $\omega_k^2=\boldsymbol\phi_k^T\mathbf K\boldsymbol\phi_k/\boldsymbol\phi_k^T\mathbf M\boldsymbol\phi_k$ | stiffness matrix | mass matrix | modal analysis |
 
 : Waves and vibrations side by side {#tbl-waves-summary}
-
-::: {.callout-important}
-## Remember
-1. **Modes** → independent oscillators; resonance ≈ $1/2\zeta$.
-2. **Wave speed** = $\sqrt{\text{stiffness}/\text{inertia}}$, every time.
-3. **Impedance jump** → echo; occluding clot → pressure nearly × 2.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | natural frequency | free vibration frequency; $\mathbf K\boldsymbol\phi=\omega^2\mathbf M\boldsymbol\phi$ |
@@ -249,22 +253,24 @@ What to look for:
 | impedance $Z$ | $\rho c$ (tube: $\rho c/A$); jumps reflect |
 | reflection coefficient $\Gamma$ | reflected / incident pressure |
 | pulse wave velocity | arterial pressure pulse speed, $\sqrt{Eh/2\rho R}$ |
+:::
 
+::: {.callout-note collapse="true"}
 ## Further reading
-
-Waves @graff1991; dynamics, FE @bower2009, @hughes2000; pulse wave @moens1878, @korteweg1878; arterial flow @womersley1955, @nichols2022, @ku1997.
+Waves: @graff1991. Dynamics and finite elements: @bower2009, @hughes2000. Pulse wave: @moens1878, @korteweg1878. Arterial flow: @womersley1955, @nichols2022, @ku1997. Damping by a viscoelastic material: [Viscoelasticity, Dynamic loading: storage modulus, loss modulus, tan δ](https://tuanvnmebu.github.io/viscoelasticity/09-dynamic.html).
+:::
 
 ## Check yourself
 
-Pulse wave 6 → 12 m/s with age. Factor on $Eh/R$? Echo?
+With age, the pulse wave velocity rises from 6 to 12 m/s. By what factor did $Eh/R$ change? What happens to the echo?
 
 ::: {.callout-tip .answer collapse="true"}
 ## Show answer
-@eq-waves-mk → $c^2=Eh/2\rho R$, $\rho$ unchanged →
+From @eq-waves-mk, $c^2=Eh/2\rho R$, and the density of blood does not change:
 
 $$
 \frac{(Eh/R)_{\text{new}}}{(Eh/R)_{\text{old}}}=\left(\frac{12}{6}\right)^2=4 .
 $$
 
-→ 2 × faster → echo during ejection → higher systolic load.
+The wave travels twice as fast, so the echo returns earlier, while the heart is still ejecting. This raises the systolic load.
 :::
