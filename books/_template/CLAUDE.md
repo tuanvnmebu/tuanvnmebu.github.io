@@ -31,7 +31,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 - Title with a label `{#sec-...}`; numbered display equations `{#eq-...}`; cross-references with `@sec-`, `@eq-`, `@fig-`, `@tbl-`.
 - Keep math in `$...$`.
-- **Plain and short** (owner's rule, December 2026): 500–700 visible words per chapter in plain sentences; details, derivations and look-up tables in collapsed callouts. Details and the chapter skeleton: `STYLE.md`.
+- **Plain and short** (owner's rule, December 2026): 300–450 visible words per chapter: per section one lead sentence, one equation, one reel; details, derivations and look-up tables in collapsed callouts. Details and the chapter skeleton: `STYLE.md`.
 - One reel per key experiment, plus a summary table that compares the cases side by side.
 - Concept maps: the Overview has a "The big picture" map, and every chapter has at least one concept tree showing what the ideas share and where they differ (e.g. fluid and solid obey the same balance laws and differ only in the constitutive law). 3D maps drawn by `sims/lib/map3d.js` from a data list (`STYLE.md`, section 2), embedded with the sim shortcode, PNGs from `tools/screenshots.py`.
 - Before the Summary, a "How to check it" section: limits to recover, balance and convergence checks, expected magnitudes, typical mistakes and their symptoms.

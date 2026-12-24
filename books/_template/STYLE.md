@@ -1,7 +1,7 @@
 # House style of the books (December 2026)
 
 The owner's rules for every book of the library: **few, short, plain sentences**, **3D concept maps**,
-**3D animated reels**. Reference chapter for the text: `books/fluid-dynamics/10-stability.qmd`.
+**3D animated reels**. Reference chapter for the text: `books/mathematics/03-integral-theorems.qmd`.
 Reference for maps and reels: `books/fsi/sims/map-added-mass.html`, `sims/added-mass.html`.
 
 ## 1. Text: say less, and say it in plain words
@@ -14,9 +14,14 @@ short but unreadable, and chapters still held too much.)
 collapsed callout: `::: {.callout-note collapse="true"}` with a title that says what is inside
 (`## More: ...`, `## Derivation: ...`, `## Reference: ...`).
 
-- **Visible text: about 500 to 700 words per chapter** (measured by `tools/text_check.py`, which also
-  counts headings and inline math; tables count separately, at most one small visible table). Only a
-  chapter with many labelled sections or several reels may go to 900.
+- **Visible text: about 300 to 450 words per chapter** (measured by `tools/text_check.py`, which also
+  counts headings and inline math; no visible tables). A chapter with ten or more sections or reels
+  may reach 600.
+- **One idea, one sentence, one equation, one picture.** Each section shows only: a lead sentence
+  that states the idea (`**In a volume:** what the sources inside produce must leave through the skin.`,
+  at most two sentences), the one main equation, and its reel if it has one. Everything else of the
+  section goes into **one** collapsed callout titled `## Details: <what is inside>`: other equations,
+  conditions, derivation (bold line + numbered steps), numbers of the reel, where it appears.
 - **Plain sentences**, usually 8 to 20 words, with a subject and a verb. Say what happens and why, in
   the order it happens. The first sentence of a section states its point.
 - **Explain a term the first time**, in half a sentence. Explain what an equation says in words,
@@ -42,17 +47,17 @@ Before and after (CFL condition):
 ### Chapter skeleton (keep the order)
 
 1. `# Title {#sec-...}`
-2. `**Key question: ...?**`
+2. `**Key question: ...?**` (short)
 3. `**Short answer.**` two or three sentences that a newcomer understands
-4. Concept map, then the `Same or different?` callout (one short sentence each)
-5. The main sections, 3 to 6 where possible: the point, the equation, what it means. Then collapsed
-   `Derivation:` / `More:` callouts. Merge small sections that carry no label.
-6. Reel(s) with `What to look for:` (at most 3 items, one sentence each; the rest in `More to try`)
-7. `## How to check it`: the 3 or 4 checks that matter most, one or two sentences each; the symptom table
-   and other checks collapsed
-8. `Remember` callout (`callout-important`): 3 plain sentences. It is the summary.
-9. `## Reference` with collapsed callouts: `Comparison table`, `Key terms`
-10. `## Check yourself`: a short question, the answer collapsed, in plain steps
+4. Concept map, then the `Same or different?` callout (one short line each)
+5. The sections: lead sentence, main equation, reel, then one collapsed `Details: ...` callout.
+   Merge small sections that carry no label. A reel needs no visible "What to look for" list: its
+   caption says what to watch, and the numbers go into Details.
+6. `Remember` callout (`callout-important`): 2 or 3 short sentences. It is the summary.
+7. `## How to check it`: two or three plain sentences with the checks that matter most
+8. Collapsed callouts, no headings: `All checks, with numbers`, `Reference: symptoms and likely causes`,
+   `Reference: comparison table`, `Reference: key terms`, `Check yourself: <topic>` (question,
+   `**Answer**`, answer)
 
 Check with `python3 tools/text_check.py books/<book>/<chapter>.qmd` (compares with the version in git).
 
