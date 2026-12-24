@@ -37,7 +37,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 ## Chapter conventions
 
-- **House style (owner's rule, December 2026):** few, short, plain sentences with details collapsed, 3D concept maps, 3D reels; follow `books/_template/STYLE.md` (text rules, chapter skeleton, maps, reels, checks). Where an older rule below asks for longer prose, STYLE.md wins.
+- **House style (owner's rule, December 2026):** few, short, plain sentences with details collapsed, 3D concept maps, 3D reels; follow `books/_template/STYLE.md` (text rules, chapter skeleton, maps, reels, checks). Where an older rule below asks for longer prose or another chapter order (visible Summary, Key terms or Check yourself sections), STYLE.md wins: per section one lead sentence, one equation and its reel, the rest in one collapsed Details callout.
 
 - Title with a label `{#sec-...}`; numbered display equations `{#eq-...}`; cross-references with `@sec-`, `@eq-`, `@tbl-`. Labels inside a chapter carry a chapter prefix (`kin`, `cons`, `dim`, `ex`, `inv`, `bl`, `turb`, `fd`, `stab`, `proj`, `fv`, `conv`, `pv`, `ver`, `bf`; chapter 1 has none) so that they stay unique across the book.
 - Chapter order: opening paragraph with the key question in **bold** → concept map → `Same or different?` callout (`callout-tip`, one or two sentences on the shared core) → sections → one combined simulation (`## Explore: ...` with a numbered "What to look for" list quoting checked numbers) → `## How to check it` → `## Summary` table comparing cases side by side → `Remember` callout (3 ideas) → `## Key terms` → `## Check yourself` with a collapsed answer.

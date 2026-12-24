@@ -28,7 +28,7 @@ The owner reads Vietnamese and prefers explanations in Vietnamese, with technica
 
 ## Conventions
 
-- **House style (owner's rule, December 2026):** few, short, plain sentences with details collapsed, 3D concept maps, 3D reels; follow `books/_template/STYLE.md` (text rules, chapter skeleton, maps, reels, checks). Where an older rule below asks for longer prose, STYLE.md wins.
+- **House style (owner's rule, December 2026):** few, short, plain sentences with details collapsed, 3D concept maps, 3D reels; follow `books/_template/STYLE.md` (text rules, chapter skeleton, maps, reels, checks). Where an older rule below asks for longer prose or another chapter order (visible Summary, Key terms or Check yourself sections), STYLE.md wins: per section one lead sentence, one equation and its reel, the rest in one collapsed Details callout.
 - Reels (STYLE.md, section 3): a moving 3D scene of the mechanism, formulas in thin boxes with live values, a player with scenes, at most two sliders, smooth motion; numbers computed live, stated in a comment at the top of the script and quoted in the chapter. Formulas: `node tools/tex/render.cjs books/viscoelasticity <page>` from the repository root; check a page with `~/.venvs/viscotools/bin/python tools/sim_check.py books/viscoelasticity/sims/<page>.html --t 3 12 20`.
 - Each chapter: label `{#sec-...}` on the title, numbered equations `{#eq-...}`, a "Key terms" table, and a "Check yourself" question with a collapsed answer callout.
 - Cross-reference with `@sec-...`, `@eq-...`, `@fig-...`, `@tbl-...`.
