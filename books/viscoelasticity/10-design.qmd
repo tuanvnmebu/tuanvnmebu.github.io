@@ -1,27 +1,31 @@
 # Design: Laplace transform and the correspondence principle {#sec-design}
 
-**Key question: how to reuse elastic handbook solutions for a polymer part?**
+**Key question: how can we reuse elastic handbook solutions for a polymer part?**
+
+**Short answer.** The Laplace transform turns time derivatives into multiplications. The viscoelastic law then looks exactly like Hooke's law. So take the elastic solution, replace its constants by their transformed versions, and transform back.
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** geometry, equilibrium, often the stresses.
-- **Different:** constants → operators in $s$; displacements creep.
+- **Same:** geometry, equilibrium and often the stresses.
+- **Different:** the displacements, which grow with time.
 :::
 
 ## The Laplace transform
 
-- Time → variable $s$:
+The transform replaces a function of time $t$ by a function of a new variable $s$:
 
 $$
 \bar f(s) = \mathcal{L}[f(t)] = \int_0^\infty f(t)\,e^{-st}\,dt
 $$ {#eq-laplace}
 
-- Zero before $t=0$ → derivative → × $s$:
+Its use is that a time derivative becomes a multiplication by $s$ (for functions that are zero before $t=0$):
 
 $$
 \mathcal{L}\!\left[\frac{df}{dt}\right] = s\,\bar f(s)
 $$
 
+::: {.callout-note collapse="true"}
+## Reference: transform pairs
 | $f(t)$ | $\bar f(s)$ |
 |---|---|
 | $u(t)$ (unit step) | $1/s$ |
@@ -31,87 +35,100 @@ $$
 | $\int_0^t f(t-\xi)\,g(\xi)\,d\xi$ | $\bar f(s)\,\bar g(s)$ |
 
 : Laplace transform pairs {#tbl-laplace}
+:::
 
 ## Hooke's law in the Laplace plane
 
-- Model ODE → algebra; standard linear solid:
+Transform the differential equation of a spring–dashpot model. For the standard linear solid the result is
 
 $$
 \bar\sigma(s) = \bar E(s)\,\bar\varepsilon(s), \qquad
 \bar E(s) = k_e + \frac{k_1\,s}{s + 1/\tau}
 $$ {#eq-associated}
 
-- @eq-associated = **associated viscoelastic constitutive equation** → stress from strain:
+This is Hooke's law with a modulus that depends on $s$. It is called the **associated viscoelastic constitutive equation**. To find the stress for a given strain, transform the strain, multiply by $\bar E$, and transform back.
 
-1. Transform → $\bar\varepsilon(s)$.
-2. Multiply → $\bar\sigma=\bar E\,\bar\varepsilon$.
-3. Invert → $\sigma(t)$.
+::: {.callout-note collapse="true"}
+## Example: a strain step gives the relaxation modulus
+1. A step $\varepsilon_0 u(t)$ has the transform $\varepsilon_0/s$.
+2. Multiply by $\bar E$ from @eq-associated: $\bar\sigma/\varepsilon_0=k_e/s+k_1/(s+1/\tau)$.
+3. Transform back with @tbl-laplace: $E_{rel}=k_e+k_1 e^{-t/\tau}$, which is @eq-sls-relax.
 
-- Step $\varepsilon_0 u(t)$ → $\bar\sigma/\varepsilon_0=k_e/s+k_1/(s+1/\tau)$ → @tbl-laplace → $E_{rel}=k_e+k_1 e^{-t/\tau}$ (@eq-sls-relax).
-- Strain from stress → harder → SymPy, Maple.
+Finding the strain from the stress is harder. Use a program such as SymPy or Maple.
+:::
 
 ## Multiaxial stress: use shear and bulk moduli
 
-- $E$, $\nu$ → better $G$, $K$ ([Continuum Mechanics, Hooke's law and isotropic elasticity](https://tuanvnmebu.github.io/continuum-elasticity/09-hookes-law.html)):
+In three dimensions, use the shear modulus $G$ (resists a change of shape) and the bulk modulus $K$ (resists a change of volume) instead of $E$ and Poisson's ratio $\nu$:
 
 $$
 E = \frac{9GK}{3K + G}, \qquad \nu = \frac{3K - 2G}{6K + 2G}
 $$ {#eq-gk}
 
-- No time inside → also for $\bar E,\bar G,\bar K,\bar\nu$.
-- Polymers: $K\gg G$, $K$ barely relaxes →
-  - **Elastic bulk:** $K$ constant, shear viscoelastic.
-  - **Incompressible:** $K\to \infty$ → $G=E/3$, $\nu=1/2$.
-- PVC, 75 °C: $K=1.33$ GPa, $G$: 800 → 1.67 MPa ($\tau=100$ s):
+These relations contain no time, so they also hold for the transformed moduli.
+
+The reason for this choice is that in polymers $K$ is much larger than $G$ and hardly relaxes. So treat $K$ as constant and only $G$ as viscoelastic. For rubbery materials even $K\to \infty$ is a good approximation, which gives $\nu=1/2$.
+
+::: {.callout-note collapse="true"}
+## Example: Poisson's ratio of PVC changes with time
+For PVC at 75 °C, $K=1.33$ GPa, and $G$ relaxes from 800 to 1.67 MPa with $\tau=100$ s. Then
 
 $$
 \nu(t) = 0.5 - 0.25\,e^{-t/120}
 $$
 
-- 0.25 glassy → 0.5 rubbery.
-- Functions: isotropic 2, orthotropic 9, triclinic 21 ([Continuum Mechanics, Anisotropic elasticity](https://tuanvnmebu.github.io/continuum-elasticity/11-anisotropy.html)).
+It rises from 0.25 (glassy) to 0.5 (rubbery).
+
+In the incompressible limit, $G=E/3$. An isotropic material has 2 independent functions, an orthotropic one 9 and a triclinic one 21. See [Continuum Mechanics, Hooke's law and isotropic elasticity](https://tuanvnmebu.github.io/continuum-elasticity/09-hookes-law.html) and [Continuum Mechanics, Anisotropic elasticity](https://tuanvnmebu.github.io/continuum-elasticity/11-anisotropy.html).
+:::
 
 ## Stresses often do not change; displacements do
 
-- Thin open pipe ([Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html)) → hoop stress, any material:
+Take a thin pipe with open ends, radius $r$ and wall thickness $b$, under the pressure $p$. Its hoop stress follows from equilibrium alone, so it is the same for every material:
 
 $$
 \sigma_\theta = \frac{p\,r}{b}
 $$
 
-- Growth → contains compliance:
+The growth of the radius contains the compliance $C$:
 
 $$
 \delta r = \frac{p\,r^2}{b}\,C
 $$ {#eq-pipe}
 
-- Constant $p_0$ → $C=C_{crp}(t)$.
-- Varying $p$ → $p(t)\,C_{crp}(t)$ **wrong** → past pressures still act:
+For a constant pressure, simply use $C=C_{crp}(t)$. For a changing pressure, the shortcut $p(t)\,C_{crp}(t)$ is **wrong**, because each past pressure step has its own age. Use superposition (@sec-superposition):
 
 $$
 \delta r(t) = \frac{r^2}{b} \int_{-\infty}^{t} C_{crp}(t - \xi)\,\frac{dp(\xi)}{d\xi}\,d\xi
 $$ {#eq-pipe-conv}
 
-{{< sim file="pressure-vessel" height="925" caption="Reel: pipe (r = 2 in, b = 0.2 in), pressure +100 psi per month; convolution vs shortcut p(t) C(t). Slider: retardation time." >}}
+{{< sim file="pressure-vessel" height="925" caption="Reel: a plastic pipe whose pressure rises by 100 psi per month. The correct superposition is compared with the shortcut p(t) C(t). Slider: retardation time." >}}
 
 What to look for:
 
-1. **Scene 1** → 12 months: $\sigma_\theta=12000$ psi, $\delta r=0.740$ in.
-2. **Scene 2** → month 1 adds 0.067 in, month 12 0.029.
-3. **Scene 3** → shortcut 0.800 in → +8.1 %.
-4. **Scene 4** → error 1.5 % → 56.8 % ($\tau_c=17.4$ months).
+1. **Scene 1.** After 12 months the stress is 12000 psi and the radius has grown by 0.740 in.
+2. **Scene 2.** The oldest pressure step contributes most, 0.067 in against 0.029 in for the newest.
+3. **Scene 3.** The shortcut gives 0.800 in, which is 8.1 % too much.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Pipe:** $r = 2$ in, $b = 0.2$ in.
+- **Scene 4:** the error of the shortcut depends on the retardation time. It ranges from 1.5 % to 56.8 % (at $\tau_c=17.4$ months).
+- Thin pipes and shells: [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html).
+:::
 
 ## The correspondence principle
 
-- Loads, supports $=f(x)\,g(t)$ → **associated elastic problem**, same geometry:
+If the loads and supports have the form $f(x)\,g(t)$, a viscoelastic problem becomes an elastic one of the same shape. The recipe:
 
-1. Check boundary conditions separable.
-2. Elastic solution (Roark, Timoshenko, [Continuum Mechanics, Classical elastic solutions](https://tuanvnmebu.github.io/continuum-elasticity/13-classical-solutions.html)).
-3. Constants → operators: $E, \nu\to \bar G(s), \bar K(s)$.
-4. Loads → transforms: $p_0\to p_0/s$.
-5. Invert.
+1. Take the elastic solution from a handbook.
+2. Replace the constants by $\bar G(s)$ and $\bar K(s)$.
+3. Replace the loads by their transforms. A constant $p_0$ becomes $p_0/s$.
+4. Transform back to time.
 
-- Closed pipe, elastic $\delta r=\dfrac{p r^2}{bE}\left(1-\dfrac{\nu}{2}\right)$ → PVC, constant $p_0$:
+::: {.callout-note collapse="true"}
+## Example: a closed PVC pipe
+The elastic solution is $\delta r=\dfrac{p r^2}{bE}\left(1-\dfrac{\nu}{2}\right)$. For constant $p_0$ and a constant $K$, the recipe gives
 
 $$
 \delta r(t) = \frac{r^2 p_0}{b}\left[\frac{1}{4G_r} + \frac{1}{6K}
@@ -119,16 +136,28 @@ $$
 \qquad \tau_c = \tau\,\frac{G_g}{G_r}
 $$
 
-- Change in $\nu$ ≪ drop in modulus.
+The change in $\nu$ matters much less than the drop in the modulus.
+
+Elastic solutions: the handbooks of Roark and Timoshenko, and [Continuum Mechanics, Classical elastic solutions](https://tuanvnmebu.github.io/continuum-elasticity/13-classical-solutions.html).
+:::
 
 ## How to check it
 
-- **Limits** → $t=0$: $C_g$; $t\to \infty$: $C_r$.
-- **Step strain** → invert $\bar E/s$ → @eq-sls-relax.
-- **Shortcut** $p\,C_{crp}$ → too large for rising $p$.
+- **Check the two ends.** At $t=0$ the solution must be the elastic one with the glassy compliance $C_g$. After a long time it must use $C_r$.
+- **Test the transform on a known case.** A strain step must return the relaxation modulus.
+- **Compare with the shortcut.** For a rising pressure, $p\,C_{crp}$ must be larger than the correct growth.
 
-## Summary
+::: {.callout-important}
+## Remember
+1. In the Laplace plane, the viscoelastic law looks like Hooke's law.
+2. If the loads are separable in space and time, reuse the elastic solution with transformed constants.
+3. The stress often stays the same, but the displacement grows and needs superposition.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 | | Constant pressure | Rising pressure |
 |---|---|---|
 | Hoop stress | $p_0 r/b$ | $p(t)\,r/b$ |
@@ -136,16 +165,10 @@ $$
 | Shortcut $p\,C_{crp}$ | exact | too large: +8.1 % at 12 months ($\tau_c=1$ month) |
 
 : Pipe: stress vs growth {#tbl-design-summary}
-
-::: {.callout-important}
-## Remember
-1. Laplace → $d/dt\to s$ → law looks like Hooke.
-2. Separable loads → elastic solution + operators.
-3. Stress unchanged; **growth** → convolution.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | Laplace transform | derivatives → multiplication by $s$ |
@@ -155,12 +178,17 @@ $$
 | correspondence principle | elastic solutions reused via Laplace transform |
 | associated elastic problem | transformed problem, same geometry |
 | retardation time $\tau_c$ | time scale of creep |
+:::
 
 ## Check yourself
 
-Open pipe, $r=2$ in, $b=0.2$ in, 100 psi held, $C_g=1/(3\times10^5)$, $C_r=1/(3\times10^4)$ psi$^{-1}$: growth at once, after a long time?
+An open pipe with $r=2$ in and $b=0.2$ in is held at 100 psi. The compliances are $C_g=1/(3\times10^5)$ and $C_r=1/(3\times10^4)$ psi$^{-1}$. How much does the radius grow at once, and after a long time?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-$p r^2/b=100\times 4 / 0.2=2000$ psi·in → at once $2000\,C_g \approx 0.0067$ in → long time $2000\,C_r \approx 0.067$ in → ten times larger: glassy → rubbery.
+1. The factor is $p r^2/b=100\times 4 / 0.2=2000$ psi·in.
+2. At once: $2000\,C_g \approx 0.0067$ in.
+3. After a long time: $2000\,C_r \approx 0.067$ in.
+
+The growth becomes ten times larger as the pipe goes from glassy to rubbery.
 :::
