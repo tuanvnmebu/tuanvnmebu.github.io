@@ -14,18 +14,20 @@
 
 ## Three questions about a linear system
 
-For a system $\mathbf A\mathbf x=\mathbf b$ we ask three things. Does a solution exist? Is it unique? How sensitive is it to errors?
-
-The first two depend on the **null space**: all vectors $\mathbf y$ that the matrix sends to zero. A solution exists only if the load has no component along them (the **Fredholm alternative**):
+**Whether a solution exists, and whether it is unique, depends on the null space:** all vectors $\mathbf y$ that the matrix sends to zero. A solution exists only if the load has no component along them (the **Fredholm alternative**):
 
 $$
 \boxed{\mathbf A\mathbf x=\mathbf b\ \text{has a solution}\iff \mathbf y^T\mathbf b=0\ \text{for every}\ \mathbf y\ \text{with}\ \mathbf A^T\mathbf y=\mathbf 0}
 $$ {#eq-la-fredholm}
 
-A free 3D body has six such motions: three translations and three rotations. They cost no energy, so $\mathbf K$ is singular. A solver then reports a "zero pivot". The usual cause is a missing support or a **mechanism**, a part that can move freely.
-
 ::: {.callout-note collapse="true"}
-## Reference: the four subspaces and their mechanical meaning
+## Details: rigid motions, the four subspaces, a worked example
+For a system $\mathbf A\mathbf x=\mathbf b$ we ask three things. Does a solution exist? Is it unique? How sensitive is it to errors?
+
+A free 3D body has six motions that its stiffness matrix sends to zero: three translations and three rotations. They cost no energy, so $\mathbf K$ is singular. A solver then reports a "zero pivot". The usual cause is a missing support or a **mechanism**, a part that can move freely.
+
+**The four subspaces and their mechanical meaning**
+
 | Subspace | Definition | Meaning for a stiffness matrix $\mathbf K$ |
 |---|---|---|
 | column space (range) | all products $\mathbf A\mathbf x$ | load vectors the structure can balance |
@@ -38,11 +40,25 @@ A free 3D body has six such motions: three translations and three rotations. The
 - The solution is unique exactly when the null space contains only zero ($\operatorname{rank}\mathbf A=n$).
 - A free body can still carry loads that balance themselves. Its displacement is then known only up to a rigid motion.
 - Supports should remove all six rigid motions but must not prevent the deformation.
+
+**Worked example: why an unsupported model has a singular stiffness matrix**
+
+Two platelets are joined by one fibrin fibre, a spring $k$, on a line. What is $\mathbf K$? Can we solve $\mathbf K\mathbf u=\mathbf f$ for $\mathbf f=(0,F)^T$? If not, how do we fix it?
+
+1. **Assemble.** The spring force is $k(u_2-u_1)$:
+
+$$
+\mathbf K=k\begin{bmatrix}1&-1\\-1&1\end{bmatrix},\qquad \det\mathbf K=0 .
+$$
+
+2. **Null space.** Since $\mathbf K\,(1,1)^T=\mathbf 0$, moving both platelets by the same amount stretches nothing. This rigid translation makes $\mathbf K$ singular.
+3. **Solvability.** By @eq-la-fredholm the load must satisfy $f_1+f_2=0$. The load $(0,F)$ does not. The pair accelerates away, and there is no static solution.
+4. **Fix.** Anchor platelet 1 to the wall ($u_1=0$) and delete its row and column. Then $k\,u_2=F$, so $u_2=F/k$. In 3D there are six rigid modes to remove.
 :::
 
 ## Symmetric positive-definite matrices
 
-The elastic energy is a quadratic form in the displacements. This makes $\mathbf K$ symmetric. In a stable, supported structure every displacement costs energy, and we call $\mathbf K$ **positive definite**:
+**The elastic energy is a quadratic form in the displacements, which makes $\mathbf K$ symmetric.** In a stable, supported structure every displacement costs energy, and we call $\mathbf K$ **positive definite**:
 
 $$
 U=\tfrac12\,\mathbf u^T\mathbf K\mathbf u,\qquad
@@ -50,14 +66,16 @@ U=\tfrac12\,\mathbf u^T\mathbf K\mathbf u,\qquad
 \boxed{\mathbf u^T\mathbf K\mathbf u>0\ \text{for all}\ \mathbf u\neq\mathbf 0\iff\text{every deformation costs energy}}
 $$ {#eq-la-spd}
 
+::: {.callout-note collapse="true"}
+## Details: bowl, valley or saddle, and tests for positive definiteness
 The shape of the energy shows the stability:
 
 - **Positive definite:** a bowl with one minimum, so the structure is stable.
 - **Semi-definite:** a valley with a flat direction, which is a rigid motion or a mechanism.
 - **Indefinite:** a saddle, which means buckling (@sec-beams). Solver logs report "negative eigenvalues".
 
-::: {.callout-note collapse="true"}
-## Reference: equivalent tests for positive definiteness
+**Equivalent tests for positive definiteness**
+
 In index form the energy is $U=\tfrac12K_{ij}u_iu_j$ with $K_{ij}=K_{ji}$.
 
 | Test | Comment |
@@ -73,12 +91,14 @@ In index form the energy is $U=\tfrac12K_{ij}u_iu_j$ with $K_{ij}=K_{ji}$.
 
 ## Eigenproblems and the Rayleigh quotient
 
-An eigenvector is a direction that the matrix only stretches. Natural frequencies and buckling loads are eigenvalues. A real symmetric matrix always has real eigenvalues and perpendicular eigenvectors:
+**An eigenvector is a direction that the matrix only stretches.** Natural frequencies and buckling loads are eigenvalues, and a real symmetric matrix always has real eigenvalues and perpendicular eigenvectors:
 
 $$
 \boxed{\mathbf A=\mathbf Q\boldsymbol\Lambda\mathbf Q^T=\sum_k\lambda_k\,\mathbf q_k\mathbf q_k^T},\qquad \mathbf Q^T\mathbf Q=\mathbf I .
 $$ {#eq-la-symeig}
 
+::: {.callout-note collapse="true"}
+## Details: the Rayleigh quotient, eigenproblems in mechanics, modal decomposition
 For vibration, the **Rayleigh quotient** compares the stiffness energy of a trial shape $\mathbf x$ with its inertia. Its minimum gives the lowest frequency:
 
 $$
@@ -88,8 +108,8 @@ $$ {#eq-la-rayleigh}
 
 Any trial shape therefore gives an upper bound on $\omega_1^2$. A coarse mesh offers fewer shapes, so its frequencies are too high and fall as the mesh is refined.
 
-::: {.callout-note collapse="true"}
-## Reference: eigenproblems in mechanics
+**Eigenproblems in mechanics**
+
 | Problem | Equation | The eigenvalue is |
 |---|---|---|
 | principal stress | $\boldsymbol\sigma\boldsymbol n=\sigma\boldsymbol n$ | normal stress on a shear-free plane |
@@ -101,10 +121,9 @@ Any trial shape therefore gives an upper bound on $\omega_1^2$. A coarse mesh of
 
 - Vibration modes are orthogonal with respect to the mass matrix $\mathbf M$: $\boldsymbol\phi_i^T\mathbf M\boldsymbol\phi_j=\delta_{ij}$ and $\boldsymbol\phi_i^T\mathbf K\boldsymbol\phi_j=\omega_i^2\delta_{ij}$.
 - The Rayleigh quotient is forgiving: an error $\epsilon$ in the shape gives an error of only $O(\epsilon^2)$ in the eigenvalue.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: modal decomposition
+**Derivation: modal decomposition**
+
 1. Insert $\mathbf u(t)=\sum_kq_k(t)\boldsymbol\phi_k$ in $\mathbf M\ddot{\mathbf u}+\mathbf C\dot{\mathbf u}+\mathbf K\mathbf u=\mathbf f(t)$.
 2. Multiply from the left by $\boldsymbol\phi_j^T$. Orthogonality removes every $k\neq j$, provided the damping is diagonal in the modes, for example $\mathbf C=\alpha\mathbf M+\beta\mathbf K$:
 
@@ -117,16 +136,18 @@ $$
 
 ## Singular value decomposition
 
-Any matrix, even a rectangular one, acts in three steps: rotate, stretch along axes, rotate again. The **singular value decomposition** (SVD) finds these steps:
+**Any matrix, even a rectangular one, acts in three steps:** rotate, stretch along axes, rotate again. The **singular value decomposition** (SVD) finds these steps:
 
 $$
 \boxed{\mathbf A=\mathbf U\boldsymbol\Sigma\mathbf V^T=\sum_{k=1}^{r}\sigma_k\,\mathbf u_k\mathbf v_k^T},\qquad \sigma_1\ge\sigma_2\ge\dots\ge\sigma_r>0,
 $$ {#eq-la-svd}
 
+::: {.callout-note collapse="true"}
+## Details: the symbols, and what the SVD gives
 Here $\mathbf U$ and $\mathbf V$ are orthogonal, $\sigma_k$ are the stretches, and $r$ is the rank.
 
-::: {.callout-note collapse="true"}
-## Reference: what the SVD gives
+**What the SVD gives**
+
 | Use | Formula | In mechanics |
 |---|---|---|
 | polar decomposition | $\boldsymbol F=\mathbf U\boldsymbol\Sigma\mathbf V^T=(\mathbf U\mathbf V^T)(\mathbf V\boldsymbol\Sigma\mathbf V^T)$ | rotation $\boldsymbol R=\mathbf U\mathbf V^T$, stretch $\boldsymbol U=\mathbf V\boldsymbol\Sigma\mathbf V^T$; $\sigma_k$ = principal stretches (@sec-kinematics) |
@@ -142,17 +163,19 @@ Small $\sigma_k$ amplify noise, because the least-squares solution is $\mathbf x
 
 ## Norms and conditioning
 
-A unique solution can still be inaccurate. The **condition number** $\kappa$ says how much a relative error in the data can grow in the solution:
+**A unique solution can still be inaccurate.** The **condition number** $\kappa$ says how much a relative error in the data can grow in the solution:
 
 $$
 \boxed{\frac{\|\delta\mathbf x\|}{\|\mathbf x\|}\le\kappa(\mathbf A)\,\frac{\|\delta\mathbf b\|}{\|\mathbf b\|}},\qquad
 \kappa(\mathbf A)=\|\mathbf A\|\,\|\mathbf A^{-1}\|=\frac{\sigma_{\max}}{\sigma_{\min}}\quad\Big(=\frac{\lambda_{\max}}{\lambda_{\min}}\ \text{for an SPD matrix}\Big).
 $$ {#eq-la-cond}
 
+::: {.callout-note collapse="true"}
+## Details: lost digits, causes of ill-conditioning, large systems
 A computer keeps about 16 digits, and solving loses about $\log_{10}\kappa$ of them. A stiff stent in a soft clot gives $\kappa\approx2\times10^7$, so about 7 digits are lost.
 
-::: {.callout-note collapse="true"}
-## Reference: causes of ill-conditioning
+**Causes of ill-conditioning**
+
 | Cause | Effect on $\kappa$ | Remedy |
 |---|---|---|
 | mesh refinement, element size $h$ | $\kappa\sim h^{-2}$ | normal; good solvers, preconditioners |
@@ -162,10 +185,9 @@ A computer keeps about 16 digits, and solving loses about $\log_{10}\kappa$ of t
 | penalty constraints or contact | $\kappa\sim$ penalty | Lagrange multipliers, augmented Lagrangian (@sec-contact) |
 
 : Where ill-conditioning comes from in finite element models {#tbl-la-conditioning}
-:::
 
-::: {.callout-note collapse="true"}
-## More: large systems and the Schur complement
+**Large systems and the Schur complement**
+
 We can keep some unknowns $a$ and eliminate the others $b$. The matrix that remains is the **Schur complement**:
 
 $$
@@ -182,42 +204,27 @@ $$ {#eq-la-schur}
 - See [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html) and [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
 :::
 
-::: {.callout-note collapse="true"}
-## Worked example: why an unsupported model has a singular stiffness matrix
-Two platelets are joined by one fibrin fibre, a spring $k$, on a line. What is $\mathbf K$? Can we solve $\mathbf K\mathbf u=\mathbf f$ for $\mathbf f=(0,F)^T$? If not, how do we fix it?
-
-1. **Assemble.** The spring force is $k(u_2-u_1)$:
-
-$$
-\mathbf K=k\begin{bmatrix}1&-1\\-1&1\end{bmatrix},\qquad \det\mathbf K=0 .
-$$
-
-2. **Null space.** Since $\mathbf K\,(1,1)^T=\mathbf 0$, moving both platelets by the same amount stretches nothing. This rigid translation makes $\mathbf K$ singular.
-3. **Solvability.** By @eq-la-fredholm the load must satisfy $f_1+f_2=0$. The load $(0,F)$ does not. The pair accelerates away, and there is no static solution.
-4. **Fix.** Anchor platelet 1 to the wall ($u_1=0$) and delete its row and column. Then $k\,u_2=F$, so $u_2=F/k$. In 3D there are six rigid modes to remove.
-:::
-
 ## Explore: assembling and reading a stiffness matrix
 
-Two platelets sit in a chain of three springs between a strut and a wall, with a force $f_2$ on platelet 2:
+**Two platelets sit in a chain of three springs between a strut and a wall, with a force $f_2$ on platelet 2.** The minimum of the potential energy $\Pi$ is the solution of $\mathbf K\mathbf u=\mathbf f$:
 
 $$
 \mathbf K=\begin{bmatrix}k_1+k_2&-k_2\\-k_2&k_2+k_3\end{bmatrix},\qquad
 \Pi(u_1,u_2)=\tfrac12\,\mathbf u^T\mathbf K\mathbf u-\mathbf f^T\mathbf u .
 $$ {#eq-la-chain}
 
-The minimum of the potential energy $\Pi$ is the solution of $\mathbf K\mathbf u=\mathbf f$.
-
 {{< sim file="spring-stiffness" height="861" caption="Reel: two platelets on three fibrin springs, with K built live as a grid of columns. Scenes: free chain, supports and load, eigenmodes, stiff middle fibre. Sliders: k2/k1, f2." >}}
 
-What to look for:
+::: {.callout-note collapse="true"}
+## Details: numbers from the reel
+**What to look for in the reel**
 
 1. **Scene 1:** each spring removes one zero eigenvalue. The free chain keeps one, because it can still slide.
 2. **Scene 2:** with both ends held, the eigenvalues are 1 and 3, and $\mathbf u=(0.167,\ 0.333)$ μm lies at the bottom of the bowl.
 3. **Scene 4:** a very stiff middle spring turns the bowl into a narrow trough, with $\kappa=201$.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try in the reel**
+
 - The outer springs have $k_1=k_3=1$ nN/µm, and the load is $f_2=0.5$ nN.
 - **Scene 1:** the number of zero eigenvalues falls from 4 to 1. The free chain has $\lambda=0$, 0.586, 2 and 3.414.
 - **Left support only:** $\lambda=0.198$, 1.555 and 3.247. The springs act in series and $\mathbf u=(0.500,\ 1.000,\ 1.000)$ μm.
@@ -225,29 +232,28 @@ What to look for:
 - **Scene 4:** $k_2/k_1=100$ gives $\lambda=1$ and 201, and $\mathbf u=(0.249,\ 0.251)$ μm.
 :::
 
+::: {.callout-important}
+## Remember
+1. A singular stiffness matrix has a motion without energy: look for a missing support or a mechanism.
+2. Positive definite means stable, and a negative eigenvalue means buckling.
+3. The condition number $\kappa=\lambda_{\max}/\lambda_{\min}$ tells how many digits to trust.
+:::
+
 ## How to check it
 
+Count the zero eigenvalues: a free body has 6 in 3D and 3 in 2D, and one more means a mechanism. The reactions must equal the loads. When the mesh is refined, the frequencies should fall.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Count the zero eigenvalues.** A free body has 6 in 3D and 3 in 2D. One more means a mechanism.
 - **Compare reactions with loads.** A mismatch means that some load went into a rigid motion or a wrong constraint.
 - **Refine the mesh.** Frequencies should fall. If they rise, suspect non-conforming elements or an inconsistent mass matrix.
-
-::: {.callout-note collapse="true"}
-## More checks
 - **Symmetry:** complex eigenvalues point to a non-symmetric assembly. Negative ones point to a sign error or to compressive pre-stress.
 - **Test case:** the spring chain with $k=1$ and $f_2=0.5$ must give $\lambda=1$, 3 and $\mathbf u=(0.167,\ 0.333)$.
 :::
 
-::: {.callout-important}
-## Remember
-1. A singular stiffness matrix has a motion without energy: look for a missing support or a mechanism.
-2. Positive definite means stable. A negative eigenvalue means buckling.
-3. The condition number $\kappa=\lambda_{\max}/\lambda_{\min}$ tells how many digits to trust.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 |  | **Positive definite** | **Positive semi-definite** | **Indefinite** |
 |---|---|---|---|
 | Energy $\tfrac12\mathbf u^T\mathbf K\mathbf u$ | $>0$ for every $\mathbf u\neq\mathbf 0$ | $\ge0$; zero along some directions | negative along some directions |
@@ -260,7 +266,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | positive definite | $\mathbf u^T\mathbf K\mathbf u>0$: every deformation costs energy |
@@ -277,12 +283,12 @@ What to look for:
 Applied linear algebra: @strang2023. Finite element eigenproblems and solvers: @hughes2000. Energy and the Rayleigh quotient: @reddy2017. Stiff and soft materials, clots: @johnson2017.
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: a zero pivot under pressure only
 A bracket model solves under gravity but stops with a "zero pivot" when only pressure is applied. What is the likely cause?
 
-::: {.callout-tip .answer collapse="true"}
-## Show answer
+**Answer**
+
 In a linear model $\mathbf K$ does not depend on the load, so something in the model changed. The likely cause is **contact**: gravity closes it and it acts as a support, but pressure opens it. The bracket is then free to move as a rigid body.
 
 Add real supports for all six rigid motions, or weak springs. Then check that the reactions equal the load.
