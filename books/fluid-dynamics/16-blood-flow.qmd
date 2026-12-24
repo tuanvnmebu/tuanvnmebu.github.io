@@ -14,16 +14,20 @@
 
 ## The workflow
 
+**Five steps lead from a scan to a wall-stress map:** image, mesh, boundary conditions, solve, evaluate. The geometry dominates: one voxel of error in a carotid changes the wall stress by about 30 %.
+
+::: {.callout-note collapse="true"}
+## Details: the five steps, sensitivity to the radius, data and methods
 1. **Image:** extract the vessel surface from a CT or MR scan (segmentation).
 2. **Mesh:** smooth the surface, add straight extensions, and put thin prism cells at the wall.
 3. **Boundary conditions:** choose inflow, outflow, wall and viscosity.
 4. **Solve** over several heartbeats until the result repeats.
 5. **Evaluate** wall shear stress, pressure drops and residence times, and check them.
 
-The geometry dominates. One voxel of error is about 10 % of a carotid radius. At a given flow rate the wall stress scales as $1/R^3$, so this changes it by about 30 %.
+One voxel of error is about 10 % of a carotid radius. At a given flow rate the wall stress scales as $1/R^3$, so this changes it by about 30 %.
 
-::: {.callout-note collapse="true"}
-## Derivation: sensitivity of wall shear stress to the radius
+**Derivation: sensitivity of wall shear stress to the radius**
+
 1. Poiseuille in a tube of radius $R$ (@sec-exact):
 
 $$
@@ -33,26 +37,31 @@ $$
 2. If **$Q$ is prescribed** (measured inflow, the usual case), $\tau_w \propto R^{-3}$. A small relative radius error $\epsilon$ then gives $\delta\tau_w/\tau_w \approx -3\epsilon$. A radius 10 % too small gives $1/0.9^3 - 1 \approx 37$ %, and 10 % too large gives $1/1.1^3 - 1 \approx -25$ %.
 3. If **$\Delta p$ is prescribed**, $\tau_w \propto R$ and its error is only $\epsilon$. But $Q \propto R^4$ is then wrong by $4\epsilon$.
 4. Either way the segmentation error is at least as large as any reasonable discretisation error. Every serious study should test it: segment twice, or perturb $R$.
-:::
 
-::: {.callout-note collapse="true"}
-## More: data and methods of each step
+**Data and methods of each step**
+
 - CT and MR angiography have voxels of 0.3–1 mm. Phase-contrast MRI (PC-MRI) and Doppler measure velocities. A review of the whole pipeline: Taylor and Steinman (2010).
 - Prism layers are needed because wall shear stress is a wall gradient (@sec-verification).
 - Solvers use projection, pressure correction (@sec-projection, @sec-simple) or coupled finite elements.
 - Verify the mesh, the time step and the number of cycles (@sec-verification). Validate against PC-MRI or laboratory measurements (PIV).
 :::
 
-## Blood as a fluid
+## Blood as a fluid, and the inflow
+
+**Two inputs to choose: viscosity and inflow profile.** A constant viscosity changes little in healthy arteries, but slow regions need a Carreau model (@eq-carreau-blood). In large arteries a Womersley profile (@sec-exact) is better than a parabola.
+
+::: {.callout-note collapse="true"}
+## Details: when each choice matters, small vessels, profile options
+**Blood as a fluid**
 
 Blood is shear-thinning (@sec-fluid): about 3.5 mPa·s at high shear and several times more at low shear. In healthy arteries a constant viscosity changes little. In slow regions, where clots form, use a Carreau model (@eq-carreau-blood). Best, run both and compare.
 
-## Inflow
+**Inflow**
 
 The flow rate should be measured. The profile shape still has to be chosen, and it matters because a short vessel never lets the flow develop fully. In large arteries the pulse makes the profile flat, so a Womersley profile (@sec-exact) is better than a parabola.
 
-::: {.callout-note collapse="true"}
-## More: viscosity in small vessels, and profile options
+**Viscosity in small vessels, and profile options**
+
 - In vessels only a few cells wide no continuum viscosity exists: @sec-fluid and [Soft Matter and Statistical Physics, Mesoscale models of blood and clots](https://tuanvnmebu.github.io/soft-matter/08-mesoscale-clots.html). The Carreau data are from Cho and Kensey. Low shear also occurs in aneurysm sacs and in diastole.
 - **Parabola:** quasi-steady flow at small Womersley number only.
 - **Womersley:** exact for a pulsating flow in a straight tube. The number is about 4 in the carotid and 15 in the aorta.
@@ -63,12 +72,16 @@ The flow rate should be measured. The profile shape still has to be chosen, and 
 
 ## Outflow and the wall
 
-An outlet must represent all vessels downstream. Zero pressure gives the wrong pressure level, and the flow split then depends on the geometry alone. A resistance gives a realistic level and split. A Windkessel model also gives a realistic waveform.
+**An outlet must represent all vessels downstream.** Zero pressure gives the wrong pressure level, and the flow split then depends on the geometry alone.
+
+::: {.callout-note collapse="true"}
+## Details: resistance and Windkessel outlets, rigid walls, when to use FSI
+A resistance gives a realistic level and split. A Windkessel model also gives a realistic waveform.
 
 A rigid wall is acceptable for stiff, diseased vessels and most stenoses. If the wall motion matters, use fluid–structure interaction (FSI).
 
-::: {.callout-note collapse="true"}
-## More: outlet details, and when to use FSI
+**Outlet details, and when to use FSI**
+
 - A resistance outlet sets $p = R_{\text{out}}Q$. A Windkessel (RCR) adds compliance: [Fluid–Structure Interaction, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html). Without a measured split, use a flow proportional to $r^3$ (Murray's law).
 - Backflow at an outlet brings energy in and can cause divergence. Use **backflow stabilisation** (@sec-verification).
 - FSI matters when the wall moves 5–10 % per beat, and for wave reflections, valves and soft clots. A compliant wall lowers and delays the peak wall stress.
@@ -77,13 +90,7 @@ A rigid wall is acceptable for stiff, diseased vessels and most stenoses. If the
 
 ## Wall shear stress and its indices
 
-The **wall shear stress** $\boldsymbol\tau_w$ (WSS) is the friction force of blood on the wall per area. It is the tangential part of the viscous stress:
-
-$$
-\boldsymbol\tau_w = -\big[\boldsymbol\tau\boldsymbol n - (\boldsymbol n\cdot\boldsymbol\tau\boldsymbol n)\,\boldsymbol n\big],
-$$ {#eq-bf-wss}
-
-It changes in size and direction during a beat of period $T$. Three numbers summarise it:
+**The wall shear stress $\boldsymbol\tau_w$ (WSS) is the friction force of blood on the wall per area.** It changes in size and direction during a beat of period $T$. Three numbers summarise it:
 
 $$
 \begin{aligned}
@@ -93,23 +100,30 @@ $$
 \end{aligned}
 $$ {#eq-bf-indices}
 
+::: {.callout-note collapse="true"}
+## Details: the definition, what the three numbers mean, pitfalls
+The wall shear stress is the tangential part of the viscous stress:
+
+$$
+\boldsymbol\tau_w = -\big[\boldsymbol\tau\boldsymbol n - (\boldsymbol n\cdot\boldsymbol\tau\boldsymbol n)\,\boldsymbol n\big],
+$$ {#eq-bf-wss}
+
 - **TAWSS** is the average strength, about 1–2 Pa in healthy arteries.
 - **OSI** is 0 if the direction never changes and 0.5 if the stress goes equally both ways.
 - **RRT** is large where the stress is weak or reversing, so that blood stays near the wall.
 
 Low TAWSS with high OSI is found where plaques form. This is an association, not a strict limit.
 
-::: {.callout-note collapse="true"}
-## More: signs, thresholds and pitfalls
+**Signs, thresholds and pitfalls**
+
 - In @eq-bf-wss, $\boldsymbol n$ points out of the fluid and $\boldsymbol\tau = 2\mu\boldsymbol D$ (@sec-conservation). With this sign $\boldsymbol\tau_w$ points along the near-wall flow. For a Newtonian fluid its size is $\mu\,\partial u_t/\partial n$.
 - Sources: OSI from Ku et al. (1985) and He and Ku (1996), RRT from Himburg et al. (2004).
 - TAWSS below 0.4 Pa with high OSI is linked to plaque sites in the carotid bifurcation (Ku et al. 1985; Malek, Alper and Izumo 1999).
 - OSI is a ratio, so it jumps where TAWSS is almost zero. Always read the two together.
 - Wall gradients converge more slowly than velocity, so do the mesh study on the indices.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: what RRT really is
+**Derivation: what RRT really is**
+
 1. From the OSI definition:
 
 $$
@@ -124,16 +138,18 @@ $$
 
 ## Stenosis: jet, recirculation, transition
 
-A **stenosis** is a narrowing by plaque. Half the diameter leaves a quarter of the area, so blood moves four times faster. The throat has a very high wall stress. Behind it the jet separates from the wall, with a slow recirculation zone around it. Part of the pressure drop is lost for good, about
+**A stenosis is a narrowing by plaque.** Half the diameter leaves a quarter of the area, so blood moves four times faster. Part of the pressure drop is lost for good: with mean speeds $\bar u_t$ in the throat and $\bar u$ upstream, about
 
 $$
 \Delta p = \tfrac12\rho(\bar u_t - \bar u)^2 ,
 $$
 
-where $\bar u_t$ is the mean speed in the throat and $\bar u$ upstream. The jet can become turbulent far below the pipe limit of 2300, and a scheme with too much numerical diffusion hides this.
-
 ::: {.callout-note collapse="true"}
-## Derivation: the Borda–Carnot loss of a sudden expansion
+## Details: jet and recirculation, the Borda–Carnot loss, numbers for a 50 % stenosis
+The throat has a very high wall stress. Behind it the jet separates from the wall, with a slow recirculation zone around it. The jet can become turbulent far below the pipe limit of 2300, and a scheme with too much numerical diffusion hides this.
+
+**Derivation: the Borda–Carnot loss of a sudden expansion**
+
 1. A jet of area $A_t$ and velocity $u_t$ enters a tube of area $A$. The control volume starts at the expansion plane. There the pressure is $p_1$ on all of $A$, because the fluid around the jet is almost at rest. It ends downstream, where the flow is uniform again with $u_2 = u_t A_t/A$ and $p_2$. Wall friction is neglected.
 2. Momentum balance (@sec-conservation):
 
@@ -149,10 +165,9 @@ $$
 $$
 
 5. This is the kinetic energy of the velocity difference, dissipated in mixing. A gradual widening loses less. At low Re, viscous losses in the throat add to it (in the reel at Re 200 the excess drop is 2.3 times Borda–Carnot). For severe stenoses the formula gives the right order.
-:::
 
-::: {.callout-note collapse="true"}
-## More: numbers for a 50 % stenosis
+**Numbers for a 50 % stenosis**
+
 - A 50 % reduction of diameter is a 75 % reduction of area (Ku 1997). The throat speed is $\bar u_t = \bar u\,A/A_t$, 4 times higher, and the throat Reynolds number $\bar u_t D_t/\nu$ is 2 times higher.
 - The Poiseuille estimate $\tau_w \propto Q/R^3$ gives 8 times the wall stress. In a short throat the layer is still developing, so the true value is usually higher.
 - The pressure falls by Bernoulli into the throat (@sec-inviscid) and recovers only partly behind it. Coronary pressure ratios measure this. The loss is the Borda–Carnot formula.
@@ -161,11 +176,15 @@ $$
 
 ## Where clots form
 
+**Clots form at two extremes of the flow:** in slow regions, where clotting factors stay, and at very high shear, where platelets are captured.
+
+::: {.callout-note collapse="true"}
+## Details: the two kinds of clot, mechanisms, embolisation, clot models
 - **Slow regions** (recirculation zones, aneurysm sacs, veins): clotting factors stay, and a fibrin-rich "red" clot grows. Look for low TAWSS, high OSI and high RRT.
 - **Very high shear** (a tight throat): platelets are captured and form a "white" clot. Look for the peak shear rate.
 
-::: {.callout-note collapse="true"}
-## More: mechanisms, embolisation and clot models
+**Mechanisms, embolisation and clot models**
+
 - **Stasis:** thrombin stays in place and makes fibrin that traps red cells. The atrial appendage is another typical site. The chemical species follow advection–diffusion–reaction at a high Péclet number: [Heat and Mass Transfer, Transport in blood and clots](https://tuanvnmebu.github.io/heat-mass-transfer/09-transport-blood-clots.html).
 - **High shear:** at thousands per second von Willebrand factor unfolds and binds platelets. Such a thrombus can close the vessel (Casa and Ku 2017).
 - **Embolisation:** a clot is soft, viscoelastic and porous ([Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html); [Viscoelasticity, Elastic, viscous and viscoelastic](https://tuanvnmebu.github.io/viscoelasticity/01-elastic-viscous.html)). Pieces break off when the stress exceeds its strength.
@@ -174,16 +193,20 @@ $$
 
 ## Explore: pulsatile flow through a stenosis
 
+**Watch a pulse pass a plaque.** The average wall stress in the throat is 4.90 times the healthy value, and old blood collects behind the plaque.
+
 {{< sim file="stenosis" height="822" caption="Reel: pulsatile flow past a plaque in a 2D channel, walls coloured by wall shear stress. Illustrative, not a patient geometry. Slider: stenosis." >}}
 
-What to look for:
+::: {.callout-note collapse="true"}
+## Details: what to look for and more to try
+**What to look for**
 
 1. **Throat.** The average wall stress is 4.90 times that of the healthy channel.
 2. **Recirculation.** Red particles, older than one beat, collect behind the plaque: this is stasis.
 3. **OSI** reaches 0.45 on the lower wall, where the reattachment point moves back and forth.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - The reel uses the solver of @sec-projection in a 2D channel of width $W$. The plaque on the lower wall is a 16-cell staircase. The inflow is $Q(t) = \bar Q\,[1 + A\sin(2\pi t/T)]$ with $A = 0.6$, $T = 16\,W/\bar U$, $\mathrm{Re} = 200$ and $\mathrm{Wo} \approx 4.4$. It runs 4 cycles, discards the first and replays the last. Stresses are in units of $\tau_P = 6\mu\bar U/W$.
 - **Scene 1:** in 2D the speed ratio is the width ratio, $\bar u_t/\bar u = W/W_t = 2$. The mean pressure drop from $1\,W$ to $11\,W$ is $1.94\,\rho\bar U^2$, against $0.57$ without plaque. The excess of $1.37$ is 2.3 times the Borda–Carnot value of $0.59$. The rest is viscous loss in the narrow throat.
 - **Scene 2:** Poiseuille flow in the gap would give a throat value of 4. The short throat gives more. At 75 % the reel gives $15.7$ against 16.
@@ -194,15 +217,24 @@ What to look for:
 - A 2D channel has no helical flow. It shows mechanisms and does not predict a real vessel.
 :::
 
+::: {.callout-important}
+## Remember
+1. The equations are the same as before, but the inputs are uncertain. One voxel can change the wall stress by about 30 %.
+2. Slow, reversing flow favours fibrin clots. Very high shear favours platelet clots.
+3. Test a straight tube first, then periodicity, mesh and inputs, before you trust a wall-stress map.
+:::
+
 ## How to check it
 
+Run a straight tube first: the wall stress must be $4\mu Q/(\pi R^3)$. Then compare the last two cycles, refine the mesh and vary the inputs.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Run a straight tube first** with the same code and mesh settings. The wall stress must be $4\mu Q/(\pi R^3)$. This catches errors of units, viscosity and inlet.
 - **Check the basics:** Reynolds number, mass balance, and a pressure of 80–120 mmHg. A pressure near zero means the outlets were not set.
 - **Compare the last two cycles,** then do a mesh study on the wall-stress indices, not only on velocity.
 - **Vary the inputs:** segmentation, inflow, outflow and viscosity model.
 
-::: {.callout-note collapse="true"}
-## More checks
 - The straight tube should also reproduce Womersley flow (@sec-exact).
 - **Typical Re and Wo:** aorta thousands and 15, carotid hundreds and 4, coronary 100–300 and 2–3. A factor of 1000 means $\mu$ and $\nu$ were confused.
 - **Mass:** the outflows add up to the inflow, and the split matches its target.
@@ -227,17 +259,8 @@ What to look for:
 : Symptoms in blood-flow simulations {#tbl-bf-symptoms}
 :::
 
-::: {.callout-important}
-## Remember
-1. The equations are the same as before, but the inputs are uncertain. One voxel can change the wall stress by about 30 %.
-2. Slow, reversing flow favours fibrin clots. Very high shear favours platelet clots.
-3. Test a straight tube first, then periodicity, mesh and inputs, before you trust a wall-stress map.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 | Region | **Upstream, healthy** | **Stenosis throat** | **Recirculation behind it** | **Reattachment zone** | **Far downstream** |
 |---|---|---|---|---|---|
 | Velocity | Poiseuille or Womersley | jet, several times faster | slow, reversed near the wall | moves back and forth in the cycle | recovering profile |
@@ -251,7 +274,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | segmentation | lumen surface from a medical image |
@@ -270,12 +293,12 @@ What to look for:
 | Murray's law | flow split ∝ cube of branch radius |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: a 50 % carotid stenosis
 A carotid artery has $D = 6$ mm, $\rho = 1060$ kg/m³, $\mu = 3.5$ mPa·s, $\bar u = 0.3$ m/s and a 50 % diameter stenosis. (a) What are the throat velocity and Re? (b) What is the Borda–Carnot loss? (c) What wall stress does Poiseuille give upstream and in the throat, and is the true throat value higher? (d) What changes if the throat diameter is wrong by ±0.3 mm?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 (a) The area is a quarter, so $\bar u_t = 4 \times 0.3 = 1.2$ m/s. Upstream $\mathrm{Re} = \rho\bar u D/\mu = 1060 \times 0.3 \times 0.006/0.0035 \approx 545$. In the throat the velocity is 4 times higher and the diameter half, so $\mathrm{Re}_t \approx 1090$.
 
 (b) $\Delta p \approx \tfrac12\rho(\bar u_t - \bar u)^2 = 0.5 \times 1060 \times 0.9^2 \approx 430$ Pa, about 3 mmHg. This is for the mean flow. In systole it is larger, because it grows with the velocity squared.
