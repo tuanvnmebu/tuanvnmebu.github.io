@@ -16,8 +16,10 @@ def chapters():
         start = lines.index("## Rules for the writing agent")
         rules = []
         for l in lines[start + 1:]:
-            if l.startswith("## "):
+            if re.match(r"^## (?!Rules W)", l):
                 break
+            if l.startswith((":::", "## Rules W")) or l.startswith("The complete rules of this chapter"):
+                continue
             mm = RULE_RE.match(l)
             if mm:
                 rules.append({"id": f"W{mm.group(1)}.{mm.group(2)}", "text": mm.group(3)})

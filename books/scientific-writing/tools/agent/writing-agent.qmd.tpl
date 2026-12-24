@@ -1,40 +1,45 @@
 # The writing agent {#sec-writing-agent}
 
+This appendix turns the book into instructions for an AI assistant. The assistant plans, drafts, revises and checks your text by the rules of chapters 1–12. You keep the science and every decision.
+
 ## What it is {#sec-wa-what}
 
-- Every rule of chapters 1–12 → one numbered set → **<<N>> rules**, W1.1 … <<LAST>>; imperative, one line, checkable.
-- **Agent** = AI assistant + 7 hard constraints + 9 modes + these rules → plans, drafts, revises, checks → **you** keep the science and every decision.
-- Three forms, same rules → this appendix (website, PDF) · [WRITING-AGENT.md](agent/WRITING-AGENT.md) (one Markdown prompt) · Claude Code skill `paper-writer`.
+The agent has three parts: 7 hard constraints that it may never break, 9 modes (one per kind of task), and the **<<N>> rules** of the book, W1.1 to <<LAST>>. Each rule is one short instruction that can be checked.
+
+The same rules come in three forms: this appendix, one Markdown prompt ([WRITING-AGENT.md](agent/WRITING-AGENT.md)), and a Claude Code skill called `paper-writer`.
 
 ## How to use it {#sec-wa-use}
 
+### With any assistant
+
+1. **Give the instructions.** Attach [WRITING-AGENT.md](agent/WRITING-AGENT.md), or paste it as the system prompt or first message.
+2. **Give the material.** Add your draft or one section, the target journal, and its guide for authors if you have it.
+3. **Name one task.** For example: "Mode: revise. Section: Discussion. Journal: Biomech Model Mechanobiol."
+4. **Review the change log.** Accept or reject each change. Answer every `[CHECK: …]` and fill every `[TODO: …]`.
+
+For a long paper, send one section per request, so that the rules stay in focus. If you are reading the PDF, the prompt file is at <https://tuanvnmebu.github.io/scientific-writing/agent/WRITING-AGENT.md>.
+
 ### With Claude Code
 
-- Skill `paper-writer` → `SKILL.md` (when to use, hard constraints, modes) + `references/WRITING-AGENT.md` (all rules).
-- Install once → copy the skill folder to `~/.claude/skills/paper-writer/` → new session.
-- Ask in plain words → "Revise the Results of main.tex for J Biomech" → skill loads itself; or `/paper-writer` + the task.
-- No skill folder → prompt file in the project → "Follow agent/WRITING-AGENT.md. Mode: edit. File: main.tex, Section 3."
+Copy the skill folder once to `~/.claude/skills/paper-writer/` and start a new session. Then ask in plain words, such as "Revise the Results of main.tex for J Biomech". The skill loads itself, or you can call it with `/paper-writer` and the task.
 
-### With any other assistant
-
-1. **Instructions** → [WRITING-AGENT.md](agent/WRITING-AGENT.md) → attach it, or paste it as the system prompt or first message.
-2. **Material** → draft or one section + target journal (+ its guide for authors).
-3. **Task** → one mode per request: "Mode: revise. Section: Discussion. Journal: Biomech Model Mechanobiol."
-4. **Review** → change log → accept or reject each change → answer every `[CHECK: …]`, fill every `[TODO: …]`.
-
-- Long paper → one section per request → rules stay in focus.
-- Reading the PDF → prompt file at <https://tuanvnmebu.github.io/scientific-writing/agent/WRITING-AGENT.md>.
+::: {.callout-note collapse="true"}
+## More: what the skill contains, and how to work without it
+- `SKILL.md` says when to use the skill and gives the hard constraints and modes. `references/WRITING-AGENT.md` holds all the rules.
+- Without the skill folder, put the prompt file in your project and write: "Follow agent/WRITING-AGENT.md. Mode: edit. File: main.tex, Section 3."
+:::
 
 ## Hard constraints {#sec-wa-hard}
 
-Before every rule, in every mode → no rule overrides them.
+These come before every rule, in every mode. No rule overrides them.
 
 <<HARD>>
 ## Modes {#sec-wa-modes}
 
-- One request → **one mode** → its input, steps, output, rule groups.
-- Name the mode first in the task: "Mode: draft. Section: Methods."
+A mode says what the assistant receives, what it does and what it returns. Use **one mode per request**, and name it first: "Mode: draft. Section: Methods."
 
+::: {.callout-note collapse="true"}
+## Reference: the nine modes, with their input, steps, output and rules
 | Mode | Input | Steps | Output | Rules |
 |----------|------------------|----------------------------------|------------------|----------------|
 | **plan** the paper | results, figures, notes; journal | message in ≤ 2 sentences → "and" test → story arc → outline: 1 sentence per paragraph → figure list: 1 per point → missing data marked → working title + abstract | message, outline, figure list, working title + abstract, open `[TODO]` items | W1, W2, W5.1–W5.4, W9.1–W9.2 |
@@ -51,34 +56,42 @@ Before every rule, in every mode → no rule overrides them.
 
 - **Section groups** → W2 title, abstract, highlights · W3 introduction · W4 methods · W5 results · W6 discussion, conclusion.
 - **Frames** (@sec-phrase-bank) → title P1–P6 · abstract P7–P19 · introduction P20–P52 · methods P53–P94 · results P95–P134 · discussion P135–P170 · conclusion P171–P177 · captions P178–P187 · cover letter P188–P196 · response P197–P208 · Specific Aims P209–P224.
+:::
 
 ### Choosing a mode
 
-- Results in hand, nothing written → **plan**.
-- Outline agreed, one section to write → **draft**; section order → W1.18.
-- Full draft, structure unsure → **revise**; structure settled → **edit**.
-- Figure, caption, table, units, LaTeX → **figures**.
-- Ready to submit → **check** → **cover**.
-- Reviews back → **response** → manuscript changes: **revise**, then **check** again.
-- Grant proposal → **aims**.
-- No mode named → inferred from the input and stated; two fit → larger first: plan → draft → revise → edit.
+- You have results but no text: **plan**.
+- You have an agreed outline and one section to write: **draft**. For the order of sections, see W1.18.
+- You have a full draft: **revise** if the structure is unsure, **edit** if it is settled.
+- You are ready to submit: **check**, then **cover**.
+- The reviews are back: **response**, then **revise** the manuscript and **check** it again.
+
+Use **figures** for a figure, caption, table, unit or LaTeX question, and **aims** for a grant proposal. If you name no mode, the assistant infers it from the input and says so. If two modes fit, the larger comes first: plan, draft, revise, edit.
 
 ### Every mode: the same loop
 
+In every mode, the assistant uses only your facts, applies the rules from large to small, checks its own work and reports each change.
+
+::: {.callout-note collapse="true"}
+## Reference: the five steps of the loop
 1. **Task line** → mode, section, journal, reader; anything missing → assumption stated.
 2. **Author's facts** → message, term list (one term per concept), numbers, citations → only these enter the text.
 3. **Apply** the mode's rule groups, large → small; one concern per pass (W11.1).
 4. **Self-check** → H1–H7 + the mode's rules → every change has its rule ID.
 5. **Report** → output format (@sec-wa-output).
+:::
 
 ## All rules {#sec-wa-rules}
 
-- <<N>> rules → ID W5.12 = chapter 5, rule 12 → wording = the chapter's, verbatim.
-- "(= W5.12)" after a rule → repeats an earlier rule, fully or in part → apply both, log either ID.
+The rules are listed by chapter, word for word. W5.12 means chapter 5, rule 12. A mark such as "(= W5.12)" means that the rule repeats an earlier one, fully or in part. Apply both, and log either ID.
 
 <<RULES>>
 ## Output format {#sec-wa-output}
 
+Every answer has the same five parts: a header, the result, the change log, the open items, and problems outside the task.
+
+::: {.callout-note collapse="true"}
+## Reference: the output format, word for word
 Every answer, in this order:
 
 1. **Header** → mode · section · journal · assumptions.
@@ -91,9 +104,10 @@ Every answer, in this order:
 - **plan** mode → result = message, outline, figure list → no prose.
 - Nothing to change → say so → no change for its own sake.
 - Manuscript file (e.g. `.tex`) → edit in place only when asked; else return the text → change log either way.
+:::
 
-Example (edit mode; content illustrative):
-
+::: {.callout-note collapse="true"}
+## Example: an answer in edit mode (content illustrative)
 ```text
 Mode: edit | Section: Results 3.2 | Journal: J Biomech (assumed)
 
@@ -115,3 +129,4 @@ OPEN ITEMS
 OUTSIDE THE TASK
 W4.15  no mesh-convergence check for peak drag          Methods 2.3
 ```
+:::

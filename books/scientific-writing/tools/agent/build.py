@@ -55,11 +55,15 @@ def rules_block(chapters, flavour):
         n = c["num"]
         if flavour == "qmd":
             out.append(f"### W{n} · {c['title']} {{#sec-wa-w{n}}}\n")
-            out.append(f"@{c['label']} → key question: {c['key_question']}\n")
+            out.append(f"Key question of @{c['label']}: {c['key_question']}\n")
+            out.append('::: {.callout-note collapse="true"}')
+            out.append(f"## Rules {c['rules'][0]['id']}–{c['rules'][-1]['id']}")
         else:
             out.append(f"### W{n} · Chapter {n} ({c['title']})\n")
             out.append(f"Key question: {c['key_question']}\n")
         out.extend(rule_line(r) for r in c["rules"])
+        if flavour == "qmd":
+            out.append(":::")
         out.append("")
     return "\n".join(out)
 
