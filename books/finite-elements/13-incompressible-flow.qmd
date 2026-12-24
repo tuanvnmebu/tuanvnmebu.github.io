@@ -1,25 +1,20 @@
 # Incompressible flow {#sec-flow}
 
-- Blood, plasma, water → no volume change, $\nabla\cdot\boldsymbol{v}=0$.
-
 **Key question: how to compute a divergence-free velocity, and how to know it is right?**
+
+**Short answer.** Blood and water do not change volume, so the velocity must satisfy $\nabla\cdot\boldsymbol{v}=0$. The pressure is the quantity that enforces this. Velocity and pressure elements must fit together, or the pressure becomes a checkerboard. Convection makes the problem nonlinear, so we iterate with Picard or Newton.
 
 {{< sim file="map-flow" height="464" caption="Concept map: solid and fluid share the balance laws; they differ in constitutive law and description. Incompressibility gives both the same saddle point; convection is the fluid's own." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** mass + momentum balance; incompressible → pressure = multiplier.
-- **Different:** solid stress ∝ how far **deformed** ($\boldsymbol\sigma=\mathbb{C}:\boldsymbol\varepsilon$), Lagrangian mesh; fluid ∝ how fast **deforming** ($\boldsymbol\sigma=-p\mathbf{I}+2\mu\boldsymbol{d}$), fixed Eulerian mesh.
+- **Same:** solids and fluids obey the same balance laws, and incompressibility leads to the same kind of system.
+- **Different:** the stress in a solid depends on how far it is deformed, but in a fluid on how fast it is deforming.
 :::
-
-## Solid and fluid: the same laws
-
-- Balance laws → [Continuum Mechanics, Balance laws and virtual work](https://tuanvnmebu.github.io/continuum-elasticity/07-balance-laws.html); coupling → [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/).
-- Here: fluid side vs nearly incompressible solids (@sec-locking).
 
 ## The Navier–Stokes equations
 
-- Newtonian, constant $\rho$, $\mu$: $\boldsymbol\sigma = -p\mathbf{I} + 2\mu\boldsymbol{d}$, **rate of deformation** $\boldsymbol{d}=\tfrac12(\nabla\boldsymbol v+\nabla\boldsymbol v^T)$ → **Navier–Stokes** ([Fluid Dynamics and CFD, Conservation laws and the Navier–Stokes equations](https://tuanvnmebu.github.io/fluid-dynamics/03-conservation-laws.html)):
+For a Newtonian fluid with constant density $\rho$ and viscosity $\mu$:
 
 $$
 \begin{aligned}
@@ -28,25 +23,33 @@ $$
 \end{aligned}
 $$ {#eq-fl-ns}
 
-- $\rho\,\partial\boldsymbol v/\partial t$ → local acceleration; $\rho\,\boldsymbol v\cdot\nabla\boldsymbol v$ → momentum carried along = **nonlinear**.
-- $-\nabla p$ → high to low pressure; $\mu\nabla^2\boldsymbol v$ → viscous smoothing.
-- No equation for $p$ → $p$ keeps $\nabla\cdot\boldsymbol v=0$ = **Lagrange multiplier**, as in solids.
+The left side is mass times acceleration. Its **convective term** $\boldsymbol v\cdot\nabla\boldsymbol v$ is nonlinear. On the right are pressure, viscous friction and body force. No equation gives $p$ directly. The pressure adjusts itself so that the flow keeps its volume (a **Lagrange multiplier**).
+
+::: {.callout-note collapse="true"}
+## More: solids and fluids compared
+- The balance laws are derived in [Continuum Mechanics, Balance laws and virtual work](https://tuanvnmebu.github.io/continuum-elasticity/07-balance-laws.html). For the coupling, see [Fluid–Structure Interaction](https://tuanvnmebu.github.io/fsi/).
+- A linear elastic solid has $\boldsymbol\sigma=\mathbb{C}:\boldsymbol\varepsilon$, usually on a mesh that moves with the material (Lagrangian).
+- A Newtonian fluid has $\boldsymbol\sigma=-p\mathbf{I}+2\mu\boldsymbol{d}$, usually on a fixed mesh (Eulerian).
+- Nearly incompressible solids are treated in @sec-locking.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: from the stress to the viscous term
-1. Divergence of the viscous stress:
+The stress is $\boldsymbol\sigma = -p\mathbf{I} + 2\mu\boldsymbol{d}$, with the **rate of deformation** $\boldsymbol{d}=\tfrac12(\nabla\boldsymbol v+\nabla\boldsymbol v^T)$ ([Fluid Dynamics and CFD, Conservation laws and the Navier–Stokes equations](https://tuanvnmebu.github.io/fluid-dynamics/03-conservation-laws.html)).
+
+1. Take the divergence of the viscous stress:
 
 $$
 \nabla\cdot(2\mu\boldsymbol d) = \mu\,\nabla\cdot(\nabla\boldsymbol v+\nabla\boldsymbol v^T) = \mu\nabla^2\boldsymbol v + \mu\nabla(\nabla\cdot\boldsymbol v) = \mu\nabla^2\boldsymbol v,
 $$
 
-2. $\nabla\cdot(\nabla\boldsymbol v^T) = \nabla(\nabla\cdot\boldsymbol v)$ = 0 for incompressible flow → Laplacian form of @eq-fl-ns needs constant $\mu$ and $\nabla\cdot\boldsymbol v=0$.
-3. FE weak forms use $2\mu\,\boldsymbol d(\boldsymbol v):\boldsymbol d(\boldsymbol w)$, not $\mu\nabla\boldsymbol v:\nabla\boldsymbol w$ → same interior solution, different outlet conditions ("traction-free" vs "do-nothing").
+2. The term $\nabla(\nabla\cdot\boldsymbol v)$ is zero for incompressible flow. So the form in @eq-fl-ns needs constant $\mu$ and $\nabla\cdot\boldsymbol v=0$.
+3. Finite element weak forms use $2\mu\,\boldsymbol d(\boldsymbol v):\boldsymbol d(\boldsymbol w)$ or $\mu\nabla\boldsymbol v:\nabla\boldsymbol w$. Both give the same equation inside the domain, but different outlet conditions ("traction-free" and "do-nothing").
 :::
 
 ### The Reynolds number
 
-- Scale: lengths $L$, velocities $U$, time $L/U$, pressure $\rho U^2$:
+Scaling with a length $L$ and a velocity $U$ leaves one number, the ratio of inertia to viscous friction:
 
 $$
 \frac{\partial\boldsymbol v^*}{\partial t^*} + \boldsymbol v^*\cdot\nabla^*\boldsymbol v^* = -\nabla^* p^* + \frac{1}{\mathrm{Re}}\nabla^{*2}\boldsymbol v^*,
@@ -54,40 +57,28 @@ $$
 \mathrm{Re}=\frac{\rho U L}{\mu}
 $$ {#eq-fl-re}
 
-- **Reynolds number** = inertia / viscosity: $\ll1$ → smooth, reversible; large → thin layers → turbulent.
-- Blood ($\rho\approx1060$ kg/m$^3$, $\mu\approx3.5$ mPa·s; [Fluid Dynamics and CFD, Dimensional analysis and similarity](https://tuanvnmebu.github.io/fluid-dynamics/04-similarity.html)) → aorta (2.5 cm, 0.3 m/s) $\mathrm{Re}\sim10^3$; coronary (3 mm, 0.2 m/s) $\approx180$; capillary $\ll1$.
-- Pulsatile → **Womersley** $\alpha=R\sqrt{\omega\rho/\mu}$ → 10–20 aorta, about 1 small arteries.
+At small $\mathrm{Re}$ the flow is smooth. At large $\mathrm{Re}$ it forms thin layers and finally becomes turbulent. For blood, $\mathrm{Re}$ is about 180 in a coronary artery.
+
+::: {.callout-note collapse="true"}
+## More: the numbers for blood, and pulsating flow
+- The equation is scaled with time $L/U$ and pressure $\rho U^2$. Blood has $\rho\approx1060$ kg/m$^3$ and $\mu\approx3.5$ mPa·s ([Fluid Dynamics and CFD, Dimensional analysis and similarity](https://tuanvnmebu.github.io/fluid-dynamics/04-similarity.html)).
+- The coronary value uses 3 mm and 0.2 m/s. The aorta (2.5 cm, 0.3 m/s) has $\mathrm{Re}\sim10^3$, and in a capillary $\mathrm{Re}\ll1$.
+- Pulsating flow has a second number, the **Womersley number** $\alpha=R\sqrt{\omega\rho/\mu}$. It is 10 to 20 in the aorta and about 1 in small arteries.
+:::
 
 ## Stokes flow: the model problem
 
-- $\mathrm{Re}\ll1$ → drop inertia → **Stokes problem**:
+When $\mathrm{Re}\ll1$, inertia can be dropped. The **Stokes problem** is linear but still contains all the difficulty of incompressibility:
 
 $$
 -\mu\nabla^2\boldsymbol v + \nabla p = \boldsymbol f, \qquad \nabla\cdot\boldsymbol v = 0
 $$ {#eq-fl-stokes}
 
-- Linear + all incompressibility trouble = incompressible elastic solid ($\boldsymbol u$ → $\boldsymbol v$) → @sec-locking applies.
+It has the same form as an incompressible elastic solid, with velocity in place of displacement (@sec-locking).
 
 ### Weak form and the saddle point
 
-- Test with $\boldsymbol w$ (zero on Dirichlet part), $q$; integrate by parts (@sec-weak-form) → for all $(\boldsymbol w,q)$:
-
-$$
-\begin{aligned}
-a(\boldsymbol v,\boldsymbol w) + b(\boldsymbol w,p) &= (\boldsymbol f,\boldsymbol w) + \int_{\Gamma_N}\bar{\boldsymbol t}\cdot\boldsymbol w\,\mathrm{d}A\\
-b(\boldsymbol v,q) &= 0
-\end{aligned}
-$$ {#eq-fl-weak}
-
-- Viscous and divergence forms:
-
-$$
-a(\boldsymbol v,\boldsymbol w)=\int_\Omega 2\mu\,\boldsymbol d(\boldsymbol v):\boldsymbol d(\boldsymbol w)\,\mathrm{d}V,
-\qquad
-b(\boldsymbol w,q)=-\int_\Omega q\,\nabla\cdot\boldsymbol w\,\mathrm{d}V .
-$$
-
-- Shape functions → block system:
+Test the first equation with a velocity $\boldsymbol w$ and the second with a pressure $q$, as in @sec-weak-form. The discrete system has a zero block:
 
 $$
 \begin{bmatrix}\mathbf{A} & \mathbf{B}^T\\ \mathbf{B} & \mathbf{0}\end{bmatrix}
@@ -96,28 +87,48 @@ $$
 \begin{bmatrix}\mathbf{f}\\ \mathbf{0}\end{bmatrix}
 $$ {#eq-fl-saddle}
 
-- $\mathbf{A}$ viscous, SPD; $\mathbf{B}$ divergence, $\mathbf{B}^T$ gradient; zero block → no $p$ in continuity.
-- **Saddle point** of $\tfrac12a(\boldsymbol v,\boldsymbol v)-(\boldsymbol f,\boldsymbol v)+b(\boldsymbol v,p)$ → min over $\boldsymbol v$, max over $p$:
+$\mathbf{A}$ is the viscous matrix, $\mathbf{B}$ the divergence and $\mathbf{B}^T$ the gradient. This has three consequences:
 
-1. **Symmetric indefinite** → no Cholesky, no CG (@sec-linear-systems) → pivoting direct, MINRES, GMRES + **block preconditioner** (Schur complement $\mathbf{B}\mathbf{A}^{-1}\mathbf{B}^T$ ≈ pressure mass / $\mu$; [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html)).
-2. Velocity on **whole** boundary → $p$ + constant also solves → fix one value or the mean.
-3. Spaces not independent → inf–sup.
+- The matrix is not positive definite, so Cholesky and CG fail. Use MINRES or GMRES with a block preconditioner, or a direct solver.
+- If the velocity is given on the *whole* boundary, the pressure is only known up to a constant. Fix one value or the mean.
+- The velocity and pressure spaces cannot be chosen freely (next section).
+
+::: {.callout-note collapse="true"}
+## Derivation: weak form, saddle point and Schur complement
+For all $(\boldsymbol w,q)$, with $\boldsymbol w$ zero on the Dirichlet boundary:
+
+$$
+\begin{aligned}
+a(\boldsymbol v,\boldsymbol w) + b(\boldsymbol w,p) &= (\boldsymbol f,\boldsymbol w) + \int_{\Gamma_N}\bar{\boldsymbol t}\cdot\boldsymbol w\,\mathrm{d}A\\
+b(\boldsymbol v,q) &= 0
+\end{aligned}
+$$ {#eq-fl-weak}
+
+The viscous and divergence forms are
+
+$$
+a(\boldsymbol v,\boldsymbol w)=\int_\Omega 2\mu\,\boldsymbol d(\boldsymbol v):\boldsymbol d(\boldsymbol w)\,\mathrm{d}V,
+\qquad
+b(\boldsymbol w,q)=-\int_\Omega q\,\nabla\cdot\boldsymbol w\,\mathrm{d}V .
+$$
+
+The solution is a **saddle point** of $\tfrac12a(\boldsymbol v,\boldsymbol v)-(\boldsymbol f,\boldsymbol v)+b(\boldsymbol v,p)$: a minimum over $\boldsymbol v$ and a maximum over $p$ (with $\bar{\boldsymbol t}=\boldsymbol 0$).
+
+Block preconditioners need an approximation of the Schur complement $\mathbf{B}\mathbf{A}^{-1}\mathbf{B}^T$. For Stokes flow, the pressure mass matrix divided by $\mu$ works well (@sec-linear-systems; [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html)).
+:::
 
 ### The inf–sup condition
 
-- Every pressure mode $q_h$ must be "felt" by some velocity $\boldsymbol w_h$, uniformly in $h$:
+Every pressure pattern must push on some velocity, and this must not weaken as $h\to0$:
 
 $$
 \inf_{q_h\in Q_h}\ \sup_{\boldsymbol w_h\in V_h}\ \frac{b(\boldsymbol w_h,q_h)}{\lVert\boldsymbol w_h\rVert_{1}\,\lVert q_h\rVert_{0}} \;\ge\; \beta > 0, \quad \beta \text{ independent of } h
 $$ {#eq-fl-infsup}
 
-- **Inf–sup** = **LBB**: $\mathbf{B}^T$ → no null vector but the constant, nor nearly so as $h\to0$.
-- Pressure space too rich → invisible patterns float → **checkerboard** ([Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html)), or velocity **locks**.
-- Holds → error ≤ $C(\beta)$ × best approximation:
+If the pressure space is too rich, some patterns are invisible to the velocity and appear as a **checkerboard**. In other cases the velocity locks. The safe default is **Taylor–Hood**: quadratic velocity with linear pressure. Equal orders need stabilization (@sec-stabilization).
 
-$$
-\lVert\boldsymbol v-\boldsymbol v_h\rVert_1 + \lVert p-p_h\rVert_0 \;\le\; C(\beta)\left(\inf_{\boldsymbol w_h}\lVert\boldsymbol v-\boldsymbol w_h\rVert_1 + \inf_{q_h}\lVert p-q_h\rVert_0\right)
-$$ {#eq-fl-error}
+::: {.callout-note collapse="true"}
+## Reference: velocity–pressure pairs and the error estimate
 
 | Pair | Velocity | Pressure | Inf–sup stable? | Velocity error ($H^1$) | Remarks |
 |---|---|---|:---:|:---:|---|
@@ -130,29 +141,38 @@ $$ {#eq-fl-error}
 
 : Common velocity–pressure pairs {#tbl-fl-pairs}
 
-- MFEM: Taylor–Hood = $H^1$ spaces of orders 2 and 1; equal order → @sec-stabilization.
+When the condition holds, the error is at most a constant times the best approximation:
+
+$$
+\lVert\boldsymbol v-\boldsymbol v_h\rVert_1 + \lVert p-p_h\rVert_0 \;\le\; C(\beta)\left(\inf_{\boldsymbol w_h}\lVert\boldsymbol v-\boldsymbol w_h\rVert_1 + \inf_{q_h}\lVert p-q_h\rVert_0\right)
+$$ {#eq-fl-error}
+
+- In matrix terms, $\mathbf{B}^T$ has no null vector except the constant pressure, and no vector comes close to being one as $h\to0$. The condition is also called LBB.
+- The finite volume version of the checkerboard: [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html).
+- In MFEM, Taylor–Hood means $H^1$ spaces of orders 2 and 1.
+:::
 
 ## The convective term: Picard or Newton
 
-- Steady Navier–Stokes adds $c(\boldsymbol v;\boldsymbol v,\boldsymbol w)=\int_\Omega\rho(\boldsymbol v\cdot\nabla\boldsymbol v)\cdot\boldsymbol w\,\mathrm{d}V$ → quadratic → $\mathbf{R}(\mathbf{v},\mathbf{p})=\mathbf{0}$, iterate (@sec-newton).
-- **Picard (Oseen)** → freeze the advecting velocity:
+The convective term makes the system nonlinear, so we iterate (@sec-newton). **Picard** (Oseen) uses the last velocity to carry the new one:
 
 $$
 \rho\,(\boldsymbol v_k\cdot\nabla)\boldsymbol v_{k+1} - \mu\nabla^2\boldsymbol v_{k+1} + \nabla p_{k+1} = \boldsymbol f, \qquad \nabla\cdot\boldsymbol v_{k+1}=0
 $$ {#eq-fl-picard}
 
-- Linear Oseen step → **linear** convergence, slower at high $\mathrm{Re}$; robust.
-- **Newton** → linearise exactly, $\boldsymbol v_{k+1}=\boldsymbol v_k+\delta\boldsymbol v$, drop $O(\delta\boldsymbol v^2)$:
+It is robust, but it converges only linearly, and more slowly at high $\mathrm{Re}$. **Newton** linearises the term exactly:
 
 $$
 (\boldsymbol v_{k+1}\cdot\nabla)\boldsymbol v_{k+1} \approx (\boldsymbol v_k\cdot\nabla)\boldsymbol v_{k+1} + (\boldsymbol v_{k+1}\cdot\nabla)\boldsymbol v_k - (\boldsymbol v_k\cdot\nabla)\boldsymbol v_k
 $$ {#eq-fl-newton}
 
-- Extra term $(\delta\boldsymbol v\cdot\nabla)\boldsymbol v_k$ = what Picard drops → **quadratic** near the solution; poor start at high $\mathrm{Re}$ → diverges.
+Newton converges quadratically, but it needs a good start. In practice, begin with a few Picard steps, or raise $\mathrm{Re}$ gradually (**continuation**).
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the Newton term as a directional derivative
-1. $N(\boldsymbol v)=(\boldsymbol v\cdot\nabla)\boldsymbol v$; derivative at $\boldsymbol v_k$ in direction $\delta\boldsymbol v$:
+In steady flow the convective term adds $c(\boldsymbol v;\boldsymbol v,\boldsymbol w)=\int_\Omega\rho(\boldsymbol v\cdot\nabla\boldsymbol v)\cdot\boldsymbol w\,\mathrm{d}V$ to the weak form.
+
+1. Let $N(\boldsymbol v)=(\boldsymbol v\cdot\nabla)\boldsymbol v$. Its derivative at $\boldsymbol v_k$ in the direction $\delta\boldsymbol v$ is
 
 $$
 \frac{\mathrm{d}}{\mathrm{d}\epsilon}N(\boldsymbol v_k+\epsilon\,\delta\boldsymbol v)\Big|_{\epsilon=0}
@@ -160,58 +180,71 @@ $$
 = (\boldsymbol v_k\cdot\nabla)\,\delta\boldsymbol v + (\delta\boldsymbol v\cdot\nabla)\,\boldsymbol v_k .
 $$
 
-2. Newton: $N(\boldsymbol v_k)+\mathrm{D}N[\delta\boldsymbol v]+(\text{linear terms})=0$; $\delta\boldsymbol v=\boldsymbol v_{k+1}-\boldsymbol v_k$ → @eq-fl-newton.
-3. Picard keeps only the first term → approximate Jacobian → linear convergence.
-4. Both matrices nonsymmetric → GMRES or direct solver.
+2. Newton sets $N(\boldsymbol v_k)+\mathrm{D}N[\delta\boldsymbol v]$ plus the linear terms to zero. With $\delta\boldsymbol v=\boldsymbol v_{k+1}-\boldsymbol v_k$, this gives @eq-fl-newton.
+3. Picard drops the term $(\delta\boldsymbol v\cdot\nabla)\boldsymbol v_k$. Its Jacobian is only approximate, so the convergence is linear.
+4. Both matrices are nonsymmetric, so use GMRES or a direct solver.
 :::
-
-- Strategy = load stepping for structures: Picard first, then Newton; or **continuation in Re** (low Re → starting guess for higher).
 
 ## Time-dependent flow and projection methods
 
-- $\mathbf{M}\dot{\mathbf{v}}+\mathbf{N}(\mathbf{v})\mathbf{v}+\mathbf{A}\mathbf{v}+\mathbf{B}^T\mathbf{p}=\mathbf{f}$, $\mathbf{B}\mathbf{v}=\mathbf{0}$ → no $\dot{\mathbf p}$ → differential–algebraic → $p$ implicit.
-- Coupled implicit (BDF2, generalized-$\alpha$; @sec-time-integration) → saddle point per step.
-- **Projection** (Chorin 1968; [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html)) → split the step:
+A coupled implicit scheme solves a saddle-point system in every step. **Projection methods** (Chorin 1968) avoid this. They first advance the velocity without the new pressure, then correct it to be divergence-free. This is cheaper, but the splitting adds an error near walls.
 
-1. Momentum without new pressure → $\boldsymbol v^*$, not divergence-free.
-2. Poisson for the correction: $\nabla^2\phi = \frac{\rho}{\Delta t}\nabla\cdot\boldsymbol v^*$.
-3. Project: $\boldsymbol v^{n+1}=\boldsymbol v^*-\frac{\Delta t}{\rho}\nabla\phi$; update $p$ with $\phi$.
+::: {.callout-note collapse="true"}
+## More: the steps of a projection method
+The semi-discrete system is $\mathbf{M}\dot{\mathbf{v}}+\mathbf{N}(\mathbf{v})\mathbf{v}+\mathbf{A}\mathbf{v}+\mathbf{B}^T\mathbf{p}=\mathbf{f}$ with $\mathbf{B}\mathbf{v}=\mathbf{0}$. There is no $\dot{\mathbf p}$, so the pressure must be treated implicitly. Coupled schemes use BDF2 or generalized-$\alpha$ (@sec-time-integration).
 
-- Gain → advection–diffusion + Poisson only. Price → **splitting error**, $\partial\phi/\partial n=0$ → pressure boundary layer, first order (incremental better).
-- Explicit convection → $\Delta t\lesssim h/\lvert\boldsymbol v\rvert$.
+One projection step ([Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html)):
+
+1. Solve the momentum equation without the new pressure. The result $\boldsymbol v^*$ is not divergence-free.
+2. Solve a Poisson equation for the correction: $\nabla^2\phi = \frac{\rho}{\Delta t}\nabla\cdot\boldsymbol v^*$.
+3. Correct the velocity: $\boldsymbol v^{n+1}=\boldsymbol v^*-\frac{\Delta t}{\rho}\nabla\phi$. Update $p$ with $\phi$.
+
+- The artificial condition $\partial\phi/\partial n=0$ creates a pressure boundary layer. The basic method is first order, and incremental versions are better.
+- If convection is explicit, the step is limited to $\Delta t\lesssim h/\lvert\boldsymbol v\rvert$.
+:::
 
 ## The lid-driven cavity benchmark
 
-- Unit square, lid at $U=1$ → **primary vortex** + **corner eddies**; higher $\mathrm{Re}$ → centre toward middle, eddies grow.
-- First test of any code → Ghia, Ghia and Shin (1982), $129\times129$ tables.
-- Top corners: 1 → 0 jump → infinite vorticity, pressure → local accuracy limited.
+A square box whose lid slides at constant speed is the classic first test of a flow code. It has one main vortex and small eddies in the corners. Compare with the tables of Ghia, Ghia and Shin (1982).
 
 ## Explore: a cavity solved live {#sec-fl-explore}
 
-- Not FE: 2D **stream function–vorticity**, finite differences → $\boldsymbol v=(\partial\psi/\partial y,\,-\partial\psi/\partial x)$ divergence-free by construction, no $p$; unknowns $\psi$, $\omega=-\nabla^2\psi$ (no 3D twin).
-- Pressure floor → Poisson solve. Scene 4 → FE Stokes.
-
-{{< sim file="cavity" height="977" caption="Reel: lid-driven cavity solved live (stream function and vorticity, Newton or Picard) against Ghia et al. (1982); last scene: Stokes pressure, Q1-Q1 vs Q2-Q1. Slider: grid." >}}
+{{< sim file="cavity" height="977" caption="Reel: lid-driven cavity solved live with Newton or Picard, against Ghia et al. (1982); last scene: Stokes pressure, Q1-Q1 vs Q2-Q1." >}}
 
 What to look for:
 
-1. **Scene 1** → $\mathrm{Re}=100$, 5 Newton steps: $0.15$, $3.7\times10^{-3}$, $2.2\times10^{-5}$, $3.4\times10^{-9}$, $3\times10^{-16}$; $\psi_{\min}=-0.1022$ at (0.620, 0.741) vs Ghia $-0.1034$ (0.617, 0.734).
-2. **Scene 2** → 5 + 6 steps to $\mathrm{Re}=1000$ → centre (0.540, 0.574) vs (0.531, 0.563); coral eddy up to $\psi=1.3\times10^{-3}$.
-3. **Dashed** → Newton from rest at 1000 diverges = load past a limit point in one step.
-4. **Scene 3** → $\mathrm{Re}=400$: Picard $2.6\times10^{-4}$ after 40; Newton 7.
-5. **Slider** → $\psi_{\min}(1000)$ = $-0.080$, $-0.100$, $-0.108$ (33, 49, 65) → Ghia $-0.118$; converged solver ≠ converged answer.
-6. **Grid 33** → cell Re $\approx31$ → profile misses Ghia (@sec-stabilization).
-7. **Scene 4** → Q1–Q1: 8 zero eigenvalues of $\mathbf{M}_p^{-1}\mathbf{B}\mathbf{A}^{-1}\mathbf{B}^T$ → $\beta_h=0$, zigzag +15/−7; Taylor–Hood: constant only, $\beta_h=0.458$ → smooth.
+1. **Newton against Picard** at $\mathrm{Re}=400$: Newton needs 7 iterations. Picard is still at $2.6\times10^{-4}$ after 40.
+2. **Continuation:** started from rest at $\mathrm{Re}=1000$, Newton diverges. Through lower $\mathrm{Re}$ it converges.
+3. **Pressure:** the Q1–Q1 pair gives a zigzag, while Taylor–Hood is smooth.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **The method:** scenes 1 to 3 use finite differences for the 2D **stream function** $\psi$ and the vorticity $\omega=-\nabla^2\psi$. The velocity $\boldsymbol v=(\partial\psi/\partial y,\,-\partial\psi/\partial x)$ is then divergence-free by construction, and the pressure comes from a Poisson solve. This trick has no simple 3D version. Scene 4 uses finite elements for Stokes flow. The Ghia grid was $129\times129$. At the two top corners the velocity jumps from 1 to 0, so the exact pressure is infinite there and local accuracy is limited.
+- **Scene 1**, $\mathrm{Re}=100$: the 5 Newton residuals are $0.15$, $3.7\times10^{-3}$, $2.2\times10^{-5}$, $3.4\times10^{-9}$ and $3\times10^{-16}$. The vortex has $\psi_{\min}=-0.1022$ at (0.620, 0.741). Ghia gives $-0.1034$ at (0.617, 0.734).
+- **Scene 2:** 5 + 6 steps lead to $\mathrm{Re}=1000$. The centre is at (0.540, 0.574), and Ghia has (0.531, 0.563). The coral corner eddy reaches $\psi=1.3\times10^{-3}$. As $\mathrm{Re}$ grows, the centre moves towards the middle and the eddies grow.
+- **Slider:** at $\mathrm{Re}=1000$, $\psi_{\min}$ is $-0.080$, $-0.100$ and $-0.108$ on grids of 33, 49 and 65, against $-0.118$ from Ghia. A converged solver is not a converged answer.
+- **Grid 33:** the cell Reynolds number is about 31, so the profile misses Ghia's (@sec-stabilization).
+- **Scene 4:** for Q1–Q1, $\mathbf{M}_p^{-1}\mathbf{B}\mathbf{A}^{-1}\mathbf{B}^T$ has 8 zero eigenvalues, so $\beta_h=0$, and the pressure zigzags between +15 and −7. For Taylor–Hood only the constant remains, with $\beta_h=0.458$.
+:::
 
 ## How to check it
 
-- **Benchmark** → cavity at $\mathrm{Re}=100$, 1000 vs Ghia et al. (1982); cylinder → Schäfer and Turek (1996) drag, lift → gap shrinks with $h$.
-- **Poiseuille** ([Fluid Dynamics and CFD, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html)) $u(y)=\frac{G}{2\mu}y(H-y)$, $G=-\mathrm{d}p/\mathrm{d}x$ → Taylor–Hood exact to round-off; mean = 2/3 max. Also Womersley, Taylor–Green decay.
-- **Mass** → flux in = out; gap not shrinking → boundary-condition error.
-- **Pressure** → smooth; checkerboard → unstable pair; closed domain → differences only.
-- **Newton** → digits double; constant factor → missing $(\delta\boldsymbol v\cdot\nabla)\boldsymbol v_k$; diverges → continuation.
-- **Cell Re** $\lvert\boldsymbol v\rvert h/\nu$ → below about 2 → Galerkin fine; coronary, 0.1 mm mesh → about 6.
-- **Blood** → mm/s to 1 m/s; 10–16 kPa; wall shear stress ~1 Pa ([Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)) → 100 Pa = units or mesh error.
+- **Run a benchmark** first: the cavity at $\mathrm{Re}=100$ and 1000. The gap to the reference must shrink with $h$.
+- **Check the mass balance.** Inflow must equal outflow. A gap that does not shrink means a wrong boundary condition.
+- **Look at the raw pressure.** A checkerboard means an unstable pair.
+
+::: {.callout-note collapse="true"}
+## More checks, with numbers
+- **Cylinder benchmark:** drag and lift of Schäfer and Turek (1996).
+- **Poiseuille flow** ([Fluid Dynamics and CFD, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html)): $u(y)=\frac{G}{2\mu}y(H-y)$ with $G=-\mathrm{d}p/\mathrm{d}x$. Taylor–Hood must be exact to round-off, and the mean velocity is 2/3 of the maximum. Womersley flow and the Taylor–Green decay test time-dependent codes.
+- **Closed domain:** only pressure differences have a meaning.
+- **Newton:** the digits must double. A constant factor means that $(\delta\boldsymbol v\cdot\nabla)\boldsymbol v_k$ is missing. If it diverges, use continuation.
+- **Cell Reynolds number** $\lvert\boldsymbol v\rvert h/\nu$ (with $\nu=\mu/\rho$): below about 2, plain Galerkin is fine. A coronary artery on a 0.1 mm mesh has about 6.
+- **Blood:** velocities from mm/s to 1 m/s pressures of 10 to 16 kPa, and wall shear stress around 1 Pa. A value of 100 Pa points to an error in units or mesh ([Fluid Dynamics and CFD, Blood flow CFD](https://tuanvnmebu.github.io/fluid-dynamics/16-blood-flow.html)).
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 
 | Symptom | Likely cause |
 |---|---|
@@ -226,8 +259,19 @@ What to look for:
 | inflow and outflow fluxes differ and the gap does not shrink | wrong boundary condition or outflow treatment |
 
 : Symptoms in incompressible flow computations {#tbl-fl-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. In incompressible flow the pressure enforces constant volume, which leads to a saddle-point system.
+2. Use a stable velocity–pressure pair such as Taylor–Hood, or add stabilization.
+3. Picard is robust and Newton is fast. Raise $\mathrm{Re}$ in steps, and test the code on the cavity.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 
 |  | **Nearly incompressible solid** | **Stokes flow** | **Navier–Stokes** |
 |---|---|---|---|
@@ -241,14 +285,9 @@ What to look for:
 | Typical failure | volumetric locking | checkerboard pressure | divergence at high Re; wiggles if under-resolved |
 
 : Incompressible solids, Stokes flow and Navier–Stokes flow compared {#tbl-fl-summary}
-
-::: {.callout-important}
-## Remember
-1. Solid and fluid → **same balance laws**; incompressible → pressure = **Lagrange multiplier** → **saddle point**.
-2. Velocity–pressure pair → **inf–sup** (Taylor–Hood, MINI) or stabilize → else **checkerboard** or locking.
-3. Convection → **nonlinear**: Picard robust + linear, Newton quadratic near solution → step up in $\mathrm{Re}$, check against the cavity benchmark.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
 
 | Term | Meaning |
@@ -267,16 +306,17 @@ What to look for:
 | continuation | increasing Re, each solution starts the next |
 | projection method | momentum solve + pressure Poisson solve |
 | stream function $\psi$ | $\boldsymbol v=(\partial_y\psi,-\partial_x\psi)$: divergence-free by construction |
+:::
 
 ## Check yourself
 
-Closed box, Q1 velocity + Q1 pressure, no stabilization, velocity prescribed on all walls. Solver: "singular matrix"; solution: pressure flips sign node to node. Two problems, two cures?
+You model flow in a closed box with Q1 velocity and Q1 pressure, without stabilization. The velocity is prescribed on all walls. The solver reports a singular matrix, and the pressure flips sign from node to node. What are the two problems, and how do you cure them?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-**1. Pressure level free** → velocity on whole boundary → only $\nabla p$ enters → $p$ + constant also solves → one null vector → fix one node or zero mean.
+**1. The pressure level is free.** With the velocity given on the whole boundary, only $\nabla p$ enters the equations. Any constant can be added to $p$, which gives one null vector. Fix the pressure at one node, or set its mean to zero.
 
-**2. Q1–Q1 fails inf–sup** → pressure patterns invisible to the discrete divergence (checkerboard; 7 spurious modes on the 12 × 12 mesh of the reel) → singular or nearly so, pressure polluted even with the constant fixed → Taylor–Hood Q2–Q1, or keep Q1–Q1 + consistent PSPG (@sec-stabilization).
+**2. Q1–Q1 violates inf–sup.** Some pressure patterns are invisible to the discrete divergence. On the 12 × 12 mesh of the reel there are 7 such modes besides the constant. The matrix is singular or nearly so, and the pressure is polluted even when the constant is fixed. Use Taylor–Hood Q2–Q1, or keep Q1–Q1 and add consistent PSPG stabilization (@sec-stabilization).
 
-Fix only 1 → warning gone, checkerboard stays; fix only 2 → checkerboard gone, constant still free.
+Both cures are needed. If you only fix the constant, the checkerboard stays. If you only change the elements, the constant is still free.
 :::

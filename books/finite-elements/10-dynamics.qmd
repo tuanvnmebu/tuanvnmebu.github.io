@@ -1,21 +1,20 @@
 # Dynamics and vibration {#sec-dynamics}
 
-- Fast loads (heartbeat, valve, pulse wave) → inertia → statics gains a **mass matrix**.
-
 **Key question: which vibrations does a mesh get right, and how large may an explicit step be?**
+
+**Short answer.** Fast loads, such as a heartbeat or a valve closing, bring in inertia, and the model gains a **mass matrix**. The mesh gets slow, smooth vibrations right and fast, short ones wrong. In an explicit simulation, a wave must not cross more than about one element per step.
 
 {{< sim file="map-dynamics" height="436" caption="Concept map: one equation of motion, three choices: frequency domain, mass matrix, time domain. Lumped mass pairs with explicit steps. Click a box to open its chapter." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** mesh, shape functions, $\mathbf{K}$, $\mathbf{f}$, assembly → statics + one matrix $\mathbf{M}$.
-- **Different:** $\mathbf{M}$ consistent vs lumped → modes vs time steps, explicit vs implicit.
+- **Same:** the mesh, the shape functions, $\mathbf{K}$ and $\mathbf{f}$ are those of statics.
+- **Different:** the new matrix $\mathbf{M}$ can be full or diagonal, and time can be treated by modes or by steps.
 :::
 
 ## From the weak form to $\mathbf{M}\ddot{\mathbf{u}}+\mathbf{K}\mathbf{u}=\mathbf{f}$
 
-- Equilibrium of @sec-elasticity-fem + inertia → $\nabla\cdot\boldsymbol{\sigma}+\boldsymbol{b}=\rho\,\ddot{\boldsymbol{u}}$.
-- Weak form + $\int_\Omega\rho\,\ddot{\boldsymbol{u}}\cdot\delta\boldsymbol{u}\,\mathrm{d}V$ → discrete in space only → **semi-discrete**:
+Add the inertia force $\rho\,\ddot{\boldsymbol{u}}$ to the equilibrium equation of @sec-elasticity-fem. After discretisation in space, this gives one ordinary differential equation per unknown:
 
 $$
 \begin{aligned}
@@ -24,12 +23,16 @@ $$
 \end{aligned}
 $$ {#eq-dy-semi}
 
-- $\mathbf{M}$ → assembled like $\mathbf{K}$; $\mathbf{C}$ → chosen, not derived.
-- One ODE per unknown → @sec-time-integration.
+The mass matrix $\mathbf{M}$ is assembled like $\mathbf{K}$. The damping matrix $\mathbf{C}$ is usually chosen, not derived. The equations are then stepped in time with the methods of @sec-time-integration.
+
+::: {.callout-note collapse="true"}
+## More: where the mass matrix comes from
+The equation of motion is $\nabla\cdot\boldsymbol{\sigma}+\boldsymbol{b}=\rho\,\ddot{\boldsymbol{u}}$. Its weak form contains the extra term $\int_\Omega\rho\,\ddot{\boldsymbol{u}}\cdot\delta\boldsymbol{u}\,\mathrm{d}V$. The system @eq-dy-semi is called **semi-discrete**, because space is discrete but time is still continuous.
+:::
 
 ## Consistent and lumped mass
 
-- **Consistent** → shape functions of $\mathbf{K}$; bar element ($h$, $A$, $\rho$):
+There are two common mass matrices. For a bar element of length $h$, area $A$ and density $\rho$:
 
 $$
 \mathbf{m}^e_{\text{cons}} = \frac{\rho A h}{6}\begin{bmatrix}2&1\\1&2\end{bmatrix},
@@ -37,28 +40,31 @@ $$
 \mathbf{m}^e_{\text{lump}} = \frac{\rho A h}{2}\begin{bmatrix}1&0\\0&1\end{bmatrix}
 $$ {#eq-dy-mass}
 
-- **Lumped** → half the mass per node; same total $\rho A h$.
-- Lumped → diagonal → free inverse → explicit steps.
+The **consistent** mass uses the same shape functions as $\mathbf{K}$. The **lumped** mass puts half of the element mass on each node. It is diagonal, so inverting it costs nothing, which is ideal for explicit steps. Both have the same total mass.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the consistent mass of a bar element
-1. Local coordinate $s = x/h\in[0,1]$ → $N_1 = 1-s$, $N_2 = s$, $\mathrm{d}x = h\,\mathrm{d}s$.
+1. Use the local coordinate $s = x/h\in[0,1]$, so that $N_1 = 1-s$, $N_2 = s$ and $\mathrm{d}x = h\,\mathrm{d}s$.
 2. Integrate the products:
+
 $$
 m_{11} = \rho A h\int_0^1 (1-s)^2\,\mathrm{d}s = \frac{\rho A h}{3},
 \qquad
 m_{12} = \rho A h\int_0^1 s(1-s)\,\mathrm{d}s = \frac{\rho A h}{6}
 $$
-3. $m_{22}=m_{11}$ by symmetry → @eq-dy-mass.
-4. Element kinetic energy $\tfrac12\dot{\mathbf{u}}^{eT}\mathbf{m}^e\dot{\mathbf{u}}^e$ → exactly that of the linearly interpolated velocity.
+
+3. By symmetry $m_{22}=m_{11}$, which gives @eq-dy-mass.
+4. The kinetic energy $\tfrac12\dot{\mathbf{u}}^{eT}\mathbf{m}^e\dot{\mathbf{u}}^e$ is exactly that of the linearly interpolated velocity.
 :::
 
-- Linear → **row-sum** lumping gives it.
-- 6-node triangle, 8-node serendipity → corner row sums ≤ 0 → scaled diagonal or nodal quadrature.
+::: {.callout-note collapse="true"}
+## More: lumping other elements
+For linear elements, adding up each row of the consistent matrix gives the lumped one (**row-sum lumping**). For the 6-node triangle and the 8-node serendipity element, the row sums at the corners are zero or negative. Use a scaled diagonal or nodal quadrature there.
+:::
 
 ## Natural frequencies and modes
 
-- Free, undamped, $\mathbf{u}=\boldsymbol{\phi}\cos\omega t$ in @eq-dy-semi → **generalised eigenproblem**:
+Without load and damping, the structure can vibrate in a fixed shape at a fixed frequency. These **modes** solve an eigenvalue problem:
 
 $$
 \begin{aligned}
@@ -68,29 +74,25 @@ $$
 \end{aligned}
 $$ {#eq-dy-eig}
 
-- $n_{eq}$ **frequencies** $\omega_n$ + **mode shapes** $\boldsymbol{\phi}_n$; rigid body → $\omega=0$.
-- **Rayleigh quotient** → stiffness / inertia:
+Each **mode shape** $\boldsymbol{\phi}_n$ has its own **natural frequency** $\omega_n$. The **Rayleigh quotient** shows what sets it, namely stiffness against inertia:
 
 $$
 \omega_n^2 = \frac{\boldsymbol{\phi}_n^T\mathbf{K}\boldsymbol{\phi}_n}{\boldsymbol{\phi}_n^T\mathbf{M}\boldsymbol{\phi}_n}
 \;=\; \frac{\text{strain energy}}{\text{kinetic energy factor}}
 $$ {#eq-dy-rayleigh}
 
-- **Consistent** → Rayleigh–Ritz → stiffer → $\omega_{h,n}\ge\omega_n$ (**upper bound**).
-- **Lumped** → no bound; bars → below exact.
-- Eigenvalue error $\propto h^{2p}$ → twice the rate of @sec-convergence.
+With consistent mass, the computed frequencies are never below the exact ones. Lumped mass gives no such bound, and for bars its frequencies are too low.
+
+::: {.callout-note collapse="true"}
+## More: number of modes, bounds and convergence
+- There are as many frequencies as free unknowns, $n_{eq}$. A rigid-body motion has $\omega=0$.
+- The upper bound holds because the mesh restricts the motion (Rayleigh–Ritz), which makes the structure stiffer. It assumes exact integration and conforming elements.
+- The relative eigenvalue error is proportional to $h^{2p}$, twice the energy rate of @sec-convergence.
+:::
 
 ## Dispersion: why the high modes are wrong
 
-- Fixed–fixed bar, $h=L/N$, $c=\sqrt{E/\rho}$, exact $\omega=ck$, $k=n\pi/L$:
-
-$$
-\omega_h^{\text{cons}} = \frac{c}{h}\sqrt{\frac{6\,(1-\cos kh)}{2+\cos kh}},
-\qquad
-\omega_h^{\text{lump}} = \frac{2c}{h}\sin\frac{kh}{2}
-$$ {#eq-dy-disp}
-
-- Small $kh$ → errors of **opposite sign**:
+In a uniform bar, all waves travel at the same speed $c=\sqrt{E/\rho}$. On a mesh, the frequency error depends on $kh$, that is, on how many elements fit into one wave ($k$ is the wavenumber):
 
 $$
 \omega_h^{\text{cons}} \approx \omega\left(1+\frac{(kh)^2}{24}\right),
@@ -98,36 +100,52 @@ $$
 \omega_h^{\text{lump}} \approx \omega\left(1-\frac{(kh)^2}{24}\right)
 $$ {#eq-dy-disp-err}
 
-- Average mass → $(kh)^2$ cancels → $(kh)^4$ error.
+Consistent mass makes waves too fast, and lumped mass makes them too slow. This is **numerical dispersion**. With 10 elements per wavelength the error is 1.6 %. With 4 it is about 10 %, so the highest modes of a mesh are not physical.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: frequencies of the bar on a uniform mesh
-1. Interior node $j$ → stiffness stencil $\frac{EA}{h}(-u_{j-1}+2u_j-u_{j+1})$, mass stencil $\rho A h\,(m_1\ddot u_{j-1}+m_0\ddot u_j+m_1\ddot u_{j+1})$; $(m_0,m_1)=(\tfrac23,\tfrac16)$ consistent, $(1,0)$ lumped, $(\tfrac56,\tfrac1{12})$ average.
-2. Try $u_j=\sin(kx_j)\cos\omega t$; $\sin(k(x_j-h))+\sin(k(x_j+h)) = 2\cos(kh)\sin(kx_j)$ → both stencils become multiples of $u_j$:
+For a bar fixed at both ends, with $h=L/N$, the exact frequencies are $\omega=ck$ with $k=n\pi/L$. The mesh gives
+
+$$
+\omega_h^{\text{cons}} = \frac{c}{h}\sqrt{\frac{6\,(1-\cos kh)}{2+\cos kh}},
+\qquad
+\omega_h^{\text{lump}} = \frac{2c}{h}\sin\frac{kh}{2}
+$$ {#eq-dy-disp}
+
+1. At interior node $j$ the stiffness gives $\frac{EA}{h}(-u_{j-1}+2u_j-u_{j+1})$ and the mass gives $\rho A h\,(m_1\ddot u_{j-1}+m_0\ddot u_j+m_1\ddot u_{j+1})$. The pair $(m_0,m_1)$ is $(\tfrac23,\tfrac16)$ for consistent mass, $(1,0)$ for lumped mass and $(\tfrac56,\tfrac1{12})$ for their average.
+2. Try $u_j=\sin(kx_j)\cos\omega t$. Since $\sin(k(x_j-h))+\sin(k(x_j+h)) = 2\cos(kh)\sin(kx_j)$, both expressions are multiples of $u_j$:
+
 $$
 \frac{EA}{h}\,2(1-\cos kh) = \omega^2\,\rho A h\,(m_0+2m_1\cos kh)
 \quad\Longrightarrow\quad
 \omega_h^2 = \frac{c^2}{h^2}\,\frac{2(1-\cos kh)}{m_0+2m_1\cos kh}.
 $$
-3. $k=n\pi/L$ → $u_0=u_N=0$ → discrete modes = exact sines at the nodes → only the frequencies are in error.
-4. Three pairs $(m_0,m_1)$ → @eq-dy-disp; average → $\omega_h^2=\frac{c^2}{h^2}\frac{12(1-\cos kh)}{5+\cos kh}$.
-5. Taylor expansion in $kh$ → @eq-dy-disp-err.
+
+3. With $k=n\pi/L$, $u_0=u_N=0$. The discrete modes are exact sines at the nodes, so only the frequencies are in error.
+4. The first two pairs give @eq-dy-disp. The average gives $\omega_h^2=\frac{c^2}{h^2}\frac{12(1-\cos kh)}{5+\cos kh}$.
+5. A Taylor expansion in $kh$ gives @eq-dy-disp-err. For the average mass the $(kh)^2$ terms cancel, and the error is of order $(kh)^4$.
 :::
 
-- Speed depends on $k$ → mesh **dispersive**, bar not.
-- **Elements per wavelength** $2\pi/(kh)$: 10 → 1.6 %, 13 → 1 %.
-- **Upper half = fiction** → 4 per wavelength → $\pm10\%$; top modes = zigzags.
+::: {.callout-note collapse="true"}
+## More: how many elements per wavelength?
+The number of elements per wavelength is $2\pi/(kh)$. With 13 the error is 1 %. The upper half of the computed spectrum should not be trusted, and the very last modes are node-to-node zigzags.
+:::
 
 ## Modal superposition and damping
 
-- **Linear** → $\mathbf{u}=\sum_n\boldsymbol{\phi}_n q_n$ → one oscillator per mode:
+In a linear problem, the response is a sum of modes, and each mode is an independent oscillator:
 
 $$
 \ddot q_n + 2\zeta_n\omega_n\,\dot q_n + \omega_n^2\,q_n = \boldsymbol{\phi}_n^T\mathbf{f}(t)
 $$ {#eq-dy-modal}
 
-- Heartbeat load → keep modes up to 2–3 times the top forcing frequency.
-- Uncoupled damping → **Rayleigh damping**:
+Here $q_n$ is the amplitude of mode $n$ and $\zeta_n$ its damping ratio. A slow load such as a heartbeat excites only a few modes, so the others can be dropped.
+
+::: {.callout-note collapse="true"}
+## More: how many modes, and Rayleigh damping
+Keep the modes up to 2 to 3 times the highest frequency of the load. The displacement is $\mathbf{u}=\sum_n\boldsymbol{\phi}_n q_n$.
+
+The modes stay uncoupled with **Rayleigh damping**:
 
 $$
 \mathbf{C} = a_0\,\mathbf{M} + a_1\,\mathbf{K}
@@ -135,18 +153,12 @@ $$
 \zeta_n = \frac{a_0}{2\,\omega_n} + \frac{a_1\,\omega_n}{2}
 $$ {#eq-dy-rayleigh-damping}
 
-- $\mathbf{M}$ part → low modes; $\mathbf{K}$ part → high modes; fit $\zeta$ at two frequencies.
+The $\mathbf{M}$ part damps low modes and the $\mathbf{K}$ part damps high modes. Two target values of $\zeta$ at two frequencies fix $a_0$ and $a_1$.
+:::
 
 ## Explicit time stepping and the critical step
 
-- **Central difference** (@sec-time-integration), undamped:
-
-$$
-\mathbf{M}\,\frac{\mathbf{u}_{n+1}-2\mathbf{u}_n+\mathbf{u}_{n-1}}{\Delta t^2} = \mathbf{f}_n - \mathbf{K}\,\mathbf{u}_n
-$$ {#eq-dy-cd}
-
-- Lumped $\mathbf{M}$ → node by node, no solve.
-- Price → $\omega\,\Delta t\le2$ for **every** mesh mode:
+The **central difference** scheme (@sec-time-integration) with lumped mass updates each node without solving a system. The price is a stability limit set by the highest frequency in the mesh:
 
 $$
 \Delta t \;\le\; \Delta t_{cr} = \frac{2}{\omega_{\max}},
@@ -154,7 +166,17 @@ $$
 \omega_{\max}\le\max_e\,\omega_{\max}^{e}
 $$ {#eq-dy-dtcr}
 
-- Element bound → bar: $\omega^e_{\max}=2c/h$ lumped, $2\sqrt3\,c/h$ consistent:
+For a bar with lumped mass this becomes $\Delta t\le h/c$: a wave may cross at most one element per step (the **CFL condition**). In 3D, the smallest element and the fastest wave set the step for the whole model.
+
+::: {.callout-note collapse="true"}
+## More: the scheme, element bounds, 3D and mass scaling
+Without damping the scheme is
+
+$$
+\mathbf{M}\,\frac{\mathbf{u}_{n+1}-2\mathbf{u}_n+\mathbf{u}_{n-1}}{\Delta t^2} = \mathbf{f}_n - \mathbf{K}\,\mathbf{u}_n
+$$ {#eq-dy-cd}
+
+The frequency of the whole mesh is at most that of its worst element. For a bar element this is $\omega^e_{\max}=2c/h$ with lumped and $2\sqrt3\,c/h$ with consistent mass, so
 
 $$
 \Delta t_{cr} = \frac{h}{c}\ \ \text{(lumped)},
@@ -162,43 +184,62 @@ $$
 \Delta t_{cr} = \frac{h}{\sqrt3\,c}\ \ \text{(consistent)}
 $$ {#eq-dy-cfl}
 
-- **CFL** ([Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html)) → wave crosses **≤ one element per step**; $c\Delta t/h$ = **Courant number**.
-- 3D → $c_d=\sqrt{(\lambda+2\mu)/\rho}$ + **smallest element** → sets the whole step.
-- **Mass scaling** → larger step, changed dynamics → check added kinetic energy.
-- Soft tissue ≈ water bulk modulus → pressure waves 1500 m/s ([Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html)) → tiny steps.
+- The ratio $c\Delta t/h$ is the **Courant number** ([Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html)).
+- In 3D the fastest wave is the dilatational one, $c_d=\sqrt{(\lambda+2\mu)/\rho}$.
+- Soft tissue is almost as incompressible as water, so pressure waves travel at about 1500 m/s ([Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html)). The steps become tiny.
+- **Mass scaling** adds mass to small elements to allow a larger step. This changes the dynamics, so check the added kinetic energy.
+:::
 
 ## Implicit time stepping
 
-- Newmark → unconditionally stable (@sec-time-integration); solve $\mathbf{K}+\frac{\gamma}{\beta\Delta t}\mathbf{C}+\frac{1}{\beta\Delta t^2}\mathbf{M}$ each step.
-- $\Delta t$ by **accuracy** → 20 steps per period → error $(\omega\Delta t)^2/12\approx1\%$.
-- High modes wrong anyway → damp: HHT-$\alpha$, generalized-$\alpha$, $\rho_\infty$ 0.5–0.8.
-- **Explicit** → waves, impact, contact; **implicit** → vibration, heartbeats, FSI ([Fluid–Structure Interaction, The added-mass effect](https://tuanvnmebu.github.io/fsi/06-added-mass.html)).
+An implicit scheme such as average acceleration (Newmark) has no stability limit in linear problems, so accuracy sets the step. Use about 20 steps per period of interest. Choose **explicit** for waves and impact, and **implicit** for vibration, heartbeats and fluid–structure interaction.
+
+::: {.callout-note collapse="true"}
+## More: the system to solve, and damping of high modes
+- Each step solves a system with $\mathbf{K}+\frac{\gamma}{\beta\Delta t}\mathbf{C}+\frac{1}{\beta\Delta t^2}\mathbf{M}$ (@sec-time-integration).
+- With 20 steps per period the period error is $(\omega\Delta t)^2/12\approx1\%$.
+- The highest modes are wrong in any case, so damp them with HHT-$\alpha$ or generalized-$\alpha$ and $\rho_\infty$ of 0.5 to 0.8.
+- For fluid–structure interaction, see [Fluid–Structure Interaction, The added-mass effect](https://tuanvnmebu.github.io/fsi/06-added-mass.html).
+:::
 
 ## Explore: modes, frequencies and a travelling pulse {#sec-dy-explore}
 
-- Bar $L=c=1$ → red compressed, blue stretched; scenes 1–3 → @eq-dy-eig live; scene 4 → @eq-dy-cd, lumped, 40 elements.
+The reel shows a bar with $L=c=1$. Red is compressed and blue is stretched.
 
 {{< sim file="bar-modes" height="774" caption="Reel: a fixed-fixed bar as a 3D rod. Scenes: axial modes, consistent vs lumped mass, mesh spectrum, explicit step at three Courant numbers. Sliders: elements, Courant number of the top rod." >}}
 
 What to look for:
 
-1. **Shape exact, clock wrong** → mode 4, $N=10$: consistent +6.63 %, lumped −6.45 %, average −0.55 %.
-2. **Drift** → scene 2 end: consistent +0.42 period, lumped −0.41.
-3. **Spectrum** → consistent 1.004 to 1.201 (too stiff); lumped last mode 0.699.
-4. **Critical step** → 0.0599 consistent vs 0.1012 ≈ $h/c$ lumped.
-5. **Slider** $N=40$ → mode 4 within 0.41 %.
-6. **Scene 4** → $C=1$ error 0.000; $C=0.9$ 0.067; $C=1.1$ → 2.43 per step, $|u|>10$ at step 27.
-7. **Slider** $C=1.02$ → 1.49 per step, step 64.
+1. **Right shape, wrong clock:** for mode 4 on 10 elements, consistent mass is 6.63 % too fast and lumped mass 6.45 % too slow.
+2. **More elements:** with 40 elements the error of mode 4 is within 0.41 %.
+3. **Critical step:** at a Courant number of 1 the pulse is exact. At 1.1 it explodes.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the average mass has an error of only −0.55 %. Scenes 1 to 3 solve @eq-dy-eig live.
+- **Scene 2:** at the end, consistent mass is 0.42 periods ahead and lumped mass 0.41 periods behind.
+- **Scene 3:** the ratio of computed to exact frequency goes from 1.004 to 1.201 for consistent mass. The last lumped mode has 0.699. The critical steps are 0.0599 (consistent) and 0.1012, close to $h/c$ (lumped).
+- **Scene 4** uses @eq-dy-cd with lumped mass and 40 elements. The error is 0.000 at $C=1$ and 0.067 at $C=0.9$. At $C=1.1$ the solution grows by 2.43 per step and exceeds 10 at step 27.
+- **Slider:** even $C=1.02$ grows by 1.49 per step and passes the same limit at step 64.
+:::
 
 ## How to check it
 
-- **Total mass** → sum of $\mathbf{M}$ = $\rho\times$ volume → else wrong density.
-- **Rigid modes** → 6 zeros in 3D (3 in 2D) → more = mechanism, hourglass.
-- **Known frequencies** → bar $n\pi c/L$, cantilever $1.875^2\sqrt{EI/(\rho A L^4)}$ → consistent above exact → else wrong matrix.
-- **Resolution** → ≥ 10 elements per wavelength → else dispersion wiggles.
-- **Explicit** → $\Delta t\le0.9\,\Delta t_{cr}$, energy balance → drift = instability, mass scaling.
-- **Implicit** → 20 steps per period, halve $\Delta t$ → else peaks missing.
-- **Units** → N–mm–s: steel $7.85\times10^{-9}$ t/mm$^3$ → else frequencies off by 31.6.
+- **Total mass:** the entries of $\mathbf{M}$ for one direction must add up to $\rho$ times the volume.
+- **A known frequency:** a bar fixed at both ends has $\omega_n = n\pi c/L$. Consistent mass must give slightly more.
+- **Resolution:** use at least 10 elements per wavelength of interest.
+- **Time step:** stay below $0.9\,\Delta t_{cr}$ in explicit runs and watch the energy balance. In implicit runs, halve $\Delta t$ and compare.
+
+::: {.callout-note collapse="true"}
+## More checks
+- **Rigid modes:** an unsupported body has 6 zero frequencies in 3D (3 in 2D). More of them point to a mechanism or to hourglass modes.
+- **Cantilever:** the first bending frequency is $1.875^2\sqrt{EI/(\rho A L^4)}$.
+- **Units:** in the N–mm–s system, steel has a density of $7.85\times10^{-9}$ t/mm$^3$. A density wrong by 1000 changes frequencies by 31.6.
+- **Energy drift** in an explicit run points to an instability or to mass scaling.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 
 | Symptom | Likely cause |
 |---|---|
@@ -212,8 +253,19 @@ What to look for:
 | Energy grows slowly in an explicit run | step close to the limit with damping or contact; reduce $\Delta t$ |
 
 : Symptoms in dynamic analyses {#tbl-dy-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. Dynamics adds one matrix, $\mathbf{M}$. Consistent mass gives frequencies that are too high, and lumped mass (for bars) too low.
+2. An explicit step must stay below about $h/c$, with the smallest element and the fastest wave.
+3. Use explicit steps for fast events and implicit steps for slow ones. Never trust the highest modes of a mesh.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 
 |  | **Modal analysis** | **Explicit (central difference)** | **Implicit (Newmark, generalized-$\alpha$)** |
 |---|---|---|---|
@@ -226,14 +278,9 @@ What to look for:
 | Main error | truncated modes, dispersion | dispersion; instability if $\Delta t$ too large | period error $\approx(\omega\Delta t)^2/12$ |
 
 : Three ways to solve the equations of motion {#tbl-dy-summary}
-
-::: {.callout-important}
-## Remember
-1. **One matrix** $\mathbf{M}$ → consistent **above**, lumped **below** → trust waves over **≥ 10 elements**.
-2. Explicit → $\Delta t\le$ **$h/c$** → smallest element + fastest wave.
-3. **Explicit** fast events, **implicit** slow → top mesh modes = artefacts.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
 
 | Term | Meaning |
@@ -251,18 +298,19 @@ What to look for:
 | Courant number | $c\,\Delta t/h$; at most about 1 for explicit steps |
 | dilatational wave speed $c_d$ | $\sqrt{(\lambda+2\mu)/\rho}$; fastest wave in a solid |
 | mass scaling | mass added to small elements → larger step |
+:::
 
 ## Check yourself
 
-Explicit clot model, 1 s: $h$ = 0.1 mm, 1000 kg/m$^3$, $E$ = 30 kPa. Step and step count (a) $\nu = 0.45$, (b) bulk modulus 2.2 GPa?
+You simulate 1 s of a clot with an explicit scheme: $h$ = 0.1 mm, density 1000 kg/m$^3$, $E$ = 30 kPa. What are the critical step and the number of steps (a) for $\nu = 0.45$, and (b) for a bulk modulus of 2.2 GPa?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-Step set by the dilatational wave → $\Delta t_{cr}\approx h/c_d$, $c_d=\sqrt{(\lambda+2\mu)/\rho}$.
+The dilatational wave sets the step: $\Delta t_{cr}\approx h/c_d$ with $c_d=\sqrt{(\lambda+2\mu)/\rho}$.
 
-(a) $\lambda+2\mu = \frac{E(1-\nu)}{(1+\nu)(1-2\nu)} = \frac{30\,000\times0.55}{1.45\times0.1}\approx1.14\times10^5$ Pa → $c_d\approx\sqrt{114}\approx10.7$ m/s → $\Delta t_{cr}\approx10^{-4}/10.7\approx9\times10^{-6}$ s → about $1.1\times10^5$ steps for one second.
+(a) $\lambda+2\mu = \frac{E(1-\nu)}{(1+\nu)(1-2\nu)} = \frac{30\,000\times0.55}{1.45\times0.1}\approx1.14\times10^5$ Pa. This gives $c_d\approx\sqrt{114}\approx10.7$ m/s and $\Delta t_{cr}\approx10^{-4}/10.7\approx9\times10^{-6}$ s. One second needs about $1.1\times10^5$ steps.
 
-(b) $\lambda+2\mu\approx K = 2.2\times10^9$ Pa (shear part negligible) → $c_d\approx\sqrt{2.2\times10^6}\approx1480$ m/s → $\Delta t_{cr}\approx6.7\times10^{-8}$ s → about $1.5\times10^7$ steps, over 100 times more.
+(b) Now $\lambda+2\mu\approx K = 2.2\times10^9$ Pa, because the shear part is negligible. This gives $c_d\approx\sqrt{2.2\times10^6}\approx1480$ m/s and $\Delta t_{cr}\approx6.7\times10^{-8}$ s. One second needs about $1.5\times10^7$ steps, over 100 times more.
 
-Slow physics (a heartbeat) → step dictated by pressure waves crossing an element in a fraction of a microsecond → implicit + mixed formulation (@sec-locking); lowering the bulk modulus → faster explicit run but changed volume response → must be justified.
+The physics is slow, but pressure waves that cross an element in a fraction of a microsecond dictate the step. An implicit scheme with a mixed formulation (@sec-locking) is the better choice. Lowering the bulk modulus makes the explicit run faster, but it changes the volume response and must be justified.
 :::

@@ -1,20 +1,20 @@
 # Interpolation and quadrature {#sec-interpolation}
 
-- FE code → nodal values only; integrals → weighted sums at a few points.
-
 **Key question: how well can a few numbers stand for a function and its integral?**
+
+**Short answer.** A finite element code knows a field only at the nodes, and it computes integrals from a few sample points. Both work very well with low-degree polynomials on small elements. They fail with one high-degree polynomial on equally spaced points, or with too few integration points.
 
 {{< sim file="map-interp-quad" height="696" caption="Concept map: interpolation keeps the values, quadrature the integral; both meet in the element integrals. Click a box to open its chapter." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** polynomial stand-in from a few samples; high degree on equispaced points → fails (Runge).
-- **Different:** keeps **values** vs **integral**; best points: Chebyshev vs Gauss.
+- **Same:** both replace the function by a polynomial through a few samples.
+- **Different:** interpolation keeps the values, while quadrature keeps only the integral.
 :::
 
 ## Lagrange interpolation
 
-- $n+1$ **nodes** $x_0, \dots, x_n$ → one polynomial of degree $\le n$ through $f(x_i)$:
+Given $n+1$ points $x_0,\dots,x_n$ (**nodes**), exactly one polynomial of degree at most $n$ passes through the values $f(x_i)$:
 
 $$
 p_n(x) = \sum_{i=0}^{n} f(x_i)\,\ell_i(x),
@@ -22,9 +22,9 @@ p_n(x) = \sum_{i=0}^{n} f(x_i)\,\ell_i(x),
 \ell_i(x) = \prod_{j\ne i}\frac{x-x_j}{x_i-x_j}
 $$ {#eq-iq-lagrange}
 
-- **Kronecker** $\ell_i(x_j)=\delta_{ij}$ → coefficients in @eq-iq-lagrange = nodal values.
-- **Partition of unity** $\sum_i\ell_i = 1$ → both define FE shape functions (@sec-assembly).
-- Error ($f\in C^{n+1}$, some $\xi$ in the interval):
+Each basis function $\ell_i$ is 1 at its own node and 0 at all others. So the coefficients in @eq-iq-lagrange are simply the nodal values. The $\ell_i$ also add up to 1 everywhere. Finite element shape functions have the same two properties (@sec-assembly).
+
+For a smooth $f$, the error has two factors:
 
 $$
 f(x) - p_n(x) = \frac{f^{(n+1)}(\xi)}{(n+1)!}\,\omega(x),
@@ -32,77 +32,94 @@ f(x) - p_n(x) = \frac{f^{(n+1)}(\xi)}{(n+1)!}\,\omega(x),
 \omega(x) = \prod_{i=0}^{n}(x-x_i)
 $$ {#eq-iq-error}
 
-- $f^{(n+1)}$ → smoothness; **node polynomial** $\omega$ → node placement only.
+The derivative measures how smooth $f$ is ($\xi$ is some point in the interval). The **node polynomial** $\omega$ depends only on where the nodes are.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the interpolation error formula
-1. Fix $x$, not a node; define, for the variable $t$,
+1. Fix a point $x$ that is not a node. Define this function of the variable $t$:
+
 $$
 g(t) = f(t) - p_n(t) - \bigl(f(x)-p_n(x)\bigr)\frac{\omega(t)}{\omega(x)} .
 $$
-2. $g = 0$ at the $n+1$ nodes ($f=p_n$, $\omega=0$) and at $t=x$ → $n+2$ zeros.
-3. Rolle → $g'$ has $n+1$ zeros, $g''$ has $n$, …, $g^{(n+1)}$ has a zero $\xi$.
-4. $p_n^{(n+1)}=0$ (degree $n$); $\omega^{(n+1)} = (n+1)!$ (monic, degree $n+1$) → $g^{(n+1)}(\xi)=0$:
+
+2. $g$ is zero at the $n+1$ nodes, where $f=p_n$ and $\omega=0$, and also at $t=x$. That makes $n+2$ zeros.
+3. By Rolle's theorem, $g'$ has at least $n+1$ zeros, $g''$ has $n$, and so on. Finally $g^{(n+1)}$ has at least one zero, $\xi$.
+4. $p_n$ has degree $n$, so $p_n^{(n+1)}=0$. $\omega$ has degree $n+1$ and leading coefficient 1, so $\omega^{(n+1)} = (n+1)!$. Setting $g^{(n+1)}(\xi)=0$ gives
+
 $$
 0 = f^{(n+1)}(\xi) - \bigl(f(x)-p_n(x)\bigr)\frac{(n+1)!}{\omega(x)},
 $$
-→ @eq-iq-error.
+
+which is @eq-iq-error.
 :::
 
 ## The Runge phenomenon
 
-- **Equispaced** nodes, higher degree → often worse (Runge):
+With equally spaced nodes, a higher degree can make the result worse. Runge's classic example is
 
 $$
 f(x) = \frac{1}{1+25x^2}\quad\text{on } [-1,1].
 $$
 
-- $n=10$ → max error $1.92$ near the ends; $n=20$ → about $60$ → **diverges**.
-- Causes: $\lvert\omega\rvert$ huge near the ends; $f^{(n+1)}\sim(n+1)!\,5^{n+1}$ (poles at $\pm i/5$).
-- Data errors × **Lebesgue constant** $\max\sum_i\lvert\ell_i\rvert$ ∼ $2^n$ → also **unstable**.
+With $n=10$ the error near the ends is 1.92. With $n=20$ it is about 60. The polynomial swings wildly near the ends because $\omega$ is huge there.
+
+::: {.callout-note collapse="true"}
+## More: why it diverges, and why it is also unstable
+- The derivatives grow like $f^{(n+1)}\sim(n+1)!\,5^{n+1}$, because $f$ has poles at $\pm i/5$, close to the interval.
+- Errors in the data are amplified by the **Lebesgue constant** $\max\sum_i\lvert\ell_i\rvert$. For equally spaced nodes it grows roughly like $2^n$.
+:::
 
 ## Chebyshev nodes
 
-- Cure 1 → nodes crowded toward the ends:
+The first cure is to crowd the nodes towards the ends of the interval:
 
 $$
 x_j = \cos\!\left(\frac{(2j+1)\pi}{2n+2}\right), \qquad j = 0,\dots,n
 $$ {#eq-iq-cheb}
 
-- = shadows of equal steps on a half circle.
-- Minimal $\max\lvert\omega\rvert = 2^{-n}$; Lebesgue ∼ $\log n$.
-- Runge: $0.109$ ($n=10$), $0.0153$ ($n=20$); analytic $f$ → fast convergence.
-- High-order elements → Gauss–Lobatto nodes, Chebyshev's cousins ([High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html)).
+These points are the shadows of equal steps on a half circle. They make the largest $\lvert\omega\rvert$ as small as possible. For Runge's function the error drops to 0.0153 at $n=20$.
+
+::: {.callout-note collapse="true"}
+## More: how good Chebyshev nodes are
+- The largest $\lvert\omega\rvert$ is $2^{-n}$, and the Lebesgue constant grows only like $\log n$.
+- Runge's function has an error of $0.109$ at $n=10$. For any analytic $f$ the convergence is fast.
+- High-order elements use a close relative, the Gauss–Lobatto nodes: [High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html).
+:::
 
 ## Piecewise interpolation: the seed of FEM
 
-- Cure 2 → **low degree** on **elements** of size $h$; linear → broken line:
+The second cure is to cut the interval into **elements** of size $h$ and use a low degree on each. Straight lines between the nodes give
 
 $$
 \max\,\lvert f - I_h f\rvert \;\le\; \frac{h^2}{8}\,\max\,\lvert f''\rvert
 $$ {#eq-iq-pw}
 
-- Degree $p$ → $C\,h^{p+1}\max\lvert f^{(p+1)}\rvert$; halve $h$ → linear error ÷ 4.
-- Basis = **hat** on two elements → errors stay local.
+Halving $h$ divides the error by 4. An error also stays local, because each basis function (a **hat**) lives on only two elements. This is why FEM refines the mesh instead of raising one global degree.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the $h^2/8$ bound
-1. One element $[x_a, x_b]$, length $h$ → case $n=1$ of @eq-iq-error:
+1. On one element $[x_a, x_b]$ of length $h$, use @eq-iq-error with $n=1$:
+
 $$
 f(x) - I_h f(x) = \frac{f''(\xi)}{2}\,(x-x_a)(x-x_b).
 $$
-2. $\lvert(x-x_a)(x-x_b)\rvert$ largest at the midpoint → $h^2/4$.
-3. → $\lvert f-I_hf\rvert\le\frac{1}{2}\cdot\frac{h^2}{4}\max\lvert f''\rvert = \frac{h^2}{8}\max\lvert f''\rvert$.
+
+2. The product $\lvert(x-x_a)(x-x_b)\rvert$ is largest at the midpoint, where it equals $h^2/4$.
+3. Therefore $\lvert f-I_hf\rvert\le\frac{1}{2}\cdot\frac{h^2}{4}\max\lvert f''\rvert = \frac{h^2}{8}\max\lvert f''\rvert$.
 :::
 
-- **Refine the mesh, not the degree** ($h$-refinement); moderate degree per element ($p$-refinement, @sec-convergence).
-- Hats = 1D shape functions (@sec-weak-form); 2D, 3D in @sec-assembly.
-- @eq-iq-pw needs $f''$: **kink** ($\lvert x\rvert$) inside an element → error ∝ $h$ ($1/n$, odd $n$); node on the kink → exact.
-- → interfaces on element boundaries (clot–wall).
+::: {.callout-note collapse="true"}
+## More: higher degree per element, and kinks
+- With degree $p$ on each element, the error is $C\,h^{p+1}\max\lvert f^{(p+1)}\rvert$.
+- Making elements smaller is **$h$-refinement**. A moderate increase of the degree per element is **$p$-refinement** (@sec-convergence).
+- The hats are the 1D shape functions of @sec-weak-form. The 2D and 3D versions are in @sec-assembly.
+- @eq-iq-pw needs $f''$. If $f$ has a **kink** inside an element, as $\lvert x\rvert$ does, the error only falls like $h$ (it is $1/n$ for odd $n$). If a node sits on the kink, the result is exact.
+- So put element boundaries on material interfaces, such as clot and wall.
+:::
 
 ## Quadrature: integrating the interpolant
 
-- Integrate the interpolant:
+**Quadrature** replaces an integral by a weighted sum. The idea is to integrate the interpolating polynomial instead of $f$:
 
 $$
 \int_a^b f(x)\,\mathrm{d}x \;\approx\; \int_a^b p_n(x)\,\mathrm{d}x = \sum_{i=0}^{n} w_i\,f(x_i),
@@ -110,24 +127,31 @@ $$
 w_i = \int_a^b \ell_i(x)\,\mathrm{d}x
 $$ {#eq-iq-quad}
 
-- **Weights** → nodes only.
-- **Degree of exactness** $d$ → degree $\le d$ exact; $n+1$ nodes → $d\ge n$.
-- **Newton–Cotes** → equispaced nodes, ends included:
-  - **Trapezoid** (2 points): $\frac{b-a}{2}\bigl[f(a)+f(b)\bigr]$ → lines exact; error $-\frac{(b-a)^3}{12}f''(\xi)$.
-  - **Simpson** (3 points): $\frac{b-a}{6}\bigl[f(a)+4f(m)+f(b)\bigr]$, $m$ midpoint → cubics exact (symmetry); error $-\frac{(b-a)^5}{2880}f^{(4)}(\xi)$.
-- One high-order rule → Runge again: weights < 0 at 9 and from 11 points → errors amplified.
-- Cure → **composite** trapezoid, $m$ pieces of size $h$ → error $\frac{(b-a)h^2}{12}f''$ → always converges, slowly.
+The weights $w_i$ depend only on the nodes. The **degree of exactness** is the highest polynomial degree that the rule integrates exactly.
+
+::: {.callout-note collapse="true"}
+## More: Newton–Cotes rules (trapezoid and Simpson)
+Newton–Cotes rules use equally spaced nodes, including the ends. A rule with $n+1$ nodes is exact at least up to degree $n$.
+
+- **Trapezoid** (2 points): $\frac{b-a}{2}\bigl[f(a)+f(b)\bigr]$. It is exact for lines, with error $-\frac{(b-a)^3}{12}f''(\xi)$.
+- **Simpson** (3 points): $\frac{b-a}{6}\bigl[f(a)+4f(m)+f(b)\bigr]$, with $m$ the midpoint. By symmetry it is exact even for cubics, with error $-\frac{(b-a)^5}{2880}f^{(4)}(\xi)$.
+- **Many points in one rule** bring the Runge problem back. Some weights are negative at 9 points and from 11 points on, so data errors are amplified.
+- **The composite trapezoid** cuts the interval into pieces of size $h$. The error has size $\frac{(b-a)h^2}{12}f''$, so it always converges for smooth $f$, but slowly.
+:::
 
 ## Gauss–Legendre quadrature
 
-- Gauss: nodes **free too** → $2n$ unknowns → $1, x, \dots, x^{2n-1}$ exact:
+Gauss also chooses the *positions* of the points freely. With $n$ points there are $2n$ free numbers, so the rule reaches a much higher degree:
 
 $$
 \int_{-1}^{1} g(\xi)\,\mathrm{d}\xi \;\approx\; \sum_{q=1}^{n} w_q\,g(\xi_q),
 \qquad \text{exact for all polynomials of degree} \le 2n-1
 $$ {#eq-iq-gauss}
 
-- Nodes = roots of Legendre $P_n$; weights all **positive**.
+Two points already integrate cubics exactly, and three points degree 5. The points are the roots of the Legendre polynomial $P_n$, and all weights are positive.
+
+::: {.callout-note collapse="true"}
+## Reference: Gauss points and weights
 
 | Points $n$ | Nodes $\xi_q$ | Weights $w_q$ | Exact up to degree |
 |:---:|---|---|:---:|
@@ -137,42 +161,51 @@ $$ {#eq-iq-gauss}
 
 : Gauss–Legendre rules on $[-1,1]$ {#tbl-iq-gauss}
 
+For smooth functions the error falls geometrically and reaches round-off below ten points. If the integrand has a kink, split the interval there.
+:::
+
 ::: {.callout-note collapse="true"}
 ## Derivation: why Gauss reaches degree $2n-1$, and no further
-1. Nodes = roots of $P_n$; weights of the interpolatory rule @eq-iq-quad → exact for degree $\le n-1$.
-2. $g$ of degree $\le 2n-1$ → divide by $P_n$: $g = q\,P_n + r$, $q$ and $r$ of degree $\le n-1$.
-3. $P_n$ orthogonal to all lower degrees →
+1. Take the roots of $P_n$ as nodes and the weights of @eq-iq-quad. The rule is then exact at least up to degree $n-1$.
+2. Let $g$ have degree at most $2n-1$ and divide it by $P_n$: $g = q\,P_n + r$, where $q$ and $r$ have degree at most $n-1$.
+3. $P_n$ is orthogonal to all polynomials of lower degree, so
+
 $$
 \int_{-1}^1 g\,\mathrm{d}\xi = \int_{-1}^1 q\,P_n\,\mathrm{d}\xi + \int_{-1}^1 r\,\mathrm{d}\xi = 0 + \int_{-1}^1 r\,\mathrm{d}\xi,
 $$
-4. $P_n(\xi_q)=0$ → $g(\xi_q) = r(\xi_q)$; rule exact for $r$ → exact for $g$.
-5. No further: $\omega(\xi)^2 = \prod_q(\xi-\xi_q)^2$, degree $2n$, positive integral, zero at every node → rule returns 0.
-:::
 
-- Smooth → error falls **geometrically**, round-off below ten points; kink inside → split there.
+4. At the nodes $P_n(\xi_q)=0$, so $g(\xi_q) = r(\xi_q)$. The rule is exact for $r$, and therefore also for $g$.
+5. It cannot do better. The polynomial $\omega(\xi)^2 = \prod_q(\xi-\xi_q)^2$ has degree $2n$ and a positive integral, but it is zero at every node, so the rule returns 0.
+:::
 
 ## Quadrature in the finite element method
 
-- Element → reference interval (square, cube, simplex) → Gauss. 1D: $x(\xi) = \frac{x_a+x_b}{2} + \frac{h}{2}\xi$, $\mathrm{d}x = \frac{h}{2}\mathrm{d}\xi$:
+Each element is mapped to one reference element, where the Gauss points are known. In 1D the map stretches lengths by $h/2$:
 
 $$
 \int_{x_a}^{x_b} g(x)\,\mathrm{d}x = \int_{-1}^{1} g\bigl(x(\xi)\bigr)\,\frac{h}{2}\,\mathrm{d}\xi \;\approx\; \sum_{q} w_q\, g\bigl(x(\xi_q)\bigr)\,\frac{h}{2}
 $$ {#eq-iq-map}
 
-- $h/2$ = 1D Jacobian → $\det\mathbf{J}$ in 2D, 3D (@sec-assembly).
-- Quads, hexes → tensor rules $n\times n(\times n)$ → degree $2n-1$ per coordinate.
-- **How many points?** → degree of the integrand:
-  - 1D linear: stiffness $EA\,N_a'N_b'$ constant → **1**; mass $\rho A\,N_aN_b$ quadratic → **2**.
-  - 1D quadratic: stiffness degree 2 → 2; mass degree 4 → 3.
-  - Q1 parallelogram: $\nabla N_a\cdot\nabla N_b$ degree ≤ 2 each → **2×2** exact; distorted → $1/\det\mathbf{J}$ → 2×2 still the "full" rule.
-- Straight-sided degree $p$ → exact to $2p-2$ keeps the rate (Ciarlet and Raviart); nonlinear → full rule.
+In 2D and 3D this factor becomes $\det\mathbf{J}$ (@sec-assembly). To choose the number of points, find the polynomial degree of the integrand. A bilinear quadrilateral, for example, needs 2×2 points for its stiffness.
+
+::: {.callout-note collapse="true"}
+## More: how many Gauss points for each element
+In 1D the map is $x(\xi) = \frac{x_a+x_b}{2} + \frac{h}{2}\xi$, so $\mathrm{d}x = \frac{h}{2}\mathrm{d}\xi$. Quadrilaterals and hexahedra use products of the 1D rule, $n\times n(\times n)$ points, exact to degree $2n-1$ in each coordinate.
+
+- **1D linear:** the stiffness integrand $EA\,N_a'N_b'$ is constant and needs 1 point. The mass integrand $\rho A\,N_aN_b$ is quadratic and needs 2.
+- **1D quadratic:** the stiffness has degree 2 and needs 2 points. The mass has degree 4 and needs 3.
+- **Bilinear (Q1) parallelogram:** $\nabla N_a\cdot\nabla N_b$ has degree at most 2 in each coordinate, so 2×2 is exact. In a distorted element, $1/\det\mathbf{J}$ makes the integrand non-polynomial. 2×2 is still called the full rule.
+- **Straight-sided elements of degree $p$:** a rule exact to degree $2p-2$ keeps the convergence rate (Ciarlet and Raviart). Use the full rule for nonlinear problems.
+:::
 
 ::: {.callout-warning}
 ## Pitfall: too few points create zero-energy modes
-- **Reduced integration** → cheaper; cures locking (@sec-locking).
-- Strain seen only at Gauss points → rank ≤ points × strain components.
-- Q1 plane: 8 DOFs − 3 rigid = 5 modes; 1 point → rank ≤ 3 → **2 modes cost no energy**.
-- **Hourglass modes** → grow unresisted → ruin the mesh.
+**Reduced integration** uses fewer points. It is cheaper and can cure locking (@sec-locking). But a deformation that produces no strain at those points costs no energy. Such **hourglass modes** can grow freely and ruin the mesh.
+:::
+
+::: {.callout-note collapse="true"}
+## More: counting the hourglass modes
+The rank of the stiffness matrix is at most the number of points times the number of strain components. A plane Q1 element has 8 degrees of freedom and 3 rigid motions, so 5 modes should cost energy. One Gauss point gives rank 3 at most. Therefore 2 modes cost no energy.
 :::
 
 ## Explore: interpolation and quadrature side by side {#sec-iq-explore}
@@ -181,22 +214,36 @@ $$ {#eq-iq-map}
 
 What to look for:
 
-1. **Scene 1** → ribbon $\ell_i$: 1 at its node, 0 at the others; at $x=0.4$ they sum to 1.0000 → $p_6$ error 0.617.
-2. **Scene 2** → equal 1.92 ($n=10$) → 59.8 ($n=20$), off scale; Chebyshev 0.109 → 0.0153.
-3. **Lebesgue** ($n=20$) → equal $1.10\times10^{4}$ vs Chebyshev 2.90.
-4. **Scene 3** → hats: 0.180 (4 elements) → 0.00585 (64), under the $h^2/8$ bound; ratio → 4.
-5. **Scene 4** → columns $w_iw_j\times g$ → $Q$ = 4, 5.488225, 5.524084 → $I$ = 5.524391; round-off at 7×7.
-6. **Plot** → Newton–Cotes, trapezoid far slower; cubic $c(\xi)c(\eta)$ exact from 2×2.
+1. **Equal spacing fails.** At $n=20$ the error is 59.8, against 0.0153 for Chebyshev nodes.
+2. **Small elements work.** With hats, the error falls from 0.180 (4 elements) to 0.00585 (64 elements).
+3. **Gauss is fast.** A few columns on the square already give the integral to several digits.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** each ribbon $\ell_i$ is 1 at its node and 0 at the others. At $x=0.4$ they sum to 1.0000, and $p_6$ has an error of 0.617.
+- **Scene 2:** at $n=10$ the errors are 1.92 (equal spacing) and 0.109 (Chebyshev). At $n=20$ the Lebesgue constants are $1.10\times10^{4}$ and 2.90.
+- **Scene 3:** the error stays under the $h^2/8$ bound. Each halving of $h$ divides it by a factor that approaches 4.
+- **Scene 4:** the columns $w_iw_j\times g$ add up to $Q$ = 4, 5.488225 and 5.524084, approaching $I$ = 5.524391. Round-off is reached at 7×7 points.
+- **Plot:** Newton–Cotes and the trapezoid are far slower. The cubic $c(\xi)c(\eta)$ is exact from 2×2 points on.
+:::
 
 ## How to check it
 
-- **Weights sum** → 2 ($[-1,1]$), 4 (square), 8 (cube), $1/2$ (triangle), $1/6$ (tetrahedron).
-- **Monomials** → $\xi^k$ exact for $k\le d$, wrong at $\xi^{d+1}$ → catches swapped nodes, weights.
-- **Area, volume** → $\sum_e\sum_q\det\mathbf{J}(\xi_q)\,w_q$ = domain size; $\det\mathbf{J}<0$ → inverted element.
-- **Total mass** → sum of consistent-mass entries = $\rho\times$ volume.
-- **Reproduction** → nodal values, constants, linears exact; error ∝ $h^{p+1}$.
-- **Zero eigenvalues** of one free element stiffness = rigid motions (1, 3, 6); more → under-integration.
-- **Raise the rule once** → change ≪ discretisation error.
+- **Add up the weights.** The sum must equal the size of the reference element: 2 for the interval, 4 for the square.
+- **Integrate the number 1 over the mesh.** $\sum_e\sum_q\det\mathbf{J}(\xi_q)\,w_q$ must give the area or volume. A negative $\det\mathbf{J}$ means an inverted element.
+- **Raise the rule once.** The answer should change by much less than the discretisation error.
+
+::: {.callout-note collapse="true"}
+## More checks, with numbers
+- **Weight sums for other shapes:** 8 (cube), $1/2$ (triangle), $1/6$ (tetrahedron).
+- **Monomials:** $\xi^k$ must be exact for $k\le d$ and wrong for $\xi^{d+1}$. This catches swapped nodes or weights.
+- **Total mass:** all entries of the consistent mass matrix add up to $\rho$ times the volume (for a scalar field).
+- **Reproduction:** nodal values, constants and linear functions must be reproduced exactly. For smooth functions the error falls like $h^{p+1}$.
+- **Zero eigenvalues:** the stiffness of one free element has exactly as many as it has rigid motions (1, 3 or 6 in 1D, 2D and 3D). More means under-integration.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 
 | Symptom | Likely cause |
 |---|---|
@@ -209,26 +256,32 @@ What to look for:
 | NaN or negative volume at a Gauss point | $\det\mathbf{J}\le0$: inverted element |
 
 : Symptoms of interpolation and quadrature problems {#tbl-iq-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. Avoid high-degree polynomials on equally spaced points. Use low degree on small elements.
+2. $n$ Gauss points integrate polynomials exactly up to degree $2n-1$, so count the degree of your integrand.
+3. Too few points miss some deformations, which appear as hourglass modes.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 
 |  | **Equispaced polynomial** | **Chebyshev polynomial** | **Piecewise (FE)** | **Newton–Cotes** | **Gauss–Legendre** |
 |---|---|---|---|---|---|
 | Keeps | values | values | values | integral | integral |
 | Nodes | equally spaced | clustered at the ends | on each element | equally spaced, ends included | roots of $P_n$ |
 | Accuracy | can diverge (Runge) | fast for smooth $f$ | $h^{p+1}$, always converges | degree $n$ or $n+1$ | degree $2n-1$ |
-| Stability | poor, Lebesgue constant $\sim2^n$ | good, $\sim\log n$ | good, local basis | negative weights from 9 points | positive weights |
+| Stability | poor, Lebesgue constant $\sim2^n$ | good, $\sim\log n$ | good, local basis | negative weights at 9 and from 11 points | positive weights |
 | Role in FEM | avoided | node placement in high-order elements | shape functions | composite rules, lumping | element integrals |
 
 : Interpolation and quadrature compared {#tbl-iq-summary}
-
-::: {.callout-important}
-## Remember
-1. Equispaced + high degree → **Runge** → Chebyshev nodes or **low degree on small elements**.
-2. **Gauss**: $n$ points → degree $2n-1$ → count the integrand's degree.
-3. **Too few** points → blind to some deformations → **hourglass modes**.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
 
 | Term | Meaning |
@@ -246,15 +299,18 @@ What to look for:
 | Gauss–Legendre rule | $n$ free nodes, degree $2n-1$, weights $>0$ |
 | reduced integration | fewer points than the full rule |
 | hourglass mode | deformation the under-integrated element misses |
+:::
 
 ## Check yourself
 
-Rectangular Q2 (9 nodes): Gauss points per direction for exact stiffness $\int\nabla N_a\cdot\nabla N_b\,\mathrm{d}A$? Mass $\int N_aN_b\,\mathrm{d}A$?
+Take a rectangular Q2 element (9 nodes). How many Gauss points per direction make the stiffness $\int\nabla N_a\cdot\nabla N_b\,\mathrm{d}A$ exact? And the mass $\int N_aN_b\,\mathrm{d}A$?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-- Rectangle → linear map → $\det\mathbf{J}$ constant → polynomial integrands; each $N_a$ → degree 2 in $\xi$, 2 in $\eta$.
-- **Stiffness** → $\frac{\partial N_a}{\partial\xi}\frac{\partial N_b}{\partial\xi}$: degree 2 in $\xi$, 4 in $\eta$ ($\eta$ terms mirrored) → up to 4 per coordinate → $2n-1\ge4$ → **3×3**.
-- **Mass** → $N_aN_b$: degree 4 per coordinate → **3×3**.
-- 2×2 → stiffness under-integrated → cheaper, spurious zero-energy modes.
+The map of a rectangle is linear, so $\det\mathbf{J}$ is constant and the integrands are polynomials. Each $N_a$ has degree 2 in $\xi$ and degree 2 in $\eta$.
+
+- **Stiffness:** $\frac{\partial N_a}{\partial\xi}\frac{\partial N_b}{\partial\xi}$ has degree 2 in $\xi$ and 4 in $\eta$. The $\eta$ term is the mirror image. The highest degree is 4, so $2n-1\ge4$ requires **3×3** points.
+- **Mass:** $N_aN_b$ has degree 4 in each coordinate, so it also needs **3×3**.
+
+With 2×2 points the stiffness is under-integrated. That is cheaper, but it allows spurious zero-energy modes.
 :::

@@ -2,96 +2,113 @@
 
 **Key question: how many digits of a computed answer can be trusted, and what decides it?**
 
+**Short answer.** A computer keeps about 16 digits of every number, so each operation adds a tiny rounding error. Usually this is harmless. It hurts when a formula subtracts nearly equal numbers, or when the problem itself is very sensitive to small changes.
+
 {{< sim file="map-errors" height="510" caption="Concept map: five sources of error, one measure. Data and round-off are amplified by the condition number; truncation and round-off together give the V-curve." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** all five measured as one **relative error** $\lvert \hat{y} - y\rvert / \lvert y\rvert$.
-- **Different:** as step $h$ shrinks → truncation **falls**, round-off **grows**, model error does not move.
+- **Same:** every error is measured as a **relative error** $\lvert \hat{y} - y\rvert / \lvert y\rvert$.
+- **Different:** a smaller step $h$ reduces the truncation error but increases the round-off.
 :::
-
-- Here → round-off, truncation, conditioning. Discretisation → @sec-convergence; iteration → @sec-linear-systems, @sec-newton.
 
 ## How a double is stored
 
-- **Floating point** = base-2 scientific notation; IEEE 754 **double**, 64 bits:
+A computer stores a number in scientific notation with base 2, called **floating point**. The usual format is the 64-bit **double**:
 
 $$
 x = (-1)^{s}\,(1.f)_2 \times 2^{\,e-1023}
 $$ {#eq-fp-double}
 
-- $s$ **sign**; $e$ 11-bit **exponent** → scale $10^{\pm308}$; $f$ 52-bit **fraction** → 53 bits ≈ 16 digits.
-- **Not evenly spaced**: $2^{52}$ numbers per doubling → gap ∝ size → **relative** gap constant.
-- Gap after 1 = **machine epsilon**:
+Here $s$ is the sign, the exponent $e$ sets the scale, and the 52 bits of the fraction $f$ hold the digits. The digits are limited, so the stored numbers have gaps between them. The gap after 1 is the **machine epsilon**:
 
 $$
 \varepsilon_{\mathrm{mach}} = 2^{-52} \approx 2.2\times10^{-16}
 $$ {#eq-fp-eps}
 
-- Single (23 fraction bits) → $2^{-23}\approx1.2\times10^{-7}$, 7 digits; GPUs, mixed precision.
-- $\pm\infty$ (overflow); **NaN** ($0/0$, $\sqrt{-1}$) → spreads: one element → whole solution after one solve.
+The gap grows with the number, so the *relative* precision is always about 16 digits.
+
+::: {.callout-note collapse="true"}
+## More: single precision, infinity and NaN
+- The exponent has 11 bits, which covers sizes up to about $10^{\pm308}$. Between each power of 2 and the next there are $2^{52}$ numbers.
+- **Single precision** has 23 fraction bits and a gap of $2^{-23}\approx1.2\times10^{-7}$, or 7 digits. It is used on GPUs and in mixed-precision solvers.
+- A result that is too large becomes $\pm\infty$ (overflow).
+- An undefined result such as $0/0$ or $\sqrt{-1}$ becomes **NaN** (not a number). NaN spreads: one bad element spoils the whole solution after one solve.
+:::
 
 ## The rounding model
 
-- Real $x$ stored as nearest double $\mathrm{fl}(x)$ → error ≤ half a gap:
+A real number $x$ is stored as the nearest double, $\mathrm{fl}(x)$. The error is at most half a gap:
 
 $$
 \mathrm{fl}(x) = x\,(1+\delta), \qquad \lvert\delta\rvert \le u = \tfrac12\varepsilon_{\mathrm{mach}} \approx 1.1\times10^{-16}
 $$ {#eq-fp-round}
 
-- $u$ = **unit round-off**; each $+,-,\times,/$ = exact result rounded: $\mathrm{fl}(a\circ b) = (a\circ b)(1+\delta)$.
-- $0.1 + 0.2$ → $0.30000000000000004$.
-- **Not associative**: $(1 + 10^{-16}) - 1 = 0$ vs $1 + (10^{-16} - 1) \approx 1.1\times10^{-16}$ → 4 vs 64 processes → last digits differ → normal ([High-Performance Computing for Simulation, Measuring and scaling](https://tuanvnmebu.github.io/hpc/10-scaling.html)).
+The bound $u$ is the **unit round-off**. Each single operation is as good as possible: it returns the exact result, rounded once.
+
+Rounding makes the order of a sum matter. So a run on 4 processes and one on 64 may differ in the last digits, which is normal.
+
+::: {.callout-note collapse="true"}
+## More: examples of rounding
+- For each of $+,-,\times,/$, the rule is $\mathrm{fl}(a\circ b) = (a\circ b)(1+\delta)$.
+- $0.1 + 0.2$ gives $0.30000000000000004$.
+- Addition is not associative: $(1 + 10^{-16}) - 1 = 0$, but $1 + (10^{-16} - 1) \approx 1.1\times10^{-16}$.
+- For sums over many processes, see [High-Performance Computing for Simulation, Measuring and scaling](https://tuanvnmebu.github.io/hpc/10-scaling.html).
+:::
 
 ## Cancellation: where digits disappear
 
-- Subtraction exact → **exposes** the errors $a$, $b$ already carry:
+Subtracting two nearly equal numbers removes the digits they share. What remains is mostly the rounding error they already carried:
 
 $$
 \frac{\lvert(\hat a - \hat b) - (a - b)\rvert}{\lvert a - b\rvert} \;\le\; u\,\frac{\lvert a\rvert + \lvert b\rvert}{\lvert a - b\rvert}
 $$ {#eq-fp-cancel}
 
-- 10 shared digits → 6 left → **catastrophic cancellation**.
-- **Strain from positions** $x = X + u$ → large translation → digits lost.
-- **Volume** $J = \det\boldsymbol{F}\approx1$ → compute $J - 1$, $\ln J$ directly.
-- $1-\cos x$ → $2\sin^2(x/2)$; $e^{x}-1$ → `expm1`; quadratic formula, $b^2 \gg 4ac$.
-- Cure → **rearrange** formula, not more digits.
+If $a$ and $b$ share 10 digits, only 6 good digits are left. This is **catastrophic cancellation**. The cure is to rearrange the formula, not to use more digits.
+
+::: {.callout-note collapse="true"}
+## More: where cancellation appears in mechanics
+- **Strain computed from positions** $x = X + u$ loses digits when the body has moved far. Use displacements instead.
+- **Volume change:** $J = \det\boldsymbol{F}$ is close to 1, so compute $J - 1$ or $\ln J$ directly.
+- **Standard formulas:** replace $1-\cos x$ by $2\sin^2(x/2)$, and $e^{x}-1$ by the library function `expm1`. The quadratic formula also needs care when $b^2 \gg 4ac$.
+:::
 
 ## Truncation error
 
-- Infinite process → finite → dropped part = **truncation error**. Taylor:
+Truncation error appears when a formula replaces an infinite process by a finite one. The Taylor series shows what is dropped:
 
 $$
 f(x+h) = f(x) + h f'(x) + \tfrac{h^2}{2}f''(x) + \tfrac{h^3}{6}f'''(x) + \dots
 $$ {#eq-fp-taylor}
 
-- Divide by $h$ → **forward difference**, **first order**:
+Keeping only the first terms gives the **forward difference** for a derivative:
 
 $$
 \frac{f(x+h)-f(x)}{h} = f'(x) + \underbrace{\tfrac{h}{2}f''(x)}_{\text{truncation}} + O(h^2)
 $$ {#eq-fp-forward}
 
-- Minus series of $f(x-h)$ → even terms cancel → **central**, **second order** ([Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html)):
+Its error is proportional to $h$ (**first order**). The **central difference** uses both sides, so the $f''$ terms cancel and the error is proportional to $h^2$ (**second order**):
 
 $$
 \frac{f(x+h)-f(x-h)}{2h} = f'(x) + \tfrac{h^2}{6}f'''(x) + O(h^4)
 $$ {#eq-fp-central}
 
-- Error $\propto h^p$ → again in @sec-interpolation, @sec-time-integration, @sec-convergence.
+The same pattern, an error proportional to $h^p$, returns in @sec-interpolation, @sec-time-integration and @sec-convergence. For derivatives on a grid, see [Fluid Dynamics and CFD, Derivatives on a grid](https://tuanvnmebu.github.io/fluid-dynamics/09-finite-differences.html).
 
 ## The total error: a V-shaped curve
 
-- $h\to0$ → $f(x+h)\approx f(x)$ → @eq-fp-forward cancels → numerator off by ≈ $\varepsilon_{\mathrm{mach}}\lvert f\rvert$, divided by $h$:
+A smaller $h$ is not always better. When $h$ is tiny, @eq-fp-forward subtracts nearly equal numbers and divides the rounding error by $h$:
 
 $$
 E(h) \approx \underbrace{\frac{h}{2}\,\lvert f''\rvert}_{\text{falls with } h} \;+\; \underbrace{\frac{\varepsilon_{\mathrm{mach}}\,\lvert f\rvert}{h}}_{\text{grows as } h\to0}
 $$ {#eq-fp-total}
 
-- Log–log: slope $+1$ + slope $-1$ → **V**; bottom = best the method can do.
+On a log–log plot, the two terms form a **V**. Its lowest point is the best result the formula can give.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the best step and the smallest error
 1. Set $\mathrm{d}E/\mathrm{d}h = 0$ in @eq-fp-total:
+
 $$
 \frac{\lvert f''\rvert}{2} - \frac{\varepsilon_{\mathrm{mach}}\lvert f\rvert}{h^2} = 0
 \quad\Longrightarrow\quad
@@ -99,56 +116,70 @@ h^{*} = \sqrt{\frac{2\,\varepsilon_{\mathrm{mach}}\lvert f\rvert}{\lvert f''\rve
 \qquad
 E(h^{*}) = \sqrt{2\,\varepsilon_{\mathrm{mach}}\lvert f\rvert\,\lvert f''\rvert}.
 $$
-2. $f$, $f'$, $f''$ of order one ($e^x$ at $x=1$) → $h^*\approx\sqrt{2\varepsilon_{\mathrm{mach}}}\approx 2\times10^{-8}$, relative error ≈ $2\times10^{-8}$ → only **half** of 16 digits.
-3. Central: $E(h)\approx \frac{h^2}{6}\lvert f'''\rvert + \frac{\varepsilon_{\mathrm{mach}}\lvert f\rvert}{2h}$ → $h^{*3} = \frac{3\varepsilon_{\mathrm{mach}}\lvert f\rvert}{2\lvert f'''\rvert}$ → $h^*\approx 7\times10^{-6}$, $E\approx 2\times10^{-11}$ → **two thirds** of the digits.
-4. General order $p$: best $h \approx \varepsilon_{\mathrm{mach}}^{1/(p+1)}$, best error $\approx \varepsilon_{\mathrm{mach}}^{p/(p+1)}$ (scaled by size of $x$ and derivatives).
+
+2. Take $f$, $f'$, $f''$ of order one, as for $e^x$ at $x=1$. Then $h^*\approx\sqrt{2\varepsilon_{\mathrm{mach}}}\approx 2\times10^{-8}$, and the relative error is also about $2\times10^{-8}$. Only **half** of the 16 digits survive.
+3. For the central difference, $E(h)\approx \frac{h^2}{6}\lvert f'''\rvert + \frac{\varepsilon_{\mathrm{mach}}\lvert f\rvert}{2h}$. The minimum is at $h^{*3} = \frac{3\varepsilon_{\mathrm{mach}}\lvert f\rvert}{2\lvert f'''\rvert}$. This gives $h^*\approx 7\times10^{-6}$ and $E\approx 2\times10^{-11}$, so **two thirds** of the digits survive.
+4. For a general order $p$, the best step is about $\varepsilon_{\mathrm{mach}}^{1/(p+1)}$ and the best error about $\varepsilon_{\mathrm{mach}}^{p/(p+1)}$, scaled by the size of $x$ and of the derivatives.
 :::
 
-- Escape → **complex step**: $f(x+ih) = f(x) + ih f'(x) - \tfrac{h^2}{2}f''(x) - i\tfrac{h^3}{6}f'''(x)+\dots$:
+::: {.callout-note collapse="true"}
+## More: the complex step avoids the V
+Take a step in the imaginary direction: $f(x+ih) = f(x) + ih f'(x) - \tfrac{h^2}{2}f''(x) - i\tfrac{h^3}{6}f'''(x)+\dots$ The imaginary part gives the derivative:
 
 $$
 f'(x) = \frac{\operatorname{Im} f(x+ih)}{h} + O(h^2)
 $$ {#eq-fp-complex}
 
-- No subtraction → $h$ down to $10^{-20}$; price = complex arithmetic. Automatic differentiation → no step at all.
+There is no subtraction, so $h$ can be as small as $10^{-20}$. The price is complex arithmetic. Automatic differentiation goes further and needs no step at all.
+:::
 
 ## Explore: the V-curve, measured {#sec-fp-explore}
 
-- $e^x$ at $x=1$, browser arithmetic → dots **measured**; dashed = @eq-fp-total.
+The reel differentiates $e^x$ at $x=1$ in your browser. Dots are measured errors, and the dashed line is @eq-fp-total.
 
-{{< sim file="fd-error" height="873" caption="Reel: f = e^x at x = 1; zoom window x = 1 ± 1.35 h with the stored numbers on the back wall. Scenes: toy number line, forward, central, complex step. Sliders: fraction bits, planted error in f′." >}}
+{{< sim file="fd-error" height="873" caption="Reel: the derivative of e^x at x = 1, with the stored numbers on the back wall. Scenes: toy number line, forward, central, complex step." >}}
 
 What to look for:
 
-1. **Scene 1** → stored $e^x$ = staircase, steps ¼, ½, 1; doubles: gap $2.2\times10^{-16}$ at 1.
-2. **Scene 2** → slope 1: $5.2\times10^{-2}$ at $h=0.1$; $h=10^{-5}$ → 5 digits cancel, 10.6 left.
-3. **Bottom** → $2.4\times10^{-9}$ at $h=10^{-8}$; model $h^*=E^*=2.1\times10^{-8}$.
-4. **Lattice** → $h=10^{-15}$: rise 7 gaps, error 0.14; $h=10^{-16}$ → $1+h=1$ → estimate 0.
-5. **Scene 3** → slope 2: $2.2\times10^{-11}$ at $10^{-5}$; model $h^*=6.9\times10^{-6}$, $E^*=2.4\times10^{-11}$.
-6. **Scene 4** → no subtraction → ≤ $1.6\times10^{-16}$ for every $h\le10^{-8}$.
-7. **23 bits** → best forward $4.3\times10^{-5}$ → 4 digits. **Planted $10^{-5}$** → flat floor → wrong $f'$.
+1. **Forward difference:** the error falls with slope 1 and is smallest near $h=10^{-8}$.
+2. **Central difference:** the error falls with slope 2 and reaches $2.2\times10^{-11}$ at $h=10^{-5}$.
+3. **Complex step:** there is no V, because nothing is subtracted.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the stored values of $e^x$ form a staircase with steps ¼, ½ and 1. For doubles the gap at 1 is $2.2\times10^{-16}$.
+- **Scene 2:** the error is $5.2\times10^{-2}$ at $h=0.1$. At $h=10^{-5}$, 5 digits cancel and 10.6 are left. The smallest error is $2.4\times10^{-9}$ at $h=10^{-8}$; the model predicts $h^*=E^*=2.1\times10^{-8}$.
+- **Very small steps:** at $h=10^{-15}$ the rise of $f$ is only 7 gaps and the error is 0.14. At $h=10^{-16}$, $1+h=1$ and the estimate is 0.
+- **Scene 3:** the model predicts $h^*=6.9\times10^{-6}$ and $E^*=2.4\times10^{-11}$.
+- **Scene 4:** the error stays at or below $1.6\times10^{-16}$ for every $h\le10^{-8}$.
+- **Sliders:** with 23 fraction bits, the best forward error is $4.3\times10^{-5}$, or 4 digits. With a planted error of $10^{-5}$ in $f'$, the curve ends in a flat floor. That is the sign of a wrong derivative.
+:::
 
 ## Conditioning and stability
 
-- **Conditioning = the problem** → relative output change / relative input change:
+**Conditioning** describes the problem: how much a small relative change of the input changes the output.
 
 $$
 \kappa_f(x) = \left\lvert \frac{x\,f'(x)}{f(x)} \right\rvert
 $$ {#eq-fp-kappa-f}
 
-- $\sqrt{x}$ → $\kappa = 1/2$; $x - 1$ near 1 → $\kappa = \lvert x\rvert/\lvert x-1\rvert$, huge = cancellation.
-- Lose ≈ $\log_{10}\kappa$ digits **whatever the algorithm**.
-- **Stability = the algorithm** → **backward stable**: exact answer to input perturbed by $O(u)$:
+You lose about $\log_{10}\kappa$ digits, whatever the algorithm. **Stability** describes the algorithm: a stable one loses no more than that.
 
 $$
 \text{relative forward error} \;\lesssim\; \kappa \times u
 $$ {#eq-fp-forward-error}
 
-- $e^{-20}$ by $\sum(-20)^k/k!$ → terms $4\times10^{7}$, errors $5\times10^{-9}$ > answer; $1/e^{20}$ → all digits. Matrix version → no pivoting (@sec-linear-systems).
+::: {.callout-note collapse="true"}
+## More: examples of conditioning and stability
+- $\sqrt{x}$ has $\kappa = 1/2$, so it is harmless. For $x - 1$, $\kappa = \lvert x\rvert/\lvert x-1\rvert$ is huge near 1. This is cancellation again.
+- An algorithm is **backward stable** if it returns the exact answer to an input perturbed by $O(u)$.
+- An unstable algorithm: summing $\sum(-20)^k/k!$ for $e^{-20}$. The terms reach $4\times10^{7}$, so their rounding errors of about $5\times10^{-9}$ exceed the answer. Computing $1/e^{20}$ keeps all digits.
+- The matrix version of this mistake is elimination without pivoting (@sec-linear-systems).
+:::
 
 ### The condition number of a matrix
 
-- $\mathbf{A}\mathbf{x}=\mathbf{b}$:
+For a linear system $\mathbf{A}\mathbf{x}=\mathbf{b}$, the condition number is
 
 $$
 \kappa(\mathbf{A}) = \lVert\mathbf{A}\rVert\,\lVert\mathbf{A}^{-1}\rVert,
@@ -156,39 +187,51 @@ $$
 \kappa(\mathbf{A}) = \frac{\lambda_{\max}}{\lambda_{\min}} \ \text{ for a symmetric positive-definite } \mathbf{A}
 $$ {#eq-fp-kappa-A}
 
-- Error in $\mathbf{b}$ (or residual) → error in $\mathbf{x}$:
+It bounds how much an error in $\mathbf{b}$ grows in the solution:
 
 $$
 \frac{\lVert\delta\mathbf{x}\rVert}{\lVert\mathbf{x}\rVert} \;\le\; \kappa(\mathbf{A})\,\frac{\lVert\delta\mathbf{b}\rVert}{\lVert\mathbf{b}\rVert}
 $$ {#eq-fp-amplify}
 
+The leftover $\mathbf{b}-\mathbf{A}\hat{\mathbf{x}}$ of a computed solution $\hat{\mathbf{x}}$ acts like such an error. So a small leftover does not guarantee a small error when $\kappa$ is large.
+
 ::: {.callout-note collapse="true"}
 ## Derivation: error amplification in a linear system
-1. $\mathbf{A}\mathbf{x}=\mathbf{b}$ and $\mathbf{A}(\mathbf{x}+\delta\mathbf{x})=\mathbf{b}+\delta\mathbf{b}$ → subtract: $\mathbf{A}\,\delta\mathbf{x}=\delta\mathbf{b}$.
-2. $\delta\mathbf{x}=\mathbf{A}^{-1}\delta\mathbf{b}$ → $\lVert\delta\mathbf{x}\rVert\le\lVert\mathbf{A}^{-1}\rVert\,\lVert\delta\mathbf{b}\rVert$.
-3. $\mathbf{b}=\mathbf{A}\mathbf{x}$ → $\lVert\mathbf{b}\rVert\le\lVert\mathbf{A}\rVert\,\lVert\mathbf{x}\rVert$ → $1/\lVert\mathbf{x}\rVert\le\lVert\mathbf{A}\rVert/\lVert\mathbf{b}\rVert$.
-4. Multiply steps 2 and 3 → @eq-fp-amplify.
-5. Same with $\delta\mathbf{b} = \mathbf{b} - \mathbf{A}\hat{\mathbf{x}}$ (residual of $\hat{\mathbf{x}}$) → relative **error** ≤ $\kappa$ × relative **residual** → small residual ≠ small error when $\kappa$ large.
+1. Subtract $\mathbf{A}\mathbf{x}=\mathbf{b}$ from $\mathbf{A}(\mathbf{x}+\delta\mathbf{x})=\mathbf{b}+\delta\mathbf{b}$. This leaves $\mathbf{A}\,\delta\mathbf{x}=\delta\mathbf{b}$.
+2. So $\delta\mathbf{x}=\mathbf{A}^{-1}\delta\mathbf{b}$, and $\lVert\delta\mathbf{x}\rVert\le\lVert\mathbf{A}^{-1}\rVert\,\lVert\delta\mathbf{b}\rVert$.
+3. From $\mathbf{b}=\mathbf{A}\mathbf{x}$ we get $\lVert\mathbf{b}\rVert\le\lVert\mathbf{A}\rVert\,\lVert\mathbf{x}\rVert$, that is, $1/\lVert\mathbf{x}\rVert\le\lVert\mathbf{A}\rVert/\lVert\mathbf{b}\rVert$.
+4. Multiply steps 2 and 3 to obtain @eq-fp-amplify.
+5. Use $\delta\mathbf{b} = \mathbf{b} - \mathbf{A}\hat{\mathbf{x}}$, the **residual** of $\hat{\mathbf{x}}$. The relative error is then at most $\kappa$ times the relative residual.
 :::
 
-- **Mesh** → $\kappa(\mathbf{K}) \sim h^{-2}$; 1D bar, $n=1000$ → $4n^2/\pi^2 \approx 4\times10^5$ → 10 digits left.
-- **Contrast** → clot (kPa) beside stent (GPa) → × stiffness ratio.
-- **$\nu\to0.5$** → $K/\mu = \frac{2(1+\nu)}{3(1-2\nu)}$: 500 at 0.499, $5\times10^4$ at 0.49999 (@sec-locking).
-- **Units** → Pa with m → $\kappa$ up for nothing.
-- $\kappa = 10^{8}$ → direct solver fine, iterative slow (@sec-linear-systems).
+::: {.callout-note collapse="true"}
+## More: what makes a stiffness matrix ill-conditioned
+- **A fine mesh:** $\kappa(\mathbf{K}) \sim h^{-2}$. A 1D bar with $n=1000$ elements has $4n^2/\pi^2 \approx 4\times10^5$, which leaves about 10 digits.
+- **Material contrast:** a clot (kPa) beside a stent (GPa) multiplies $\kappa$ by the stiffness ratio.
+- **Near-incompressibility:** $K/\mu = \frac{2(1+\nu)}{3(1-2\nu)}$ is 500 at $\nu=0.499$ and $5\times10^4$ at 0.49999 (@sec-locking).
+- **Badly mixed units**, such as Pa with m, raise $\kappa$ for nothing.
+- At $\kappa = 10^{8}$ a direct solver still works well, but an iterative one is slow (@sec-linear-systems).
+:::
 
 ## How to check it
 
-- **Precision** → exactly 7 digits, residual stalls at $10^{-7}$ → single somewhere.
-- **Tolerance** → below $\kappa u$ unreachable ($10^{-14}$ with $\kappa=10^{8}$ → stalls); use $10^{-8}$–$10^{-10}$, ≪ discretisation error.
-- **Derivative check = sweep**:
-  1. Random direction, $h = 10^{-1},\dots,10^{-12}$, scaled by the variable.
-  2. Difference vs $h$, log–log.
-  3. Correct → V: slope 1 or 2; minimum near $10^{-8}$ (forward), $10^{-10}$ (central).
-  4. **Flat**, independent of $h$ → derivative wrong; slope 1 with central → first-order term missing.
-- **Known limit** → $e^x$, $h=10^{-5}$ → 5 digits (forward), 10 (central); else test broken.
-- **NaN** → first element: $\ln J<0$ (inverted), $0/0$ (degenerate), overflow (unstable step).
-- **Runs differ** → $10^{-12}$–$10^{-15}$ = round-off; $10^{-3}$ → bug, ill-conditioning or chaos ([Fluid Dynamics and CFD, Instability and turbulence](https://tuanvnmebu.github.io/fluid-dynamics/08-turbulence.html)).
+- **Test a derivative with many steps.** Plot the error for $h = 10^{-1},\dots,10^{-12}$. A correct derivative gives a V. An error that stays flat for every $h$ means that the derivative is wrong.
+- **Do not ask for too much.** An iterative solver cannot reach a tolerance below $\kappa u$. Values of $10^{-8}$ to $10^{-10}$ are usually enough.
+- **Compare two runs.** Differences of $10^{-12}$ to $10^{-15}$ are round-off. Differences of $10^{-3}$ point to a bug, ill-conditioning or chaos.
+
+::: {.callout-note collapse="true"}
+## More checks, with numbers
+- **Precision:** exactly 7 good digits, or a residual that stalls at $10^{-7}$, means single precision somewhere.
+- **Tolerance:** asking for $10^{-14}$ with $\kappa=10^{8}$ will stall. The tolerance only has to be well below the discretisation error.
+- **Details of the derivative sweep:** use a random direction and scale $h$ by the size of the variable. The smallest error is near $10^{-8}$ for forward and $10^{-10}$ for central differences. A central difference that shows slope 1 means that a first-order term is missing.
+- **Test the test:** for $e^x$ with $h=10^{-5}$, expect 5 digits (forward) and 10 digits (central).
+- **NaN:** find the first element where it appears. Typical causes are $\ln J<0$ (inverted element), $0/0$ (degenerate element) and overflow (unstable step).
+- **Chaos** can amplify round-off in turbulent flow: [Fluid Dynamics and CFD, Instability and turbulence](https://tuanvnmebu.github.io/fluid-dynamics/08-turbulence.html).
+- **Other errors** have their own chapters: discretisation in @sec-convergence, and iteration in @sec-linear-systems and @sec-newton.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 
 | Symptom | Likely cause |
 |---|---|
@@ -201,8 +244,19 @@ $$ {#eq-fp-amplify}
 | Results differ in the 13th digit between 4 and 64 processes | summation order; normal |
 
 : Symptoms of round-off and conditioning problems {#tbl-fp-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. A double keeps about 16 digits, and subtracting nearly equal numbers can destroy most of them.
+2. Truncation error falls with $h$ while round-off grows, so every difference formula has a best step.
+3. A condition number $\kappa$ costs about $\log_{10}\kappa$ digits, even with a perfect algorithm.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 
 |  | **Round-off** | **Truncation** | **Ill-conditioning** |
 |---|---|---|---|
@@ -214,14 +268,9 @@ $$ {#eq-fp-amplify}
 | Signature | ragged left branch of the V | straight line of slope $p$ | small residual, large error |
 
 : Round-off, truncation and ill-conditioning compared {#tbl-fp-summary}
-
-::: {.callout-important}
-## Remember
-1. Double = **16 digits**; each operation exact to $u\approx1.1\times10^{-16}$ → **subtracting nearly equal numbers** exposes the inputs' round-off.
-2. Truncation falls, round-off grows → **V**: forward ≥ about $10^{-8}$, central ≥ about $10^{-11}$.
-3. Condition number $\kappa$ → lose **$\log_{10}\kappa$ digits** whatever the algorithm; **stable** algorithm → no more.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
 
 | Term | Meaning |
@@ -237,14 +286,18 @@ $$ {#eq-fp-amplify}
 | condition number $\kappa$ | amplification of relative input error |
 | backward stable | exact answer to a slightly perturbed problem |
 | NaN, Inf | undefined result; overflow |
+:::
 
 ## Check yourself
 
-Central-difference check of a new tangent, double, $h=10^{-10}$ → agreement only $10^{-5}$. "Tangent wrong"? What do you do, and what shows it is right?
+You check a new tangent matrix with central differences in double precision and $h=10^{-10}$. The agreement is only $10^{-5}$. Is the tangent wrong? What do you do next?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-Step far too small → round-off term ≈ $\varepsilon_{\mathrm{mach}}\lvert f\rvert/(2h)\approx 2.2\times10^{-16}/(2\times10^{-10})\approx10^{-6}$ relative → with $\lvert f\rvert$ somewhat larger than $\lvert f'\rvert$, $10^{-5}$ = just round-off → left branch of the V.
+Not necessarily: the step is far too small. The round-off term is about $\varepsilon_{\mathrm{mach}}\lvert f\rvert/(2h)\approx 2.2\times10^{-16}/(2\times10^{-10})\approx10^{-6}$ in relative terms. If $\lvert f\rvert$ is somewhat larger than $\lvert f'\rvert$, an error of $10^{-5}$ is just round-off. You are on the left branch of the V.
 
-Sweep $h = 10^{-2}, 10^{-3},\dots,10^{-12}$ → plot difference vs $h$ → correct tangent: slope 2 falling from $10^{-2}$ → minimum ≈ $10^{-10}$ near $h\approx10^{-5}$ ($\varepsilon_{\mathrm{mach}}^{1/3}$) → slope $-1$ rising again. Flat at $10^{-5}$ or above for every $h$ → tangent wrong.
+Repeat the check for $h = 10^{-2}, 10^{-3},\dots,10^{-12}$ and plot the difference against $h$.
+
+- **Correct tangent:** the error falls with slope 2, reaches about $10^{-10}$ near $h\approx10^{-5}$ ($\varepsilon_{\mathrm{mach}}^{1/3}$), and then rises again.
+- **Wrong tangent:** the error stays flat, at $10^{-5}$ or above, for every $h$.
 :::

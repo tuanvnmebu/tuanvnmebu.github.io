@@ -2,18 +2,19 @@
 
 **Key question: how does a differential equation become a matrix equation, and why is the answer the best the mesh can offer?**
 
-{{< sim file="map-weak-form" height="595" caption="Concept map: strong form → weak form (× test function, integrate by parts) → Galerkin K u = f. Symmetric problems: same as the energy minimum (Ritz)." >}}
+**Short answer.** Instead of requiring the equation at every point, we require it on average against many test functions. This is the **weak form**. If we choose only a finite set of simple functions, it becomes $\mathbf{K}\mathbf{u}=\mathbf{f}$. For symmetric problems, the result is the closest one to the exact solution in the sense of energy.
+
+{{< sim file="map-weak-form" height="595" caption="Concept map: multiply the strong form by a test function and integrate by parts to get the weak form; Galerkin turns it into K u = f. In symmetric problems this is also the energy minimum (Ritz)." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** strong form, weak form, energy minimum → same smooth solution.
-- **Different:** two vs one derivative; energy needs symmetric $a$ → flow (@sec-flow), advection (@sec-stabilization): weak form only.
+- **Same:** strong form, weak form and energy minimum have the same smooth solution.
+- **Different:** the strong form needs two derivatives, the weak form one, and the energy view only works for symmetric problems.
 :::
 
 ## The model problem: an elastic bar
 
-- Bar: length $L$, stiffness $EA(x)$, axial load $q(x)$ per length; fixed at $x=0$, force $F$ at $x=L$.
-- Slice: axial force $N = EA\,u'$, $N' + q = 0$ → **strong form**:
+Take a bar of length $L$ and axial stiffness $EA$. It is fixed at $x=0$, carries a distributed load $q$, and is pulled by a force $F$ at $x=L$. Equilibrium of a thin slice gives the **strong form**, where a prime means $\mathrm{d}/\mathrm{d}x$:
 
 $$
 -\big(EA\,u'\big)' = q \quad\text{in } (0, L),
@@ -21,98 +22,112 @@ $$
 \qquad EA\,u'(L) = F
 $$ {#eq-wf-strong}
 
-- Prime = $\mathrm{d}/\mathrm{d}x$; needs $u''$ everywhere → fails at kinks: point load, section jump, clot on a wall.
-- Same equation: heat $-(kT')' = s$ ([Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html)), drug $-(D c')' = r$ ([Heat and Mass Transfer, Diffusion](https://tuanvnmebu.github.io/heat-mass-transfer/06-diffusion.html)).
+It needs a second derivative at every point, which fails at a kink, for example under a point load.
+
+::: {.callout-note collapse="true"}
+## More: where the equation comes from, and its relatives
+- The axial force is $N = EA\,u'$, and equilibrium of a slice is $N' + q = 0$.
+- Kinks also appear where the section jumps or where a clot meets the wall.
+- Heat conduction has the same form, $-(kT')' = s$: [Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html).
+- So does drug diffusion, $-(D c')' = r$: [Heat and Mass Transfer, Diffusion](https://tuanvnmebu.github.io/heat-mass-transfer/06-diffusion.html).
+:::
 
 ## From strong to weak: multiply, integrate, integrate by parts
 
-1. **Multiply** @eq-wf-strong by a **test function** $v(x)$, $v(0) = 0$ → virtual displacement.
-2. **Integrate**: $-\int_0^L (EA\,u')'\,v\,\mathrm{d}x = \int_0^L q\,v\,\mathrm{d}x$.
-3. **Integrate by parts** → one derivative from $u$ to $v$:
+Multiply @eq-wf-strong by a **test function** $v$ that is zero at the support, and integrate over the bar. Then integrate by parts, which moves one derivative from $u$ to $v$:
+
 $$
 -\int_0^L (EA\,u')'\,v\,\mathrm{d}x = \int_0^L EA\,u'\,v'\,\mathrm{d}x - \Big[EA\,u'\,v\Big]_0^L .
 $$
 
-- Boundary term → $F\,v(L)$; $v(0)=0$ → unknown reaction drops out.
-- **Weak form**: find $u$, $u(0)=0$, with
+At the free end the boundary term equals $F\,v(L)$. At the support $v=0$, so the unknown reaction drops out. The result is the **weak form**:
 
 $$
 \underbrace{\int_0^L EA\,u'\,v'\,\mathrm{d}x}_{a(u,\,v)} \;=\; \underbrace{\int_0^L q\,v\,\mathrm{d}x + F\,v(L)}_{\ell(v)}
 \qquad\text{for all } v \text{ with } v(0) = 0
 $$ {#eq-wf-weak}
 
-- $a$ **bilinear**, $\ell$ **linear** → shape of every linear problem in this book.
+The left side $a(u,v)$ is the internal virtual work and the right side $\ell(v)$ the external one. Every linear problem in this book has this shape.
 
-::: {.callout-tip}
-## Physical meaning: virtual work
-- $a(u,v) = \int N\,\delta\varepsilon\,\mathrm{d}x$ → **internal** work; $\ell(v)$ → **external** work of $q$, $F$.
-- Equal for every admissible $v$ → principle of virtual work ([Continuum Mechanics, Balance laws and virtual work](https://tuanvnmebu.github.io/continuum-elasticity/07-balance-laws.html)).
+::: {.callout-note collapse="true"}
+## More: virtual work and function spaces
+- $a(u,v) = \int N\,\delta\varepsilon\,\mathrm{d}x$ is the work of the axial force on the virtual strain. The weak form is the principle of virtual work. See [Continuum Mechanics, Balance laws and virtual work](https://tuanvnmebu.github.io/continuum-elasticity/07-balance-laws.html).
+- $a$ is **bilinear** (linear in $u$ and in $v$), and $\ell$ is **linear**.
+- Only first derivatives appear, so kinks are allowed, as in piecewise-linear elements. The matching function space is called $H^1$. The test functions with $v(0)=0$ form the test space $V$.
 :::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the weak form contains the strong form
-1. $u$ satisfies @eq-wf-weak and is smooth → integrate by parts back:
+1. Let $u$ be smooth and satisfy @eq-wf-weak. Integrate by parts back:
+
 $$
 \int_0^L \Big[-\big(EA\,u'\big)' - q\Big]\,v\,\mathrm{d}x + \Big[EA\,u'(L) - F\Big]\,v(L) = 0
 \qquad\text{for all } v \text{ with } v(0)=0.
 $$
-2. Take $v$ with $v(L)=0$ too → boundary term gone → fixed function × *arbitrary* $v$ integrates to zero → $-(EA\,u')' = q$ everywhere.
-3. Integral now zero for every $v$ → take $v(L)\ne0$ → $EA\,u'(L) = F$.
-4. → weak form returns equation + force condition; one derivative instead of two, same statement when $u$ is smooth.
-:::
 
-- **Weakened:** first derivatives only → kinks allowed, as in piecewise-linear elements → space $H^1$; $v(0)=0$ → test space $V$.
+2. First take test functions with $v(L)=0$. The boundary term vanishes. The bracket times an *arbitrary* $v$ integrates to zero, so $-(EA\,u')' = q$ everywhere.
+3. Now the integral is zero for every $v$. Take $v(L)\ne0$ to obtain $EA\,u'(L) = F$.
+4. So the weak form returns both the equation and the force condition, although it uses one derivative instead of two.
+:::
 
 ## Essential and natural boundary conditions
 
-- **Essential** (Dirichlet): $u$ given → in the **space**; test functions vanish there.
-- **Natural** (Neumann): flux $EA\,u'$ given → in the **equation** via $\ell(v)$ → holds automatically.
-- On $u$ → essential; on its derivative (traction, heat flux) → natural. Beam: displacement, slope vs moment, shear.
-- **Nothing** written → $EA\,u'=0$ → traction-free, insulated.
+The two kinds of boundary conditions enter in different places:
 
-::: {.callout-warning}
+- An **essential** condition (Dirichlet) prescribes $u$ itself. It is built into the functions we allow, and the test functions vanish there.
+- A **natural** condition (Neumann) prescribes the force or flux $EA\,u'$. It enters through $\ell(v)$.
+
+If you write nothing on a boundary, you get zero force or an insulated wall.
+
+::: {.callout-note collapse="true"}
 ## Pitfall: a boundary condition in the wrong place
-- Load missing from $\ell(v)$ → silently zero traction.
-- Fixed where a force acts → too stiff + spurious reaction.
-- $u(0)=\bar u \ne 0$ → in the trial functions; test functions still vanish.
+- A load that is missing from $\ell(v)$ silently becomes zero traction.
+- Fixing a point where a force acts makes the model too stiff and creates a spurious reaction.
+- A nonzero value $u(0)=\bar u \ne 0$ goes into the trial functions. The test functions still vanish there.
+- For a beam, displacement and slope are essential, while moment and shear force are natural.
 :::
 
 ## The energy view and the Ritz method
 
-- **Total potential energy** = strain energy minus load work:
+For the bar there is a second route. The **total potential energy** is the strain energy minus the work of the loads:
 
 $$
 \Pi(w) = \frac12\int_0^L EA\,(w')^2\,\mathrm{d}x - \int_0^L q\,w\,\mathrm{d}x - F\,w(L) = \tfrac12\,a(w,w) - \ell(w)
 $$ {#eq-wf-energy}
 
-- Exact $u$ → **smallest** $\Pi$; weak form = stationary $\Pi$ ([Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html)).
+The exact solution has the smallest $\Pi$ of all admissible displacements, and the weak form is the condition for this minimum. The **Ritz method** minimises $\Pi$ over a finite set of functions.
+
+Advection and incompressible flow have no such minimum, but they still have a weak form.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: weak form = stationary energy
-1. Perturb: $w = u + \epsilon v$; $a$ bilinear and symmetric →
+1. Perturb the solution, $w = u + \epsilon v$. Because $a$ is bilinear and symmetric,
+
 $$
 \Pi(u+\epsilon v) = \Pi(u) + \epsilon\,\big[a(u,v) - \ell(v)\big] + \frac{\epsilon^2}{2}\,a(v,v).
 $$
-2. Linear term = first variation $\delta\Pi$ → zero for every $v$ ⇔ @eq-wf-weak.
-3. Quadratic term = strain energy of $v$ > 0 for $v\ne0$ (support at $x=0$ → no rigid motion) → **minimum**.
-4. Same algebra with $w = u_h$ → $\Pi(u_h) - \Pi(u) = \tfrac12\,a(u-u_h,\,u-u_h)$, used below.
+
+2. The term linear in $\epsilon$ is the first variation $\delta\Pi$. It is zero for every $v$ exactly when @eq-wf-weak holds.
+3. The quadratic term is the strain energy of $v$. It is positive for $v\ne0$, because the support at $x=0$ prevents rigid motion. So the stationary point is a **minimum**.
+4. The same algebra with $w = u_h$ gives $\Pi(u_h) - \Pi(u) = \tfrac12\,a(u-u_h,\,u-u_h)$, which is used below.
 :::
 
-- **Ritz**: $w = \sum_a N_a w_a$, $\partial\Pi/\partial w_a = 0$ → same system as Galerkin (symmetric).
-- No minimum: **non-symmetric** (advection, convection) → no energy; **constrained** (incompressible) → saddle point (@sec-flow).
-- Weak form exists in both → foundation.
+::: {.callout-note collapse="true"}
+## More: Ritz and Galerkin, and problems without a minimum
+- In the Ritz method, $w = \sum_a N_a w_a$ and $\partial\Pi/\partial w_a = 0$. For a symmetric $a$ this gives the same system as Galerkin's method below. More in [Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html).
+- **Non-symmetric** problems (advection, convection) have no such energy (@sec-stabilization).
+- **Constrained** problems (incompressible flow) lead to a saddle point instead of a minimum (@sec-flow).
+:::
 
 ## Galerkin's method with hat functions
 
-- $V$ → $V_h$: $N$ elements, nodes $x_0 = 0, \dots, x_N = L$; linear per element, continuous.
-- Basis: **hat functions** $N_a$ → 1 at node $a$, 0 at the others:
+Divide the bar into elements and approximate $u$ by straight lines between the nodes:
 
 $$
 u_h(x) = \sum_{a} N_a(x)\,u_a
 $$ {#eq-wf-uh}
 
-- $N_a(x_b) = \delta_{ab}$ → $u_a$ = nodal value.
-- **Galerkin**: trial space = test space → test with each $v = N_b$:
+The **hat function** $N_a$ is 1 at node $a$ and 0 at all other nodes, so $u_a$ is the displacement of node $a$. **Galerkin's method** uses the same hats as test functions. This gives one equation per node:
 
 $$
 \sum_a \underbrace{a(N_a, N_b)}_{K_{ba}}\,u_a = \underbrace{\ell(N_b)}_{f_b}
@@ -120,8 +135,7 @@ $$
 \mathbf{K}\,\mathbf{u} = \mathbf{f}
 $$ {#eq-wf-galerkin}
 
-- $K_{ba} = \int EA\,N_a'N_b'\,\mathrm{d}x$, $f_b = \int q\,N_b\,\mathrm{d}x$ (+ $F$, last row) → one equation per node.
-- Element $h$ → two hats, slopes $\mp1/h$; constant $EA$, $q$:
+For one element of length $h$ with constant $EA$ and $q$, the integrals are
 
 $$
 \mathbf{k}^e = \frac{EA}{h}\begin{bmatrix} 1 & -1 \\ -1 & 1 \end{bmatrix},
@@ -129,75 +143,101 @@ $$
 \mathbf{f}^e = \frac{q\,h}{2}\begin{bmatrix} 1 \\ 1 \end{bmatrix}
 $$ {#eq-wf-element}
 
-- Spring $EA/h$, load split equally → assembly (@sec-assembly): tridiagonal, $2EA/h$ and $-EA/h$.
-- **Example**, one element, $F = 0$: $\frac{EA}{L}\,u_1 = \frac{qL}{2}$ → $u_1 = \frac{qL^2}{2EA}$ = exact $u(L)$, from $u = \frac{q}{EA}\big(Lx - \tfrac{x^2}{2}\big)$.
-- Midspan: $\frac{qL^2}{4EA}$ vs $\frac{3qL^2}{8EA}$ → a third low; force $qL/2$ vs $qL$ → 0 → equal at midspan only.
+Each element is a spring of stiffness $EA/h$, and its load is shared equally between its two nodes. @sec-assembly shows how the elements are added together.
+
+::: {.callout-note collapse="true"}
+## More: the integrals and an example with one element
+- The entries are $K_{ba} = \int EA\,N_a'N_b'\,\mathrm{d}x$ and $f_b = \int q\,N_b\,\mathrm{d}x$. The force $F$ is added to the last row.
+- After assembly the matrix is tridiagonal, with $2EA/h$ on the diagonal and $-EA/h$ beside it (equal elements, interior nodes).
+- **One element, $F = 0$:** $\frac{EA}{L}\,u_1 = \frac{qL}{2}$ gives $u_1 = \frac{qL^2}{2EA}$. This equals the exact $u(L)$, where $u = \frac{q}{EA}\big(Lx - \tfrac{x^2}{2}\big)$.
+- **Between the nodes** it is less good. At midspan the result is $\frac{qL^2}{4EA}$ instead of $\frac{3qL^2}{8EA}$, a third too low. The element force is $qL/2$, while the exact force falls from $qL$ to 0. They agree only at midspan.
+:::
 
 ## Why Galerkin gives the best answer
 
-- $u$ and $u_h$ both satisfy @eq-wf-weak for every $v_h\in V_h$ → subtract:
+The exact and the numerical solution satisfy the same weak form for every $v_h$ in the finite element space $V_h$. Subtracting the two gives **Galerkin orthogonality**:
 
 $$
 a(u - u_h,\; v_h) = 0 \qquad\text{for all } v_h\in V_h
 $$ {#eq-wf-orth}
 
-- **Galerkin orthogonality** → error orthogonal to $V_h$ in $a(\cdot,\cdot)$.
-- **Energy norm** $\lVert w\rVert_E = \sqrt{a(w,w)}$ →
+The error is perpendicular to everything the mesh can represent. For a symmetric, positive $a$, measure errors in the **energy norm** $\lVert w\rVert_E = \sqrt{a(w,w)}$. Then no other function on the same mesh is closer:
 
 $$
 \lVert u - u_h\rVert_E \;\le\; \lVert u - v_h\rVert_E \qquad\text{for every } v_h\in V_h
 $$ {#eq-wf-best}
 
+One consequence is that, under given loads, a finite element model is too stiff. Its strain energy is too low, and it rises as the mesh is refined.
+
 ::: {.callout-note collapse="true"}
 ## Derivation: best approximation by Pythagoras
-1. Any $v_h\in V_h$: $u - v_h = (u - u_h) + (u_h - v_h)$.
-2. $u_h - v_h \in V_h$ → orthogonal to $u - u_h$ (@eq-wf-orth) → expand:
+1. For any $v_h\in V_h$, write $u - v_h = (u - u_h) + (u_h - v_h)$.
+2. The part $u_h - v_h$ lies in $V_h$, so it is orthogonal to $u - u_h$ by @eq-wf-orth. Expanding the square gives
+
 $$
 \lVert u - v_h\rVert_E^2 = \lVert u - u_h\rVert_E^2 + \lVert u_h - v_h\rVert_E^2 \;\ge\; \lVert u - u_h\rVert_E^2 .
 $$
-3. Equality only for $v_h = u_h$ → $u_h$ = orthogonal projection of $u$ onto $V_h$: foot of the perpendicular, closest point.
+
+3. Equality holds only for $v_h = u_h$. So $u_h$ is the orthogonal projection of $u$ onto $V_h$, like the foot of a perpendicular.
 :::
 
-- **Convergence = approximation** → FE error ≤ interpolation error → its rate (@sec-interpolation) = convergence rate (@sec-convergence).
-- **Too stiff** → $\Pi(u_h) - \Pi(u) = \tfrac12\lVert u-u_h\rVert_E^2 \ge 0$, $\Pi(u_h) = -\tfrac12\,a(u_h,u_h)$ → strain energy low; refinement → $\Pi_h$ falls to $\Pi$.
-- **Reaction exact**: $(\mathbf{K}\mathbf{u} - \mathbf{f})$ at the support. **Stress not**: $EA\,u_h'$ jumps; exact at one point per element.
-- **1D: nodes exact**, any load → error only between nodes.
+::: {.callout-note collapse="true"}
+## More: what follows from the best approximation
+- **Convergence:** the finite element error is at most the interpolation error. So the interpolation rate (@sec-interpolation) becomes the convergence rate (@sec-convergence).
+- **Energy:** $\Pi(u_h) - \Pi(u) = \tfrac12\lVert u-u_h\rVert_E^2 \ge 0$, and $\Pi(u_h) = -\tfrac12\,a(u_h,u_h)$. Under refinement $\Pi_h$ falls to $\Pi$.
+- **Reactions** computed from $\mathbf{K}\mathbf{u} - \mathbf{f}$ at the support are exact in this bar.
+- **Stresses** are not: $EA\,u_h'$ jumps between elements. For a uniform load it is exact at one point per element.
+- **In 1D the nodal values are exact** for any load, so all the error lies between the nodes.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: why the nodal values are exact in 1D
-1. $g_b$ = same bar under a unit point force at node $x_b$: $a(g_b, v) = v(x_b)$ for all $v\in V$.
-2. $EA$ constant per element → $g_b$ linear on every element (slope $1/EA$ left of $x_b$, $0$ right) → $g_b \in V_h$.
-3. Symmetry + Galerkin orthogonality:
+1. Let $g_b$ be the response of the same bar to a unit point force at node $x_b$: $a(g_b, v) = v(x_b)$ for all $v\in V$.
+2. With $EA$ constant in each element, $g_b$ is linear on every element (slope $1/EA$ to the left of $x_b$ and $0$ to the right). So $g_b$ lies in $V_h$.
+3. Symmetry and Galerkin orthogonality give
+
 $$
 u(x_b) - u_h(x_b) = a(g_b,\; u - u_h) = a(u - u_h,\; g_b) = 0
 $$
-4. → linear elements give **exact nodal values** for any load, if the load vector is integrated exactly.
-5. 1D only: in 2D and 3D the point-load response is singular → in no finite element space.
+
+4. Linear elements therefore give **exact nodal values** for any load, if the load vector is integrated exactly.
+5. This holds only in 1D. In 2D and 3D the response to a point load is singular and lies in no finite element space.
 :::
 
 ## Explore: a bar under load {#sec-wf-explore}
 
-{{< sim file="bar-1d" height="788" caption="Reel: elastic rod (EA = L = 1) fixed in a wall, free end. Scenes: load the bar, hats on the nodes, any load (uniform, linear, sine, tip force), refine N = 1 to 20. Slider: number of elements N." >}}
+{{< sim file="bar-1d" height="788" caption="Reel: elastic rod fixed in a wall, with a free end. Scenes: load the bar, hats on the nodes, any load, refine from 1 to 20 elements." >}}
 
 What to look for:
 
-1. **Scene 1**, $N = 3$ → reaction $-1.0000$ exact; first element 0.8333, wall 1.
-2. **Scene 1** → force steps 0.8333, 0.5000, 0.1667 → exact at element midpoints.
-3. **Scene 2** → hats × 0.2778, 0.4444, 0.5000 → stacked = $u_h$ → nodes on exact curve.
-4. **Scene 2** → error between nodes only: max $h^2/8 = 0.0139$.
-5. **Scene 3** → linear, sine load → nodes still exact; tip force → error 0 (patch test, @sec-convergence).
-6. **Scene 4** → energy error 50 %, 16.7 %, 8.3 % at $N = 1, 3, 6$ (∝ $h$); max error ∝ $h^2$.
+1. **The nodes lie on the exact curve.** The error appears only between them.
+2. **The element force is a staircase.** It is exact only at the middle of each element.
+3. **More elements help.** The energy error falls from 50 % (1 element) to 8.3 % (6 elements).
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1**, $N = 3$: the reaction is $-1.0000$, which is exact. The element forces are 0.8333, 0.5000 and 0.1667, while the exact force at the wall is 1.
+- **Scene 2:** the hats are multiplied by 0.2778, 0.4444 and 0.5000 and stacked to form $u_h$. The largest error between nodes is $h^2/8 = 0.0139$.
+- **Scene 3:** with a linear or sine load the nodes are still exact. With only a tip force the error is 0 everywhere (the patch test, @sec-convergence).
+- **Scene 4:** the energy error is 50 %, 16.7 % and 8.3 % for $N = 1, 3, 6$, so it is proportional to $h$. The maximum displacement error is proportional to $h^2$.
+:::
 
 ## How to check it
 
-- **Equilibrium** → reactions $\mathbf{K}\mathbf{u}-\mathbf{f}$ + loads = 0, any mesh → else load lost in assembly.
-- **$\mathbf{K}$ before supports** → symmetric, zero row sums, one zero eigenvalue per rigid mode → else wrong element matrix.
-- **$\mathbf{K}$ after supports** → positive definite → else rigid mode left free.
-- **Constant strain** → tip force only → exact on any mesh.
-- **Energy** → nested meshes: $\Pi_h$ falls to $\Pi$ → rises: quadrature error or bug.
-- **Rates** → energy error ∝ $h$, displacement ($L^2$) ∝ $h^2$ (@sec-convergence).
-- **Free end** → last element force → $F$ → tends to 0: $F$ not in $\mathbf{f}$.
-- **Magnitudes** → tip $qL^2/(2EA)$, support force $qL$ → off by 2: load not split or doubled.
+- **Reactions plus loads must be zero** on any mesh. If not, a load was lost in assembly.
+- **Before supports are applied**, each row of $\mathbf{K}$ sums to zero, and there is one zero eigenvalue per rigid motion. After supports, $\mathbf{K}$ is positive definite.
+- **Pull with a tip force only.** The strain is constant, so the result must be exact on any mesh.
+
+::: {.callout-note collapse="true"}
+## More checks
+- **Energy:** on nested meshes $\Pi_h$ must fall towards $\Pi$. If it rises, suspect a quadrature error or a bug.
+- **Rates:** the energy error is proportional to $h$ and the displacement error ($L^2$) to $h^2$ (@sec-convergence).
+- **Free end:** the force in the last element tends to $F$ under refinement. If it tends to 0, $F$ is missing from $\mathbf{f}$.
+- **Magnitudes for $F=0$:** the tip moves by $qL^2/(2EA)$ and the support force is $qL$. A factor of 2 means that the load was not split, or was counted twice.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 
 | Symptom | Likely cause |
 |---|---|
@@ -211,8 +251,19 @@ What to look for:
 | $\Pi_h$ rises on refinement | non-nested meshes, quadrature error, or a bug |
 
 : Symptoms of mistakes in a 1D finite element model {#tbl-wf-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. Multiply by a test function and integrate by parts. Essential conditions go into the space, natural ones into $\ell(v)$.
+2. Galerkin's method uses the same simple functions for trial and test, which gives $\mathbf{K}\mathbf{u}=\mathbf{f}$.
+3. In symmetric problems the result is the best possible in the energy norm, and its strain energy is too low.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 
 |  | **Strong form** | **Weak form** | **Energy (Ritz)** | **Galerkin finite elements** |
 |---|---|---|---|---|
@@ -224,14 +275,9 @@ What to look for:
 | Quality | exact | exact | exact | best in energy norm |
 
 : The four ways to state the bar problem {#tbl-wf-summary}
-
-::: {.callout-important}
-## Remember
-1. × $v$, integrate by parts → **weak form**: essential → space, natural → $\ell(v)$.
-2. Symmetric → **minimum energy**, Galerkin = Ritz; flow, advection → weak form only.
-3. **Galerkin orthogonality** → best fit in energy norm → strain energy too low.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
 
 | Term | Meaning |
@@ -248,20 +294,23 @@ What to look for:
 | hat function $N_a$ | piecewise linear: 1 at node $a$, 0 elsewhere |
 | Galerkin orthogonality | $a(u-u_h, v_h) = 0$ for all $v_h$ in $V_h$ |
 | energy norm | $\sqrt{a(w,w)}$; from twice the strain energy |
+:::
 
 ## Check yourself
 
-Fixed–free bar ($L$, $EA$), uniform $q$, **two** linear elements. (a) $2\times2$ system and solution? (b) $u(L/2)$, $u(L)$ vs exact? (c) Element forces: where exact?
+A bar is fixed at one end and free at the other ($L$, $EA$), with a uniform load $q$ and **two** linear elements. (a) What are the $2\times2$ system and its solution? (b) Compare $u(L/2)$ and $u(L)$ with the exact values. (c) Where are the element forces exact?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) $h = L/2$ → $\mathbf{k}^e = \frac{2EA}{L}\begin{bmatrix}1&-1\\-1&1\end{bmatrix}$, $\mathbf{f}^e = \frac{qL}{4}\begin{bmatrix}1\\1\end{bmatrix}$ → remove node 0:
+(a) With $h = L/2$, $\mathbf{k}^e = \frac{2EA}{L}\begin{bmatrix}1&-1\\-1&1\end{bmatrix}$ and $\mathbf{f}^e = \frac{qL}{4}\begin{bmatrix}1\\1\end{bmatrix}$. Remove node 0, which is fixed:
+
 $$
 \frac{2EA}{L}\begin{bmatrix} 2 & -1 \\ -1 & 1 \end{bmatrix}\begin{bmatrix} u_1 \\ u_2\end{bmatrix} = \frac{qL}{4}\begin{bmatrix} 2 \\ 1\end{bmatrix}
 \quad\Longrightarrow\quad
 u_1 = \frac{3qL^2}{8EA},\qquad u_2 = \frac{qL^2}{2EA}.
 $$
-(b) Exact $u = \frac{q}{EA}(Lx - x^2/2)$ → $u(L/2) = \frac{3qL^2}{8EA}$, $u(L) = \frac{qL^2}{2EA}$ → both nodal values exact → 1D theory.
 
-(c) Element 1: $N = EA\,(u_1 - 0)/h = \frac{3qL}{4}$; element 2: $N = EA\,(u_2-u_1)/h = \frac{qL}{4}$ → exact $N(x) = q(L-x)$ gives these at $x = L/4$ and $x = 3L/4$ → element midpoints.
+(b) The exact solution $u = \frac{q}{EA}(Lx - x^2/2)$ gives $u(L/2) = \frac{3qL^2}{8EA}$ and $u(L) = \frac{qL^2}{2EA}$. Both nodal values are exact, as the 1D theory says.
+
+(c) In element 1, $N = EA\,(u_1 - 0)/h = \frac{3qL}{4}$. In element 2, $N = EA\,(u_2-u_1)/h = \frac{qL}{4}$. The exact force $N(x) = q(L-x)$ has these values at $x = L/4$ and $x = 3L/4$, the element midpoints.
 :::

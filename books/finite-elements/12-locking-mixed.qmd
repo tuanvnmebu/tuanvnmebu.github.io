@@ -1,25 +1,24 @@
 # Locking and mixed methods {#sec-locking}
 
-- Clots, artery walls, rubber → $\nu \ge 0.49$ ([Hyperelasticity, Incompressibility and simple tests](https://tuanvnmebu.github.io/hyperelasticity/05-incompressibility.html)); leaflets, vessel walls → thin, bending.
-
 **Key question: why do Q1 quads and linear tets become far too stiff, and which cures remove it without breaking something else?**
 
-{{< sim file="map-locking" height="668" caption="Concept map: volumetric and shear locking, one root cause: too many constraints per element. Every cure imposes the constraint fewer times; reduced integration risks hourglass modes, mixed elements need inf–sup." >}}
+**Short answer.** Some materials and shapes impose a constraint, such as "do not change volume". A simple element that must satisfy it at too many points can hardly move, so it **locks**. The cure is to impose the constraint at fewer points, or to use a richer element.
+
+{{< sim file="map-locking" height="668" caption="Concept map: volumetric and shear locking have one root cause, too many constraints per element. Every cure imposes the constraint fewer times, and each has its own risk." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** constraint ($\operatorname{tr}\boldsymbol\varepsilon = 0$ or $\gamma = 0$) enforced more often than the element's modes allow → same family of cures.
-- **Different:** volumetric → $\nu \to 0.5$; shear → bending, any $\nu$.
+- **Same:** in both types of locking, the constraints use up the freedom of the element.
+- **Different:** volumetric locking comes from $\nu \to 0.5$, while shear locking comes from bending at any $\nu$.
 :::
 
 ## One root cause, two symptoms
 
-- Limit → strain constraint: $\operatorname{tr}\boldsymbol\varepsilon\approx0$ or $\gamma\approx0$.
-- Too many constraint points for the element's modes → barely deforms → **locking**, off by ×2 to ×10.
+Clots and artery walls hardly change volume, so $\operatorname{tr}\boldsymbol\varepsilon\approx0$. Thin leaflets bend almost without shear, so $\gamma\approx0$. Every quadrature point enforces such a constraint. With too many of them, the displacements can be too small by a factor of 2 to 10.
 
 ## Volumetric locking
 
-- Split strain: $\boldsymbol\varepsilon = \operatorname{dev}\boldsymbol\varepsilon + \tfrac13(\operatorname{tr}\boldsymbol\varepsilon)\mathbf{I}$ → energy splits the same way:
+Split the strain energy into a part that changes shape and a part that changes volume:
 
 $$
 W = \mu\,\operatorname{dev}\boldsymbol\varepsilon : \operatorname{dev}\boldsymbol\varepsilon + \frac{K}{2}\left(\operatorname{tr}\boldsymbol\varepsilon\right)^2,
@@ -27,15 +26,18 @@ W = \mu\,\operatorname{dev}\boldsymbol\varepsilon : \operatorname{dev}\boldsymbo
 \frac{K}{\mu} = \frac{2(1+\nu)}{3(1-2\nu)}
 $$ {#eq-lk-energy}
 
-- $K/\mu$: 2.2 ($\nu=0.3$), 50 (0.49), 500 (0.499), 5000 (0.4999) → second term = **penalty** on volume change.
-- Penalty at every **quadrature point** → Q1, $2\times2$ Gauss: $\operatorname{tr}\boldsymbol\varepsilon_h = 0$ at 4 points → cannot bend.
-- **Counting constraints** (Hughes 2000), large mesh:
+As $\nu\to0.5$, the bulk modulus $K$ becomes much larger than the shear modulus $\mu$. The ratio is about 50 at $\nu=0.49$ and 500 at 0.499. The volume term then acts as a **penalty** on any volume change. A fully integrated Q1 element has to keep its volume at four points, and it can no longer bend.
+
+To see the problem, count unknowns and constraints per element (Hughes 2000):
 
 $$
 r = \frac{\text{displacement unknowns per element}}{\text{volume constraints per element}}
 $$ {#eq-lk-ratio}
 
-- 2D: $r = 2$ ideal, $r < 1$ → severe locking; Q1 ≈ 2 unknowns per element, Q2 ≈ 8.
+In 2D the ideal is $r=2$. Fully integrated Q1 has only $r=0.5$, and with one volumetric point it has $r=2$. Plane stress is free of this problem, because the thickness can change.
+
+::: {.callout-note collapse="true"}
+## Reference: constraint counting for common elements
 
 | Element (2D) | Volume constraints per element | $r$ | Prediction |
 |---|:---:|:---:|---|
@@ -47,42 +49,52 @@ $$ {#eq-lk-ratio}
 
 : Constraint counting for nearly incompressible 2D elements {#tbl-lk-count}
 
-- 3D: ideal $r = 3$; linear tet → $r \ll 1$ → locks badly.
-- **Plane stress → no volumetric locking** (thickness free) → plane strain, axisymmetry, 3D only.
+- A large mesh has about 2 unknowns per Q1 element and 8 per Q2 element.
+- In 3D the ideal is $r = 3$. The linear tetrahedron is far below that and locks badly.
+- $K/\mu$ is 2.2 at $\nu=0.3$ and 5000 at 0.4999.
+- The material side is explained in [Hyperelasticity, Incompressibility and simple tests](https://tuanvnmebu.github.io/hyperelasticity/05-incompressibility.html).
+- Plane strain, axisymmetric and 3D models can all lock.
+:::
 
 ## Shear locking
 
-- Bending, any $\nu$. Exact: $u = \kappa xy$, $v = -\tfrac12\kappa x^2$ → deflection = **parabola** → not in Q1.
-- Q1 best try: $u = \kappa xy$, straight $v$ → **parasitic shear** $\gamma = \kappa x$ → absorbs energy → too stiff.
+A bent beam has a curved, parabolic deflection. The edges of a Q1 element stay straight, so it cannot follow the curve. It produces a false **parasitic shear** $\gamma = \kappa x$ instead, where $\kappa$ is the curvature. This shear absorbs energy and makes the element too stiff.
+
+A square element with $\nu=0.3$ bends only 0.72 as much as it should. Elements that are long in the bending direction are worse.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: how much stiffer a bent Q1 element is
-1. One element $[-a,a]\times[-b,b]$, curvature $\kappa$, plane stress, Poisson effect neglected; Q1 field $u = \kappa xy$, $v =$ const → $\varepsilon_{xx} = \kappa y$, $\gamma_{xy} = \kappa x$.
-2. Energies per unit thickness:
+The exact bending field is $u = \kappa xy$, $v = -\tfrac12\kappa x^2$ (Poisson effect neglected). The parabola in $v$ is not in Q1.
+
+1. Take one element $[-a,a]\times[-b,b]$ in plane stress. The Q1 field is $u = \kappa xy$ with constant $v$, so $\varepsilon_{xx} = \kappa y$ and $\gamma_{xy} = \kappa x$.
+2. The energies per unit thickness are
+
 $$
 U_{bend} = \tfrac12\int E\,\kappa^2y^2\,\mathrm{d}A = \tfrac12 E\kappa^2\,\tfrac{4ab^3}{3},
 \qquad
 U_{shear} = \tfrac12\int G\,\kappa^2x^2\,\mathrm{d}A = \tfrac12 G\kappa^2\,\tfrac{4a^3b}{3}.
 $$
-3. Exact field has only $U_{bend}$ → under a given moment the element bends less:
+
+3. The exact field has only $U_{bend}$. Under a given moment the element therefore bends less:
+
 $$
 \frac{\kappa_h}{\kappa} = \frac{U_{bend}}{U_{bend}+U_{shear}} = \left(1 + \frac{G}{E}\,\frac{a^2}{b^2}\right)^{-1} = \left(1 + \frac{(a/b)^2}{2(1+\nu)}\right)^{-1}.
 $$
-4. Square, $\nu=0.3$ → 0.72 (28 % too stiff); $a/b = 2$ → 0.39 → long elements in the bending direction worst; refining helps slowly.
-:::
 
-- Same in Reissner–Mindlin shells ([Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html)) → cured by reduced shear integration or MITC (Bathe and co-workers).
+4. A square with $\nu=0.3$ gives 0.72, and $a/b = 2$ gives 0.39. Refinement helps only slowly.
+
+The same happens in Reissner–Mindlin shells ([Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html)). There it is cured by reduced shear integration or MITC elements (Bathe and co-workers).
+:::
 
 ## The cures
 
 ### Reduced and selective integration
 
-- **Uniform reduced** (1 point) → both lockings gone; rank 3 vs $8-3 = 5$ modes → 2 **hourglass modes** → mechanism → **hourglass control** (Flanagan and Belytschko 1981).
-- **Selective**: deviatoric $2\times2$, volumetric 1 point → cures volumetric, **not** shear locking.
+The simplest cure is one Gauss point instead of four. It removes both kinds of locking, but the element then has two **hourglass modes**, which cost no energy, and it needs hourglass control. **Selective** integration uses one point only for the volume part. It is safer, but it does not cure shear locking.
 
 ### B-bar and F-bar
 
-- **B-bar** (Hughes 1980) → volumetric part of the strain–displacement matrix replaced by its element mean:
+**B-bar** (Hughes 1980) keeps all Gauss points but replaces the volume strain by its element average:
 
 $$
 \bar{\mathbf{B}} = \mathbf{B}_{dev} + \tfrac13\,\mathbf{m}\,\bar{\mathbf{b}}^{T},
@@ -90,30 +102,11 @@ $$
 \bar{\mathbf{b}} = \frac{1}{V_e}\int_{\Omega_e}\mathbf{b}\,\mathrm{d}V
 $$ {#eq-lk-bbar}
 
-- $\mathbf{b}^T\mathbf{u}^e = \operatorname{tr}\boldsymbol\varepsilon = \nabla\cdot\boldsymbol u$; $\mathbf{m} = (1,1,1,0,0,0)^T$ (Voigt).
-- Volume only as element mean → constraint **once** per element; linear → = selective.
-- **F-bar** (de Souza Neto and co-workers 1996; soft tissue: [Hyperelasticity, Hyperelastic walls in a simulation](https://tuanvnmebu.github.io/hyperelasticity/07-walls-in-simulation.html)) → large strain, volume part of $\boldsymbol F$ from the element centre:
-
-$$
-\bar{\boldsymbol F} = \left(\frac{J_0}{J}\right)^{1/3}\boldsymbol F,
-\qquad J = \det\boldsymbol F,\quad J_0 = \det\boldsymbol F\big|_{\text{centre}}
-$$ {#eq-lk-fbar}
-
-- Tangent not symmetric.
+Here $\mathbf{b}^T\mathbf{u}^e$ is the volume strain and $\mathbf{m}$ marks the three normal components. The volume constraint now acts only **once** per element. **F-bar** is the version for large strain.
 
 ### Mixed displacement–pressure formulation
 
-- Unknown $p = -K\,\nabla\cdot\boldsymbol u$ (compression +), $\boldsymbol\sigma = 2\mu\operatorname{dev}\boldsymbol\varepsilon - p\,\mathbf{I}$; test with $\boldsymbol v$, $q$:
-
-$$
-\begin{aligned}
-\int_\Omega 2\mu\,\operatorname{dev}\boldsymbol\varepsilon(\boldsymbol u):\operatorname{dev}\boldsymbol\varepsilon(\boldsymbol v)\,\mathrm{d}V - \int_\Omega p\,\nabla\cdot\boldsymbol v\,\mathrm{d}V &= \ell(\boldsymbol v)\\
--\int_\Omega q\,\nabla\cdot\boldsymbol u\,\mathrm{d}V - \int_\Omega \frac{p\,q}{K}\,\mathrm{d}V &= 0
-\end{aligned}
-$$ {#eq-lk-mixed}
-
-- $\ell(\boldsymbol v) = \int_\Omega\boldsymbol b\cdot\boldsymbol v\,\mathrm{d}V + \int_{\Gamma_N}\bar{\boldsymbol t}\cdot\boldsymbol v\,\mathrm{d}A$ = virtual work of the loads (@sec-elasticity-fem).
-- Own shape functions for $p$ → block system:
+A more general cure makes the pressure $p = -K\,\nabla\cdot\boldsymbol u$ an unknown with its own shape functions. The discrete system is
 
 $$
 \begin{bmatrix}\mathbf{K}_{dev} & \mathbf{G}\\ \mathbf{G}^{T} & -\mathbf{C}\end{bmatrix}
@@ -123,53 +116,102 @@ $$
 \qquad \mathbf{C} = \frac{1}{K}\int_\Omega \mathbf{N}_p^{T}\mathbf{N}_p\,\mathrm{d}V
 $$ {#eq-lk-saddle}
 
-- Only $1/K \to 0$; incompressible → $\mathbf{C}=\mathbf{0}$ → **saddle point**, indefinite → no Cholesky/CG → $\mathbf{LDL}^T$ with pivoting, MINRES or GMRES + block preconditioner (@sec-linear-systems; [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html)).
-- Malkus and Hughes (1978): element-wise pressure → condensed → = B-bar = selective → **one idea**.
+Only $1/K$ appears, so even a fully incompressible material ($\mathbf{C}=\mathbf{0}$) causes no trouble. But the matrix is no longer positive definite, so Cholesky and CG do not work (@sec-linear-systems).
+
+::: {.callout-note collapse="true"}
+## Reference: details of the cures
+**One-point integration.** The Q1 stiffness has rank 3, while $8-3 = 5$ modes should cost energy. This leaves 2 hourglass modes. Hourglass control: Flanagan and Belytschko 1981.
+
+**B-bar.** In Voigt form $\mathbf{m} = (1,1,1,0,0,0)^T$, and $\mathbf{b}^T\mathbf{u}^e = \operatorname{tr}\boldsymbol\varepsilon = \nabla\cdot\boldsymbol u$. In linear problems it is equivalent to selective integration.
+
+**F-bar** (de Souza Neto and co-workers 1996) takes the volume part of $\boldsymbol F$ from the element centre:
+
+$$
+\bar{\boldsymbol F} = \left(\frac{J_0}{J}\right)^{1/3}\boldsymbol F,
+\qquad J = \det\boldsymbol F,\quad J_0 = \det\boldsymbol F\big|_{\text{centre}}
+$$ {#eq-lk-fbar}
+
+Its tangent is not symmetric. For soft tissue, see [Hyperelasticity, Hyperelastic walls in a simulation](https://tuanvnmebu.github.io/hyperelasticity/07-walls-in-simulation.html).
+
+**Mixed form.** With $\boldsymbol\sigma = 2\mu\operatorname{dev}\boldsymbol\varepsilon - p\,\mathbf{I}$ ($p$ positive in compression) and test functions $\boldsymbol v$ and $q$:
+
+$$
+\begin{aligned}
+\int_\Omega 2\mu\,\operatorname{dev}\boldsymbol\varepsilon(\boldsymbol u):\operatorname{dev}\boldsymbol\varepsilon(\boldsymbol v)\,\mathrm{d}V - \int_\Omega p\,\nabla\cdot\boldsymbol v\,\mathrm{d}V &= \ell(\boldsymbol v)\\
+-\int_\Omega q\,\nabla\cdot\boldsymbol u\,\mathrm{d}V - \int_\Omega \frac{p\,q}{K}\,\mathrm{d}V &= 0
+\end{aligned}
+$$ {#eq-lk-mixed}
+
+The virtual work of the loads is $\ell(\boldsymbol v) = \int_\Omega\boldsymbol b\cdot\boldsymbol v\,\mathrm{d}V + \int_{\Gamma_N}\bar{\boldsymbol t}\cdot\boldsymbol v\,\mathrm{d}A$ (@sec-elasticity-fem).
+
+**Solvers for the saddle point:** $\mathbf{LDL}^T$ with pivoting, or MINRES and GMRES with a block preconditioner. At scale: [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
+
+**One idea:** Malkus and Hughes (1978) showed that a mixed method with a separate pressure in each element can be condensed to selective integration.
+:::
+
+::: {.callout-note collapse="true"}
+## More: higher order and enhanced strains
+- **Q2 and P2** elements have no shear locking. With full $3\times3$ integration $r = 0.89$ (@tbl-lk-count), so Q2 is a few percent too stiff near $\nu = 0.5$.
+- **Enhanced assumed strain** (Simo and Rifai 1990) adds internal strain modes to Q1 and condenses them inside each element. It cures both kinds of locking.
+:::
 
 ## The inf–sup condition
 
-- Pressure space too rich → $q^*$ with $\int q^*\,\nabla\cdot\boldsymbol v_h\,\mathrm{d}V = 0$ for all $\boldsymbol v_h$ → invisible to equilibrium → spurious oscillation, often a **checkerboard**.
-- Rule-out, uniformly in $h$ = **inf–sup** (LBB: Ladyzhenskaya, Babuška, Brezzi):
+A mixed element can fail in a new way. If the pressure space is too rich, some pressure patterns do no work on any displacement. Equilibrium cannot see them, so they appear freely in the result, often as a **checkerboard**. The **inf–sup condition** (also LBB) rules this out:
 
 $$
 \inf_{q_h\neq0}\;\sup_{\boldsymbol v_h\neq\boldsymbol0}\;\frac{\displaystyle\int_\Omega q_h\,\nabla\cdot\boldsymbol v_h\,\mathrm{d}V}{\lVert q_h\rVert_{L^2}\,\lVert\boldsymbol v_h\rVert_{H^1}} \;\ge\; \beta > 0
 $$ {#eq-lk-infsup}
 
-- $\beta$ independent of $h$ → every pressure seen by some displacement.
-- **Stable:** Taylor–Hood (Q2–Q1, P2–P1), MINI (P1 + cubic bubble, P1 pressure), Q2 with discontinuous linear pressure.
-- **Unstable:** Q1–Q1, P1–P1; Q1–P0 (inside B-bar) when fully confined → checkerboard.
-- Same in incompressible flow (@sec-flow; finite volumes: [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html)); equal order rescued by pressure stabilization (@sec-stabilization).
+In words: every pressure is felt by some displacement, on every mesh. Quadratic displacement with linear pressure (**Taylor–Hood**) satisfies it. Equal orders for both do not.
 
-### Higher order and enhanced strains
-
-- **Q2, P2** → no shear locking; full $3\times3$: $r = 0.89$ (@tbl-lk-count) → few % near $\nu = 0.5$.
-- **Enhanced assumed strain** (Simo and Rifai 1990) → extra internal strain modes in Q1, condensed per element → cures both.
+::: {.callout-note collapse="true"}
+## Reference: stable and unstable pairs
+- **Stable:** Taylor–Hood (Q2–Q1, P2–P1), MINI (P1 with a cubic bubble, and P1 pressure), and Q2 with discontinuous linear pressure.
+- **Unstable:** Q1–Q1 and P1–P1. Q1–P0, which is inside B-bar, can show a checkerboard when the body is fully confined.
+- LBB stands for Ladyzhenskaya, Babuška and Brezzi. The constant $\beta$ must not depend on $h$.
+- Incompressible flow has the same condition (@sec-flow; for finite volumes, [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html)). Equal-order pairs can be rescued by pressure stabilization (@sec-stabilization).
+:::
 
 ## Explore: a cantilever near incompressibility
 
-- Plane strain, clamped, end load; Q1 full, B-bar (@eq-lk-bbar), one point, Q2 → solved live.
-- Tip ÷ Timoshenko $\delta = PL^3/(3E'I) + PL/(\kappa_s GA)$, $E' = E/(1-\nu^2)$; converged < 1 (clamp).
+The reel bends a clamped plane-strain cantilever. The tip deflection is divided by beam theory, so a value near 1 is right.
 
-{{< sim file="locking" height="777" caption="Reel: plane-strain cantilever (L = 10, H = 1) as a 3D slab, coloured by quadrature-point pressure. Scenes: nu to 0.5, pressure, shear locking, hourglass. Slider: mesh. Converged curve: Q2 and B-bar on 160 x 16." >}}
+{{< sim file="locking" height="777" caption="Reel: plane-strain cantilever as a 3D slab, coloured by pressure. Scenes: nu to 0.5, pressure, shear locking, hourglass." >}}
 
 What to look for:
 
-1. **Scene 1** (20 × 2) → Q1 full: 0.87 → 0.62 (0.45) → 0.24 (0.49) → 0.04 (0.499) → 0.01 (0.4999); B-bar flat, 1.04 → 1.08.
-2. **Scene 2** → Q1 pressure flips sign inside every element (stripes), up to ±86; B-bar smooth, ±23, linear through thickness.
-3. **Scene 3** ($\nu = 0.3$) → Q1 0.87 (shear locking), Q2 0.995; one square element estimate 0.72.
-4. **Scene 4** → one point: no locking, 1.33 too flexible; point load → zig-zag hourglass near the tip.
-5. **Slider** → Q1: 20 × 1 → 0.76, 10 × 1 → 0.64; B-bar: 20 × 1 → 1.80 (volume only on average), 20 × 4 → 0.95, 40 × 4 → 1.003; one point at $n_y = 1$ → singular.
-6. **Q2 near 0.5** → 0.952 vs converged 0.984 → mild over-constraint ($r = 0.89$).
+1. **Volumetric locking:** as $\nu$ goes from 0.3 to 0.4999, full Q1 falls from 0.87 to 0.01. B-bar stays near 1.
+2. **Pressure:** in full Q1 it changes sign inside every element, while in B-bar it is smooth.
+3. **One-point integration** does not lock, but it is too flexible (1.33) and shows a zig-zag near the load.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **The reference value** is $\delta = PL^3/(3E'I) + PL/(\kappa_s GA)$ with $E' = E/(1-\nu^2)$. The converged ratio is slightly below 1 because of the clamp.
+- **Scene 1** (20 × 2 mesh): full Q1 gives 0.62 at $\nu=0.45$, 0.24 at 0.49 and 0.04 at 0.499. B-bar goes from 1.04 to 1.08.
+- **Scene 2:** the Q1 pressure reaches ±86. The B-bar pressure (@eq-lk-bbar) stays within ±23 and is linear through the thickness.
+- **Scene 3** ($\nu = 0.3$): Q1 gives 0.87 because of shear locking, and Q2 gives 0.995. The estimate for one square element is 0.72.
+- **Slider:** full Q1 gives 0.76 on 20 × 1 and 0.64 on 10 × 1. B-bar gives 1.80 on 20 × 1, because the volume is only kept on average, 0.95 on 20 × 4 and 1.003 on 40 × 4. One-point integration with a single layer is singular.
+- **Q2 near 0.5:** 0.952 against the converged 0.984, a mild over-constraint ($r = 0.89$).
+:::
 
 ## How to check it
 
-- **Sweep $\nu$** to 0.4999 → lock-free: 0.499 ≈ 0.4999 within 1 % → locked: falls ∝ $1-2\nu$.
-- **Raw pressure** per quadrature point → oscillation = locking or inf–sup; nodal averaging hides it.
-- **Bending patch**, 1–4 layers → Q1 full, one layer ≈ 0.6–0.8 → lock-free: few % with two.
-- **Zero modes** of one free element → 3 (2D), 6 (3D); one-point Q1: 5, hex: 18.
-- **Hourglass energy** < 5–10 % of internal energy.
-- **Mixed solver** (@eq-lk-saddle) → Cholesky fails, CG stalls = indefinite, not a bug; all-Dirichlet → fix mean $p$.
-- **Volume** → $\operatorname{tr}\boldsymbol\varepsilon \sim p/K$; ≈0 + tiny displacements → locked.
+- **Sweep $\nu$ towards 0.5.** Results at 0.499 and 0.4999 should agree within about 1 %. A locked element keeps getting stiffer.
+- **Plot the raw pressure** at the quadrature points. Oscillation means locking or an inf–sup problem. Nodal averaging hides it.
+- **Check the hourglass energy** with reduced integration. It should stay below 5 to 10 % of the internal energy.
+
+::: {.callout-note collapse="true"}
+## More checks, with numbers
+- **Locked displacements** fall in proportion to $1-2\nu$.
+- **Bending test** with 1 to 4 layers of elements: full Q1 with one layer reaches about 0.6 to 0.8. A lock-free element is within a few percent with two layers.
+- **Zero modes** of one free element: 3 in 2D and 6 in 3D. With one-point integration, Q1 has 5 and the 8-node hexahedron 18.
+- **Mixed solver** (@eq-lk-saddle): if Cholesky fails or CG stalls, the matrix is indefinite, which is not a bug. With displacements prescribed on the whole boundary, fix the mean pressure.
+- **Volume change:** $\operatorname{tr}\boldsymbol\varepsilon$ should be of the order $p/K$. If it is nearly zero *and* the displacements are tiny, the element is locked.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 
 | Symptom | Likely cause |
 |---|---|
@@ -182,8 +224,19 @@ What to look for:
 | Q2 slightly too stiff near $\nu = 0.5$ | mild over-constraint of the full $3\times3$ rule; use Taylor–Hood or reduced volumetric integration |
 
 : Symptoms of locking and of unstable mixed elements {#tbl-lk-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. Locking means too many constraints per element. On practical meshes, the result is far too stiff.
+2. All cures impose the constraint fewer times or give the element more modes.
+3. Each cure has a price: one-point integration needs hourglass control, and mixed elements must satisfy inf–sup.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 
 |  | **Q1, full $2\times2$** | **Q1, B-bar (selective)** | **Q1, one point** | **Q2 (9 nodes), full** | **Taylor–Hood Q2–Q1** |
 |---|---|---|---|---|---|
@@ -195,14 +248,9 @@ What to look for:
 | In the simulation, $\nu = 0.4999$, 20 × 2 mesh | 0.01 | 1.08 | 1.33 | 0.95 | (not shown) |
 
 : Elements for nearly incompressible solids compared; the last row is the tip deflection divided by beam theory (converged value 0.98) {#tbl-lk-summary}
-
-::: {.callout-important}
-## Remember
-1. Locking = **too many constraints per element** ($\operatorname{tr}\boldsymbol\varepsilon = 0$, $\gamma = 0$) → converges to a far too stiff answer.
-2. Cures → constraint **fewer times** or more modes: selective = B-bar = mixed with element pressure; F-bar, higher order, EAS.
-3. Each cure has a failure: one point → **hourglass**; mixed → needs **inf–sup** or checkerboard.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
 
 | Term | Meaning |
@@ -220,14 +268,15 @@ What to look for:
 | checkerboard | spurious alternating pressure |
 | Taylor–Hood, MINI | inf–sup stable displacement–pressure pairs |
 | enhanced assumed strain | extra internal strain modes, condensed per element |
+:::
 
 ## Check yourself
 
-1. Clot, $\nu = 0.499$, $40\times40$ Q1 full → 30 % below Q2, pressures alternate. Why ($K/\mu$, $r$)? Two cures? Test?
-2. One-point 8-node hex: zero-energy modes, spurious ones?
+1. A clot with $\nu = 0.499$ on $40\times40$ fully integrated Q1 elements deforms 30 % less than with Q2, and its pressures alternate in sign. Why? Name two cures and a test.
+2. An 8-node hexahedron uses one Gauss point. How many zero-energy modes does it have, and how many are spurious?
 
 ::: {.callout-tip collapse="true"}
 ## Show answers
-1. $K/\mu = 2(1.499)/(3\times0.002)\approx500$ → stiff penalty on $\operatorname{tr}\boldsymbol\varepsilon$ → imposed at 4 points per element, only ≈2 unknowns per element ($r = 0.5$) → volume-keeping fields barely deform → volumetric locking; alternating pressure = fingerprint. Cures: B-bar / F-bar / selective on the same mesh, or Taylor–Hood Q2–Q1. Test: rerun at $\nu = 0.49$ and $0.4999$ → locked Q1 changes strongly, cured one hardly, with smooth pressure.
-2. $8\times3 = 24$ unknowns; one point → 6 strain components → rank 6 → $24-6 = 18$ zero-energy modes → 6 rigid body, **12 hourglass**.
+1. This is volumetric locking. $K/\mu = 2(1.499)/(3\times0.002)\approx500$, so volume changes are heavily penalised at 4 points per element. There are only about 2 unknowns per element ($r = 0.5$), so the mesh can barely deform without changing volume. The alternating pressure is the fingerprint. **Cures:** B-bar, F-bar or selective integration on the same mesh, or Taylor–Hood Q2–Q1. **Test:** rerun at $\nu = 0.49$ and $0.4999$. The locked Q1 result changes strongly. The cured one hardly changes and has a smooth pressure.
+2. It has $8\times3 = 24$ unknowns. One point gives 6 strain components, so the rank is 6 and there are $24-6 = 18$ zero-energy modes. Six are rigid-body motions, and **12 are hourglass modes**.
 :::

@@ -1,49 +1,63 @@
 # Solving linear systems {#sec-linear-systems}
 
-- Every FE run → $\mathbf{K}\mathbf{u}=\mathbf{f}$, often once per iteration or step → most time and memory.
-
 **Key question: what does it cost to solve $\mathbf{K}\mathbf{u}=\mathbf{f}$ with a million unknowns, and why do some solvers slow down as the mesh is refined?**
+
+**Short answer.** A **direct** solver factorises the matrix. It is robust, but in 3D it runs out of memory. An **iterative** solver improves a guess step by step and needs little memory. It becomes slower on finer meshes, unless a good preconditioner helps it.
 
 {{< sim file="map-solvers" height="630" caption="Concept map: direct and iterative solvers. Same goal, a small residual; direct pays with memory, iterative with iterations set by the condition number, which a preconditioner lowers. Click a box to open its chapter." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** every solver → $\mathbf{x}$ with a small **residual** $\mathbf{b}-\mathbf{A}\mathbf{x}$.
-- **Different:** **direct** → fixed operation count (size, sparsity); **iterative** → steps set by $\kappa$, lowered by a preconditioner.
+- **Same:** every solver looks for an $\mathbf{x}$ with a small **residual** $\mathbf{b}-\mathbf{A}\mathbf{x}$.
+- **Different:** a direct solver does a fixed amount of work, while an iterative one depends on the condition number $\kappa$.
 :::
 
 ## What a finite element matrix looks like
 
-- **Sparse** → only neighbours couple: 9 nonzeros per row (2D, Q1), 81 (3D elasticity, hexahedra) → store nonzeros only.
-- **Symmetric positive-definite (SPD)**: $\mathbf{K}=\mathbf{K}^T$, $\mathbf{v}^T\mathbf{K}\mathbf{v}>0$ (rigid motions fixed) → every deformation costs energy ([Continuum Mechanics, Linear algebra for mechanics](https://tuanvnmebu.github.io/continuum-elasticity/03-linear-algebra.html)).
-- **Ill-conditioned**, worse with refinement: $\kappa(\mathbf{K})\sim h^{-2}$ (@sec-floating-point).
-- Not SPD → advection (@sec-stabilization), saddle points (@sec-flow), past a limit point (@sec-newton).
+A stiffness matrix has three typical properties:
+
+- It is **sparse**: a node only interacts with its neighbours, so most entries are zero and are not stored.
+- It is **symmetric positive-definite (SPD)** once rigid motions are fixed: every deformation costs energy, $\mathbf{v}^T\mathbf{K}\mathbf{v}>0$.
+- It is **ill-conditioned**, and refinement makes this worse (@sec-floating-point).
+
+::: {.callout-note collapse="true"}
+## More: numbers, and matrices that are not SPD
+- A bilinear quadrilateral mesh in 2D has 9 nonzeros per row. 3D elasticity with hexahedra has 81.
+- For the meaning of positive-definite, see [Continuum Mechanics, Linear algebra for mechanics](https://tuanvnmebu.github.io/continuum-elasticity/03-linear-algebra.html).
+- The matrix is not SPD for advection (@sec-stabilization), for saddle-point problems (@sec-flow), and past a limit point (@sec-newton).
+:::
 
 ## Direct methods: LU and Cholesky
 
-- **Gaussian elimination** → upper triangular; multipliers → lower triangular:
+**Gaussian elimination** splits the matrix into a lower and an upper triangular factor:
 
 $$
 \mathbf{A} = \mathbf{L}\mathbf{U}
 $$ {#eq-ls-lu}
 
-- Solve → $\mathbf{L}\mathbf{y}=\mathbf{b}$ (forward), $\mathbf{U}\mathbf{x}=\mathbf{y}$ (back).
-- Factorise $\tfrac23n^3$ vs solves $2n^2$ → new right-hand sides almost free.
-- Tiny pivot → huge multipliers → round-off: $\begin{bmatrix}10^{-20}&1\\1&1\end{bmatrix}$ → wrong, though well conditioned.
-- **Partial pivoting** ($\mathbf{P}\mathbf{A}=\mathbf{L}\mathbf{U}$) → stable (@sec-floating-point).
-- **Cholesky**: SPD → no pivoting, half the cost of LU:
+Triangular systems are easy: solve $\mathbf{L}\mathbf{y}=\mathbf{b}$, then $\mathbf{U}\mathbf{x}=\mathbf{y}$. The factorisation is the expensive part, so extra load cases are almost free. An SPD matrix needs only one factor and half the work (**Cholesky**):
 
 $$
 \mathbf{A} = \mathbf{L}\mathbf{L}^T
 $$ {#eq-ls-chol}
 
-- Fails ⇔ not SPD → **diagnosis**: missing support, buckling, inverted element.
-- $\mathbf{A}=\mathbf{L}\mathbf{D}\mathbf{L}^T$ → negative entries of $\mathbf{D}$ = negative eigenvalues (Sylvester) → critical-point detector.
+If Cholesky fails, the matrix is not SPD. That is a useful warning: look for a missing support, buckling or an inverted element.
+
+::: {.callout-note collapse="true"}
+## More: cost, pivoting and counting negative eigenvalues
+- For a full matrix, the factorisation takes $\tfrac23n^3$ operations and each solve only $2n^2$.
+- A tiny pivot creates huge multipliers and large rounding errors. The matrix $\begin{bmatrix}10^{-20}&1\\1&1\end{bmatrix}$ gives a wrong answer this way, although it is well conditioned.
+- **Partial pivoting** swaps rows, $\mathbf{P}\mathbf{A}=\mathbf{L}\mathbf{U}$, and makes elimination stable in practice (@sec-floating-point). Cholesky needs no pivoting.
+- In the variant $\mathbf{A}=\mathbf{L}\mathbf{D}\mathbf{L}^T$, the number of negative entries of $\mathbf{D}$ equals the number of negative eigenvalues (Sylvester). This detects critical points of a structure.
+:::
 
 ## Sparsity, fill-in and reordering
 
-- Elimination → new nonzeros = **fill-in** → memory, time.
-- Half-bandwidth $b$ → cost $n b^2$, memory $n b$; $N$ nodes per side:
+Elimination turns many zeros into nonzeros. This **fill-in** decides the memory and time of a direct solver. In 3D it grows quickly: with a simple node numbering, doubling the resolution needs 32 times the memory. Direct solvers therefore suit 2D and moderate 3D problems.
+
+::: {.callout-note collapse="true"}
+## Reference: cost of a banded solve, and reordering
+If all nonzeros lie within a distance $b$ of the diagonal (the half-bandwidth), the cost is about $n b^2$ and the memory $n b$. With $N$ nodes per side:
 
 | | Unknowns $n$ | Bandwidth $b$ | Banded factorisation cost | Banded memory |
 |---|---|---|---|---|
@@ -53,50 +67,55 @@ $$ {#eq-ls-chol}
 
 : Cost of a banded direct solve on a structured mesh, row-by-row numbering {#tbl-ls-band}
 
-- 3D, double resolution → memory × 32, time × 128.
-- **Reordering** (Cuthill–McKee, nested dissection) → $n^{3/2}$ (2D), $n^2$ (3D); done by MUMPS, PARDISO.
-- Direct → 2D, moderate 3D; large 3D → memory limit → iterative.
+Doubling the 3D resolution multiplies the time by 128. **Reordering** the unknowns (Cuthill–McKee, nested dissection) reduces fill-in. Nested dissection lowers the cost to $n^{3/2}$ in 2D and $n^2$ in 3D. Packages such as MUMPS and PARDISO do this automatically.
+:::
 
 ## Conditioning of finite element matrices
 
-- Error ≤ $\kappa$ × residual (@sec-floating-point):
+Refining the mesh raises the condition number:
 
 $$
 \kappa(\mathbf{K}) = \frac{\lambda_{\max}}{\lambda_{\min}} \;\approx\; C\,h^{-2}
 $$ {#eq-ls-kappa}
 
-- $\lambda_{\min}$ → smooth mode, independent of $h$; $\lambda_{\max}$ → zig-zag mode, ∝ $1/h^2$ relative.
+The largest eigenvalue belongs to a node-to-node zig-zag, which becomes ever stiffer on a finer mesh compared with the smooth modes. Material contrast raises $\kappa$ further.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the eigenvalues of a 1D bar
-1. Bar, length $L$, fixed ends, $n$ elements, $h=L/n$, stiffness $EA$ → $\frac{EA}{h}\,\mathrm{tridiag}(-1,2,-1)$ for the $n-1$ interior nodes.
-2. Try $v_j=\sin(k\pi x_j/L)$, $x_j=jh$; with $\sin(a-b)+\sin(a+b)=2\sin a\cos b$, row $j$ of $\mathbf{K}\mathbf{v}$:
+1. Take a bar of length $L$ with fixed ends, $n$ elements, $h=L/n$ and stiffness $EA$. The matrix for the $n-1$ interior nodes is $\frac{EA}{h}\,\mathrm{tridiag}(-1,2,-1)$.
+2. Try $v_j=\sin(k\pi x_j/L)$ with $x_j=jh$. Because $\sin(a-b)+\sin(a+b)=2\sin a\cos b$, row $j$ of $\mathbf{K}\mathbf{v}$ is
+
 $$
 \frac{EA}{h}\bigl(2v_j - v_{j-1} - v_{j+1}\bigr) = \frac{EA}{h}\bigl(2 - 2\cos\tfrac{k\pi h}{L}\bigr)v_j = \frac{4EA}{h}\sin^2\!\Bigl(\frac{k\pi h}{2L}\Bigr)v_j
 $$
-3. → eigenvectors, $\lambda_k = \frac{4EA}{h}\sin^2\frac{k\pi h}{2L}$, $k=1,\dots,n-1$; smallest ($k=1$) $\approx EA\pi^2h/L^2$, largest ($k=n-1$) $\approx 4EA/h$:
+
+3. So these vectors are eigenvectors, with $\lambda_k = \frac{4EA}{h}\sin^2\frac{k\pi h}{2L}$ for $k=1,\dots,n-1$. The smallest ($k=1$) is about $EA\pi^2h/L^2$ and the largest ($k=n-1$) about $4EA/h$:
+
 $$
 \kappa = \frac{\sin^2\bigl((n-1)\pi/2n\bigr)}{\sin^2\bigl(\pi/2n\bigr)} \approx \frac{4n^2}{\pi^2} = \frac{4L^2}{\pi^2h^2}.
 $$
-4. 2D, 3D → products of sines → same $h^{-2}$.
+
+4. In 2D and 3D the eigenvectors are products of sines, and the same $h^{-2}$ appears.
 :::
 
-- Contrast 1000 (clot, stent) → $\kappa$ × 1000; near-incompressible → × $K/\mu$ (@sec-locking).
+::: {.callout-note collapse="true"}
+## More: other causes of a large condition number
+A stiffness contrast of 1000, such as clot and stent, multiplies $\kappa$ by up to 1000. A nearly incompressible material multiplies it by about $K/\mu$ (@sec-locking).
+:::
 
 ## Iterative methods: improve a guess
 
-- Only matrix × vector → cost ≈ nonzeros; guess improved by the **residual** $\mathbf{r}_k=\mathbf{b}-\mathbf{A}\mathbf{x}_k$.
-- **Jacobi**: each unknown, neighbours frozen ($\mathbf{D}$ = diagonal):
+An iterative method only multiplies the matrix by vectors, so it needs no fill-in. The residual $\mathbf{r}_k=\mathbf{b}-\mathbf{A}\mathbf{x}_k$ shows how to correct the current guess. The simplest version, **Jacobi**, divides it by the diagonal $\mathbf{D}$:
 
 $$
 \mathbf{x}_{k+1} = \mathbf{x}_k + \mathbf{D}^{-1}\mathbf{r}_k ,
 $$ {#eq-ls-jacobi}
 
-- Error × $(1-ch^2)$ per sweep → hopeless alone; kills zig-zag error fast → **smoother** in multigrid.
+Jacobi removes zig-zag errors quickly but smooth errors very slowly: each sweep multiplies them by about $1-ch^2$. It is therefore a helper inside multigrid, not a solver on its own.
 
 ## Steepest descent and conjugate gradients
 
-- SPD → $\mathbf{A}\mathbf{x}=\mathbf{b}$ = bottom of an energy **bowl**:
+For an SPD matrix, solving $\mathbf{A}\mathbf{x}=\mathbf{b}$ means finding the bottom of an energy **bowl**:
 
 $$
 \phi(\mathbf{x}) = \tfrac12\,\mathbf{x}^T\mathbf{A}\mathbf{x} - \mathbf{b}^T\mathbf{x},
@@ -104,25 +123,14 @@ $$
 \nabla\phi = \mathbf{A}\mathbf{x}-\mathbf{b} = -\mathbf{r}
 $$ {#eq-ls-energy}
 
-- Structure → $\phi$ = **total potential energy** (@sec-weak-form); residual = out-of-balance force → downhill.
-- **Steepest descent**: $\mathbf{x}_{k+1}=\mathbf{x}_k+\alpha_k\mathbf{r}_k$, $\alpha_k=\mathbf{r}_k^T\mathbf{r}_k/\mathbf{r}_k^T\mathbf{A}\mathbf{r}_k$; new residual $\perp$ old → **zig-zag**:
+**Steepest descent** always walks straight downhill, along the residual. In a long narrow bowl it zig-zags:
 
 $$
 \frac{\lVert\mathbf{e}_{k+1}\rVert_A}{\lVert\mathbf{e}_k\rVert_A} \le \frac{\kappa-1}{\kappa+1},
 \qquad \lVert\mathbf{e}\rVert_A = \sqrt{\mathbf{e}^T\mathbf{A}\mathbf{e}}
 $$ {#eq-ls-sd}
 
-- $\kappa=1000$ → 0.998 per step → ≈ 9000 steps for eight digits.
-- **CG** → **$\mathbf{A}$-conjugate** directions, $\mathbf{p}_i^T\mathbf{A}\mathbf{p}_j=0$ → no step spoils earlier ones.
-- $\mathbf{x}_k$ = best in energy norm over the **Krylov space** $\mathbf{x}_0+\mathrm{span}\{\mathbf{r}_0,\mathbf{A}\mathbf{r}_0,\dots,\mathbf{A}^{k-1}\mathbf{r}_0\}$ → exact in ≤ $n$ steps.
-- Start $\mathbf{r}_0=\mathbf{b}-\mathbf{A}\mathbf{x}_0$, $\mathbf{p}_0=\mathbf{r}_0$:
-
-1. $\alpha_k = \mathbf{r}_k^T\mathbf{r}_k\,/\,\mathbf{p}_k^T\mathbf{A}\mathbf{p}_k$ → line search.
-2. $\mathbf{x}_{k+1}=\mathbf{x}_k+\alpha_k\mathbf{p}_k$, $\mathbf{r}_{k+1}=\mathbf{r}_k-\alpha_k\mathbf{A}\mathbf{p}_k$.
-3. $\beta_k = \mathbf{r}_{k+1}^T\mathbf{r}_{k+1}\,/\,\mathbf{r}_k^T\mathbf{r}_k$, $\mathbf{p}_{k+1}=\mathbf{r}_{k+1}+\beta_k\mathbf{p}_k$.
-4. Stop when $\lVert\mathbf{r}_{k+1}\rVert\le\mathrm{tol}\,\lVert\mathbf{b}\rVert$.
-
-- One matrix–vector product per iteration, four vectors:
+**Conjugate gradients (CG)** chooses directions that never spoil the earlier steps:
 
 $$
 \lVert\mathbf{e}_k\rVert_A \;\le\; 2\left(\frac{\sqrt\kappa-1}{\sqrt\kappa+1}\right)^{k}\lVert\mathbf{e}_0\rVert_A,
@@ -130,69 +138,115 @@ $$
 k \approx \tfrac12\sqrt\kappa\,\ln\frac{2}{\mathrm{tol}}
 $$ {#eq-ls-cg}
 
-- **Square root**: $\kappa=1000$ → 300 iterations vs 9000; $\kappa\sim h^{-2}$ → **CG iterations ∝ $1/h$**.
+The square root is the whole gain. For $\kappa=1000$ and eight digits, CG needs about 300 steps instead of 9000. Since $\kappa\sim h^{-2}$, halving the element size doubles the CG iterations.
+
+::: {.callout-note collapse="true"}
+## More: the CG algorithm
+In a structure, $\phi$ is the total potential energy (@sec-weak-form) and the residual is the out-of-balance force.
+
+Steepest descent uses $\mathbf{x}_{k+1}=\mathbf{x}_k+\alpha_k\mathbf{r}_k$ with $\alpha_k=\mathbf{r}_k^T\mathbf{r}_k/\mathbf{r}_k^T\mathbf{A}\mathbf{r}_k$. Each new residual is perpendicular to the previous one, which causes the zig-zag.
+
+CG uses **$\mathbf{A}$-conjugate** directions, $\mathbf{p}_i^T\mathbf{A}\mathbf{p}_j=0$. Start with $\mathbf{r}_0=\mathbf{b}-\mathbf{A}\mathbf{x}_0$ and $\mathbf{p}_0=\mathbf{r}_0$, then repeat:
+
+1. Compute the step length $\alpha_k = \mathbf{r}_k^T\mathbf{r}_k\,/\,\mathbf{p}_k^T\mathbf{A}\mathbf{p}_k$.
+2. Update $\mathbf{x}_{k+1}=\mathbf{x}_k+\alpha_k\mathbf{p}_k$ and $\mathbf{r}_{k+1}=\mathbf{r}_k-\alpha_k\mathbf{A}\mathbf{p}_k$.
+3. Compute $\beta_k = \mathbf{r}_{k+1}^T\mathbf{r}_{k+1}\,/\,\mathbf{r}_k^T\mathbf{r}_k$ and the new direction $\mathbf{p}_{k+1}=\mathbf{r}_{k+1}+\beta_k\mathbf{p}_k$.
+4. Stop when $\lVert\mathbf{r}_{k+1}\rVert\le\mathrm{tol}\,\lVert\mathbf{b}\rVert$.
+
+One iteration costs one matrix–vector product and stores four vectors. The result $\mathbf{x}_k$ is the best one, in the energy norm, over the **Krylov space** $\mathbf{x}_0+\mathrm{span}\{\mathbf{r}_0,\mathbf{A}\mathbf{r}_0,\dots,\mathbf{A}^{k-1}\mathbf{r}_0\}$. In exact arithmetic CG finishes in at most $n$ steps.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: where $\sqrt\kappa$ comes from
-1. $\mathbf{x}_k-\mathbf{x}_0$ in the Krylov space → $\mathbf{e}_k = q_k(\mathbf{A})\,\mathbf{e}_0$, $q_k$ of degree $k$, $q_k(0)=1$; CG picks the best $q_k$ in the energy norm.
+1. $\mathbf{x}_k-\mathbf{x}_0$ lies in the Krylov space. So $\mathbf{e}_k = q_k(\mathbf{A})\,\mathbf{e}_0$, where $q_k$ is a polynomial of degree $k$ with $q_k(0)=1$. CG picks the best $q_k$ in the energy norm.
 2. Expand $\mathbf{e}_0$ in the eigenvectors of $\mathbf{A}$:
+
 $$
 \lVert\mathbf{e}_k\rVert_A \;\le\; \min_{q_k(0)=1}\ \max_{\lambda\in[\lambda_{\min},\lambda_{\max}]}\lvert q_k(\lambda)\rvert\ \lVert\mathbf{e}_0\rVert_A .
 $$
-3. Smallest polynomial on $[\lambda_{\min},\lambda_{\max}]$ with $q(0)=1$ → scaled Chebyshev (as the nodes of @sec-interpolation) → maximum $1/T_k\!\left(\frac{\kappa+1}{\kappa-1}\right)\le 2\left(\frac{\sqrt\kappa-1}{\sqrt\kappa+1}\right)^k$.
-4. Steepest descent → product of degree-one polynomials, chosen greedily → only $\left(\frac{\kappa-1}{\kappa+1}\right)^k$.
-5. Eigenvalues in a few clusters → a low-degree polynomial small on all → CG beats @eq-ls-cg.
+
+3. The smallest such polynomial on $[\lambda_{\min},\lambda_{\max}]$ is a scaled Chebyshev polynomial, whose roots are the nodes of @sec-interpolation. Its maximum is $1/T_k\!\left(\frac{\kappa+1}{\kappa-1}\right)\le 2\left(\frac{\sqrt\kappa-1}{\sqrt\kappa+1}\right)^k$.
+4. Steepest descent uses a product of degree-one polynomials, each chosen greedily. It only reaches $\left(\frac{\kappa-1}{\kappa+1}\right)^k$.
+5. If the eigenvalues form a few clusters, a low-degree polynomial is small on all of them. CG is then faster than @eq-ls-cg predicts.
 :::
 
 ## Nonsymmetric and indefinite systems
 
-- Same Krylov space, other "best":
-- **MINRES** → min $\lVert\mathbf{r}_k\rVert$, **symmetric indefinite** saddle points (@sec-flow, @sec-locking).
-- **GMRES** → min $\lVert\mathbf{r}_k\rVert$, **any** matrix: advection (@sec-stabilization), monolithic coupling ([Fluid–Structure Interaction, Monolithic coupling](https://tuanvnmebu.github.io/fsi/08-monolithic.html)).
-- GMRES stores all basis vectors → **restart**, GMRES($m$) → stalls if $m$ small.
-- **BiCGStab** → short recurrences → cheap, residual not monotone.
+CG only works for SPD matrices. **MINRES** handles symmetric indefinite systems, such as mixed solid and flow problems. **GMRES** handles any invertible matrix, but its memory grows with every iteration.
+
+::: {.callout-note collapse="true"}
+## More: MINRES, GMRES and BiCGStab
+- MINRES and GMRES minimise $\lVert\mathbf{r}_k\rVert$ over the same Krylov space.
+- MINRES is used for saddle-point problems (@sec-flow, @sec-locking).
+- GMRES is used for advection (@sec-stabilization) and monolithic coupling ([Fluid–Structure Interaction, Monolithic coupling](https://tuanvnmebu.github.io/fsi/08-monolithic.html)).
+- GMRES stores all basis vectors, so it is usually restarted after $m$ steps. If $m$ is too small, it stalls.
+- **BiCGStab** needs only a few vectors, but its residual goes up and down.
+:::
 
 ## Preconditioning
 
-- **Preconditioner** $\mathbf{M}\approx\mathbf{A}$, cheap inverse → lower $\kappa$:
+A **preconditioner** $\mathbf{M}$ is an approximation of $\mathbf{A}$ that is cheap to invert. It lowers the condition number before the solver starts:
 
 $$
 \mathbf{M}^{-1}\mathbf{A}\,\mathbf{x} = \mathbf{M}^{-1}\mathbf{b},
 \qquad \kappa(\mathbf{M}^{-1}\mathbf{A}) \ll \kappa(\mathbf{A})
 $$ {#eq-ls-prec}
 
-- $\mathbf{M}=\mathbf{A}$ → perfect, costly; $\mathbf{M}=\mathbf{I}$ → free, useless. Cheap → powerful:
-  - **Jacobi** ($\mathbf{M}=\mathbf{D}$) → scaling, contrast; nothing for $h^{-2}$.
-  - **ILU**, incomplete Cholesky → LU without most fill-in.
-  - **Multigrid, AMG** → smooth, correct on coarser levels → iterations **independent of $h$**.
-  - **Block** (saddle point) → velocity block + Schur complement (@sec-flow).
-- In parallel → [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
+**Jacobi** scaling fixes material contrast, but not the slowdown with mesh refinement. **Multigrid** fixes that slowdown: it corrects smooth errors on coarser levels, so the iteration count hardly depends on $h$.
+
+::: {.callout-note collapse="true"}
+## More: a ladder of preconditioners, from cheap to powerful
+The two extremes are $\mathbf{M}=\mathbf{I}$ (free but useless) and $\mathbf{M}=\mathbf{A}$ (perfect but as costly as the problem).
+
+- **Jacobi**, $\mathbf{M}=\mathbf{D}$: only rescales the unknowns.
+- **ILU and incomplete Cholesky:** a factorisation that drops most of the fill-in.
+- **Multigrid and algebraic multigrid (AMG):** smooth the error, then correct it on coarser levels.
+- **Block preconditioners** for saddle points: a velocity block plus a Schur complement (@sec-flow).
+
+For parallel computers, see [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
+:::
 
 ## Explore: the bowl and a real matrix {#sec-ls-explore}
 
-- Bowl @eq-ls-energy, two unknowns, worst-case start; plate → 5-point conduction matrix, $N\times N$ nodes, optional stiff inclusion; solved live.
+The reel first shows the bowl of @eq-ls-energy with two unknowns, then a heated plate with $N\times N$ nodes.
 
-{{< sim file="cg-bowl" height="797" caption="Reel: energy bowl of two unknowns, steepest descent zig-zags, CG takes two steps; a heated plate of 32 × 32 nodes; a stiff unknown and Jacobi scaling. Sliders: condition number of the bowl, stiffness of the inclusion." >}}
+{{< sim file="cg-bowl" height="797" caption="Reel: energy bowl of two unknowns, where steepest descent zig-zags and CG takes two steps; a heated plate; a stiff unknown and Jacobi scaling." >}}
 
 What to look for:
 
-1. **Scene 1** → $\kappa=10$: residual × 0.8182 per step = bound $(\kappa-1)/(\kappa+1)$ → 69 steps to $10^{-6}$; slider $\kappa=100$ → 691 ≈ $\tfrac12\kappa\ln10^6$.
-2. **Scene 2** → CG: same first step ($\alpha_0=0.1818$), then straight to the bottom → residual $10^{-15}$ (round-off) after 2 steps.
-3. **Scene 3** → $N=32$ ($\kappa=441$): CG 59, SD 4037 ≈ $\tfrac12\kappa\ln10^8$; step 59 → SD plate at 29 %.
-4. **$\sqrt\kappa$ law** → $N$ = 8, 16, 32, 64: CG 10, 28, 59, 119 (× 2), SD 268, 1042, 4037, 15803 (× 4).
-5. **Scene 4** → bowl: unknown 1 × 1000 → $\kappa$ 10 → 1059; Jacobi → 7.95. Plate, inclusion × 1000 → $\kappa$ × 904, CG 479 (× 8), Jacobi-PCG 69.
-6. **Inclusion × 1** → diagonal constant → Jacobi-PCG = CG = 59 → no help against $h^{-2}$.
+1. **The bowl** ($\kappa=10$): steepest descent needs 69 steps, CG only 2.
+2. **The plate** ($N=32$): CG needs 59 iterations, steepest descent 4037.
+3. **A stiff inclusion** raises CG to 479 iterations. Jacobi scaling brings it back to 69.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the residual falls by 0.8182 per step, which equals the bound $(\kappa-1)/(\kappa+1)$. The 69 steps reach $10^{-6}$. With the slider at $\kappa=100$ it takes 691 steps, close to $\tfrac12\kappa\ln10^6$.
+- **Scene 2:** CG takes the same first step ($\alpha_0=0.1818$) and then goes straight to the bottom. After 2 steps the residual is $10^{-15}$, which is round-off.
+- **Scene 3:** here $\kappa=441$, and 4037 is close to $\tfrac12\kappa\ln10^8$. When CG is done at step 59, the steepest-descent plate is at 29 %.
+- **The $\sqrt\kappa$ law:** for $N$ = 8, 16, 32, 64, CG takes 10, 28, 59 and 119 steps (about ×2 each time). Steepest descent takes 268, 1042, 4037 and 15803 (×4).
+- **Scene 4:** making unknown 1 of the bowl 1000 times stiffer raises $\kappa$ from 10 to 1059. Jacobi lowers it to 7.95. In the plate, the inclusion multiplies $\kappa$ by 904.
+- **Inclusion × 1:** the diagonal is constant, so Jacobi changes nothing and both need 59 steps. Jacobi does not help against $h^{-2}$.
+:::
 
 ## How to check it
 
-- **Recompute the residual** $\lVert\mathbf{b}-\mathbf{A}\mathbf{x}\rVert/\lVert\mathbf{b}\rVert$ → direct $10^{-14}$ to $10^{-12}$, iterative ≤ tolerance → else solver misreports.
-- **Symmetry** $\lVert\mathbf{K}-\mathbf{K}^T\rVert/\lVert\mathbf{K}\rVert$ → round-off level → else assembly error.
-- **Definiteness** → Cholesky fails, CG breaks down ($\mathbf{p}^T\mathbf{A}\mathbf{p}\le0$) → support, inverted element, instability.
-- **Supports** remove 3 (2D) or 6 (3D) rigid motions → else zero pivot, displacements $10^{10}$.
-- **Refine once** → CG iterations × 2; multigrid ≈ same → faster growth = incompressibility, contrast, bad elements.
-- **Contrast + Jacobi** → $\kappa(\mathbf{D}^{-1}\mathbf{A})$ still $1.8\times10^5$ (reel), one isolated eigenvalue → few extra iterations.
-- **Tolerance** ÷ 100 → reported digits unchanged; error ≤ $\kappa$ × residual ≪ discretisation error (@sec-convergence).
-- **Small case both ways** → direct = iterative to tolerance × $\kappa$.
+- **Recompute the residual yourself:** $\lVert\mathbf{b}-\mathbf{A}\mathbf{x}\rVert/\lVert\mathbf{b}\rVert$ should be $10^{-14}$ to $10^{-12}$ for a direct solver, and below the tolerance for an iterative one.
+- **Tighten the tolerance** by a factor of 100. The digits you report must not change.
+- **Refine the mesh once.** CG iterations should double, and multigrid iterations should stay about the same.
+- **Check the supports.** Unfixed rigid motions (3 in 2D, 6 in 3D) give a zero pivot or displacements of $10^{10}$.
+
+::: {.callout-note collapse="true"}
+## More checks, with numbers
+- **Symmetry:** $\lVert\mathbf{K}-\mathbf{K}^T\rVert/\lVert\mathbf{K}\rVert$ should be at round-off level. If not, suspect the assembly.
+- **Definiteness:** if Cholesky fails, or CG meets $\mathbf{p}^T\mathbf{A}\mathbf{p}\le0$, look for a missing support, an inverted element or an instability.
+- **Faster growth of the iterations** than expected points to incompressibility, contrast or badly shaped elements.
+- **Contrast with Jacobi:** $\kappa(\mathbf{D}^{-1}\mathbf{A})$ is still $1.8\times10^5$ in the reel. This comes from one isolated eigenvalue, which costs CG only a few extra iterations.
+- **Error and residual:** the error can be $\kappa$ times the residual. It must stay well below the discretisation error (@sec-convergence).
+- **A small case solved both ways:** direct and iterative results must agree to within the tolerance times $\kappa$.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 
 | Symptom | Likely cause |
 |---|---|
@@ -206,8 +260,19 @@ What to look for:
 | Small residual, solution still off | large $\kappa$: error up to $\kappa\times$ residual |
 
 : Symptoms of linear-solver problems {#tbl-ls-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. Direct solvers are robust, but fill-in makes them too expensive for large 3D problems.
+2. CG iterations grow like $\sqrt\kappa$, so they double each time the element size is halved.
+3. A preconditioner lowers $\kappa$. Jacobi helps with contrast, and multigrid helps with fine meshes.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 
 |  | **Sparse direct (Cholesky, LU)** | **Jacobi, steepest descent** | **CG** | **Preconditioned CG (AMG)** | **GMRES, MINRES** |
 |---|---|---|---|---|---|
@@ -219,14 +284,9 @@ What to look for:
 | Typical use | 2D, moderate 3D, coarse levels | not as a solver | moderate problems | large elliptic problems | flow, advection, coupling |
 
 : Linear solvers compared {#tbl-ls-summary}
-
-::: {.callout-important}
-## Remember
-1. **Direct** → robust, exact to round-off, fill-in explodes in 3D; **iterative** → only matrix × vector, cost set by $\kappa$.
-2. SPD → CG minimises the **energy** over a growing Krylov space → iterations ∝ $\sqrt\kappa\propto1/h$, not $\kappa$.
-3. **Preconditioner** → attacks $\kappa$: Jacobi → scaling, contrast; multigrid → mesh-independent count.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
 
 | Term | Meaning |
@@ -245,16 +305,17 @@ What to look for:
 | GMRES, MINRES | minimal residual: general, symmetric indefinite matrices |
 | preconditioner $\mathbf{M}$ | cheap approximation of $\mathbf{A}$ lowering $\kappa$ |
 | multigrid, AMG | smoothing + coarse correction; $h$-independent iterations |
+:::
 
 ## Check yourself
 
-3D artery model, CG + Jacobi → 400 iterations. (a) Halve $h$: iterations, total work? (b) Good AMG instead? (c) Stent strut 1000 × stiffer → 3000 iterations: a bug?
+A 3D artery model takes 400 iterations with CG and Jacobi. (a) You halve $h$. What happens to the iterations and to the total work? (b) What if you use a good AMG instead? (c) You add a stent strut that is 1000 times stiffer, and now it takes 3000 iterations. Is this a bug?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-(a) $\kappa\sim h^{-2}$ → $\kappa$ × 4 → $\sqrt\kappa$ × 2 → about **800 iterations**; 3D → 8 × the unknowns per iteration → work × **16**.
+(a) $\kappa\sim h^{-2}$ grows by 4, so $\sqrt\kappa$ grows by 2. Expect about **800 iterations**. In 3D there are also 8 times as many unknowns, so the total work grows by a factor of **16**.
 
-(b) AMG → count nearly constant (20 to 40) → work × 8 only.
+(b) With AMG the iteration count stays nearly constant (20 to 40). The work grows only by a factor of 8.
 
-(c) Not necessarily → contrast raises $\kappa$ up to × 1000, $\sqrt{1000}\approx30$ → Jacobi removes part → several × is expected → improve the preconditioner. Bug → count high on a tiny model, or the recomputed residual large.
+(c) Not necessarily. The contrast can raise $\kappa$ by up to 1000, and $\sqrt{1000}\approx30$. Jacobi removes part of this, so several times more iterations are expected. Improve the preconditioner. It would be a bug if the count is also high on a tiny model, or if the recomputed residual is large.
 :::

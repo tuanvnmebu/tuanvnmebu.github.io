@@ -1,43 +1,46 @@
 # Nonlinear equations and Newton's method {#sec-newton}
 
-- Leaflet rotation, clot stretched 2×, convection, contact → nonlinear → repeated linear solves (Newton).
-
 **Key question: how does Newton solve a nonlinear system, how does its output prove it works, and what if a structure snaps through?**
 
-{{< sim file="map-newton" height="628" caption="Concept map: one core, two questions. Which matrix to linearise with, and how to reach the solution from far away. On the website, click a box to open its chapter." >}}
+**Short answer.** Newton's method replaces a nonlinear problem by a sequence of linear ones. Near the solution, the number of correct digits doubles at every iteration, and this is easy to see in the solver output. When a structure snaps through, simply increasing the load fails, and an arc-length method is needed.
+
+{{< sim file="map-newton" height="628" caption="Concept map: one core, two questions. Which matrix to linearise with, and how to reach the solution from far away. Click a box to open its chapter." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** each iteration → a **linear** problem → linear solve (@sec-linear-systems).
-- **Different:** which matrix (none, old, approximate, exact) + how a far start is guided.
+- **Same:** every method solves a linear system in each iteration (@sec-linear-systems).
+- **Different:** they use different matrices, and different ways to guide a poor first guess.
 :::
 
 ## The residual: what "solved" means
 
-- Nonlinear FE problem → **residual** = 0:
+A rotating leaflet, a stretched clot or a contact problem has internal forces that depend nonlinearly on the displacement. Equilibrium means that the **residual**, the out-of-balance force, is zero:
 
 $$
 \mathbf{R}(\mathbf{u}) = \mathbf{f}_{int}(\mathbf{u}) - \lambda\,\mathbf{f}_{ext} = \mathbf{0}
 $$ {#eq-nl-residual}
 
-- $\mathbf{f}_{int}$ → **internal forces** on the nodes; $\mathbf{f}_{ext}$ → load pattern; $\lambda$ → **load factor**.
-- $\mathbf{R}$ = **out-of-balance force**; linear case $\mathbf{f}_{int}=\mathbf{K}\mathbf{u}$ → one solve.
+Here $\mathbf{f}_{int}$ are the internal forces at the nodes, $\mathbf{f}_{ext}$ is the load pattern, and the **load factor** $\lambda$ scales the load. In the linear case $\mathbf{f}_{int}=\mathbf{K}\mathbf{u}$, and one solve is enough.
 
 ## Fixed-point (Picard) iteration
 
-- $\mathbf{K}(\mathbf{u})\,\mathbf{u}=\mathbf{f}$ with the secant stiffness frozen at the last iterate:
+The simplest idea is to use the stiffness from the last iterate and solve again:
 
 $$
 \mathbf{K}(\mathbf{u}_k)\,\mathbf{u}_{k+1} = \mathbf{f}
 $$ {#eq-nl-picard}
 
-- No derivative → one linear solve per iteration.
-- 1D, $u_{k+1}=g(u_k)$ → **contraction** $\lvert g'(u^*)\rvert<1$ → error × $\lvert g'(u^*)\rvert$ each time = **linear convergence**.
-- Robust → convection (Oseen iteration, @sec-flow); strongly nonlinear solids → too slow.
+Picard needs no derivative and is robust. But the error only shrinks by a fixed factor each time (**linear convergence**).
+
+::: {.callout-note collapse="true"}
+## More: when Picard converges, and where it is used
+- In 1D, write the iteration as $u_{k+1}=g(u_k)$. It converges near the solution if $\lvert g'(u^*)\rvert<1$, and the error is multiplied by $\lvert g'(u^*)\rvert$ each time.
+- It is popular for convection in fluids (the Oseen iteration, @sec-flow). For strongly nonlinear solids it is too slow.
+:::
 
 ## Newton's method in one dimension
 
-- Tangent of $R$ at $u_k$ → its zero = next guess:
+Newton follows the tangent of $R$ at the current guess down to zero:
 
 $$
 R(u_k+\Delta u) \approx R(u_k) + R'(u_k)\,\Delta u = 0
@@ -45,33 +48,35 @@ R(u_k+\Delta u) \approx R(u_k) + R'(u_k)\,\Delta u = 0
 u_{k+1} = u_k - \frac{R(u_k)}{R'(u_k)}
 $$ {#eq-nl-newton1d}
 
-- One DOF (@eq-nl-residual) → $R'$ = **tangent stiffness** = slope of the load–displacement curve.
-- Near $u^*$, $R'(u^*)\ne0$, error $e_k=u_k-u^*$:
+For one unknown in @eq-nl-residual, the slope $R'$ is the **tangent stiffness**: the slope of the load–displacement curve. Near the solution $u^*$, each new error $e_{k+1}$ is proportional to the square of the old one:
 
 $$
 e_{k+1} \approx \frac{R''(u^*)}{2R'(u^*)}\,e_k^2
 $$ {#eq-nl-quadratic}
 
-- **Quadratic** → digits **double**: $10^{-1}, 10^{-3}, 10^{-6}, 10^{-12}$ = signature of a correct Newton.
+This is **quadratic convergence**: errors of $10^{-1}, 10^{-3}, 10^{-6}, 10^{-12}$ are the signature of a correct Newton solver. It requires $R'(u^*)\ne0$ and a start that is close enough.
 
 ::: {.callout-note collapse="true"}
 ## Derivation: why the digits double
-1. Expand $R$ about $u_k$, evaluate at the root ($\xi$ between $u_k$ and $u^*$):
+1. Expand $R$ about $u_k$ and evaluate it at the root. The point $\xi$ lies between $u_k$ and $u^*$:
+
 $$
 0 = R(u^*) = R(u_k) + R'(u_k)(u^*-u_k) + \tfrac12R''(\xi)(u^*-u_k)^2
 $$
-2. Divide by $R'(u_k)$, insert the update $u_{k+1}=u_k-R(u_k)/R'(u_k)$:
+
+2. Divide by $R'(u_k)$ and insert the update $u_{k+1}=u_k-R(u_k)/R'(u_k)$:
+
 $$
 u_{k+1}-u^* = \frac{R''(\xi)}{2R'(u_k)}\,(u_k-u^*)^2 .
 $$
-3. $u_k\to u^*$ → factor → $R''(u^*)/2R'(u^*)$ → @eq-nl-quadratic.
-4. Hidden conditions → $R'(u^*)\ne0$ + start close enough for the error term to be small.
-5. Double root, $R'(u^*)=0$ (limit point) → $e_{k+1}\approx\tfrac12e_k$; residual ∝ $e^2$ → falls by 4 per iteration → no longer quadratic.
+
+3. As $u_k\to u^*$, the factor tends to $R''(u^*)/2R'(u^*)$. This is @eq-nl-quadratic.
+4. If $R'(u^*)=0$ (a double root, as at a limit point), then $e_{k+1}\approx\tfrac12e_k$. The residual is proportional to $e^2$, so it only falls by a factor of 4 per iteration.
 :::
 
 ## Newton's method for systems
 
-- Derivative → **Jacobian** = **tangent stiffness matrix**:
+With many unknowns, the slope becomes a matrix, the **tangent stiffness matrix** $\mathbf{K}_T$:
 
 $$
 \mathbf{K}_T(\mathbf{u}) = \frac{\partial\mathbf{R}}{\partial\mathbf{u}},
@@ -81,39 +86,23 @@ $$
 \mathbf{u}_{k+1} = \mathbf{u}_k + \Delta\mathbf{u}
 $$ {#eq-nl-newton}
 
-One Newton iteration:
+Each iteration assembles $\mathbf{R}$ and $\mathbf{K}_T$, solves for $\Delta\mathbf{u}$, and updates $\mathbf{u}$. It stops when the residual is small compared with the load.
 
-1. Assemble $\mathbf{R}(\mathbf{u}_k)$ and $\mathbf{K}_T(\mathbf{u}_k)$ element by element.
-2. Stop if $\lVert\mathbf{R}\rVert\le\mathrm{tol}\cdot\lVert\lambda\mathbf{f}_{ext}\rVert$ (+ test on $\lVert\Delta\mathbf{u}\rVert$ or energy $\lvert\Delta\mathbf{u}^T\mathbf{R}\rvert$).
-3. Solve $\mathbf{K}_T\Delta\mathbf{u}=-\mathbf{R}$ (@sec-linear-systems).
-4. $\mathbf{u}_{k+1}=\mathbf{u}_k+\eta\,\Delta\mathbf{u}$, $\eta=1$ unless a line search.
+The digits double only if $\mathbf{K}_T$ is the *exact* derivative of the residual that the code computes. A slow, linear rate therefore reveals a mistake in the tangent.
 
-- Stored energy $\Pi$ → $\mathbf{K}_T=\partial^2\Pi/\partial\mathbf{u}^2$ → **symmetric**; large deformation → material + geometric part (@sec-nonlinear-solids).
-- **Quadratic only with the exact derivative of the computed residual** → near-miss tangent → linear rate → rate = implementation test.
-
-**Cheaper variants** → cheap iterations, slower rate:
-
-- **Modified** → first tangent kept → one factorisation → linear rate.
-- **Quasi-Newton** (BFGS; at an interface: [Fluid–Structure Interaction, Strong coupling and acceleration](https://tuanvnmebu.github.io/fsi/07-strong-coupling.html)) → tangent updated from residuals → superlinear.
-- **Inexact** → iterative linear solve, tolerance tightened as $\mathbf{R}$ falls.
-- **Jacobian-free Newton–Krylov** → $\mathbf{K}_T\mathbf{v}$ from finite differences of $\mathbf{R}$ → step size matters (@sec-floating-point).
+::: {.callout-note collapse="true"}
+## More: stopping test, symmetry and cheaper variants
+- **Stopping test:** $\lVert\mathbf{R}\rVert\le\mathrm{tol}\cdot\lVert\lambda\mathbf{f}_{ext}\rVert$, often with a second test on $\lVert\Delta\mathbf{u}\rVert$ or on the energy $\lvert\Delta\mathbf{u}^T\mathbf{R}\rvert$.
+- **Symmetry:** if a stored energy $\Pi$ exists, $\mathbf{K}_T=\partial^2\Pi/\partial\mathbf{u}^2$ is symmetric. In large deformation it has a material and a geometric part (@sec-nonlinear-solids).
+- **Modified Newton** keeps the first tangent, so it factorises only once. The rate is linear.
+- **Quasi-Newton** methods such as BFGS update the tangent from the residuals. The rate is superlinear. At a coupling interface: [Fluid–Structure Interaction, Strong coupling and acceleration](https://tuanvnmebu.github.io/fsi/07-strong-coupling.html).
+- **Inexact Newton** solves the linear system iteratively and tightens the tolerance as $\mathbf{R}$ falls.
+- **Jacobian-free Newton–Krylov** obtains $\mathbf{K}_T\mathbf{v}$ from finite differences of $\mathbf{R}$, so the step size matters (@sec-floating-point).
+:::
 
 ## When Newton fails
 
-- Quadratic only **near** a solution; far away:
-  - **Overshoot** → flat start → huge step → inverted element ($J\le0$).
-  - **Cycling** → iterates alternate between two points.
-  - **Inconsistent tangent** → linear rate or divergence.
-  - **Kinked residual** → contact ([Continuum Mechanics, Contact, friction and cohesive zones](https://tuanvnmebu.github.io/continuum-elasticity/17-contact.html)), plasticity ([Continuum Mechanics, Plasticity](https://tuanvnmebu.github.io/continuum-elasticity/19-plasticity.html)) → oscillation between states.
-  - **No solution nearby** → load beyond the branch → nothing converges.
-
-**Line search and damping.**
-
-- $\mathbf{u}_{k+1}=\mathbf{u}_k+\eta\Delta\mathbf{u}$, $0<\eta\le1$ → residual (or energy) must fall → Newton direction, shorter step → $\eta=1$ near the root.
-
-**Load stepping.**
-
-- $\lambda$: 0 → 1 in steps, each from the last converged state:
+Far from the solution, Newton can overshoot, cycle between two points or diverge. The main remedy is **load stepping**: apply the load in increments, and start each one from the last converged state:
 
 $$
 \mathbf{R}(\mathbf{u}_{n+1},\lambda_{n+1}) = \mathbf{0},
@@ -123,15 +112,26 @@ $$
 \mathbf{u}_{n+1}^{(0)} = \mathbf{u}_n
 $$ {#eq-nl-loadstep}
 
-- Halve $\Delta\lambda$ on failure, enlarge after fast convergence; path-dependent materials → steps needed anyway.
+If a step fails, halve it. A **line search** also helps: it shortens the update until the residual falls.
+
+::: {.callout-note collapse="true"}
+## More: five ways to fail, and the line search
+- **Overshoot:** a nearly flat tangent gives a huge step, which can invert an element ($J\le0$).
+- **Cycling:** the iterates jump between two points.
+- **Inconsistent tangent:** convergence is linear, or there is none.
+- **Kinks in the residual:** contact ([Continuum Mechanics, Contact, friction and cohesive zones](https://tuanvnmebu.github.io/continuum-elasticity/17-contact.html)) and plasticity ([Continuum Mechanics, Plasticity](https://tuanvnmebu.github.io/continuum-elasticity/19-plasticity.html)) can oscillate between two states.
+- **No solution nearby:** the load is beyond the end of the branch, so nothing converges.
+
+**Line search:** use $\mathbf{u}_{k+1}=\mathbf{u}_k+\eta\Delta\mathbf{u}$ with $0<\eta\le1$, chosen so that the residual or the energy falls. Near the root $\eta=1$ is right.
+
+**Step size:** enlarge $\Delta\lambda$ again after fast convergence. Path-dependent materials need small steps in any case.
+:::
 
 ## Limit points and arc-length methods
 
-- Shallow arch, thin shell, two-bar truss → load peaks = **limit point** → then **less** load, more deformation.
-- Limit → $\det\mathbf{K}_T=0$; beyond → negative eigenvalue; dead load → dynamic **snap-through**.
-- **Load control** → descending branch unreachable → Newton slows, then fails or jumps.
-- **Displacement control** → passes if the controlled displacement keeps growing; fails at **snap-back**.
-- **Arc-length** (Riks 1979; Crisfield 1981) → $\lambda$ unknown + fixed step $\Delta s$ along the path:
+A shallow arch carries more and more load up to a maximum, the **limit point**. Beyond it, the structure deforms further under *less* load. At the limit point $\mathbf{K}_T$ is singular, so load stepping fails or jumps to a distant state (**snap-through**).
+
+The **arc-length method** treats the load factor as an unknown too, and fixes the step length $\Delta s$ along the path:
 
 $$
 \begin{aligned}
@@ -140,8 +140,14 @@ g(\mathbf{u},\lambda) &= \Delta\mathbf{u}^T\Delta\mathbf{u} + \psi^2\,\Delta\lam
 \end{aligned}
 $$ {#eq-nl-arclength}
 
-- $\Delta\mathbf{u}$, $\Delta\lambda$ from the last converged point; $\psi$ weights load vs displacement ($\psi=0$: "cylindrical").
-- Newton on $n+1$ equations → solvable where $\mathbf{K}_T$ alone is singular:
+So the load is free to go up or down, and the solver can walk over the limit point.
+
+::: {.callout-note collapse="true"}
+## More: displacement control and the bordered system
+- Past the limit point $\mathbf{K}_T$ has a negative eigenvalue. Under a dead load, the real structure snaps dynamically.
+- **Displacement control** prescribes a displacement and computes the load as a reaction. It works while that displacement keeps growing, and fails at a **snap-back**.
+- The arc-length method goes back to Riks (1979) and Crisfield (1981). $\Delta\mathbf{u}$ and $\Delta\lambda$ are measured from the last converged point. The factor $\psi$ weights load against displacement, and $\psi=0$ is called "cylindrical".
+- Newton now has $n+1$ equations. They remain solvable where $\mathbf{K}_T$ alone is singular:
 
 $$
 \begin{bmatrix}\mathbf{K}_T & -\mathbf{f}_{ext}\\ \partial g/\partial\mathbf{u} & \partial g/\partial\lambda\end{bmatrix}
@@ -149,48 +155,69 @@ $$
 = -\begin{bmatrix}\mathbf{R}\\ g\end{bmatrix}
 $$ {#eq-nl-bordered}
 
-- Practice → step **direction** forward (previous step, sign of $\det\mathbf{K}_T$) + **step cutting** on failure.
+In practice the step must point forward along the path. The previous step or the sign of $\det\mathbf{K}_T$ gives the direction. Cut the step when it fails.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: the shallow two-bar (von Mises) truss
-1. Two bars, axial stiffness $EA$, supports at $(\pm a,0)$, apex at height $H$; downward load $P$ → apex moves down by $v$; $y=H-v$.
-2. Lengths $L=\sqrt{a^2+y^2}$, $L_0=\sqrt{a^2+H^2}$; axial force $N=EA(L-L_0)/L_0$ (tension positive).
-3. Vertical equilibrium of the apex:
+1. Two bars of axial stiffness $EA$ are supported at $(\pm a,0)$ and meet at an apex of height $H$. A downward load $P$ moves the apex down by $v$. Let $y=H-v$.
+2. The bar lengths are $L=\sqrt{a^2+y^2}$ and $L_0=\sqrt{a^2+H^2}$. The axial force is $N=EA(L-L_0)/L_0$, positive in tension.
+3. Vertical equilibrium of the apex gives
+
 $$
 P(v) = -2N\,\frac{y}{L} = 2EA\,y\left(\frac{1}{L}-\frac{1}{L_0}\right).
 $$
-4. Differentiate with $\mathrm{d}y/\mathrm{d}v=-1$, $\mathrm{d}L/\mathrm{d}y = y/L$:
+
+4. Differentiate, using $\mathrm{d}y/\mathrm{d}v=-1$ and $\mathrm{d}L/\mathrm{d}y = y/L$:
+
 $$
 K_T(v) = \frac{\mathrm{d}P}{\mathrm{d}v} = 2EA\left(\frac{1}{L_0}-\frac{a^2}{L^3}\right).
 $$
-5. Start → $K_T\approx 2EA\,H^2/L_0^3>0$; $K_T=0$ where $L^3=a^2L_0$ → two limit points.
-6. $H=0.2a$ → first at $v\approx0.426H$, $P_{\max}\approx2.96\times10^{-3}EA$; second at $v\approx1.574H$, $P=-P_{\max}$.
-7. Shallow ($y\ll a$) → $P\approx EA\,y(H^2-y^2)/a^3$ → $P_{\max}\approx\frac{2}{3\sqrt3}EA\left(\frac{H}{a}\right)^3$ at $y=H/\sqrt3$ → within 4 % of the exact value here.
+
+5. At the start $K_T\approx 2EA\,H^2/L_0^3>0$. It vanishes where $L^3=a^2L_0$, which gives two limit points.
+6. For $H=0.2a$, the first is at $v\approx0.426H$ with $P_{\max}\approx2.96\times10^{-3}EA$. The second is at $v\approx1.574H$ with $P=-P_{\max}$.
+7. For a shallow truss ($y\ll a$), $P\approx EA\,y(H^2-y^2)/a^3$. The maximum is $P_{\max}\approx\frac{2}{3\sqrt3}EA\left(\frac{H}{a}\right)^3$ at $y=H/\sqrt3$, within 4 % of the exact value here.
 :::
 
 ## Explore: a truss that snaps through {#sec-nl-explore}
 
-{{< sim file="snap-through" height="961" caption="Reel: shallow two-bar truss in 3D (heights doubled) with its load-displacement curve and residual history. Scenes: full Newton, modified Newton, limit point, arc-length. Sliders: load steps, arc-length step." >}}
+{{< sim file="snap-through" height="961" caption="Reel: shallow two-bar truss in 3D (heights doubled) with its load-displacement curve. Scenes: full Newton, modified Newton, limit point, arc-length." >}}
 
 What to look for:
 
-1. **Scene 1** → step to $0.9P_{\max}$: 6 iterations, $-\log_{10}\lvert R\rvert$ = 0.0, 0.7, 1.4, 2.5, 4.6, 8.8.
-2. **Scene 2** → first tangent kept → ×0.717 per iteration ($1-1.441/5.096$) → 77 iterations.
-3. **Scene 3** → 18 steps; steps 1–8: 4 iterations; step 9 = $P_{\max}$ → 19, $\lvert R\rvert/4$ each.
-4. **Jump** → step 10: first iterate $v\approx4\times10^4H$ → lands at $v=2.17H$ (10 iterations).
-5. **Box 2** → modified Newton, 18 steps → 10–21 iterations each → stalls at step 9.
-6. **Slider** 17 steps → no step on $P_{\max}$ → step 9 jumps (7 iterations).
-7. **Scene 4** → $\Delta s=0.2$: 36 steps, 2–6 iterations, both limit points, $P$ down to $-0.98P_{\max}$.
-8. **Slider** $\Delta s=0.45$ → 17 steps, $\Delta s$ halved at each limit point.
+1. **Full Newton** needs 6 iterations for a load of $0.9P_{\max}$. **Modified Newton** needs 77.
+2. **Load control** loses the path at the limit point and jumps to a distant state.
+3. **Arc-length** follows the whole curve, through both limit points.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the values of $-\log_{10}\lvert R\rvert$ are 0.0, 0.7, 1.4, 2.5, 4.6 and 8.8.
+- **Scene 2:** with the first tangent kept, the residual is multiplied by 0.717 per iteration, which equals $1-1.441/5.096$.
+- **Scene 3:** the load is applied in 18 steps. Steps 1 to 8 need 4 iterations each. Step 9 is exactly at $P_{\max}$ and needs 19, with the residual divided by 4 each time.
+- **The jump:** in step 10 the first iterate is $v\approx4\times10^4H$. After 10 iterations it lands at $v=2.17H$.
+- **Box 2:** modified Newton with 18 steps needs 10 to 21 iterations per step and stalls at step 9.
+- **Slider, 17 load steps:** no step falls on $P_{\max}$, and step 9 jumps (7 iterations).
+- **Scene 4:** with $\Delta s=0.2$ there are 36 steps of 2 to 6 iterations. $P$ goes down to $-0.98P_{\max}$.
+- **Slider, $\Delta s=0.45$:** only 17 steps are needed, and $\Delta s$ is halved at each limit point.
+:::
 
 ## How to check it
 
-- **Residual per iteration** → digits double = consistent tangent; constant ratio → modified or wrong tangent, or limit point near.
-- **Finite-difference tangent** → $\mathbf{K}_T\mathbf{d}$ vs $[\mathbf{R}(\mathbf{u}+h\mathbf{d})-\mathbf{R}(\mathbf{u}-h\mathbf{d})]/2h$, sweep $h$ (@sec-floating-point) → one deformed element, all nonlinearities on.
-- **Load-scaled tolerance** → $10^{-6}$ to $10^{-8}$ × $\lVert\lambda\mathbf{f}_{ext}\rVert$, not newtons → below round-off ($\approx\kappa\,u$) → never met.
-- **Halve the step** → elastic path unchanged; changed → branch jump or coarse path-dependent material.
-- **Negative pivots** of $\mathbf{L}\mathbf{D}\mathbf{L}^T$ (@sec-linear-systems) → 0 → 1 = limit point or bifurcation ([Continuum Mechanics, Beams and buckling](https://tuanvnmebu.github.io/continuum-elasticity/14-beams-buckling.html)) → same load for every step size → real instability.
-- **Energy** → elastic: work of the loads along the path = stored energy.
+- **Read the residual in each iteration.** Doubling digits show a correct tangent. A constant ratio means an approximate or wrong tangent, or a limit point nearby.
+- **Test the tangent with finite differences.** Compare $\mathbf{K}_T\mathbf{d}$ with $[\mathbf{R}(\mathbf{u}+h\mathbf{d})-\mathbf{R}(\mathbf{u}-h\mathbf{d})]/2h$ for several $h$ (@sec-floating-point).
+- **Halve the load step.** An elastic path must not change. If it does, the solver has probably jumped to another branch.
+
+::: {.callout-note collapse="true"}
+## More checks, with numbers
+- **Finite-difference test:** use one deformed element with all nonlinearities switched on.
+- **Tolerance:** use $10^{-6}$ to $10^{-8}$ times $\lVert\lambda\mathbf{f}_{ext}\rVert$, never an absolute value in newtons. A tolerance below the round-off level ($\approx\kappa\,u$) is never met.
+- **Negative pivots** of $\mathbf{L}\mathbf{D}\mathbf{L}^T$ (@sec-linear-systems): a change from 0 to 1 marks a limit point or a bifurcation ([Continuum Mechanics, Beams and buckling](https://tuanvnmebu.github.io/continuum-elasticity/14-beams-buckling.html)). If it appears at the same load for every step size, the instability is real.
+- **Energy:** in an elastic problem, the work of the loads along the path equals the stored energy.
+- **Step halving** may also change the result when a path-dependent material is integrated too coarsely.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 
 | Symptom | Likely cause |
 |---|---|
@@ -203,8 +230,19 @@ What to look for:
 | Residual stalls at $10^{-7}$ to $10^{-9}$ | round-off floor, single precision, or finite-difference tangent |
 
 : Symptoms of nonlinear-solver problems {#tbl-nl-symptoms}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. Newton solves $\mathbf{K}_T\Delta\mathbf{u}=-\mathbf{R}$ again and again. With the exact tangent, the correct digits double.
+2. If the start is too far away, use load steps and a line search.
+3. At a limit point the tangent is singular. Load control fails there, but arc-length passes.
+:::
+
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 
 |  | **Picard** | **Full Newton** | **Modified Newton** | **Load control** | **Arc-length** |
 |---|---|---|---|---|---|
@@ -216,14 +254,9 @@ What to look for:
 | Weakness | slow, may not converge | needs exact tangent, good start | slow near instabilities | fails at limit points | step direction and size |
 
 : Nonlinear solution methods and path strategies compared {#tbl-nl-summary}
-
-::: {.callout-important}
-## Remember
-1. Newton → $\mathbf{K}_T\Delta\mathbf{u}=-\mathbf{R}$ each iteration → exact tangent → digits **double**.
-2. Far start → **line search** + **load stepping**.
-3. **Limit point** → $\mathbf{K}_T$ singular → load control jumps → **arc-length** walks through.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
 
 | Term | Meaning |
@@ -241,13 +274,15 @@ What to look for:
 | snap-through, snap-back | jump past a limit point; path turning back |
 | displacement control | displacement prescribed, load as reaction |
 | arc-length method | load as unknown + step-length constraint |
+:::
 
 ## Check yourself
 
-One load step: residuals $3\times10^{-1}$, $4\times10^{-2}$, $6\times10^{-3}$, $9\times10^{-4}$, $1.3\times10^{-4}$, … What is wrong, what to check? Later: divergence at the same load factor for any step size. Why?
+In one load step, the residuals are $3\times10^{-1}$, $4\times10^{-2}$, $6\times10^{-3}$, $9\times10^{-4}$, $1.3\times10^{-4}$, … What is wrong, and what do you check? Later the run diverges at the same load factor for any step size. Why?
 
 ::: {.callout-tip collapse="true"}
 ## Show answer
-- Ratio ≈ 0.14, constant → **linear**, not quadratic → tangent ≠ exact derivative of the computed residual (missing geometric stiffness, material tangent ≠ stress update), unless sitting on a limit point → first: finite-difference test of the element tangent, deformed state, sweep of $h$.
-- Same load factor for any step size → physics, not the step → limit point (or material instability), $\mathbf{K}_T$ singular → check negative pivots or $\det\mathbf{K}_T$ near that load → continue with displacement control or arc-length.
+**The residuals.** The ratio is about 0.14 each time, so convergence is linear, not quadratic. The tangent is not the exact derivative of the computed residual. Perhaps the geometric stiffness is missing, or the material tangent does not match the stress update. (Sitting on a limit point would also give a linear rate.) First test the element tangent with finite differences, in a deformed state and for several $h$.
+
+**The divergence.** The same load factor for every step size points to physics, not to the step. It is probably a limit point or a material instability, where $\mathbf{K}_T$ is singular. Check the negative pivots or $\det\mathbf{K}_T$ near that load. Then continue with displacement control or arc-length.
 :::
