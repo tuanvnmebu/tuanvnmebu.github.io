@@ -14,30 +14,37 @@
 
 ## Three descriptions of motion
 
+**A grid can move with the fluid, stand still, or move as we choose.** The third choice is ALE: the grid follows the moving wall at the edge and moves freely inside.
+
+::: {.callout-note collapse="true"}
+## Details: the three grids on a river
 Imagine a grid of points drawn on a river.
 
 - **Lagrangian:** the points are spots of dye and move with the water. This suits solids, but in a flow the grid soon tangles.
 - **Eulerian:** the points are posts in the riverbed. They never tangle, but a moving bank cuts through the grid.
 - **ALE** (arbitrary Lagrangian–Eulerian): the points move as we choose, with the bank at the edge and freely inside.
+:::
 
 ## The ALE map and the mesh velocity
 
+**The mesh velocity $\boldsymbol w$ is the velocity of a grid node.** On the interface the node follows the solid, and inside we may choose any motion that does not fold the mesh.
+
+$$
+\boldsymbol w(\boldsymbol x, t) = \frac{\partial\mathcal A_t(\boldsymbol\chi)}{\partial t}\bigg|_{\boldsymbol\chi}, \qquad \boldsymbol x = \mathcal A_t(\boldsymbol\chi).
+$$ {#eq-mesh-velocity}
+
+::: {.callout-note collapse="true"}
+## Details: the ALE map and the three sets of coordinates
 A node has a fixed label $\boldsymbol\chi$ in a reference mesh $\hat\Omega$. The **ALE map** gives its current position in the fluid domain:
 
 $$
 \boldsymbol x = \mathcal A_t(\boldsymbol\chi), \qquad \boldsymbol\chi \in \hat\Omega,
 $$ {#eq-ale-map}
 
-The **mesh velocity** $\boldsymbol w$ is the velocity of that node:
-
-$$
-\boldsymbol w(\boldsymbol x, t) = \frac{\partial\mathcal A_t(\boldsymbol\chi)}{\partial t}\bigg|_{\boldsymbol\chi}, \qquad \boldsymbol x = \mathcal A_t(\boldsymbol\chi).
-$$ {#eq-mesh-velocity}
-
 On the interface the node follows the solid, so $\boldsymbol w = \dot{\boldsymbol d}$. Inside, we may choose any motion that does not fold the mesh (@sec-mesh-motion).
 
-::: {.callout-note collapse="true"}
-## More: three sets of coordinates
+**Three sets of coordinates**
+
 - The **material** coordinate $\boldsymbol X$ labels a particle, which moves as $\boldsymbol x=\boldsymbol\varphi(\boldsymbol X,t)$.
 - The **spatial** coordinate $\boldsymbol x$ is a point in space.
 - The **referential** coordinate $\boldsymbol\chi$ labels a mesh node.
@@ -46,22 +53,26 @@ On the interface the node follows the solid, so $\boldsymbol w = \dot{\boldsymbo
 
 ## The ALE time derivative
 
+**Seen from a moving node, the fluid is carried at $\boldsymbol u - \boldsymbol w$,** its velocity relative to the mesh. This is zero for a grid that moves with the fluid and $\boldsymbol u$ for a fixed grid.
+
+$$
+\frac{\mathrm{D}f}{\mathrm{D}t} = \frac{\partial f}{\partial t}\bigg|_{\boldsymbol\chi} + (\boldsymbol u - \boldsymbol w)\cdot\nabla f .
+$$ {#eq-ale-material}
+
+::: {.callout-note collapse="true"}
+## Details: the two changes a moving node records, and the derivation
 A moving node records two changes of a field $f$: the change in time, and the change because the node has moved elsewhere:
 
 $$
 \frac{\partial f}{\partial t}\bigg|_{\boldsymbol\chi} = \frac{\partial f}{\partial t}\bigg|_{\boldsymbol x} + \boldsymbol w\cdot\nabla f .
 $$ {#eq-ale-derivative}
 
-The material derivative has the same form with $\boldsymbol u$ in place of $\boldsymbol w$. Subtracting the two gives the **fundamental ALE relation**:
-
-$$
-\frac{\mathrm{D}f}{\mathrm{D}t} = \frac{\partial f}{\partial t}\bigg|_{\boldsymbol\chi} + (\boldsymbol u - \boldsymbol w)\cdot\nabla f .
-$$ {#eq-ale-material}
+The material derivative has the same form with $\boldsymbol u$ in place of $\boldsymbol w$. Subtracting the two gives the **fundamental ALE relation** (@eq-ale-material).
 
 The **convective velocity** $\boldsymbol u-\boldsymbol w$ is the fluid velocity seen from the mesh. It is zero for a Lagrangian grid and $\boldsymbol u$ for an Eulerian one.
 
-::: {.callout-note collapse="true"}
-## Derivation: the ALE time derivative
+**Derivation: the ALE time derivative**
+
 1. Write the spatial field $f(\boldsymbol x, t)$ as seen from the mesh: $\hat f(\boldsymbol\chi, t) = f(\mathcal A_t(\boldsymbol\chi), t)$.
 2. Differentiate in time at fixed $\boldsymbol\chi$ with the chain rule:
 
@@ -76,7 +87,7 @@ $$
 
 ## Navier–Stokes in ALE form
 
-Put @eq-ale-material into the momentum balance:
+**The fluid equations keep their form on the moving grid.** Only the time derivative is taken at a moving node, and the convection uses $\boldsymbol u - \boldsymbol w$.
 
 $$
 \begin{aligned}
@@ -85,12 +96,16 @@ $$
 \end{aligned}
 $$ {#eq-ale-ns}
 
+::: {.callout-note collapse="true"}
+## Details: what changed, and what it means in a finite element code
+Put @eq-ale-material into the momentum balance to get @eq-ale-ns.
+
 Compared with the fixed-grid form @eq-navier-stokes, only the time derivative, the convective velocity and the moving domain have changed. The unknown is still the true fluid velocity $\boldsymbol u$.
 
 On the interface $\boldsymbol w = \boldsymbol u$, so nothing is carried through the wall.
 
-::: {.callout-note collapse="true"}
-## More: what this means in a finite element code
+**What this means in a finite element code**
+
 - The nodes are fixed in $\boldsymbol\chi$. The time derivative is simply $(\boldsymbol u^{n+1}-\boldsymbol u^n)/\Delta t$ at each node, without interpolation between meshes.
 - Stresses, incompressibility and gradients are evaluated on the current mesh as usual.
 - The mesh motion enters only through $\boldsymbol w$ and the geometry of the integrals.
@@ -98,33 +113,36 @@ On the interface $\boldsymbol w = \boldsymbol u$, so nothing is carried through 
 
 ## Moving volumes and the geometric conservation law
 
+**A cell must grow by exactly the volume its faces sweep.** This is the geometric conservation law (GCL), and a time-stepping scheme that breaks it creates or loses volume.
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\int_{K(t)}\mathrm{d}x = \int_{\partial K(t)}\boldsymbol w\cdot\boldsymbol n\,\mathrm{d}s .
+$$ {#eq-gcl}
+
+::: {.callout-note collapse="true"}
+## Details: the volume ratio, mesh velocity formulas, derivation
 A moving mesh also changes the cell volumes. The volume ratio $J_{\mathcal A}=\det(\partial\boldsymbol x/\partial\boldsymbol\chi)$ of a cell grows when the mesh velocity diverges:
 
 $$
 \frac{\partial J_{\mathcal A}}{\partial t}\bigg|_{\boldsymbol\chi} = J_{\mathcal A}\,\nabla\cdot\boldsymbol w .
 $$ {#eq-euler-expansion}
 
-Integrated over a cell $K(t)$, this is the **geometric conservation law** (GCL). A cell grows by exactly the volume its faces sweep:
-
-$$
-\frac{\mathrm{d}}{\mathrm{d}t}\int_{K(t)}\mathrm{d}x = \int_{\partial K(t)}\boldsymbol w\cdot\boldsymbol n\,\mathrm{d}s .
-$$ {#eq-gcl}
+Integrated over a cell $K(t)$, this is the **geometric conservation law** (GCL). A cell grows by exactly the volume its faces sweep (@eq-gcl).
 
 The exact motion satisfies it automatically, but a time-stepping scheme may not. It then creates or loses volume. A scheme that satisfies it exactly (the **discrete GCL**) keeps a uniform flow uniform on any moving mesh.
 
 The practical rule is to compute $\boldsymbol w$ from the node positions with the **same** formula as the time integrator.
 
-::: {.callout-note collapse="true"}
-## More: mesh velocity formulas and the weak form
+**Mesh velocity formulas and the weak form**
+
 - Backward Euler: $\boldsymbol w^{n+1}=(\boldsymbol x^{n+1}-\boldsymbol x^n)/\Delta t$.
 - BDF2: $\boldsymbol w^{n+1}=(3\boldsymbol x^{n+1}-4\boldsymbol x^n+\boldsymbol x^{n-1})/(2\Delta t)$.
 - The mesh used for the integrals (old, new or mid-step) and the choice of $\boldsymbol w$ together decide whether the GCL holds.
 - In the weak form the test functions move with the mesh. The derivative $\frac{\mathrm{d}}{\mathrm{d}t}\int_{\Omega_f(t)}\rho_f\boldsymbol u\cdot\boldsymbol v\,\mathrm{d}x$ therefore contains the extra term $\int\rho_f(\boldsymbol u\cdot\boldsymbol v)\,\nabla\cdot\boldsymbol w\,\mathrm{d}x$.
 - For some schemes, the discrete GCL also preserves the nonlinear stability of the fixed-mesh scheme (Farhat, Geuzaine, Grandmont 2001).
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: Euler expansion and the conservative ALE form
+**Derivation: Euler expansion and the conservative ALE form**
+
 1. For any map, $\dot J = J\,\nabla\cdot\boldsymbol v$, where $\boldsymbol v$ is the velocity of the moving points. For the material motion this reads $\dot J = J\nabla\cdot\boldsymbol u$; see [Continuum Mechanics, Kinematics: deformation and strain](https://tuanvnmebu.github.io/continuum-elasticity/05-kinematics.html). For the mesh, $\boldsymbol v = \boldsymbol w$ gives @eq-euler-expansion.
 2. Take a mesh cell $K(t) = \mathcal A_t(\hat K)$ and a density $\rho f$. Change variables to the fixed cell $\hat K$, differentiate under the integral and use @eq-euler-expansion:
 
@@ -145,36 +163,25 @@ $$
 
 ## Explore: three meshes in one flow
 
+**One flow, one mesh, three ways to move it.** The Lagrangian mesh folds, the wall cuts through the Eulerian mesh, and the ALE mesh follows the wall and stays good.
+
 {{< sim file="ale-channel" height="671" caption="Reel: an exact flow in a channel with a moving bottom wall, on one mesh moved in three ways. Scenes: Lagrangian, Eulerian, ALE, volume of one moving cell." >}}
 
-What to look for:
+::: {.callout-note collapse="true"}
+## Details: numbers from the reel
+**What to look for**
 
 1. **Scene 1, Lagrangian.** The mesh follows the flow and first folds at $T = 0.35$.
 2. **Scene 3, ALE.** The mesh follows the wall and stays good. On the wall the teal arrows, $\boldsymbol u-\boldsymbol w$, are zero.
 3. **Scene 4, volume.** The cell volume is exact only when $\boldsymbol w$ comes from the node positions.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - One wall cycle takes 4 time units. The mesh has 16 × 8 cells.
 - **Scene 1:** with $\boldsymbol w=\boldsymbol u$, the worst cell quality falls to $-0.57$ (negative means folded).
 - **Scene 2:** with $\boldsymbol w=\boldsymbol 0$ the quality stays 1.00, but the wall cuts 16 to 20 cells. Immersed methods accept this (@sec-immersed).
 - **Scene 3:** the nodes move vertically (gold arrows), with $|\boldsymbol w|$ up to 0.55 at the wall. The worst quality is 0.87.
 - **Scene 4:** $\mathrm{d}|K|/\mathrm{d}t=\oint\boldsymbol w\cdot\boldsymbol n\,\mathrm{d}s$ holds at all times, and the ratio $|K|/|\hat K|$ reaches 1.31. In discrete steps, $\boldsymbol w=\Delta\boldsymbol x/\Delta t$ gives the exact ratio 1.183. Using $\boldsymbol w(t^{n+1})$ gives 1.093, which breaks the discrete GCL.
-:::
-
-## How to check it
-
-- **Free-stream test.** Wiggle the interior nodes in a uniform flow. It must stay uniform to round-off, otherwise the discrete GCL is broken.
-- **Two different interior motions.** The forces on the interface must agree, otherwise the mesh leaks into the physics.
-- **Flux through the wall.** The integral $\int_\Gamma(\boldsymbol u-\boldsymbol w)\cdot\boldsymbol n\,\mathrm{d}s$ must be zero.
-- **Static mesh.** With $\boldsymbol w=\boldsymbol 0$ the code must reproduce the fixed-mesh result.
-
-::: {.callout-note collapse="true"}
-## More checks
-- **Fluid at rest** in a closed box with moving interior nodes: $\boldsymbol u$ must stay zero and $p$ constant. Spurious velocities point to the same GCL fault.
-- **Nonzero wall flux:** $\boldsymbol w$ and the wall velocity were computed from different time histories.
-- **Total volume:** $\frac{\mathrm{d}}{\mathrm{d}t}|\Omega_f|=\int_{\partial\Omega_f}\boldsymbol w\cdot\boldsymbol n\,\mathrm{d}s$ must equal the net inflow, otherwise fluid is created or lost.
-- **Order with BDF2:** halving $\Delta t$ should divide the error by 4. If it only halves, $\boldsymbol w$ is first order.
 :::
 
 ::: {.callout-important}
@@ -184,10 +191,24 @@ What to look for:
 3. Compute $\boldsymbol w$ with the formula of the time integrator, so that a uniform flow stays uniform.
 :::
 
-## Reference
+## How to check it
+
+Wiggle the interior nodes in a uniform flow: it must stay uniform to round-off. Then move the interior in two different ways: the forces on the interface must agree. With a static mesh, the code must reproduce the fixed-mesh result.
 
 ::: {.callout-note collapse="true"}
-## Comparison table
+## All checks
+- **Free-stream test.** Wiggle the interior nodes in a uniform flow. It must stay uniform to round-off, otherwise the discrete GCL is broken.
+- **Two different interior motions.** The forces on the interface must agree, otherwise the mesh leaks into the physics.
+- **Flux through the wall.** The integral $\int_\Gamma(\boldsymbol u-\boldsymbol w)\cdot\boldsymbol n\,\mathrm{d}s$ must be zero.
+- **Static mesh.** With $\boldsymbol w=\boldsymbol 0$ the code must reproduce the fixed-mesh result.
+- **Fluid at rest** in a closed box with moving interior nodes: $\boldsymbol u$ must stay zero and $p$ constant. Spurious velocities point to the same GCL fault.
+- **Nonzero wall flux:** $\boldsymbol w$ and the wall velocity were computed from different time histories.
+- **Total volume:** $\frac{\mathrm{d}}{\mathrm{d}t}|\Omega_f|=\int_{\partial\Omega_f}\boldsymbol w\cdot\boldsymbol n\,\mathrm{d}s$ must equal the net inflow, otherwise fluid is created or lost.
+- **Order with BDF2:** halving $\Delta t$ should divide the error by 4. If it only halves, $\boldsymbol w$ is first order.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: comparison table
 |  | **Lagrangian** | **Eulerian** | **ALE** |
 |---|---|---|---|
 | Grid follows | the material | nothing (fixed) | the boundary; free inside |
@@ -202,7 +223,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | ALE | mesh moving independently of the material |
@@ -217,12 +238,12 @@ What to look for:
 | free-stream preservation test | uniform flow on moving mesh stays uniform |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: the free-stream test with BDF2
 A code passes the free-stream test with backward Euler and fails it with BDF2. The mesh velocity is $(\boldsymbol x^{n+1}-\boldsymbol x^n)/\Delta t$ in both cases. What is the cause, and what is the fix?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 BDF2 builds the time derivative from three time levels, $(3\boldsymbol u^{n+1} - 4\boldsymbol u^n + \boldsymbol u^{n-1})/(2\Delta t)$. The volume change implied by the scheme therefore uses three mesh positions, but $\boldsymbol w$ uses only two. The discrete GCL is violated and the uniform flow is not preserved.
 
 The fix is $\boldsymbol w^{n+1} = (3\boldsymbol x^{n+1} - 4\boldsymbol x^n + \boldsymbol x^{n-1})/(2\Delta t)$, with the integrals taken on the configuration that the scheme requires. Then repeat the free-stream test.

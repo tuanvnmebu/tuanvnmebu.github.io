@@ -14,7 +14,7 @@
 
 ## One system for all fields
 
-The unknowns are the fluid velocity $\boldsymbol U$ and pressure $\boldsymbol P$, the mesh position $\boldsymbol M$ and the solid displacement $\boldsymbol D$. All residuals must vanish **together**:
+**Fluid, mesh and solid form one system: all residuals must vanish together.** The interface conditions are built in, because both media share the interface velocity and the fluid's interface rows are added to the solid's rows.
 
 $$
 \begin{aligned}
@@ -24,10 +24,14 @@ $$
 \end{aligned}
 $$ {#eq-mono-residuals}
 
+::: {.callout-note collapse="true"}
+## Details: the unknowns, and why no interface traction is needed
+The unknowns are the fluid velocity $\boldsymbol U$ and pressure $\boldsymbol P$, the mesh position $\boldsymbol M$ and the solid displacement $\boldsymbol D$. All residuals must vanish **together** (@eq-mono-residuals).
+
 The interface conditions are built in. Fluid and solid share the interface velocity. The fluid's interface rows are added to the solid's rows, so the tractions balance automatically (@sec-interface).
 
-::: {.callout-note collapse="true"}
-## Derivation: why the summed weak form needs no interface traction
+**Derivation: why the summed weak form needs no interface traction**
+
 1. Write the weak forms with test functions $\boldsymbol v$ (fluid) and $\boldsymbol w$ (solid). The boundary terms on $\Gamma$, moved to the right side, are $-\int_\Gamma\boldsymbol\sigma_f\boldsymbol n\cdot\boldsymbol v$ (the outward normal of the fluid is $-\boldsymbol n$) and $+\int_\Gamma\boldsymbol\sigma_s\boldsymbol n\cdot\boldsymbol w$.
 2. Choose test functions that are continuous across the interface, $\boldsymbol v = \boldsymbol w$ on $\Gamma$. This mirrors the kinematic condition.
 3. Add the two forms. The interface term is $\int_\Gamma(\boldsymbol\sigma_s\boldsymbol n - \boldsymbol\sigma_f\boldsymbol n)\cdot\boldsymbol w$, which is zero by the dynamic condition.
@@ -37,7 +41,7 @@ The interface conditions are built in. Fluid and solid share the interface veloc
 
 ## The block Jacobian
 
-Newton's method linearises the residuals and solves for a correction of all fields at once:
+**Newton's method corrects all fields at once with one block matrix.** Its off-diagonal blocks say how each field reacts to the others, and the added mass lives there.
 
 $$
 \begin{bmatrix}
@@ -50,6 +54,10 @@ $$
 = -\begin{bmatrix}\boldsymbol R_F^{u}\\ \boldsymbol R_F^{p}\\ \boldsymbol R_M\\ \boldsymbol R_S\end{bmatrix}.
 $$ {#eq-block-jacobian}
 
+::: {.callout-note collapse="true"}
+## Details: the three groups of blocks, and where each block comes from
+Newton's method linearises the residuals and solves for a correction of all fields at once (@eq-block-jacobian).
+
 Read the blocks in three groups:
 
 - **Diagonal blocks** are the usual fluid, mesh and structure matrices.
@@ -58,8 +66,8 @@ Read the blocks in three groups:
 
 Many codes leave out the shape derivatives because they are hard to program. The converged answer is the same, but Newton then converges only linearly, and slowly when the geometry changes fast.
 
-::: {.callout-note collapse="true"}
-## Reference: every block and where it comes from
+**Every block and where it comes from**
+
 - $\boldsymbol F_{UU}$, $\boldsymbol F_{UP}$, $\boldsymbol F_{PU}$, $\boldsymbol F_{PP}$: the fluid Jacobian ([Numerical Methods and Finite Elements, Advection and stabilization](https://tuanvnmebu.github.io/finite-elements/14-stabilization.html)).
 - $\boldsymbol M_{MM}$: the mesh-motion operator (@sec-mesh-motion). $\boldsymbol M_{MD}$: the mesh at the interface follows the structure.
 - $\boldsymbol S_{DD}$: stiffness and mass of the structure ([Hyperelasticity, Hyperelastic walls in a simulation](https://tuanvnmebu.github.io/hyperelasticity/07-walls-in-simulation.html)).
@@ -69,21 +77,28 @@ Many codes leave out the shape derivatives because they are hard to program. The
 
 ## Newton for the coupled problem
 
+**The added mass is inside the matrix, so the density ratio does not cause divergence.** Near the solution, the error is roughly squared at each iteration ([Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html)).
+
+::: {.callout-note collapse="true"}
+## Details: the four steps of one time step
 1. Predict all unknowns at $t^{n+1}$.
 2. Assemble the residuals of @eq-mono-residuals and the block Jacobian.
 3. Solve @eq-block-jacobian with preconditioned GMRES.
 4. Update all unknowns, and repeat until each block residual is below its own scaled tolerance.
-
-The added mass is **inside the matrix**, so the density ratio does not cause divergence. Near the solution, the error is roughly squared at each iteration ([Numerical Methods and Finite Elements, Nonlinear equations and Newton's method](https://tuanvnmebu.github.io/finite-elements/04-nonlinear-equations.html)).
+:::
 
 ## Solving the linear systems: block preconditioners
 
-Step 3 is the hard part. The matrix is large and non-symmetric, and it mixes blocks of very different size. GMRES needs a good **preconditioner**, an approximate solver that is cheap to apply.
+**The hard part is the linear solve.** The matrix is large and non-symmetric, so GMRES needs a preconditioner: a cheap approximate solver, in the simplest case one partitioned sweep over the fields.
+
+::: {.callout-note collapse="true"}
+## Details: block Gauss–Seidel, other preconditioners, practical advice
+Step 3 of the Newton loop is the hard part. The matrix is large and non-symmetric, and it mixes blocks of very different size. GMRES needs a good **preconditioner**, an approximate solver that is cheap to apply.
 
 The simplest is **block Gauss–Seidel**: solve the diagonal blocks one after another. This is the partitioned sweep of @sec-coupling, used inside GMRES. A strong added mass now costs extra iterations instead of causing divergence (Heil 2004).
 
-::: {.callout-note collapse="true"}
-## More: other preconditioners and practical advice
+**Other preconditioners and practical advice**
+
 - **Schur complement:** reduce the system to the interface, or to the structure plus an added-mass operator.
 - **FSI-AMG** (Gee, Küttler, Wall 2011): multigrid with coarse levels for each field and block smoothers. The iteration count is then independent of the mesh.
 - **Scale** the rows and columns so that the blocks are balanced, and **reuse** the setup for several iterations.
@@ -92,37 +107,26 @@ The simplest is **block Gauss–Seidel**: solve the diagonal blocks one after an
 
 ## Explore: block structure and convergence
 
+**A plate is pushed toward a wall through a fluid film, and the added mass rises as the gap closes.** Constant relaxation fails, but Newton needs only 3 to 6 iterations.
+
 {{< sim file="monolithic" height="852" caption="Reel: a toy Jacobian shown block by block, then a plate pushed toward a wall through a fluid film, solved in four ways. Sliders: added mass at start, constant relaxation." >}}
 
-What to look for:
+::: {.callout-note collapse="true"}
+## Details: numbers from the reel
+**What to look for**
 
 1. **Scene 1, the blocks.** A partitioned solver assembles only the diagonal blocks, 64 % of the nonzeros here.
 2. **Scene 3, a closing gap.** As the plate nears the wall the added mass rises. Constant relaxation fails, but Newton needs only 3 to 6 iterations.
 3. **Scene 4, shape derivatives.** Without them, this step needs 26 iterations.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Model:** in the reduced film model the added mass grows like $1/g$ and the squeeze damping like $1/g^3$, where $g$ is the gap.
 - **Scene 1:** the toy matrix has 3640 nonzeros.
 - **Scene 2:** at $m_a/m_s=0.16$, Newton needs 3 iterations, Aitken 4 to 5 and constant $\omega=0.3$ about 44.
 - **Scene 3:** the gap closes from 0.19 to 0.05. Constant relaxation fails from step 29, where $|\lambda|>2/\omega-1=5.67$ (@eq-omega-opt).
 - **Scene 4, step 23:** the Newton residuals are 0.066, $1.8\times10^{-4}$ and $1.4\times10^{-9}$, which is quadratic. Without shape derivatives, each iteration only multiplies the residual by 0.42.
 - **Sliders:** $\omega=0.15$ never fails but needs 96 iterations per step. With an added mass of 0.64, Aitken fails twice.
-:::
-
-## How to check it
-
-- **Look at the Newton residuals.** They should fall quadratically. Linear convergence means a missing term, or linear solves that are too loose.
-- **Test the Jacobian with finite differences.** Compare $\boldsymbol J\boldsymbol\delta$ with $(\boldsymbol R(\boldsymbol x+\epsilon\boldsymbol\delta)-\boldsymbol R(\boldsymbol x))/\epsilon$, block by block. The gap must shrink with $\epsilon$.
-- **Compare with a partitioned run.** Both must agree to the tolerance.
-
-::: {.callout-note collapse="true"}
-## More checks and symptoms
-- **Linear tolerance $\eta$:** a loose value makes Newton converge at a rate of about $\eta$. Tighten it before you blame $\boldsymbol J$.
-- **Block residuals:** scale them and report them separately. The block that lags is the source of the trouble.
-- **GMRES iterations:** if they grow with mesh refinement, the preconditioner does not scale. If they grow with the density ratio, it ignores the coupling.
-- **Disagreement with the partitioned run:** often an inconsistent traction.
-- **Interface nodes** must be shared or tied. If they are not, fluid and solid separate without any error message.
 :::
 
 ::: {.callout-important}
@@ -132,10 +136,24 @@ What to look for:
 3. The hard part is the linear solve, which needs scaling and a block preconditioner.
 :::
 
-## Reference
+## How to check it
+
+Look at the Newton residuals: they should fall quadratically. If they fall only linearly, test the Jacobian with finite differences, block by block. A converged partitioned run must give the same answer.
 
 ::: {.callout-note collapse="true"}
-## Comparison table
+## All checks and symptoms
+- **Look at the Newton residuals.** They should fall quadratically. Linear convergence means a missing term, or linear solves that are too loose.
+- **Test the Jacobian with finite differences.** Compare $\boldsymbol J\boldsymbol\delta$ with $(\boldsymbol R(\boldsymbol x+\epsilon\boldsymbol\delta)-\boldsymbol R(\boldsymbol x))/\epsilon$, block by block. The gap must shrink with $\epsilon$.
+- **Compare with a partitioned run.** Both must agree to the tolerance.
+- **Linear tolerance $\eta$:** a loose value makes Newton converge at a rate of about $\eta$. Tighten it before you blame $\boldsymbol J$.
+- **Block residuals:** scale them and report them separately. The block that lags is the source of the trouble.
+- **GMRES iterations:** if they grow with mesh refinement, the preconditioner does not scale. If they grow with the density ratio, it ignores the coupling.
+- **Disagreement with the partitioned run:** often an inconsistent traction.
+- **Interface nodes** must be shared or tied. If they are not, fluid and solid separate without any error message.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: comparison table
 |  | **Partitioned, strongly coupled** | **Monolithic, inexact Newton (no shape derivatives)** | **Monolithic, exact Newton** |
 |---|---|---|---|
 | Iterates on | nonlinear problem, field by field | full system, approximate $\boldsymbol J$ | full system, exact $\boldsymbol J$ |
@@ -151,7 +169,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | monolithic scheme | all fields solved as one nonlinear system |
@@ -165,12 +183,12 @@ What to look for:
 | scaling | rows and columns rescaled to comparable size |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: a Newton solver that converges slowly
 A monolithic Newton solver reduces the residual only by a factor of 0.3 per iteration near the solution. Name three possible causes. How do you tell them apart?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 1. **Missing shape derivatives or coupling blocks.** Test the Jacobian with finite differences, block by block. The mismatch appears in the mesh columns $\boldsymbol F_{UM}$, $\boldsymbol F_{PM}$ and $\boldsymbol S_{DM}$. It is worst when the mesh moves a lot per step.
 2. **Inexact linear solves.** GMRES stops at a relative tolerance of about 0.3, or after a fixed small number of iterations. Newton then converges linearly with that factor. Tighten the tolerance and see if the rate improves.
 3. **A frozen Jacobian** (modified Newton), or a wrong linearisation of the mesh velocity or time integrator. Reassemble at every iteration. If the convergence becomes quadratic, the reuse was the cause. If not, return to the finite-difference test.

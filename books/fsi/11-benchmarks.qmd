@@ -2,7 +2,7 @@
 
 **Key question: how do we show that a coupled solver is right, and what must we report?**
 
-**Short answer.** First show that the code solves its equations correctly (verification). Then show that the equations describe reality (validation). Test the solid alone, the fluid alone, and only then the coupled problem. Always give an error estimate with the result.
+**Short answer.** First show that the code solves its equations correctly (verification), then that the equations describe reality (validation). Test the solid alone, the fluid alone, and only then the coupled problem. Always give an error estimate with the result.
 
 {{< sim file="map-vv" height="570" caption="Concept map: verification (equations solved right) vs validation (right equations). Benchmarks bridge both: solid alone, fluid alone, coupled, then the application." >}}
 
@@ -14,12 +14,14 @@
 
 ## Verification and validation
 
-**Code verification** asks whether the program reaches its promised order of accuracy. **Solution verification** asks how large the numerical error of one simulation is. **Validation** asks whether the model matches an experiment, such as pressure and flow in a valve tester.
-
-You need both parts. A verified code can still lack important physics, and a match with an experiment means little without an error estimate.
+**Verification asks whether the code solves its equations correctly; validation asks whether the model matches an experiment.** You need both: a verified code can still lack important physics, and a match with an experiment means little without an error estimate.
 
 ::: {.callout-note collapse="true"}
-## More: how each part is done
+## Details: the three questions and how each part is done
+**Code verification** asks whether the program reaches its promised order of accuracy. **Solution verification** asks how large the numerical error of one simulation is. **Validation** asks whether the model matches an experiment, such as pressure and flow in a valve tester.
+
+**How each part is done**
+
 - **Manufactured solutions:** choose smooth fields $\boldsymbol v$, $p$, $\boldsymbol u$, compute the source terms and boundary data they need, refine, and compare the observed order with theory. See [Numerical Methods and Finite Elements, Accuracy and convergence](https://tuanvnmebu.github.io/finite-elements/09-convergence.html).
 - **For FSI,** the chosen fields must satisfy the interface conditions, or their jump must be added as an interface source. With ALE, manufacture the mesh motion too.
 - **Solution verification:** refine the mesh, $\Delta t$ and the coupling tolerance, and estimate the error from the differences.
@@ -29,17 +31,21 @@ You need both parts. A verified code can still lack important physics, and a mat
 
 ## Estimating the discretisation error
 
-Compute one quantity, such as a tip amplitude, on three meshes with refinement ratio $r$ (often 2). Call the results $\phi_1$, $\phi_2$, $\phi_3$, finest first. They give the **observed order** $p$ and an estimate $\phi_{\text{ext}}$ of the converged value (**Richardson extrapolation**):
+**Compute one quantity on three meshes, each finer by a ratio $r$.** The three results give the observed order $p$ of the method and an estimate of the converged value:
 
 $$
 p = \frac{\ln\big((\phi_3 - \phi_2)/(\phi_2 - \phi_1)\big)}{\ln r}, \qquad
 \phi_{\text{ext}} \approx \phi_1 + \frac{\phi_1 - \phi_2}{r^p - 1}.
 $$ {#eq-richardson}
 
+::: {.callout-note collapse="true"}
+## Details: how to use the estimate, and its derivation
+Compute one quantity, such as a tip amplitude, on three meshes with refinement ratio $r$ (often 2). Call the results $\phi_1$, $\phi_2$, $\phi_3$, finest first. They give the **observed order** $p$ and an estimate $\phi_{\text{ext}}$ of the converged value (**Richardson extrapolation**, @eq-richardson).
+
 The error of the finest run is about $|\phi_{\text{ext}} - \phi_1|$. The same formula works for time steps. Trust it only if $p$ is close to the order of the method and the results change in one direction.
 
-::: {.callout-note collapse="true"}
-## Derivation: observed order and Richardson extrapolation
+**Derivation: observed order and Richardson extrapolation**
+
 1. Assume $\phi_k = \phi_{\text{exact}} + C h_k^p$, with $h_2 = r h_1$ and $h_3 = r^2 h_1$.
 2. The differences are $\phi_2 - \phi_1 = C h_1^p(r^p - 1)$ and $\phi_3 - \phi_2 = C h_1^p r^p(r^p - 1)$.
 3. Their ratio is $r^p$, which gives $p$.
@@ -50,6 +56,10 @@ When $p$ is close to the theoretical order, the meshes are in the **asymptotic r
 
 ## The Turek–Hron benchmark
 
+**A rigid cylinder with an elastic bar behind it stands in a channel.** Test the solid alone, then the fluid alone, then the coupled problem: a drag error in the fluid test will not disappear when the bar becomes flexible.
+
+::: {.callout-note collapse="true"}
+## Details: the three series, what to report, geometry and materials
 This is the most used FSI benchmark (Turek and Hron 2006). A rigid cylinder with an elastic bar behind it stands in a channel. The same geometry serves three series:
 
 - **CSM:** the solid alone, bending under gravity.
@@ -60,8 +70,8 @@ Follow this order. A drag error in the CFD test will not disappear when the bar 
 
 **Report** the displacement of the bar's tip and the drag and lift on cylinder and bar. For a periodic result, give the mean $\tfrac12(\max + \min)$, the amplitude $\tfrac12(\max - \min)$ and the frequency. Compare them with the tables in the original paper, not with second-hand values.
 
-::: {.callout-note collapse="true"}
-## Reference: geometry, materials and tests
+**Geometry, materials and tests**
+
 | Part | Set-up (lengths in m) |
 |---|---|
 | Channel | $L = 2.5$, $H = 0.41$; no-slip walls, traction-free outflow |
@@ -91,10 +101,10 @@ Follow this order. A drag error in the CFD test will not disappear when the bar 
 
 ## Other common tests
 
-A pressure pulse in an elastic tube is a severe added-mass test. A flag in a uniform flow is the standard test for immersed methods. A body that vibrates in still fluid checks the added mass.
+**Three more tests:** a pressure pulse in an elastic tube (a severe added-mass test), a flag in a uniform flow (the standard test for immersed methods), and a body that vibrates in still fluid (it checks the added mass).
 
 ::: {.callout-note collapse="true"}
-## Reference: set-ups of the other tests
+## Details: set-ups of the other tests
 | Test | Set-up | Checks |
 |---|---|---|
 | **Pressure wave in a compliant tube** | fluid at rest, short inlet overpressure; common values (after Formaggia, Gerbeau, Nobile, Quarteroni 2001): 5 cm long, radius 0.5 cm, wall 0.1 cm, Young's modulus 0.3 MPa, wall 1.2 g/cm³, blood 1 g/cm³, 0.03 P, 10 mmHg for a few ms | Moens–Korteweg speed (@sec-cardiovascular); densities nearly equal → severe **added-mass** test |
@@ -109,38 +119,24 @@ Papers use different values. Take those of the paper you compare with.
 
 ## Explore: the benchmark set-ups
 
+**The reel shows the set-ups in 3D.** In FSI2 the bar moves far and slowly, and in FSI3 it moves less and faster.
+
 {{< sim file="benchmark-viewer" height="820" caption="Reel: Turek–Hron geometry in 3D; CSM, CFD, FSI1; FSI2 beside FSI3; a pulse in a compliant tube. Bar motion and channel flow are qualitative sketches; reference values: the paper's tables." >}}
 
-What to look for:
+::: {.callout-note collapse="true"}
+## Details: numbers from the reel
+**What to look for**
 
 1. **Scene 1, the asymmetry.** The cylinder sits 5 mm below the channel axis on purpose, so that shedding starts reliably.
 2. **Scene 3, FSI2 beside FSI3.** FSI2 moves far and slowly; FSI3 moves less and faster.
 3. **Scene 4, the pulse.** The wave needs 9.13 ms to cross the 5 cm tube.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** the channel is long, $L/H = 6.10$, so the outflow is far from the body.
 - **Scene 2:** the ladder goes from CSM ($E = 1.40$ MPa) to CFD2 ($Re = 100$) and FSI1 ($Re = 20$, Cauchy number $2.9\times10^{-5}$).
 - **Scene 3:** FSI2 has $\rho_s/\rho_f = 10$, and FSI3 has $E = 5.60$ MPa. Both have a Cauchy number of $7.1\times10^{-4}$. In the plot, skip the start-up and take mean and amplitude from the maxima and minima of at least 10 periods.
 - **Scene 4:** $c = \sqrt{Eh/(2\rho_f R)} = 5.48$ m/s, so runs last only about 10 ms.
-:::
-
-## How to check it
-
-- **Climb the ladder.** Match the solid, then the fluid, then the coupled tests, and steady before periodic.
-- **Separate the errors.** Refine space, time and coupling tolerance one at a time, and report each.
-- **Skip the start-up.** Use at least 10 settled periods for mean, amplitude and frequency.
-- **Copy the set-up exactly.** Geometry, smooth start, material law and outflow must be those of the paper.
-
-::: {.callout-note collapse="true"}
-## More checks, symptoms and what to report
-- **Observed order** (@eq-richardson) far from the method's order: you are not in the asymptotic range, or the scheme is inconsistent.
-- **Forces:** use the residual-based traction or a volume integral, not velocity gradients at the wall. All should agree on the finest mesh.
-- **Typical set-up mistakes:** a cylinder on the axis or a linear material gives a different answer.
-- **Report** the mesh, unknowns, elements, time integrator, $\Delta t$, coupling scheme, tolerance, iterations per step, mesh motion or immersed parameters, and run time.
-- **No flapping in FSI2** suggests numerical damping, from a first-order time scheme or loose coupling.
-- **Blow-up in FSI3** suggests loose coupling with a strong added mass.
-- **A drifting mean lift** suggests a short start-up or an asymmetric outflow.
 :::
 
 ::: {.callout-important}
@@ -150,10 +146,27 @@ What to look for:
 3. Report mean, amplitude and frequency after the start-up, always with an error estimate.
 :::
 
-## Reference
+## How to check it
+
+Climb the ladder: match the solid, then the fluid, then the coupled tests, and steady before periodic. Refine space, time and coupling tolerance one at a time. Copy the set-up of the paper exactly.
 
 ::: {.callout-note collapse="true"}
-## Comparison table
+## All checks, symptoms and what to report
+- **Climb the ladder.** Match the solid, then the fluid, then the coupled tests, and steady before periodic.
+- **Separate the errors.** Refine space, time and coupling tolerance one at a time, and report each.
+- **Skip the start-up.** Use at least 10 settled periods for mean, amplitude and frequency.
+- **Copy the set-up exactly.** Geometry, smooth start, material law and outflow must be those of the paper.
+- **Observed order** (@eq-richardson) far from the method's order: you are not in the asymptotic range, or the scheme is inconsistent.
+- **Forces:** use the residual-based traction or a volume integral, not velocity gradients at the wall. All should agree on the finest mesh.
+- **Typical set-up mistakes:** a cylinder on the axis or a linear material gives a different answer.
+- **Report** the mesh, unknowns, elements, time integrator, $\Delta t$, coupling scheme, tolerance, iterations per step, mesh motion or immersed parameters, and run time.
+- **No flapping in FSI2** suggests numerical damping, from a first-order time scheme or loose coupling.
+- **Blow-up in FSI3** suggests loose coupling with a strong added mass.
+- **A drifting mean lift** suggests a short start-up or an asymmetric outflow.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: comparison table
 |  | **CSM** | **CFD** | **FSI1** | **FSI2** | **FSI3** | **Pressure wave** |
 |---|---|---|---|---|---|---|
 | Tests | solid solver, time integration | fluid solver, forces | steady coupling | large-amplitude coupling | fast coupling, strong added mass | wave speed, added mass |
@@ -167,7 +180,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | verification | equations solved correctly? |
@@ -183,12 +196,12 @@ What to look for:
 | Moens–Korteweg speed | pressure-pulse speed along an elastic tube |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: the observed order from three time steps
 An FSI2 run with $\Delta t$ = 0.004, 0.002 and 0.001 s gives tip amplitudes of 0.0790, 0.0808 and 0.0813 m. What are the observed order, the extrapolated amplitude and the error of the finest run?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 Finest first: $\phi_1 = 0.0813$, $\phi_2 = 0.0808$, $\phi_3 = 0.0790$ and $r = 2$.
 
 1. The ratio of differences is $(-0.0018)/(-0.0005) = 3.6$.

@@ -14,42 +14,53 @@
 
 ## The problem
 
-Let $\boldsymbol d_m$ be the displacement of the mesh nodes from the reference mesh $\hat\Omega$. It is known on the boundary only:
+**Inside the fluid mesh, any motion is allowed as long as no element folds.** The solid fixes the mesh displacement $\boldsymbol d_m$ on the boundary only:
 
 $$
 \boldsymbol d_m = \boldsymbol d_s \ \text{ on the interface } \hat\Gamma, \qquad \boldsymbol d_m = \boldsymbol 0 \ \text{ (or } \boldsymbol d_m\cdot\boldsymbol n = 0\text{) on the outer walls.}
 $$ {#eq-mesh-bc}
 
-Inside, any extension is allowed as long as no element folds. The mesh is a computational device, so the physics must not depend on this choice.
+::: {.callout-note collapse="true"}
+## Details: the reference mesh and the free choice
+Let $\boldsymbol d_m$ be the displacement of the mesh nodes from the reference mesh $\hat\Omega$. It is known on the boundary only (@eq-mesh-bc).
+
+The mesh is a computational device, so the physics must not depend on this choice.
+:::
 
 ## Harmonic extension
 
-The cheapest method solves a Laplace equation for each displacement component:
+**The cheapest method: each node takes a kind of average of its neighbours,** so the motion fades smoothly away from the interface. But nothing resists shear, and elements at a flap tip or in a thin gap invert early.
 
 $$
 -\nabla\cdot\big(k\,\nabla\boldsymbol d_m\big) = \boldsymbol 0 \quad \text{in } \hat\Omega,
 $$ {#eq-harmonic}
 
-The coefficient $k$ can be constant or vary in space. Each node takes a kind of average of its neighbours, so the motion fades smoothly away from the interface. But the components do not know about each other, so nothing resists shear. Elements at a flap tip or in a thin gap invert early.
+::: {.callout-note collapse="true"}
+## Details: the Laplace equation and its coefficient
+The cheapest method solves a Laplace equation for each displacement component (@eq-harmonic).
+
+The coefficient $k$ can be constant or vary in space. The components do not know about each other, so nothing resists shear.
+:::
 
 ## Pseudo-solid extension
 
-This method treats the mesh as a fictitious linear-elastic body:
+**This method treats the mesh as a fictitious linear-elastic body.** It resists shear and rotation, so it survives larger motions.
 
 $$
 -\nabla\cdot\boldsymbol\sigma_m(\boldsymbol d_m) = \boldsymbol 0, \qquad \boldsymbol\sigma_m = \lambda_m(\nabla\cdot\boldsymbol d_m)\boldsymbol I + 2\mu_m\,\boldsymbol\varepsilon(\boldsymbol d_m).
 $$ {#eq-pseudo-solid}
 
-It resists shear and rotation, so it survives larger motions. All components are coupled, which makes the system 2 or 3 times larger. Only the Poisson ratio $\nu_m$ of the mesh matters, because the problem is driven by displacements alone.
-
 ::: {.callout-note collapse="true"}
-## More: cost and limits of the two methods
+## Details: cost, the Poisson ratio, limits of the two methods
+All components are coupled, which makes the system 2 or 3 times larger. Only the Poisson ratio $\nu_m$ of the mesh matters, because the problem is driven by displacements alone.
+
+**Cost and limits of the two methods**
+
 - **Harmonic:** one scalar matrix serves all components, so its preconditioner is built once ([High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html)). The maximum principle prevents overshoot.
 - **Pseudo-solid:** as $\nu_m \to 0.5$ the elements **lock** ([Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html)).
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: why only the Poisson ratio matters
+**Derivation: why only the Poisson ratio matters**
+
 1. The Lamé constants $\lambda_m = E_m\nu_m/[(1+\nu_m)(1-2\nu_m)]$ and $\mu_m = E_m/[2(1+\nu_m)]$ are both proportional to $E_m$.
 2. @eq-pseudo-solid is linear and has no load, and the boundary data are displacements only (@eq-mesh-bc). Dividing by $E_m$ leaves $\boldsymbol d_m$ unchanged.
 3. What remains is the ratio $\lambda_m/\mu_m = 2\nu_m/(1-2\nu_m)$, so $\nu_m$ alone sets the solution.
@@ -58,16 +69,18 @@ It resists shear and rotation, so it survives larger motions. All components are
 
 ## Jacobian-based stiffening
 
-The smallest elements sit in the boundary layer next to the solid, exactly where the motion is largest. The cure is to make small elements stiffer. Multiply the stiffness of each element by
+**Make small elements stiffer,** because they sit in the boundary layer next to the solid, exactly where the motion is largest. Multiply the stiffness of each element by
 
 $$
 \Big(\frac{J_0}{J_e}\Big)^{\chi},
 $$ {#eq-stiffening}
 
-where $J_e$ is the element size in the reference mesh, $J_0$ any constant and $\chi \ge 0$ the **stiffening power** (Stein, Tezduyar, Benney 2003). With $\chi = 1$, an element 10 times smaller is 10 times stiffer. Small elements then ride almost rigidly with the solid, and large ones far away absorb the distortion.
-
 ::: {.callout-note collapse="true"}
-## More: total or incremental motion
+## Details: the stiffening power, total or incremental motion
+In @eq-stiffening, $J_e$ is the element size in the reference mesh, $J_0$ any constant and $\chi \ge 0$ the **stiffening power** (Stein, Tezduyar, Benney 2003). With $\chi = 1$, an element 10 times smaller is 10 times stiffer. Small elements then ride almost rigidly with the solid, and large ones far away absorb the distortion.
+
+**Total or incremental motion**
+
 - **Total:** always solve from the reference mesh. The problem is linear, and the mesh returns exactly when the solid returns.
 - **Incremental:** solve from the previous mesh. This allows larger motions, but the mesh drifts over many cycles.
 - About the thin layer near the wall: [Fluid Dynamics and CFD, Boundary layers and separation](https://tuanvnmebu.github.io/fluid-dynamics/07-boundary-layers.html).
@@ -75,22 +88,26 @@ where $J_e$ is the element size in the reference mesh, $J_0$ any constant and $\
 
 ## Biharmonic extension
 
-Solving $\nabla^4\boldsymbol d_m = \boldsymbol 0$ also controls the slope of the displacement at the interface. The mesh near the wall then moves almost rigidly, which suits large motion. The cost is about twice that of the harmonic method.
+**Solving $\nabla^4\boldsymbol d_m = \boldsymbol 0$ also controls the slope of the displacement at the interface.** The mesh near the wall then moves almost rigidly, which suits large motion, at about twice the cost of the harmonic method.
 
 ## Measuring mesh quality
 
-The **Jacobian ratio** $J/J_0$ is the current size of an element over its own reference size. If it is negative, the element is **inside out** and its integrals are meaningless.
-
-The **mean ratio** measures the shape of a triangle with area $A$ and side lengths $\ell_i$:
+**A negative Jacobian ratio $J/J_0$ means that an element is inside out.** The mean ratio $q$ measures the shape of a triangle: 1 for an equilateral one, 0 for a flat one.
 
 $$
 q = \frac{4\sqrt3\,A}{\ell_1^2 + \ell_2^2 + \ell_3^2},
 $$ {#eq-mean-ratio}
 
+::: {.callout-note collapse="true"}
+## Details: the two measures and how to use them
+The **Jacobian ratio** $J/J_0$ is the current size of an element over its own reference size. If it is negative, the element is **inside out** and its integrals are meaningless.
+
+The **mean ratio** measures the shape of a triangle with area $A$ and side lengths $\ell_i$ (@eq-mean-ratio).
+
 It is 1 for an equilateral triangle and 0 for a flat one.
 
-::: {.callout-note collapse="true"}
-## More: using these measures
+**Using these measures**
+
 - The ratio $q/q_0$ to the initial quality shows the damage done by the motion.
 - Distortion increases the interpolation error, worsens the conditioning of the matrix and reduces the stable step of explicit schemes.
 - For higher-order elements, check $J$ at the quadrature points.
@@ -100,43 +117,37 @@ It is 1 for an equilateral triangle and 0 for a flat one.
 
 ## Remeshing and its limits
 
+**ALE cannot change the topology of the fluid domain.** When two valve leaflets touch, the fluid between them disappears, and no moving mesh can follow this.
+
+::: {.callout-note collapse="true"}
+## Details: remeshing, and the way out
 When no extension stays valid, build a **new mesh** and transfer the solution to it. This is costly in 3D, and the transfer adds an error.
 
 ALE cannot change the **topology** of the fluid domain. When two valve leaflets touch, the fluid between them disappears, and no moving mesh can follow this. Immersed methods can (@sec-immersed).
+:::
 
 ## Explore: moving a mesh around a flap
 
+**A flap bends until the first element inverts.** The harmonic mesh fails first, the pseudo-solid mesh lasts longer, and stiffening raises both limits.
+
 {{< sim file="mesh-motion" height="831" caption="Reel: a flap bends in a fluid box and the mesh is solved live. Colour shows shape quality; coral elements are inverted. Scenes: harmonic, pseudo-solid, stiffening, back and forth. Sliders: Poisson ratio, stiffening power." >}}
 
-What to look for (flap angle at the first inverted element):
+::: {.callout-note collapse="true"}
+## Details: numbers from the reel
+**What to look for** (flap angle at the first inverted element)
 
 1. **Scene 1:** the harmonic mesh fails at 28.0°, at the tip.
 2. **Scene 2:** the pseudo-solid mesh lasts until 40.2°.
 3. **Scene 3:** with stiffening ($\chi = 1$) the limits rise to 44.4° and 65.6°, because the distortion moves outward.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - The flap has length 1 in a 4 × 2 box with 880 linear triangles, graded toward the flap. The motion is solved in total form.
 - **Scene 1:** at failure the tip has moved by 0.24.
 - **Scene 2:** this uses $\nu_m = 0.3$. Moving the slider from 0 to 0.45 changes the limit from 34.2° to 44.1°.
 - **Scene 3:** the pseudo-solid with $\chi = 2$ reaches 88.6°.
 - **Scene 4:** swinging to $\pm 60$° gives a smallest $J/J_0$ of 0.165. Back at 0° it is exactly 1, as expected for the total form.
 - **Cost:** 388 unknowns solved twice with one matrix (harmonic), against 776 coupled unknowns (pseudo-solid).
-:::
-
-## How to check it
-
-- **Watch the smallest $J/J_0$ and its location** at every step. A negative value makes the step invalid.
-- **Repeat with two operators,** or two values of $\chi$. Displacement, drag and pressure must agree.
-- **Return to the start.** After one period the total form gives the initial mesh back. For the incremental form, measure the drift.
-
-
-::: {.callout-note collapse="true"}
-## More checks and symptoms
-- **Cost:** the mesh solve should be much cheaper than the fluid solve. If not, reuse its matrix and solve once per step.
-- **Interface:** the mesh velocity must equal the solid velocity (@sec-ale), otherwise mass leaks through the wall.
-- **Wall shear stress:** it must converge on the **moved** mesh. If near-wall elements deform, the error varies with the motion.
-- **Symptoms of a bad mesh:** a "negative Jacobian" error, pressure spikes at a tip or in a closing gap, or a jump in the number of iterations.
 :::
 
 ::: {.callout-important}
@@ -146,10 +157,23 @@ What to look for (flap angle at the first inverted element):
 3. Watch the smallest $J/J_0$. If the topology changes, ALE cannot follow.
 :::
 
-## Reference
+## How to check it
+
+Watch the smallest $J/J_0$ and where it sits at every step: a negative value makes the step invalid. Then repeat the run with two mesh operators. Displacement, drag and pressure must agree.
 
 ::: {.callout-note collapse="true"}
-## Comparison table
+## All checks and symptoms
+- **Watch the smallest $J/J_0$ and its location** at every step. A negative value makes the step invalid.
+- **Repeat with two operators,** or two values of $\chi$. Displacement, drag and pressure must agree.
+- **Return to the start.** After one period the total form gives the initial mesh back. For the incremental form, measure the drift.
+- **Cost:** the mesh solve should be much cheaper than the fluid solve. If not, reuse its matrix and solve once per step.
+- **Interface:** the mesh velocity must equal the solid velocity (@sec-ale), otherwise mass leaks through the wall.
+- **Wall shear stress:** it must converge on the **moved** mesh. If near-wall elements deform, the error varies with the motion.
+- **Symptoms of a bad mesh:** a "negative Jacobian" error, pressure spikes at a tip or in a closing gap, or a jump in the number of iterations.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: comparison table
 |  | **Harmonic** | **Harmonic + stiffening** | **Pseudo-elastic** | **Elastic + stiffening** | **Biharmonic** | **Remeshing** |
 |---|---|---|---|---|---|---|
 | Operator | $\nabla\cdot(k\nabla\boldsymbol d) = 0$ per component | same, $k \propto (J_0/J_e)^\chi$ | linear elasticity | same, stiffness $\propto (J_0/J_e)^\chi$ | $\nabla^4\boldsymbol d = 0$ | new mesh |
@@ -162,7 +186,7 @@ What to look for (flap angle at the first inverted element):
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | mesh displacement $\boldsymbol d_m$ | mesh nodes' displacement from the reference |
@@ -177,12 +201,12 @@ What to look for (flap angle at the first inverted element):
 | remeshing | new mesh + solution transfer |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: stiffening in a valve mesh
 In a valve mesh, an element at the leaflet has reference area $4\times10^{-4}$ and a far element has $4\times10^{-2}$. (a) How much stiffer is the small one with $\chi = 1$ and $\chi = 2$? (b) Why does this protect the wall shear stress?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 (a) The ratio is $(J_{\text{far}}/J_{\text{near}})^\chi = 100^\chi$. The small element is 100 times stiffer for $\chi = 1$ and $10^4$ times stiffer for $\chi = 2$.
 
 (b) The wall shear stress comes from the velocity gradient in the thin elements at the wall. A stiff element rides rigidly with the leaflet and keeps its thickness and shape, so the resolution near the wall is preserved. With a plain harmonic mesh these elements are squeezed or stretched, and the error in the wall shear stress changes with the leaflet position.
