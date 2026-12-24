@@ -2,7 +2,7 @@
 
 **Key question: how can a model leave out the water and most atoms, keep the right thermodynamics and flow, and what must be added back?**
 
-**Short answer.** Replace groups of atoms by beads. The forces between beads must come from the free energy of what was removed. The removed atoms also caused friction and random kicks, and both must be added back together. Whether the model can describe flow depends on one thing: does it conserve momentum?
+**Short answer.** Replace groups of atoms by beads, with forces that come from the free energy of what was removed. The removed atoms also caused friction and random kicks, and both must be added back together. Whether the model can describe flow depends on one thing: does it conserve momentum?
 
 {{< sim file="map-coarse-graining" height="669" caption="Concept map: kept, the free energy (potential of mean force); added back, friction and noise tied by fluctuation-dissipation. Brownian dynamics, DPD, lattice solvent: same equilibrium, different momentum transport." >}}
 
@@ -14,28 +14,36 @@
 
 ## Why coarse-grain
 
-A red cell alone holds the volume of about $3\times10^{12}$ water molecules, and a clot contracts over minutes. MD reaches at most about $10^8$ atoms and microseconds. **Coarse-graining** keeps the slow motion of fibres, membranes and plasma and removes the rest.
+**Atoms are too many and too fast.** MD reaches at most about $10^8$ atoms and microseconds, but a clot contracts over minutes. **Coarse-graining** keeps the slow motion of fibres, membranes and plasma and removes the rest.
 
 ::: {.callout-note collapse="true"}
-## More: the numbers
+## Details: the numbers
+A red cell alone holds the volume of about $3\times10^{12}$ water molecules, and a clot contracts over minutes. MD reaches at most about $10^8$ atoms and microseconds.
+
+**The numbers**
+
 - MD uses steps of about 1 fs ([Molecular Dynamics, What molecular dynamics does](https://tuanvnmebu.github.io/molecular-dynamics/01-what-is-md.html)), so minutes need $10^{17}$ steps.
 - Water has 33 molecules per nm³, and a red cell has 90 μm³ $= 9\times10^{10}$ nm³. A clot cube of 30 μm holds about 100 cells.
 :::
 
 ## Mapping atoms to beads: the potential of mean force
 
-First define each bead, for example as the centre of mass of a group of atoms. Then add up the Boltzmann weights of all atomic states that give the same bead positions $\boldsymbol R$:
+**The forces between beads come from a free energy.** Add up the Boltzmann weights of all atomic states that give the same bead positions $\boldsymbol R$:
 
 $$
 e^{-F_{\mathrm{CG}}(\boldsymbol R)/k_BT} \;\propto\; \int \delta\big(M(\boldsymbol r) - \boldsymbol R\big)\, e^{-U(\boldsymbol r)/k_BT}\,\mathrm{d}\boldsymbol r
 $$ {#eq-pmf}
 
+::: {.callout-note collapse="true"}
+## Details: defining a bead, the potential of mean force, building it, its limits
+First define each bead, for example as the centre of mass of a group of atoms.
+
 $F_{\mathrm{CG}}$ is the **potential of mean force**. Beads that move under it, with a correct thermostat, have the same distribution as in full MD.
 
 It is a **free energy**, not an energy. So it changes with temperature and density, and it describes equilibrium only, not speed.
 
-::: {.callout-note collapse="true"}
-## More: building the potential, and its limits
+**Building the potential, and its limits**
+
 - **Entropy is inside:** $F_{\mathrm{CG}} = U_{\mathrm{CG}} - TS_{\mathrm{CG}}$ is a many-dimensional version of @eq-landscape. The spring $3k_BT/(Nb^2)$ of @sec-polymers is an example. Using it at another temperature or density is the problem of **transferability**.
 - **It is a many-body function.** Writing it as pair, bond and angle terms can give the right structure but in general a wrong pressure (**representability**).
 - **From structure:** iterative Boltzmann inversion (Reith, Pütz and Müller-Plathe 2003) starts from $U_0(r) = -k_BT\ln g_{\mathrm{target}}(r)$ and corrects
@@ -50,16 +58,20 @@ $$ {#eq-ibi}
 
 ## What is lost: friction, noise and memory
 
-A moving bead pushes the removed atoms, and they push back. This gives friction and a random force. In the exact equation the friction remembers the past velocity through a **memory** function $K(t)$:
+**The removed atoms come back as friction and noise.** In the exact equation the friction remembers the past velocity through a **memory** function $K(t)$:
 
 $$
 M\frac{\mathrm{d}\boldsymbol V}{\mathrm{d}t} = -\nabla F_{\mathrm{CG}} - \int_0^t K(t - s)\,\boldsymbol V(s)\,\mathrm{d}s + \boldsymbol R(t), \qquad \langle \boldsymbol R(t)\,\boldsymbol R(0)\rangle = k_BT\,K(t)\,\boldsymbol I
 $$ {#eq-gle}
 
+::: {.callout-note collapse="true"}
+## Details: where friction and noise come from, when memory can be ignored, what time means
+A moving bead pushes the removed atoms, and they push back. This gives friction and a random force.
+
 The second relation is fluctuation–dissipation again (@sec-brownian). If the removed atoms move much faster than the bead, the memory in @eq-gle is short, and we recover the ordinary Langevin equation.
 
-::: {.callout-note collapse="true"}
-## More: when memory can be ignored, and what time means
+**When memory can be ignored, and what time means**
+
 - This **generalised Langevin equation** comes from an exact projection (Mori–Zwanzig; Zwanzig 2001). The bead has mass $M$ and velocity $\boldsymbol V$.
 - For fast removed motions $K(t) \approx 2\zeta\,\delta(t)$ with $\zeta = \int_0^\infty K(t)\,\mathrm{d}t$, and the noise is white with strength $2\zeta k_BT$. This **Markov approximation** underlies Brownian dynamics and DPD. It is good for a micrometre bead in water and poor for a bead of a few atoms.
 - **Coarse-grained time is not physical time.** Beads often move ten times too fast or more. Fix the time unit with one transport property and check another.
@@ -67,23 +79,26 @@ The second relation is fluctuation–dissipation again (@sec-brownian). If the r
 
 ## Brownian dynamics
 
-On long times inertia does not matter. Each step then moves a bead by the force and by a random kick:
+**Right equilibrium, but no flow.** Each step moves a bead by the force and by a random kick. The friction acts against a fluid at rest, so momentum disappears into this background.
 
 $$
 \boldsymbol R_i(t + \Delta t) = \boldsymbol R_i(t) + \frac{D}{k_BT}\,\boldsymbol F_i\,\Delta t + \sqrt{2D\,\Delta t}\;\boldsymbol g_i, \qquad D = \frac{k_BT}{\zeta}
 $$ {#eq-bd-step}
 
+::: {.callout-note collapse="true"}
+## Details: the random numbers, when to use it, hydrodynamic interactions, the time-step limit
+On long times inertia does not matter.
+
 $\boldsymbol g_i$ contains fresh random numbers with unit variance. The beads reach the Boltzmann distribution of $F_{\mathrm{CG}}$.
 
-But the friction acts against a fluid at rest. Momentum disappears into this background, so there is **no flow**. Use Brownian dynamics for slow network relaxation or platelet binding, not for plasma moving through a clot.
+Because there is **no flow**, use Brownian dynamics for slow network relaxation or platelet binding, not for plasma moving through a clot.
 
-::: {.callout-note collapse="true"}
-## More: hydrodynamic interactions
+**Hydrodynamic interactions**
+
 In reality a moving bead drags fluid along and moves its neighbours. Brownian dynamics can include this with a mobility tensor (Rotne–Prager–Yamakawa) and correlated noise (Ermak and McCammon 1978), at a high cost. Neglecting inertia is fine for cells and fibres in plasma (@sec-brownian).
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: the time-step limit of Brownian dynamics
+**Derivation: the time-step limit of Brownian dynamics**
+
 1. One bead on a spring $k$ without noise obeys $\zeta\dot x = -kx$. It relaxes in the time $\zeta/k$.
 2. One Euler step changes the position to $x \leftarrow (1 - k\Delta t/\zeta)\,x$.
 3. This is stable if $|1 - k\Delta t/\zeta| < 1$, that is $\Delta t < 2\zeta/k$. It is accurate only if $\Delta t \ll \zeta/k$.
@@ -94,7 +109,7 @@ In reality a moving bead drags fluid along and moves its neighbours. Brownian dy
 
 ## Dissipative particle dynamics
 
-In **DPD** each particle is a small parcel of fluid. Two particles closer than $r_c$ exert three forces on each other, all along the line between them:
+**Friction between neighbours keeps the flow.** In **DPD** each particle is a small parcel of fluid. Two particles closer than $r_c$ exert three forces on each other, all along the line between them:
 
 $$
 \begin{aligned}
@@ -104,24 +119,25 @@ $$
 \end{aligned}
 $$ {#eq-dpd-forces}
 
-They are a soft repulsion $C$, a friction $D$ that damps the relative velocity, and a random force $R$. The equilibrium is correct **only if** friction and noise match:
+::: {.callout-note collapse="true"}
+## Details: the three forces, matching friction and noise, hydrodynamics, the Schmidt number, measuring the viscosity
+The three forces of @eq-dpd-forces are a soft repulsion $C$, a friction $D$ that damps the relative velocity, and a random force $R$. The equilibrium is correct **only if** friction and noise match:
 
 $$
 w_D(r) = \big[w_R(r)\big]^2, \qquad \sigma_R^2 = 2\gamma\,k_BT
 $$ {#eq-dpd-fdt}
 
-::: {.callout-note collapse="true"}
-## More: symbols, standard parameters and units
+**Symbols, standard parameters and units**
+
 - $\boldsymbol r_{ij} = \boldsymbol r_i - \boldsymbol r_j$, $\boldsymbol e_{ij} = \boldsymbol r_{ij}/r_{ij}$ and $\boldsymbol v_{ij} = \boldsymbol v_i - \boldsymbol v_j$. The weight is $w(r) = 1 - r/r_c$ for $r < r_c$, usually with $w_R = w$ and $w_D = w^2$. The repulsion is finite at $r = 0$, so particles can overlap.
 - $\theta_{ij} = \theta_{ji}$ is a random number of unit variance, fresh at each step. The factor $\Delta t^{-1/2}$ gives the same scaling as in @eq-bd-step.
 - **Standard values** (Groot and Warren 1997; units $r_c$, $m$, $k_BT$): $\rho r_c^3 = 3$, $a_{ii} = 25\,k_BT/r_c$ (from the compressibility of water), $\sigma_R = 3$ and hence $\gamma = 4.5$. With $a_{ij} > a_{ii}$ unlike fluids separate.
 - **Integration:** a modified velocity Verlet ([Molecular Dynamics, Integration, boundaries and neighbours](https://tuanvnmebu.github.io/molecular-dynamics/03-integration.html)) evaluates the friction at $\boldsymbol v + \lambda\Delta t\,\boldsymbol F/m$. $\Delta t$ is a few hundredths of $r_c\sqrt{m/k_BT}$.
 - **Units:** you choose $r_c$ (at most 1 μm in blood), $m$ and $k_BT$. The plasma viscosity fixes the time unit. Everything else is a prediction to check.
 - DPD was introduced by Hoogerbrugge and Koelman (1992). Español and Warren (1995) found the condition above.
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: the DPD fluctuation–dissipation relation for one pair
+**Derivation: the DPD fluctuation–dissipation relation for one pair**
+
 1. Take one pair at a fixed separation. Its relative velocity along $\boldsymbol e$ is $v = \boldsymbol e\cdot\boldsymbol v_{ij}$.
 2. The masses $m$ are equal and the forces equal and opposite, so $\dot v = 2F/m$, where $F$ is the force on $i$ along $\boldsymbol e$. This is one particle of reduced mass $m/2$ with friction $\gamma w_D$ and white noise of strength $\sigma_R^2 w_R^2$:
 
@@ -133,7 +149,6 @@ $$
 4. Equipartition for the relative motion requires $\langle v^2\rangle = k_BT/(m/2)$.
 5. Equating the two gives $\sigma_R^2 w_R^2 = 2\gamma w_D k_BT$ at every separation, which is @eq-dpd-fdt.
 6. For many pairs one uses the Fokker–Planck equation of the whole system. The Gibbs distribution $e^{-(K + U^C)/k_BT}$ is stationary under exactly these conditions (Español and Warren 1995).
-:::
 
 **Why DPD has hydrodynamics.** The forces in each pair are equal and opposite, so momentum is conserved locally. That is what the Navier–Stokes equations express ([Fluid Dynamics, Conservation laws and the Navier–Stokes equations](https://tuanvnmebu.github.io/fluid-dynamics/03-conservation-laws.html)). On scales much larger than $r_c$, DPD therefore flows like a real fluid.
 
@@ -145,12 +160,11 @@ $$ {#eq-schmidt}
 
 Water has several hundred, standard DPD about one, more like a gas.
 
-::: {.callout-note collapse="true"}
-## More: does the Schmidt number matter?
-Water has $\nu \approx 10^{-6}$ m²/s and $D \approx 2\times10^{-9}$ m²/s. The mismatch matters for unsteady flow and for solutes. Remedies are a larger $\gamma$, a weight $w_D$ that decays more slowly (Fan et al. 2006), or another solvent. DPD friction depends only on relative velocity, so it is also **Galilean invariant**. Brownian dynamics is not.
-:::
+**Does the Schmidt number matter?**
 
-## Measuring the viscosity: reverse Poiseuille flow
+Water has $\nu \approx 10^{-6}$ m²/s and $D \approx 2\times10^{-9}$ m²/s. The mismatch matters for unsteady flow and for solutes. Remedies are a larger $\gamma$, a weight $w_D$ that decays more slowly (Fan et al. 2006), or another solvent. DPD friction depends only on relative velocity, so it is also **Galilean invariant**. Brownian dynamics is not.
+
+**Measuring the viscosity: reverse Poiseuille flow**
 
 In DPD the viscosity is not an input. Measure it by pushing one half of a periodic box to the right and the other half to the left. Each half, of width $h$, develops a parabolic profile:
 
@@ -160,17 +174,21 @@ $$ {#eq-reverse-poiseuille}
 
 Here $g$ is the driving force per mass. The curvature of the fitted parabola gives $\eta$. No walls are needed.
 
-::: {.callout-note collapse="true"}
-## More: details of the method
+**Details of the method**
+
 The box has height $L_y = 2h$, with $+g$ in the lower half and $-g$ in the upper (Backer et al. 2005). In each half $\eta\,u''(y) = -\rho g$ with $u = 0$ at the interfaces. The upper half is the mirror image. A fit of $u = A\,y(h-y)$ gives $\eta = \rho g/(2A)$. Real walls would cause slip and density oscillations. The version with walls is in [Fluid Dynamics, Exact viscous solutions](https://tuanvnmebu.github.io/fluid-dynamics/05-exact-solutions.html).
 :::
 
 ## Other mesoscale solvents
 
-The **lattice Boltzmann** method solves the flow on a grid, and cells are coupled to it by immersed boundaries. It suits blood flow past and through a clot.
+**A grid can carry the flow instead.** The **lattice Boltzmann** method solves the flow on a grid, and cells are coupled to it by immersed boundaries.
 
 ::: {.callout-note collapse="true"}
-## More: further options
+## Details: where it fits, further options
+It suits blood flow past and through a clot.
+
+**Further options**
+
 - **Immersed boundary:** membrane points spread their forces to the grid and move with the interpolated velocity ([FSI, Immersed and fictitious-domain methods](https://tuanvnmebu.github.io/fsi/10-immersed.html)).
 - **Multiparticle collision dynamics** (Malevanets and Kapral 1999): particles stream and then mix their velocities in cells, conserving momentum and energy.
 - **At larger scales** use Darcy or Brinkman drag ([FSI, Cardiovascular FSI at scale](https://tuanvnmebu.github.io/fsi/12-cardiovascular.html)) or a poroelastic pore fluid ([Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html)).
@@ -178,16 +196,20 @@ The **lattice Boltzmann** method solves the flow on a grid, and cells are couple
 
 ## Explore: DPD against Langevin friction in the same flow
 
+**In the reel:** DPD develops the two parabolas of @eq-reverse-poiseuille. With Langevin friction the profile is flat and momentum is lost.
+
 {{< sim file="dpd-flow" height="794" caption="Reel: 1008 DPD particles in a periodic 3D slab, opposite body forces in the two halves (g = 0.03, gamma = 4.5, time step 0.04). Scenes: flow from rest, viscosity fit, Langevin friction, time step and heating. Reduced units." >}}
 
+::: {.callout-note collapse="true"}
+## Details: what to look for, numbers from the reel
 What to look for:
 
 1. **DPD flows.** From rest it develops the two parabolas of @eq-reverse-poiseuille.
 2. **Langevin does not.** With friction against a background the profile is flat and momentum is lost.
 3. **Large steps heat.** At $\Delta t = 0.10$ the temperature is 21 % too high, although the flow still looks fine.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Set-up:** a slab of 6 × 14 × 4 with $h = 7$. The Langevin run imitates Brownian dynamics.
 - **Scene 1:** the profile is developed by $t \approx 60$. The dashed line is Navier–Stokes, with a time constant $\tau_1 = h^2/(\pi^2\nu) = 18$.
 - **Scene 2:** a fit over $t$ = 50 to 160 gives $A = 0.0543$, $\eta = 0.83$ and $u_{\max} = 0.67$. Other seeds give 0.80 to 0.88.
@@ -196,14 +218,23 @@ What to look for:
 - **Time step:** $k_BT$ is 1.000 at $\Delta t = 0.04$, 1.021 at 0.06, 1.056 at 0.08 and 1.21 at 0.10.
 :::
 
+::: {.callout-important}
+## Remember
+1. A coarse-grained potential is a free energy. It depends on temperature and describes equilibrium only.
+2. Removing atoms means adding friction and noise together, with matching strengths.
+3. Brownian dynamics loses momentum and has no flow. DPD conserves it and flows like a fluid, with a viscosity you must measure.
+:::
+
 ## How to check it
 
+The temperature, measured relative to the local flow, must not rise with the time step or the shear. In DPD without external force the total momentum must stay constant to round-off. The measured viscosity must not depend on the driving force.
+
+::: {.callout-note collapse="true"}
+## All checks, with numbers
 - **Temperature.** Measure it relative to the local flow. If it rises with the time step or the shear, reduce them.
 - **Momentum.** Without external force the total must stay constant to round-off in DPD.
 - **Viscosity.** Measure it, and check that it does not depend on the driving force.
 
-::: {.callout-note collapse="true"}
-## More checks
 - **Tolerance in DPD:** within about 2 % of the target $k_BT$ for $\Delta t \le 0.06$. In Brownian dynamics test equipartition (@eq-equipartition).
 - **Friction and noise in the code:** $\sigma_R^2 = 2\gamma k_BT$ and $w_D = w_R^2$. If $w_D = w_R$ the temperature is wrong. If $\Delta t^{-1/2}$ is missing it depends on the time step.
 - **Momentum drift:** particle $j$ is not updated, $\theta_{ij} \neq \theta_{ji}$, or a pair is counted twice.
@@ -215,17 +246,8 @@ What to look for:
 - **Walls:** no slip and no density oscillations, or avoid them.
 :::
 
-::: {.callout-important}
-## Remember
-1. A coarse-grained potential is a free energy. It depends on temperature and describes equilibrium only.
-2. Removing atoms means adding friction and noise together, with matching strengths.
-3. Brownian dynamics loses momentum and has no flow. DPD conserves it and flows like a fluid, with a viscosity you must measure.
-:::
-
-## Reference
-
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 |  | **All-atom MD** | **Brownian dynamics** | **DPD** | **Lattice Boltzmann + IB** |
 |---|---|---|---|---|
 | What moves | every atom | beads, overdamped | fluid parcels + beads, with inertia | grid fluid; cells as Lagrangian points |
@@ -240,7 +262,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | coarse-graining, mapping | atoms → beads, $\boldsymbol R = M(\boldsymbol r)$ |
@@ -258,14 +280,14 @@ What to look for:
 | lattice Boltzmann, immersed boundary | grid solvent; membrane points spread and interpolate |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: DPD settings, a viscosity fit, and the limit of Brownian dynamics
 1. Someone runs DPD plasma with the standard $\sigma_R = 3$ but $\gamma = 9$ "for more viscosity". What is the equilibrium temperature, in units of the intended $k_BT$?
 2. A reverse Poiseuille run has $\rho = 3$, $g = 0.03$, $h = 7$ and a fitted $A = 0.054$. What are the viscosity and the largest speed?
 3. Why can a Brownian dynamics clot model predict how far a clot contracts, but not the plasma flow through it?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 1. $\sigma_R^2 = 2\gamma k_BT_{\mathrm{eff}}$ gives $k_BT_{\mathrm{eff}} = 9/(2\times 9) = 0.5$, half of what was intended. Every thermal property is then wrong, such as membrane flicker, diffusion and bond rupture. Raise both together: $\gamma = 9$ needs $\sigma_R = \sqrt{18} \approx 4.24$.
 2. $\eta = \rho g/(2A) = 0.09/0.108 = 0.83$ and $u_{\max} = Ah^2/4 = 0.054 \times 49/4 = 0.66$. The reel gives 0.83 and 0.67.
 3. The final extent is a balance of platelet force, network elasticity and the volume of the cells. This is an equilibrium question. Flow needs momentum to travel through the plasma, but Brownian dynamics gives it to a fixed background. The permeability needs DPD, lattice Boltzmann with immersed boundaries, or a Darcy model calibrated elsewhere. The **speed** of contraction is wrong too, because serum must drain out.

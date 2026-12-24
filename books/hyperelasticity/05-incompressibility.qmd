@@ -2,7 +2,7 @@
 
 **Key question: how do we impose "no volume change", where does the pressure come from, and what do the standard tests give?**
 
-**Short answer.** Soft tissue is mostly water, so its volume hardly changes. An exact model adds an unknown pressure that adjusts itself to keep the volume. Most codes instead make a volume change very expensive. Simple tests have exact solutions, which are ideal for checking a code.
+**Short answer.** Soft tissue is mostly water, so its volume hardly changes. An exact model adds an unknown pressure that adjusts itself to keep the volume, while most codes make a volume change very expensive. Simple tests have exact solutions, which are ideal for checking a code.
 
 {{< sim file="map-volumetric" height="691" caption="Concept map: three ways to treat the volume, one shape energy. The exact constraint gives five closed-form tests that differ only in the deformation and the free face that fixes the pressure." >}}
 
@@ -14,31 +14,35 @@
 
 ## Why soft tissue keeps its volume
 
-Compressing water takes about 2.2 GPa, while the shear modulus of tissue is only kPa to MPa. An artery wall therefore changes shape far more easily than volume, and we treat it as **incompressible**.
+**Water resists compression.** Compressing water takes about 2.2 GPa, while the shear modulus of tissue is only kPa to MPa. An artery wall therefore changes shape far more easily than volume, and we treat it as **incompressible**.
 
 ::: {.callout-note collapse="true"}
-## More: when a clot does lose volume
+## Details: when a clot does lose volume
 Under slow loading, plasma drains out of a clot (Brown et al. 2009). It then needs a poroelastic model: [Continuum Mechanics, Poroelasticity](https://tuanvnmebu.github.io/continuum-elasticity/20-poroelasticity.html).
 :::
 
 ## The constraint and the pressure
 
+**The pressure is a reaction, not a material property.** To enforce $J = 1$, a new unknown pressure $p$ enters the stress. Equilibrium and the boundary conditions determine it.
+
+$$
+\boldsymbol\sigma = -p\,\boldsymbol I + 2W_1\,\boldsymbol b - 2W_2\,\boldsymbol b^{-1}
+$$ {#eq-incompressible-sigma}
+
+::: {.callout-note collapse="true"}
+## Details: the Lagrange multiplier, derivation of the stress, the pressure terms
 To enforce $J = 1$, add the constraint to the energy with a **Lagrange multiplier** $p$, a new unknown field ([Continuum Mechanics, Variational calculus and the weak form](https://tuanvnmebu.github.io/continuum-elasticity/04-variational.html)):
 
 $$
 W(\boldsymbol F) - p\,(J - 1)
 $$
 
-Differentiating gives a stress with an unknown pressure in it:
+Differentiating gives a stress with an unknown pressure in it (@eq-incompressible-sigma).
 
-$$
-\boldsymbol\sigma = -p\,\boldsymbol I + 2W_1\,\boldsymbol b - 2W_2\,\boldsymbol b^{-1}
-$$ {#eq-incompressible-sigma}
+For a neo-Hookean bar with free sides, $p = \mu/\lambda$.
 
-The pressure $p$ is a **reaction**, not a material property. Equilibrium and the boundary conditions determine it. For a neo-Hookean bar with free sides, $p = \mu/\lambda$.
+**Derivation: the incompressible stress**
 
-::: {.callout-note collapse="true"}
-## Derivation: the incompressible stress
 1. With $J = 1$, @eq-general-iso gives $2(W_1 + I_1W_2)\boldsymbol b - 2W_2\boldsymbol b^2$. The constraint adds $-p\boldsymbol I$.
 2. The Cayley–Hamilton theorem says $\boldsymbol b^3 - I_1\boldsymbol b^2 + I_2\boldsymbol b - I_3\boldsymbol I = \boldsymbol 0$. Multiply by $\boldsymbol b^{-1}$ and use $I_3 = 1$:
 $$
@@ -49,25 +53,26 @@ $$
 2(W_1 + I_1W_2)\boldsymbol b - 2W_2\boldsymbol b^2 = 2W_1\boldsymbol b - 2W_2\boldsymbol b^{-1} + 2W_2I_2\,\boldsymbol I .
 $$
 4. The last term is a pressure. It is absorbed into the unknown $p$, which leaves @eq-incompressible-sigma.
-:::
 
-::: {.callout-note collapse="true"}
-## More: the pressure terms
+**The pressure terms**
+
 The constraint adds $-pJ\boldsymbol F^{-T}$ to $\boldsymbol P$ and $-p\boldsymbol I$ to $\boldsymbol\sigma$. In uniaxial tension with free sides, $p = 2W_1/\lambda - 2W_2\lambda$. A finite element code solves for $p$ as an extra unknown.
 :::
 
 ## Nearly incompressible: the split energy
 
-Most solvers use a finite but large volume stiffness, together with the split of @sec-kinematics:
+**Or make a volume change very expensive.** Most solvers use a finite but large volume stiffness, together with the split of @sec-kinematics:
 
 $$
 W = W_{\mathrm{iso}}(\bar I_1, \bar I_2) + U(J), \qquad U(1) = 0,\ U'(1) = 0,\ U''(1) = \kappa
 $$ {#eq-split}
 
+::: {.callout-note collapse="true"}
+## Details: the two parts, the pressure, common volume energies
 The first part depends only on shape and the second only on volume. The pressure is then $p = -U'(J)$.
 
-::: {.callout-note collapse="true"}
-## Reference: common volume energies
+**Common volume energies**
+
 | $U(J)$ | $p = -U'(J)$ | Behaviour at large volume change |
 |---|---|---|
 | $\tfrac{\kappa}{2}(J - 1)^2$ | $-\kappa(J - 1)$ | finite energy even at $J \to 0$ |
@@ -81,19 +86,23 @@ The choice matters only where $|J - 1|$ is large, as in badly distorted elements
 
 ### How large should $\kappa$ be?
 
-The ratio $\kappa/\mu$ fixes Poisson's ratio (from @eq-moduli) and the remaining volume change:
+**Large, but not too large.** At $\kappa/\mu = 100$ the volume changes by about 1 % of the axial strain. A very large $\kappa$ makes simple elements far too stiff, which is called **volumetric locking**.
 
 $$
 \nu = \frac{3\kappa/\mu - 2}{2(3\kappa/\mu + 1)}, \qquad
 \frac{\Delta V}{V} = (1 - 2\nu)\,\varepsilon = \frac{3\mu}{3\kappa + \mu}\,\varepsilon \quad\text{in uniaxial tension}
 $$ {#eq-nu-kappa}
 
-At $\kappa/\mu = 100$ the volume changes by about 1 % of the axial strain. In practice use 100 to 1000, and raise it until the result stops changing.
+::: {.callout-note collapse="true"}
+## Details: values to use, locking and its remedies
+The ratio $\kappa/\mu$ fixes Poisson's ratio (from @eq-moduli) and the remaining volume change (@eq-nu-kappa).
+
+In practice use 100 to 1000, and raise it until the result stops changing.
 
 A very large $\kappa$ causes trouble. Simple elements cannot deform without changing volume, so they become far too stiff. This is **volumetric locking**. The cure is a special element, such as **mixed u–p** or **F-bar** (@sec-walls).
 
-::: {.callout-note collapse="true"}
-## More: numbers and remedies
+**Numbers and remedies**
+
 | $\kappa/\mu$ | $\nu$ | volume change per unit axial strain |
 |---|---|---|
 | 10 | 0.452 | 0.097 |
@@ -112,13 +121,15 @@ A very large $\kappa$ causes trouble. Simple elements cannot deform without chan
 
 ## Five tests in closed form
 
-In a simple test $\boldsymbol F$ is known. A free face has zero stress, which **fixes the pressure**. The other stresses follow.
-
-**Uniaxial tension**, with free sides:
+**A free face fixes the pressure.** In a simple test $\boldsymbol F$ is known, and a free face has zero stress. The other stresses then follow in closed form, for example in uniaxial tension with free sides:
 
 $$
 \sigma_{11} = 2\left(\lambda^2 - \frac1\lambda\right)\left(W_1 + \frac{W_2}{\lambda}\right)
 $$ {#eq-test-uni}
+
+::: {.callout-note collapse="true"}
+## Details: equibiaxial tension, pure shear, simple shear, inflation of a tube
+**Uniaxial tension**, with free sides, gives @eq-test-uni.
 
 **Equibiaxial tension**, with a free thickness:
 
@@ -146,15 +157,14 @@ $$ {#eq-test-ss}
 
 Large shear needs **normal stresses** as well, proportional to $\gamma^2$. This is the **Poynting effect**, absent in linear elasticity. The last relation holds for every isotropic incompressible material, so it is a free test of a code.
 
-::: {.callout-note collapse="true"}
-## More: deformation gradients and remarks
+**Deformation gradients and remarks**
+
 - Uniaxial: $\boldsymbol F = \operatorname{diag}(\lambda, \lambda^{-1/2}, \lambda^{-1/2})$. Equibiaxial: $\boldsymbol F = \operatorname{diag}(\lambda, \lambda, \lambda^{-2})$. Pure shear: $\boldsymbol F = \operatorname{diag}(\lambda, 1, \lambda^{-1})$. Simple shear: $\boldsymbol F = \boldsymbol I + \gamma\,\boldsymbol e_1\otimes\boldsymbol e_2$ with $\sigma_{33} = 0$.
 - For neo-Hookean and Mooney–Rivlin solids, $\sigma_{12} = \mu\gamma$ exactly.
 - A twisted rubber rod lengthens because of the Poynting effect. Fibrin gels show the opposite sign (Janmey et al. 2007), because they are fibre networks: [Soft Matter and Statistical Physics, Networks and gels](https://tuanvnmebu.github.io/soft-matter/04-networks-gels.html).
-:::
 
-::: {.callout-note collapse="true"}
-## Derivation: simple shear
+**Derivation: simple shear**
+
 1. The deformation gradient is $\boldsymbol F = \begin{bmatrix}1 & \gamma & 0\\ 0 & 1 & 0\\ 0 & 0 & 1\end{bmatrix}$. It gives $\boldsymbol b = \boldsymbol F\boldsymbol F^T = \begin{bmatrix}1 + \gamma^2 & \gamma & 0\\ \gamma & 1 & 0\\ 0 & 0 & 1\end{bmatrix}$ and $\boldsymbol b^{-1} = \begin{bmatrix}1 & -\gamma & 0\\ -\gamma & 1 + \gamma^2 & 0\\ 0 & 0 & 1\end{bmatrix}$.
 2. The faces in the thickness direction are free. So @eq-incompressible-sigma gives $\sigma_{33} = -p + 2W_1 - 2W_2 = 0$, and hence $p = 2W_1 - 2W_2$.
 3. The remaining components are
@@ -166,7 +176,6 @@ $$
 \end{aligned}
 $$
 4. Subtracting the last two gives $\sigma_{11} - \sigma_{22} = 2\gamma^2(W_1 + W_2) = \gamma\,\sigma_{12}$.
-:::
 
 **Inflation of a thin-walled tube.** The tube has initial radius $R$ and wall thickness $H \ll R$, and the pressure is $p_{\mathrm{in}}$. Balancing half of the tube gives **Laplace's law**:
 
@@ -184,8 +193,8 @@ $$ {#eq-tube-nh}
 
 The pressure levels off at $\mu H/R$. Beyond that the tube has no equilibrium. An artery avoids this because its collagen stiffens (@sec-hgo).
 
-::: {.callout-note collapse="true"}
-## More: how the tube formula behaves
+**How the tube formula behaves**
+
 - The hoop stretch is $\lambda_\theta = r/R$, and the wall thins to $h = H/(\lambda_\theta\lambda_z)$.
 - With $\lambda_z = 1$ the hoop stress is $\sigma_\theta = \mu(\lambda_\theta^2 - \lambda_\theta^{-2})$.
 - For a small stretch the pressure is $4\mu(H/R)(\lambda_\theta - 1)$.
@@ -194,36 +203,24 @@ The pressure levels off at $\mu H/R$. Beyond that the tube has no equilibrium. A
 
 ## Explore: a test rig for an incompressible solid
 
+**In the reel:** on a free face the pressure $p$ cancels the material stress. In simple shear, $\sigma_{11} - \sigma_{22}$ is exactly $\gamma\sigma_{12}$.
+
 {{< sim file="test-rig" height="789" caption="Reel: an incompressible neo-Hookean solid in five tests, stresses in units of the shear modulus. Scenes: uniaxial and equibiaxial, pure shear, simple shear, tube inflation (ends held or closed). Slider: Mooney-Rivlin share." >}}
 
+::: {.callout-note collapse="true"}
+## Details: what to look for, numbers from the reel
 What to look for:
 
 1. **Free face.** The pressure $p$ cancels the material stress there. At $\lambda = 2$ in uniaxial tension, $p = 0.500\mu$.
 2. **Simple shear.** At $\gamma = 1.5$, $\sigma_{11} - \sigma_{22} = 2.250\mu$, exactly $\gamma\sigma_{12}$.
 3. **Tube.** At $\lambda_\theta = 2.4$ with held ends, the pressure is already $0.970\,\mu H/R$.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** the equibiaxial test needs only $p = 0.063\mu$ at $\lambda = 2$.
 - **Scene 2:** the held width gives $\sigma_{22} = 0.750\mu$ at $\lambda = 2$.
 - **Slider** at 0.3 (Mooney–Rivlin share): $\sigma_{22} = -0.675\mu$, but the universal relation still gives $2.250\mu$.
 - **Scene 4**, closed ends: the pressure peaks at 0.750 (in units of $\mu H/R$) at a stretch of 1.577, then falls to 0.580.
-:::
-
-## How to check it
-
-- **Shear one element** and test $\sigma_{11} - \sigma_{22} = \gamma\sigma_{12}$. It must hold for any isotropic $W$.
-- **Print the largest $|J - 1|$.** At $\kappa/\mu = 1000$ and a strain of 0.1 expect about $10^{-4}$.
-- **Raise $\kappa/\mu$** from 100 to 10 000. If the displacement keeps falling, the element locks.
-
-::: {.callout-note collapse="true"}
-## More checks
-- **Closed forms:** compare single elements with @eq-test-uni, @eq-test-bi, @eq-test-ps and @eq-test-ss, at least once with $W_2 \neq 0$. Otherwise an error in the $\boldsymbol b^{-1}$ term stays hidden.
-- **Uniform external pressure** on an incompressible body must shift $p$ and leave the displacements unchanged.
-- **Volume change** (@tbl-kappa-nu): a value of $J$ that is exactly 1 suggests that the volume term is switched off.
-- **Checkerboard pressure** means an unstable pair of elements.
-- **Plane stress:** a thin sheet needs $\sigma_{33} = 0$. A "uniaxial" test in plane strain is really pure shear.
-- **Tube:** compare with @eq-tube-nh. A mismatch often means that $H$ and $R$ were used in place of the current $h$ and $r$.
 :::
 
 ::: {.callout-important}
@@ -233,10 +230,26 @@ What to look for:
 3. Simple tests have exact solutions. Use them to check a code before any real geometry.
 :::
 
-## Reference
+## How to check it
+
+Shear one element and test $\sigma_{11} - \sigma_{22} = \gamma\sigma_{12}$, which must hold for any isotropic $W$. Print the largest $|J - 1|$. Raise $\kappa/\mu$ from 100 to 10 000: if the displacement keeps falling, the element locks.
 
 ::: {.callout-note collapse="true"}
-## Comparison table
+## All checks, with numbers
+- **Shear one element** and test $\sigma_{11} - \sigma_{22} = \gamma\sigma_{12}$. It must hold for any isotropic $W$.
+- **Print the largest $|J - 1|$.** At $\kappa/\mu = 1000$ and a strain of 0.1 expect about $10^{-4}$.
+- **Raise $\kappa/\mu$** from 100 to 10 000. If the displacement keeps falling, the element locks.
+
+- **Closed forms:** compare single elements with @eq-test-uni, @eq-test-bi, @eq-test-ps and @eq-test-ss, at least once with $W_2 \neq 0$. Otherwise an error in the $\boldsymbol b^{-1}$ term stays hidden.
+- **Uniform external pressure** on an incompressible body must shift $p$ and leave the displacements unchanged.
+- **Volume change** (@tbl-kappa-nu): a value of $J$ that is exactly 1 suggests that the volume term is switched off.
+- **Checkerboard pressure** means an unstable pair of elements.
+- **Plane stress:** a thin sheet needs $\sigma_{33} = 0$. A "uniaxial" test in plane strain is really pure shear.
+- **Tube:** compare with @eq-tube-nh. A mismatch often means that $H$ and $R$ were used in place of the current $h$ and $r$.
+:::
+
+::: {.callout-note collapse="true"}
+## Reference: comparison table
 | Test | $\boldsymbol F$ | Free face (fixes $p$) | Neo-Hookean stress | $I_1$ |
 |---|---|---|---|---|
 | uniaxial | $\operatorname{diag}(\lambda, \lambda^{-1/2}, \lambda^{-1/2})$ | sides | $\sigma_{11} = \mu(\lambda^2 - \lambda^{-1})$ | $\lambda^2 + 2/\lambda$ |
@@ -249,7 +262,7 @@ What to look for:
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | incompressible | only volume-preserving motions, $J = 1$ |
@@ -265,12 +278,12 @@ What to look for:
 | Laplace's law | $p_{\mathrm{in}}\,r = \sigma_\theta\,h$, thin-walled tube |
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: inflating a thin neo-Hookean tube
 A thin neo-Hookean tube has $\mu = 60$ kPa, $H/R = 0.15$ and held ends (illustrative values). What pressure, in mmHg, gives $\lambda_\theta = 1.3$ and $1.4$? What is the maximum? Could this tube be an artery at 100 mmHg?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 The pressure scale is $\mu H/R = 60 \times 0.15 = 9$ kPa. With @eq-tube-nh:
 
 - $\lambda_\theta = 1.3$ needs $9\,(1 - 1/2.856) = 5.85$ kPa $= 43.9$ mmHg.
