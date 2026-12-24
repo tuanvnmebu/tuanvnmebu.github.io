@@ -1,23 +1,20 @@
 # Time stepping and stability {#sec-timestep}
 
-- Pulse, leaflet, clot, atoms → continuous motion (@sec-odes) → **difference over $\Delta t$** → march.
-
 **Key question: how is a time-dependent problem advanced step by step, when do the numbers stay bounded, and what must the time step respect?**
 
-{{< sim file="map-timestep" height="719" caption="Concept map: every scheme multiplies each mode by one factor G per step. Euler and stability regions, stiffness, energy, CFL and order differ in explicit or implicit and in what they keep. Click a blue box to open its chapter or book." >}}
+**Short answer.** A scheme replaces the time derivative of a motion (@sec-odes) by a difference over a step $\Delta t$. Each step multiplies every mode of the solution by a factor $G$. The numbers stay bounded when no factor exceeds one in size.
+
+{{< sim file="map-timestep" height="719" caption="Concept map: every scheme multiplies each mode by one factor G per step. The schemes differ in explicit or implicit and in what they keep. Click a blue box to open its chapter or book." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** $\mathrm{d}/\mathrm{d}t$ → difference → each mode × **one factor** $G(z)$, $z=\lambda\Delta t$ → bounded ⇔ $\lvert G\rvert\le1$; accurate ⇔ $G\approx e^{z}$.
-- **Different:** **explicit** vs **implicit**, stages vs history, **what is kept** (energy, positivity, damping). Modes: @sec-odes, @sec-matrices; grid waves: @sec-four-spectrum.
+- **Same:** every scheme multiplies a mode by one factor $G$ per step.
+- **Different:** explicit schemes are cheap but limit the step. Implicit ones need a solve but allow large steps.
 :::
 
 ## One step forward or one step back {#sec-ts-euler}
 
-- Decay $\dot y=\lambda y$, $\lambda=-1/\tau$ (@sec-ode-relaxation).
-- **Forward (explicit)** → slope at the **start** → along the tangent.
-- **Backward (implicit)** → slope at the **end**, unknown → division, linear solve or Newton (@sec-nonlinear, @sec-linsys).
-- Test equation → × **amplification factor** $G$ ($A$ in @sec-ode-stiff):
+Take the decay $\dot y=\lambda y$ with $\lambda=-1/\tau$ (@sec-ode-relaxation). **Forward Euler** (explicit) follows the slope at the start of the step. **Backward Euler** (implicit) uses the unknown slope at the end, so it needs a solve. Each has its own **amplification factor** $G$:
 
 $$
 \dot y=\lambda y:\qquad
@@ -25,216 +22,254 @@ y_{n+1}=y_n+\Delta t\,\lambda\,y_n\ \Rightarrow\ G=1+z,\qquad
 y_{n+1}=y_n+\Delta t\,\lambda\,y_{n+1}\ \Rightarrow\ G=\frac{1}{1-z},\qquad z=\lambda\,\Delta t .
 $$ {#eq-ts-euler}
 
-- $y_n=G^n y_0$ vs exact × $e^{z}$ per step → both **first order**: forward low, backward high.
-
-::: {.callout-note collapse="true"}
-## Derivation: why both are first order
-1. Series: $e^{z}=1+z+\tfrac12z^2+\dots$ and $1/(1-z)=1+z+z^2+\dots$.
-2. Both match $e^{z}$ up to $z$ → error per step $\approx\tfrac12z^2\propto\Delta t^2$.
-3. Fixed time → $1/\Delta t$ steps × $\Delta t^2$ → global error $\propto\Delta t$.
-:::
-
-- **Stability** → bounded ⇔ $\lvert G\rvert\le1$:
+Repeated steps stay bounded only if $\lvert G\rvert\le1$:
 
 $$
 \text{forward: } \lvert 1+z\rvert\le1\ \Longleftrightarrow\ \Delta t\le2\tau\quad(\text{and } G\ge0 \text{ only for } \Delta t\le\tau),\qquad
 \text{backward: } 0<\frac{1}{1-z}<1\ \text{for every } \Delta t .
 $$ {#eq-ts-euler-stab}
 
-- Forward → $\Delta t>\tau$: **sign flips** (negative concentration); $\Delta t>2\tau$: **blows up**.
-- Backward → always smooth decay → wrong size, never wrong character.
+Forward Euler changes sign when the step exceeds $\tau$, and blows up beyond $2\tau$. Backward Euler always decays smoothly.
 
-{{< sim file="ts-euler" height="759" caption="The decay equation dy/dt = -y (time constant 1 s) with its slope field. Scene 1: forward Euler with steps of 0.5 s follows the tangent at the start of each step; gold marks the error of the first step. Scene 2: the backward step found as the end point whose own slope, drawn back over the step, reaches the start; then six backward steps. Right: the factor G per step against z = lambda dt for both schemes and for the exact e to the z, with the band of magnitude at most one. Scene 3: the step grows from 0.3 to 3.4 s, holding at 0.5, 1.5 and 2.5 s, with both runs over 10 s." >}}
+::: {.callout-note collapse="true"}
+## Derivation: why both are first order
+1. The series are $e^{z}=1+z+\tfrac12z^2+\dots$ and $1/(1-z)=1+z+z^2+\dots$.
+2. Both factors match the exact $e^{z}$ up to $z$, so the error per step is about $\tfrac12z^2$, proportional to $\Delta t^2$.
+3. A fixed time takes $1/\Delta t$ steps, so the total error is proportional to $\Delta t$. Forward Euler ends too low and backward Euler too high.
+
+For a nonlinear problem the implicit step is a Newton solve (@sec-nonlinear), for a linear system a linear solve (@sec-linsys). The factor $G$ is called $A$ in @sec-ode-stiff.
+:::
+
+{{< sim file="ts-euler" height="759" caption="Reel: a decay with time constant 1 s. Scenes: forward Euler along the starting slope, the backward step found from its end point, and a step that grows from 0.3 to 3.4 s. Right: the factor G against z." >}}
 
 **What to look for.**
 
-1. $\Delta t=0.5$ s, $z=-0.5$ → $G=0.500$ vs $e^{-0.5}=0.6065$ (gold gap); $t=3$ s → $0.5^6=0.0156$ vs $e^{-3}=0.0498$.
-2. Backward = search: slope of $y^*$ drawn back → $y^*(1-z)=1.5\,y^*$ at $t=0$ → hits $y_0=1$ at $y^*=1/1.5=0.667=G$. Six steps → $0.0878$, above $0.0498$.
-3. $\Delta t=1.5$ s → forward $G=-0.500$ (flips), backward $0.400$, exact $0.223$. $\Delta t=2.5$ s → forward $-1.500$ → explodes; backward $0.286$ (exact $0.082$). Coral $1+z$ leaves band at $z=-2$ ($\Delta t=2\tau$); teal never.
+1. **Small steps.** Forward Euler lands below the exact curve and backward Euler above it.
+2. **Growing steps.** With 1.5 s forward Euler flips its sign, and with 2.5 s it explodes. Backward Euler stays calm.
 
-**Where it appears.**
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** with $\Delta t=0.5$ s, $z=-0.5$ and $G=0.500$, against $e^{-0.5}=0.6065$. The gold gap is this difference. At $t=3$ s the result is $0.5^6=0.0156$ instead of $e^{-3}=0.0498$.
+- **Scene 2:** the slope at a trial end point $y^*$ is drawn back over the step. It reaches $y^*(1-z)=1.5\,y^*$ at $t=0$, which hits $y_0=1$ for $y^*=1/1.5=0.667=G$. Six steps give $0.0878$, above $0.0498$.
+- **Scene 3:** with $\Delta t=1.5$ s the factors are $-0.500$ forward, $0.400$ backward and $0.223$ exact. With $2.5$ s they are $-1.500$, $0.286$ and $0.082$. The coral line $1+z$ leaves the band at $z=-2$, that is $\Delta t=2\tau$. The teal curve never does.
+:::
 
-- Euler, test equation → [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html).
-- Why MD avoids Euler → [Molecular Dynamics with LAMMPS, Integration, boundaries and neighbours](https://tuanvnmebu.github.io/molecular-dynamics/03-integration.html).
-- Explicit conduction step, shrinks with mesh → [Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html).
+::: {.callout-note collapse="true"}
+## Where it appears
+- Euler and the test equation: [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html).
+- Why molecular dynamics avoids Euler: [Molecular Dynamics with LAMMPS, Integration, boundaries and neighbours](https://tuanvnmebu.github.io/molecular-dynamics/03-integration.html).
+- The explicit conduction step, which shrinks with the mesh: [Heat and Mass Transfer, Conduction](https://tuanvnmebu.github.io/heat-mass-transfer/03-conduction.html).
+:::
 
 ## Stability regions in the complex plane {#sec-ts-regions}
 
-- FE model or PDE grid → $\dot{\boldsymbol y}=\boldsymbol A\boldsymbol y$ → eigenvectors (@sec-matrices) → one test equation per $\lambda_k$ → stable ⇔ stable for **every** $\lambda_k$.
-- Decay → negative real axis; undamped → $\pm i\omega$; damped → between (@sec-ode-oscillator).
-- → **stability region** of a scheme:
+A finite element model has many modes. Each follows its own test equation, with its own eigenvalue $\lambda_k$ (@sec-matrices). The **stability region** $\mathcal S$ collects all values $z=\lambda\Delta t$ for which a scheme stays bounded:
 
 $$
 \mathcal S=\big\{z\in\mathbb C:\ \lvert G(z)\rvert\le1\big\},\qquad
 \text{stable}\iff\lambda_k\,\Delta t\in\mathcal S\ \text{for every eigenvalue }\lambda_k .
 $$ {#eq-ts-region}
 
-- Smaller $\Delta t$ → every $\lambda_k\Delta t$ slides along its ray toward 0 ($G\approx1$).
+Decaying modes lie on the negative real axis, and undamped vibrations on the imaginary axis. Four classic schemes (the Eulers, the trapezoidal rule and Runge–Kutta) have the factors
 
 $$
 G_{\text{FE}}=1+z,\qquad G_{\text{BE}}=\frac{1}{1-z},\qquad G_{\text{TR}}=\frac{1+z/2}{1-z/2},\qquad G_{\text{RK4}}=1+z+\frac{z^2}{2}+\frac{z^3}{6}+\frac{z^4}{24} .
 $$ {#eq-ts-four}
 
-- **Forward** → disc of radius 1 about $-1$.
-- **Backward** → all but disc about $+1$ → whole left half-plane → **A-stable**.
-- **Trapezoid** (Crank–Nicolson) → exactly the left half-plane, $\lvert G\rvert=1$ on imaginary axis → A-stable, second order.
-- **RK4** (@sec-ts-order) → explicit bean → $-2.785$, $\pm2.828$.
-- **$\theta$-method** $G=\big(1+(1-\theta)z\big)/(1-\theta z)$ → $\theta=0$, $\tfrac12$, $1$ → forward, trapezoid, backward.
-- Diffusion rod, $N$ nodes, spacing $h$ → real, negative:
+Forward Euler is stable only in a disc around $-1$, so it fails for every undamped vibration. Backward Euler and the trapezoidal rule cover the whole left half-plane. They are **A-stable**: no decaying mode can blow up.
+
+::: {.callout-note collapse="true"}
+## More: the regions, and the eigenvalues of a diffusion rod
+- The disc of forward Euler has radius 1. Backward Euler is stable everywhere except in the same disc around $+1$.
+- The trapezoidal rule (**Crank–Nicolson**) covers exactly the left half-plane. On the imaginary axis $\lvert G\rvert=1$. It is second order.
+- RK4 (@sec-ts-order) is explicit. Its bean-shaped region reaches $-2.785$ on the real axis and $\pm2.828$ on the imaginary axis.
+- The **$\theta$-method** $G=\big(1+(1-\theta)z\big)/(1-\theta z)$ contains forward Euler ($\theta=0$), the trapezoid ($\tfrac12$) and backward Euler ($1$).
+- A smaller $\Delta t$ moves every $\lambda_k\Delta t$ along its ray toward 0, where $G\approx1$. Damped vibrations lie between the two axes (@sec-ode-oscillator).
+
+A diffusion rod with $N$ nodes and spacing $h$ has real, negative eigenvalues:
 
 $$
 \lambda_k=-\frac{4D}{h^2}\,\sin^2\frac{k\pi}{2(N+1)},\qquad k=1,\dots,N,\qquad \lambda_{\min}\approx-\frac{4D}{h^2},
 $$ {#eq-ts-diffeig}
 
-- **Zigzag** rate ∝ $1/h^2$ (@sec-pde-modes) → forward needs $4D\Delta t/h^2\le2$ → $d\le\tfrac12$ (@sec-ts-cfl).
-- Oscillator $\pm i\omega$ → forward **unstable for every step**.
+The zigzag mode decays fastest, at a rate proportional to $1/h^2$ (@sec-pde-modes). Forward Euler therefore needs $4D\Delta t/h^2\le2$, that is $d\le\tfrac12$ (@sec-ts-cfl).
+:::
 
-{{< sim file="ts-regions" height="860" caption="The complex plane of z = lambda dt. Scenes 1 to 4: the stability region, where the magnitude of G is at most one, of forward Euler, backward Euler, the trapezoidal rule and fourth-order Runge-Kutta; a probe point moves on a circle and the powers G to the n are drawn on the right as a spiral that winds in when the probe is inside and out when it is outside. Scene 5: the nine eigenvalues of a diffusion rod times dt slide out of the forward Euler disc as the diffusion number grows from 0.3 to 0.62, with the magnitude of G for each mode as bars. Scene 6: the eigenvalues of an oscillator climb the imaginary axis as omega dt grows to 3.2, with the magnitude of G of the four schemes." >}}
+{{< sim file="ts-regions" height="860" caption="Reel: stability regions. Scenes 1 to 4: forward Euler, backward Euler, trapezoid and RK4, each with the powers of G as a spiral. Scenes 5 and 6: the modes of a diffusion rod and of an oscillator as the step grows." >}}
 
 **What to look for.**
 
-1. Inside → $G^n$ spirals in; outside → out. $z=-2.9$ → $\lvert G\rvert=1.900$ forward, $0.256$ backward, $0.184$ trapezoid, $1.187$ RK4.
-2. Forward → real axis to $-2$; backward → all but a disc; trapezoid → half-plane; RK4 → $-2.7853$, $\pm2.8284=\pm2\sqrt2$ (bisection).
-3. Nine nodes → $z_9=-4d\sin^2(9\pi/20)=-3.902\,d$ → $d=0.5$: $-1.951$, $\lvert G\rvert=0.951$; crosses $-2$ at $d=0.5125$ → bar 9 above 1. Fine mesh → $d\le\tfrac12$; RK4 → $d\le0.7138$.
-4. Imaginary axis, $\omega\Delta t=0.5$ → forward $\sqrt{1+\omega^2\Delta t^2}=1.118$ (above 1 for every step); backward $0.894$ (false damping); trapezoid $1.000$. RK4 → $0.9999$ (0.5), $0.9939$ (1), $0.7454$ (2), above 1 past $2.828$.
+1. **The spiral.** It winds in when the probe point is inside the region and out when it is outside.
+2. **The diffusion rod.** As the step grows, the zigzag mode is the first to leave the disc.
 
-**Where it appears.**
+::: {.callout-note collapse="true"}
+## More to try
+- **Scenes 1 to 4, one point:** at $z=-2.9$, $\lvert G\rvert$ is $1.900$ for forward Euler, $0.256$ for backward Euler, $0.184$ for the trapezoid and $1.187$ for RK4.
+- **Scene 4:** by bisection the limits of RK4 are $-2.7853$ and $\pm2.8284=\pm2\sqrt2$.
+- **Scene 5:** with nine nodes, $z_9=-4d\sin^2(9\pi/20)=-3.902\,d$. At $d=0.5$ this is $-1.951$ with $\lvert G\rvert=0.951$. It passes $-2$ at $d=0.5125$, and bar 9 rises above 1. On a fine mesh the limit is $d\le\tfrac12$, or $d\le0.7138$ with RK4.
+- **Scene 6:** at $\omega\Delta t=0.5$, forward Euler has $\sqrt{1+\omega^2\Delta t^2}=1.118$, backward Euler $0.894$ (false damping) and the trapezoid $1.000$. RK4 has $0.9999$ at 0.5, $0.9939$ at 1 and $0.7454$ at 2, and exceeds 1 past $2.828$.
+:::
 
-- Regions, A-stability, $\theta$-method → [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html).
-- Smallest element bounds mesh eigenvalues → [Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html).
-- $\mathbf M^{-1}\mathbf K$ eigenvalues = frequencies → @sec-ode-modes, @sec-matrices.
+::: {.callout-note collapse="true"}
+## Where it appears
+- Regions, A-stability and the $\theta$-method: [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html).
+- The smallest element bounds the eigenvalues of the mesh: [Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html).
+- The eigenvalues of $\mathbf M^{-1}\mathbf K$ give the frequencies: @sec-ode-modes, @sec-matrices.
+:::
 
 ## Stiffness revisited: stability against accuracy {#sec-ts-stiff}
 
-- @sec-ode-stiff: fast mode dies at once, yet limits the explicit step all run.
-- Model: fast relaxation onto a slow state → **Prothero–Robinson**:
+A fast mode can die at once and still limit the explicit step for the whole run (@sec-ode-stiff). This test relaxes quickly onto $\cos t$:
 
 $$
 \dot y=\lambda\,(y-\cos t)-\sin t,\qquad y(t)=\cos t+(y_0-1)\,e^{\lambda t},\qquad \lambda=-50\ \mathrm{s}^{-1}.
 $$ {#eq-ts-pr}
 
-- Any start → $\cos t$ within a few $1/\lvert\lambda\rvert=0.02$ s → then smooth.
-- **Accuracy** → $\Delta t\approx0.1$ s enough.
-- **Stability** → error × $G(\lambda\Delta t)$ → forward: $\Delta t\le2/\lvert\lambda\rvert=0.04$ s **for all time**.
-- **Stiff** = stability limit ≪ accuracy need → implicit: step by accuracy, a solve per step.
-- A-stable ≠ good damping, $z\to-\infty$:
+After that the solution is smooth, and steps of 0.1 s would be accurate enough. Yet forward Euler needs $\Delta t\le2/\lvert\lambda\rvert=0.04$ s for all time. Such a problem is called **stiff**, and it calls for an implicit scheme.
+
+Implicit schemes also differ for very fast modes, where $z\to-\infty$:
 
 $$
 G_{\text{BE}}=\frac{1}{1-z}\to0,\qquad G_{\text{TR}}=\frac{1+z/2}{1-z/2}\to-1 .
 $$ {#eq-ts-lstable}
 
-- Backward → fast mode gone in one step → **L-stable**.
-- Trapezoid → keeps it, flips sign → slowly dying **sawtooth**.
+Backward Euler removes them in one step (**L-stable**). The trapezoidal rule keeps them, with a sign that flips at every step.
 
-{{< sim file="ts-stiff" height="724" caption="The Prothero-Robinson test dy/dt = lambda (y - cos t) - sin t with lambda = -50 per second. Scene 1: exact solutions from five starting values collapse onto cos t within 0.1 s; a zoom shows the first 0.15 s. Scene 2: explicit Euler from y0 = 0 with steps of 0.039 s (teal) and 0.041 s (coral), just below and just above the limit of 0.04 s, with a zoom on the first 1.2 s. Scene 3: backward Euler (teal) and the trapezoidal rule (violet) with steps of 0.5 s, and their factors G on the negative real axis, marked at z = -25. Scene 4: the error at t = 10 s from y0 = 1 against the step on log axes for the three schemes." >}}
+{{< sim file="ts-stiff" height="724" caption="Reel: a fast mode on a slow solution. Scenes: five starts collapse onto cos t, explicit steps just below and above the limit, two implicit schemes with large steps, and the error against the step." >}}
 
 **What to look for.**
 
-1. All starts → $\cos t$ within $5/\lvert\lambda\rvert=0.1$ s.
-2. $\Delta t=0.039$ s: $z=-1.95$, $G=-0.950$ → ringing shrinks 5 % per step → 256 steps: $-0.8480$ at $t=9.984$ s vs $-0.8477$. $\Delta t=0.041$ s: $z=-2.05$, $G=-1.050$ → grows 5 % per step → off chart after 11 steps (0.45 s), $-385$ at 5 s, $-1.48\times10^{5}$ at 10 s.
-3. $\Delta t=0.5$ s, $z=-25$. Backward $G=1/26=0.0385$ → $0.8346$ vs $\cos0.5=0.8776$; 20 steps → $-0.8345$ vs $-0.8391$. Trapezoid $G=-11.5/13.5=-0.852$ → overshoot $1.7296$, ripple $0.852^{20}=0.040$ → ends $-0.8798$.
-4. $y_0=1$: explicit and backward → $1.692\times10^{-4}$, $1.706\times10^{-4}$ at $0.02$ s, slope 1; explicit **cliff** at $0.04$ s ($8\times10^{31}$ at $0.05$ s, round-off). Trapezoid → slope 2 ($8.79\times10^{-6}$ vs $8.66\times10^{-4}$ at $0.1$ s). Error < $10^{-3}$ at $t=10$ s → 10, 87, 250 steps (trapezoid, backward, explicit).
+1. **A sharp limit.** Explicit Euler works with 0.039 s and explodes with 0.041 s.
+2. **Two implicit schemes at 0.5 s.** Backward Euler is smooth. The trapezoidal rule shows a slowly dying ripple.
 
-**Where it appears.**
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** all starts reach $\cos t$ within $5/\lvert\lambda\rvert=0.1$ s.
+- **Scene 2, below the limit:** $\Delta t=0.039$ s gives $z=-1.95$ and $G=-0.950$, so the ringing shrinks 5 % per step. After 256 steps ($t=9.984$ s) the value is $-0.8480$ instead of $-0.8477$.
+- **Scene 2, above the limit:** $\Delta t=0.041$ s gives $z=-2.05$ and $G=-1.050$, so the error grows 5 % per step. It leaves the chart after 11 steps (0.45 s), and reaches $-385$ at 5 s and $-1.48\times10^{5}$ at 10 s.
+- **Scene 3, backward Euler:** $\Delta t=0.5$ s gives $z=-25$ and $G=1/26=0.0385$. The first step gives $0.8346$ (exact $\cos0.5=0.8776$), and after 20 steps $-0.8345$ (exact $-0.8391$).
+- **Scene 3, trapezoid:** $G=-11.5/13.5=-0.852$. The first step overshoots to $1.7296$. The ripple left after 20 steps is $0.852^{20}=0.040$, and the end value is $-0.8798$.
+- **Scene 4, from $y_0=1$:** at $0.02$ s the explicit and backward errors are $1.692\times10^{-4}$ and $1.706\times10^{-4}$, with slope 1. The explicit curve has a cliff at $0.04$ s ($8\times10^{31}$ at $0.05$ s, grown from round-off). The trapezoid has slope 2: $8.79\times10^{-6}$ at $0.1$ s, against $8.66\times10^{-4}$ for backward Euler.
+- **Cost:** an error below $10^{-3}$ at $t=10$ s takes 10 trapezoid steps, 87 backward steps or 250 explicit steps.
+:::
 
-- L-stability, Crank–Nicolson checkerboard → [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html), [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html).
-- Fast reactions, implicit or split → [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
-- Smallest element → critical step → [Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html).
+::: {.callout-note collapse="true"}
+## Where it appears
+- L-stability and the checkerboard of Crank–Nicolson: [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html), [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html).
+- Fast reactions, treated implicitly or split off: [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
+- The smallest element sets the critical step: [Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html).
+:::
 
 ## Oscillators and energy {#sec-ts-energy}
 
-- Undamped vibration → $E=\tfrac12\dot x^2+\tfrac12\omega^2x^2$ constant → $(x,\dot x/\omega)$ on a **circle**.
-- $\Omega=\omega\Delta t$, exactly:
+An undamped vibration keeps its energy $E$. The schemes do not all respect this. With $\Omega=\omega\Delta t$, one step gives
 
 $$
 E_{n+1}=(1+\Omega^2)\,E_n\ \ \text{(forward)},\qquad E_{n+1}=\frac{E_n}{1+\Omega^2}\ \ \text{(backward)},\qquad E_{n+1}=E_n\ \ \text{(trapezoid)} .
 $$ {#eq-ts-energy}
 
-- Forward → out; backward → in; trapezoid (**average acceleration**) → on circle, period long by $\approx\Omega^2/12$.
-- MD, explicit structures → **velocity Verlet** (central difference) → half kick, drift, half kick:
+Molecular dynamics uses **velocity Verlet**: half a kick, a drift, and another half kick:
 
 $$
 v_{n+\frac12}=v_n+\frac{\Delta t}{2m}\,F(x_n),\qquad x_{n+1}=x_n+\Delta t\,v_{n+\frac12},\qquad v_{n+1}=v_{n+\frac12}+\frac{\Delta t}{2m}\,F(x_{n+1}) .
 $$ {#eq-ts-verlet}
 
-- Explicit, one force per step, **symplectic** → keeps phase-plane area.
-- Energy wobbles $\sim\Omega^2$ around a **shadow energy** → **no drift**.
-- Stable for $\Omega<2$ → just over $\pi$ steps per period.
+It needs one force evaluation per step. Its energy wobbles but does not drift, as long as $\Omega<2$, which is just over $\pi$ steps per period.
+
+::: {.callout-note collapse="true"}
+## More: why Verlet is good, and schemes that damp on purpose
+- The energy is $E=\tfrac12\dot x^2+\tfrac12\omega^2x^2$, so the exact point $(x,\dot x/\omega)$ moves on a circle. Forward Euler spirals out and backward Euler spirals in.
+- The trapezoid (**average acceleration**) stays on the circle. Its period is too long by about $\Omega^2/12$.
+- Verlet is the central difference scheme, also used by explicit structural codes. It is **symplectic**: it keeps areas in the phase plane. Its energy wobbles by about $\Omega^2$ around a constant **shadow energy**.
+- The **Newmark** family has parameters $\beta$ and $\gamma$. The pair $\tfrac14$, $\tfrac12$ is the trapezoid (always stable), and $0$, $\tfrac12$ is the central difference.
+- The highest modes of a mesh have wrong frequencies and only add noise in contact, impact and FSI. **Generalized-$\alpha$** (Chung and Hulbert) damps them and keeps the resolved ones. Its parameter $\rho_\infty$ is the factor as $\Omega\to\infty$. The value $1$ gives the trapezoid, and $0.5$ to $0.8$ is common.
+:::
 
 ::: {.callout-note collapse="true"}
 ## Derivation: Verlet's step limit
-1. Positions only → central difference $x_{n+1}-2x_n+x_{n-1}=-\Omega^2x_n$.
-2. Try $x_n=\mu^n$ → $\mu^2-(2-\Omega^2)\,\mu+1=0$ → product of the two roots = 1.
-3. $\Omega\le2$ → both roots on the unit circle → bounded.
-4. $\Omega>2$ → roots real, split → one outside → growth.
+1. Written with positions only, Verlet is the central difference $x_{n+1}-2x_n+x_{n-1}=-\Omega^2x_n$.
+2. The trial $x_n=\mu^n$ gives $\mu^2-(2-\Omega^2)\,\mu+1=0$. The product of the two roots is 1.
+3. For $\Omega<2$ both roots lie on the unit circle, so the motion is bounded.
+4. For $\Omega>2$ the roots are real and different. One lies outside the circle, and the motion grows.
 :::
 
-**Newmark and generalized-$\alpha$ in brief.**
-
-- Newmark $\beta$, $\gamma$ → $\tfrac14$, $\tfrac12$: trapezoid (unconditionally stable); $0$, $\tfrac12$: central difference (Verlet).
-- Mesh modes → wrong frequencies → noise (contact, impact, FSI) → **damp high modes, keep resolved ones**.
-- **Generalized-$\alpha$** (Chung and Hulbert) → $\rho_\infty$ = spectral radius as $\Omega\to\infty$; $1$ → trapezoid, $0.5$ to $0.8$ common.
-
-{{< sim file="ts-energy" height="742" caption="A mass on a spring with a period of 1 s, x0 = 1, at rest. Scene 1: forward Euler (coral), backward Euler (blue), the trapezoidal rule (violet) and velocity Verlet (teal) with 50 steps per period, drawn over two periods in the phase plane of x and v over omega, with the energy on a log scale. Scene 2: the energy over 20 periods, and the trapezoid and Verlet orbits with their phase against the exact point. Scene 3: Verlet with omega dt = 1.0, 1.9 and 2.1, and the largest energy error against omega dt. Scene 4: a resolved mode (omega dt = 0.1) and a mesh mode (omega dt = 10) stepped by the trapezoid and by generalized-alpha with rho infinity 0.5, and the spectral radius against omega dt for both, for rho infinity 0.8 and for backward Euler." >}}
+{{< sim file="ts-energy" height="742" caption="Reel: a mass on a spring stepped by four schemes. Scenes: orbits in the phase plane, the energy over 20 periods, Verlet near its limit, and generalized-alpha damping a mesh mode." >}}
 
 **What to look for.**
 
-1. $\Omega=2\pi/50=0.1257$ → forward $2.189$, $4.791$ (1, 2 periods); backward $0.4569$, $0.2087$; trapezoid $1.0000$, Verlet within $0.4$ %.
-2. 20 periods → forward $6.38\times10^{6}$, backward $1.57\times10^{-7}$; trapezoid $1.000000$; Verlet ≥ $0.99605$ (wobble $\Omega^2/4=0.0039$), no drift. Phase → trapezoid $9.45^\circ$ behind ($0.13$ % long, $\Omega^2/12$), Verlet $4.74^\circ$ ahead ($0.066$ % short).
-3. Verlet → $\Omega=1.0$: error $0.1875$; $1.9$ ($3.31$ steps per period): $0.9025$, bounded; $2.1$: $1.84\times10^{32}$ after 60 steps → error ∝ $\Omega^2$, **wall** at $\Omega=2$.
-4. $\rho_\infty=0.5$ → $\rho=1.0000$ at $\Omega=0.1$, $0.6825$ at 10 (mesh mode spirals in), $0.5078$ at 1000. Backward Euler → $0.9950$ per step on the resolved mode.
+1. **Orbits.** Forward Euler spirals out and backward Euler in. The other two stay on the circle.
+2. **Verlet's limit.** At $\Omega=1.9$ the motion is still bounded, and at $2.1$ it explodes.
 
-**Where it appears.**
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** 50 steps per period give $\Omega=2\pi/50=0.1257$. After 1 and 2 periods the energy is $2.189$ and $4.791$ with forward Euler, and $0.4569$ and $0.2087$ with backward Euler. The trapezoid keeps $1.0000$, and Verlet stays within $0.4$ %.
+- **Scene 2, energy:** after 20 periods forward Euler has $6.38\times10^{6}$, backward Euler $1.57\times10^{-7}$ and the trapezoid $1.000000$. Verlet never falls below $0.99605$ (wobble $\Omega^2/4=0.0039$) and does not drift.
+- **Scene 2, phase:** the trapezoid is $9.45^\circ$ behind (period $0.13$ % too long, $\Omega^2/12$) and Verlet $4.74^\circ$ ahead ($0.066$ % too short).
+- **Scene 3:** the largest energy error of Verlet is $0.1875$ at $\Omega=1.0$ and $0.9025$ at $1.9$ ($3.31$ steps per period). At $2.1$ it is $1.84\times10^{32}$ after 60 steps. For small steps the error is proportional to $\Omega^2$.
+- **Scene 4:** generalized-$\alpha$ with $\rho_\infty=0.5$ has the factor $1.0000$ at $\Omega=0.1$, $0.6825$ at 10, where the mesh mode spirals in, and $0.5078$ at 1000. Backward Euler damps even the resolved mode, by $0.9950$ per step.
+:::
 
-- Newmark, HHT-$\alpha$, generalized-$\alpha$ → [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html).
-- Central difference, critical step → [Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html).
-- Verlet, shadow energy → [Molecular Dynamics with LAMMPS, Integration, boundaries and neighbours](https://tuanvnmebu.github.io/molecular-dynamics/03-integration.html).
-- Vibration modes → [Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html).
+::: {.callout-note collapse="true"}
+## Where it appears
+- Newmark, HHT-$\alpha$ and generalized-$\alpha$: [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html).
+- Central difference and the critical step: [Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html).
+- Verlet and the shadow energy: [Molecular Dynamics with LAMMPS, Integration, boundaries and neighbours](https://tuanvnmebu.github.io/molecular-dynamics/03-integration.html).
+- Vibration modes: [Continuum Mechanics, Vibrations and waves](https://tuanvnmebu.github.io/continuum-elasticity/16-waves.html).
+:::
 
 ## Time steps for PDEs: CFL, diffusion number and von Neumann {#sec-ts-cfl}
 
-- Grid in space → one ODE per node (**method of lines**) → all of the above.
-- **Courant** $C=a\Delta t/\Delta x$ → cells per step; **diffusion** $d=D\Delta t/\Delta x^2$ → step vs cell diffusion time.
-- **CFL** → upwind sees cells $j-n$ to $j$ → **cone**; characteristic $x-at=\text{const}$ outside → data missing.
-- → **Numerical domain of dependence must contain the physical one** (Courant, Friedrichs and Lewy, 1928).
-- Weights → upwind $(1-C,\,C)$, diffusion $(d,\,1-2d,\,d)$ → non-negative → no new extrema:
+A flow of speed $a$ crosses $C$ cells of size $\Delta x$ per step (the **Courant number**). The **diffusion number** $d$ compares the step with the time to diffuse across a cell. The simple explicit schemes need
 
 $$
 C=\frac{a\,\Delta t}{\Delta x}\le1,\qquad d=\frac{D\,\Delta t}{\Delta x^2}\le\frac12,\qquad C+2d\le1\ \ \text{(upwind and central diffusion together)} .
 $$ {#eq-ts-cfl}
 
-- Halve $\Delta x$ → advective step ÷ 2, diffusive ÷ 4 → fine meshes **diffusion-limited**.
-- **Von Neumann** → grid wave $e^{ij\theta}$, $\theta=k\Delta x$ → × one number (@sec-four-spectrum) → stable ⇔ $\lvert G\rvert\le1$ for all $\theta$:
+The first is the **CFL condition**: the wave must not cross more cells than the scheme can see. Halving $\Delta x$ halves the advective step but divides the diffusive one by 4.
+
+**Von Neumann's test** follows one grid wave with phase change $\theta$ per cell. The scheme is stable when $\lvert G\rvert\le1$ for every $\theta$:
 
 $$
 u_j^n=G^n\,e^{ij\theta}:\qquad G_{\text{up}}=1-C+C\,e^{-i\theta},\qquad G_{\text{diff}}=1-4d\sin^2\frac{\theta}{2},\qquad G_{\text{central}}=1-iC\sin\theta .
 $$ {#eq-ts-vn}
 
-- Upwind → circle, centre $1-C$, radius $C$; diffusion → segment $1-4d$ to $1$.
-- FTCS → $\lvert G\rvert=\sqrt{1+C^2\sin^2\theta}>1$ → **unstable always** → CFL **necessary, not sufficient**.
-- Implicit → whole grid in the domain → any $C$; cost → accuracy + a solve.
+::: {.callout-note collapse="true"}
+## More: why these limits, and why CFL is not sufficient
+- With one equation per node, the PDE becomes a system of ODEs (**method of lines**), so everything above applies.
+- After $n$ steps an explicit upwind value depends on the cells $j-n$ to $j$, which form a cone in the $x$–$t$ plane. If the characteristic $x-at=\text{const}$ lies outside, the needed data are missing. The numerical domain of dependence must contain the physical one (Courant, Friedrichs and Lewy, 1928).
+- The weights are $(1-C,\,C)$ for upwind and $(d,\,1-2d,\,d)$ for diffusion. When none is negative, the scheme cannot create new maxima or minima.
+- On the complex plane $G_{\text{up}}$ is a circle with centre $1-C$ and radius $C$. $G_{\text{diff}}$ is a segment from $1-4d$ to $1$. Grid waves are introduced in @sec-four-spectrum, with $\theta=k\Delta x$.
+- Central differences with forward Euler (FTCS) have $\lvert G\rvert=\sqrt{1+C^2\sin^2\theta}>1$, except at $\theta=0$ and $\pi$. They are always unstable, so CFL is necessary but not sufficient.
+- An implicit scheme uses the whole grid, so any $C$ is stable. Its price is a solve, and the accuracy still limits the step.
+:::
 
-{{< sim file="ts-cfl" height="761" caption="Scene 1: an x-t grid with the cone of points an explicit upwind step can see over five steps and the characteristic through the new point, as the Courant number grows from 0.5 through 1 to 1.5; on the right the two stencil weights C and 1 - C. Scene 2: a square pulse on a periodic grid of 60 cells advected by the upwind scheme at C = 0.8 (teal) and C = 1.2 (coral) over 30 steps, with the exact pulse dashed and the circle of factors G on the right. Scene 3: a square profile on 41 cells diffused by the explicit scheme at d = 0.45 and d = 0.55, with the segment of factors G. Scene 4: grid waves with theta = pi/4, pi/2 and pi, and their factors on the upwind circle as C grows from 0.5 to 1.25, and on the vertical line of the central scheme." >}}
+{{< sim file="ts-cfl" height="761" caption="Reel: limits on a grid. Scenes: the cone an upwind step can see, a square pulse at C = 0.8 and 1.2, diffusion at d = 0.45 and 0.55, and the factors of three grid waves." >}}
 
 **What to look for.**
 
-1. Five steps → five cells. $C=0.5$ → characteristic $2.5$ cells up, inside; $C=1$ → on the edge; $C=1.5$ → $7.5$, outside → weight $1-C=-0.50$ coral → extrapolates.
-2. $C=0.8$ → stays in 0 to 1, peak $0.9302$ after 30 steps, sum $8.0000$. $C=1.2$ → $G=1-2C=-1.4$, peak $6.19$ (10 steps), $2536$ (30), sum still $8.0000$ → **conservation ≠ stability**.
-3. $d=0.45$ → $G=1-4d=-0.8$, peak $0.6600$ after 30 steps. $d=0.55$ → $G=-1.2$ → $8.21$ to $-7.31$ after 30 steps; segment past $-1$.
-4. $C=1.25$ → $\lvert G\rvert=1.088$, $1.275$, $1.500$ ($\theta=\pi/4$, $\pi/2$, $\pi$) → zigzag leaves first as $C$ passes 1. Central → $\operatorname{Re}G=1$ → $1.118$ at $C=0.5$, $\theta=\pi/2$.
+1. **The cone.** At $C=1.5$ the characteristic leaves the cone, and one weight turns negative.
+2. **The pulse.** At $C=0.8$ it stays between 0 and 1. At $C=1.2$ it explodes, although its sum is conserved.
 
-**Where it appears.**
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** five steps see five cells. The characteristic comes from $2.5$ cells away at $C=0.5$, inside the cone, and lies on its edge at $C=1$. At $C=1.5$ it comes from $7.5$ cells away, and the weight $1-C=-0.50$ means extrapolation.
+- **Scene 2:** at $C=0.8$ the peak is $0.9302$ after 30 steps and the sum $8.0000$. At $C=1.2$ the zigzag factor is $G=1-2C=-1.4$. The peak is $6.19$ after 10 steps and $2536$ after 30, while the sum is still $8.0000$.
+- **Scene 3:** at $d=0.45$ the factor is $G=1-4d=-0.8$ and the peak $0.6600$ after 30 steps. At $d=0.55$ the factor is $-1.2$, and the values run from $8.21$ to $-7.31$. The segment then passes $-1$.
+- **Scene 4:** at $C=1.25$, $\lvert G\rvert=1.088$, $1.275$ and $1.500$ for $\theta=\pi/4$, $\pi/2$ and $\pi$. The zigzag is the fastest to grow once $C$ passes 1. For the central scheme $\operatorname{Re}G=1$, with $\lvert G\rvert=1.118$ at $C=0.5$, $\theta=\pi/2$.
+:::
 
-- CFL, von Neumann, cell Péclet → [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html).
-- Which limit wins in blood flow → [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html).
-- Boundedness, Godunov → [Fluid Dynamics and CFD, Convection schemes](https://tuanvnmebu.github.io/fluid-dynamics/13-convection-schemes.html).
-- Structure: $\Delta t\le h/c$ → [Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html).
-- Reacting walls → [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
+::: {.callout-note collapse="true"}
+## Where it appears
+- CFL, von Neumann and the cell Péclet number: [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html).
+- Which limit wins in blood flow: [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html).
+- Boundedness and Godunov's theorem: [Fluid Dynamics and CFD, Convection schemes](https://tuanvnmebu.github.io/fluid-dynamics/13-convection-schemes.html).
+- Structures, $\Delta t\le h/c$: [Numerical Methods and Finite Elements, Dynamics and vibration](https://tuanvnmebu.github.io/finite-elements/10-dynamics.html).
+- Reacting walls: [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
+:::
 
 ## Runge–Kutta and multistep methods {#sec-ts-order}
 
-- Euler misses **curvature** → sample more slopes.
-- **Runge–Kutta** → slopes at trial points (**stages**) → weighted average; RK4 → $1:2:2:1$:
+Euler uses one slope and misses the curvature of the solution. **Runge–Kutta** methods sample several slopes inside the step and average them. RK4 uses four, with $h$ the time step:
 
 $$
 \begin{aligned}
@@ -243,48 +278,56 @@ y_{n+1}&=y_n+\frac h6\,(k_1+2k_2+2k_3+k_4). &&&&&&
 \end{aligned}
 $$ {#eq-ts-rk4}
 
-- $f=\lambda y$ → $e^{z}$ to $z^4/24$ = @eq-ts-four.
-- **Multistep** → reuse history: Adams–Bashforth extrapolates slopes; **BDF** fits values, slope at new point $=f$ → implicit:
+**Multistep** methods reuse earlier values instead:
 
 $$
 \text{AB2: } y_{n+1}=y_n+h\Big(\frac32\,f_n-\frac12\,f_{n-1}\Big),\qquad
 \text{BDF2: } y_{n+1}=\frac43\,y_n-\frac13\,y_{n-1}+\frac23\,h\,f_{n+1} .
 $$ {#eq-ts-multistep}
 
-- AB2 → cheapest second order, small region. BDF2 → A-stable → incompressible, ALE codes.
-- Multistep → special start, awkward if $\Delta t$ changes; RK → restarts freely.
-- **Dahlquist's barrier** → A-stable multistep ≤ second order.
-- **Order** → measured: halve → error ÷ $2^p$ → slope $p$ on log axes:
+With **order** $p$, halving the step divides the error $e$ by $2^p$, which is easy to measure:
 
 $$
 e(h)\approx K\,h^{p},\qquad p=\log_2\frac{e(h)}{e(h/2)} .
 $$ {#eq-ts-order}
 
-- = Richardson in time (@sec-discretisation). Cost ≠ order → RK4: 4 slopes; BDF2: a solve.
+::: {.callout-note collapse="true"}
+## More: choosing between them
+- For $f=\lambda y$, RK4 reproduces the series of $e^{z}$ up to $z^4/24$ (@eq-ts-four).
+- AB2 (Adams–Bashforth) extrapolates the last two slopes. It is the cheapest second-order method, with a small stability region.
+- BDF2 fits a parabola through two old values and the new one, and requires its slope at the new point to equal $f$. It is implicit and A-stable, and common in incompressible flow and ALE codes.
+- Multistep methods need a special start and are awkward when $\Delta t$ changes. Runge–Kutta can restart at any time.
+- **Dahlquist's barrier:** an A-stable multistep method has at most second order.
+- Measuring the order is Richardson's idea in time (@sec-discretisation). A step of RK4 costs four slopes, a step of BDF2 a solve.
+:::
 
-{{< sim file="ts-order" height="805" caption="The test problem dy/dt = y cos t, y(0) = 1, exact e to the sin t, with its slope field. Scene 1: one RK4 step of h = 1: the slopes k1 to k4 at their trial points, the trial steps dashed, the weighted average in gold landing next to the exact value, Euler short; on the right the four slopes as bars of widths 1, 2, 2, 1. Scene 2: Adams-Bashforth with h = 0.4, the last two slopes extrapolated over the next step and the area under the line added to y. Scene 3: BDF2 with h = 0.4, a parabola through two old values and the new one, whose slope at the new point (gold) equals f. Scene 4: the largest error over 0 to 4 against h on log axes for Euler, Heun, AB2, BDF2 and RK4, with slope triangles 1, 2 and 4." >}}
+{{< sim file="ts-order" height="805" caption="Reel: beyond Euler. Scenes: the four slopes of one RK4 step, Adams-Bashforth reusing old slopes, BDF2 fitting a parabola, and the error of five schemes against the step on log axes." >}}
 
 **What to look for.**
 
-1. $h=1$ → $k_1=1.0000$, $k_2=f(0.5,1.5)=1.3164$, $k_3=f(0.5,1.6582)=1.4552$, $k_4=f(1,2.4552)=1.3265$ → mean $1.3116$ → $y_1=2.3116$ vs $e^{\sin1}=2.3198$; Euler $2.0000$.
-2. AB2 → line through two slopes → area. BDF2 → parabola, slope at new point = $f$ (four decimals).
-3. $h$: $0.0125$ → $0.00625$ → ÷ $2.00$, $4.00$, $3.98$, $3.99$, $16.03$ (Euler, Heun, AB2, BDF2, RK4) → orders 1, 2, 2, 2, 4. At $h=0.1$: $8.26\times10^{-2}$, $5.34\times10^{-3}$, $1.93\times10^{-2}$, $1.57\times10^{-2}$, $1.14\times10^{-6}$.
-4. Error < $10^{-5}$ → slope evaluations: RK4 96 (24 steps), Heun 1840, AB2 1822, BDF2 1630 (+ solves), Euler 326 199 → **high order pays**.
+1. **One RK4 step.** With $h=1$ it gives 2.312 (exact 2.320), while Euler gives 2.000.
+2. **High order pays.** For an error below $10^{-5}$, RK4 needs 96 slope evaluations, Heun (second order) 1840 and Euler 326 199.
 
-**Where it appears.**
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the slopes are $k_1=1.0000$, $k_2=f(0.5,1.5)=1.3164$, $k_3=f(0.5,1.6582)=1.4552$ and $k_4=f(1,2.4552)=1.3265$. Their mean $1.3116$ gives $y_1=2.3116$, against $e^{\sin1}=2.3198$.
+- **Scenes 2 and 3:** AB2 adds the area under the line through two slopes. In BDF2 the slope of the parabola at the new point equals $f$ to four decimals.
+- **Scene 4, orders:** halving $h$ from $0.0125$ to $0.00625$ divides the error by $2.00$ (Euler), $4.00$ (Heun), $3.98$ (AB2), $3.99$ (BDF2) and $16.03$ (RK4). The orders are 1, 2, 2, 2 and 4.
+- **Scene 4, errors at $h=0.1$:** $8.26\times10^{-2}$, $5.34\times10^{-3}$, $1.93\times10^{-2}$, $1.57\times10^{-2}$ and $1.14\times10^{-6}$, in the same order of schemes.
+- **Cost for $10^{-5}$:** RK4 takes 24 steps. AB2 needs 1822 evaluations, and BDF2 1630 plus the solves.
+:::
 
-- Runge–Kutta, order → [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html).
-- BDF2, halving test → [Fluid–Structure Interaction, ALE kinematics](https://tuanvnmebu.github.io/fsi/03-ale.html).
-- Observed order → [Fluid Dynamics and CFD, Boundaries, meshes and verification](https://tuanvnmebu.github.io/fluid-dynamics/15-verification.html).
-- MD prefers Verlet → [Molecular Dynamics with LAMMPS, Integration, boundaries and neighbours](https://tuanvnmebu.github.io/molecular-dynamics/03-integration.html).
+::: {.callout-note collapse="true"}
+## Where it appears
+- Runge–Kutta and order: [Numerical Methods and Finite Elements, Time integration](https://tuanvnmebu.github.io/finite-elements/05-time-integration.html).
+- BDF2 and the halving test: [Fluid–Structure Interaction, ALE kinematics](https://tuanvnmebu.github.io/fsi/03-ale.html).
+- Observed order: [Fluid Dynamics and CFD, Boundaries, meshes and verification](https://tuanvnmebu.github.io/fluid-dynamics/15-verification.html).
+- Molecular dynamics prefers Verlet: [Molecular Dynamics with LAMMPS, Integration, boundaries and neighbours](https://tuanvnmebu.github.io/molecular-dynamics/03-integration.html).
+:::
 
 ### In an equation: a dye bolus in a vessel, a chain of vibrating atoms
 
-- Step ignores the **fastest** event → negative sawtooth, torn atom chain.
-
-**Fluid.**
-
-- Dye plug → carried + diffuses → advection–diffusion (@sec-pde-transport), explicit upwind + central:
+**Fluid.** A plug of dye is carried by the flow and spreads by diffusion (@sec-pde-transport). With upwind and central differences, each new value is a weighted average of the old ones:
 
 $$
 \frac{\partial c}{\partial t}+U\frac{\partial c}{\partial x}=D\frac{\partial^2c}{\partial x^2}
@@ -292,15 +335,9 @@ $$
 c_j^{n+1}=c_j^n-C\,\big(c_j^n-c_{j-1}^n\big)+d\,\big(c_{j+1}^n-2c_j^n+c_{j-1}^n\big),\qquad C+2d\le1 .
 $$ {#eq-ts-eq-adr}
 
-- New = old minus outflow, plus inflow and diffusion → $C+2d\le1$ → non-negative average.
-- Artery ($\Delta x=0.5$ mm, $U=10$ cm/s, $D=10^{-9}\ \mathrm{m^2/s}$) → $d\approx2\times10^{-5}$ → **Courant decides**.
-- Stagnant, behind a clot, $10$ μm cells → $\Delta t=\Delta x^2/(2D)=50$ ms.
-- Implicit → tridiagonal solve (@sec-linsys) → any step, less accuracy.
+If $C+2d\le1$, no weight is negative and the concentration stays positive. In an artery $C$ sets the step. In stagnant blood behind a clot, on much finer cells, $d$ does.
 
-**Solid.**
-
-- Six Lennard-Jones atoms between two fixed (@sec-der-taylor); units $\sigma$, $\varepsilon$, $m$, $\tau=\sigma\sqrt{m/\varepsilon}$ (argon $2.15$ ps).
-- Bond → spring $k=57.15\,\varepsilon/\sigma^2$ → six modes:
+**Solid.** In a chain of six atoms, the Lennard-Jones potential $\phi$ makes each bond a spring of stiffness $k$. The fastest of the six modes limits the step:
 
 $$
 m\,\ddot x_i=-\frac{\partial}{\partial x_i}\sum_{\text{bonds}}\phi(r),\qquad
@@ -308,28 +345,54 @@ m\,\ddot x_i=-\frac{\partial}{\partial x_i}\sum_{\text{bonds}}\phi(r),\qquad
 \omega_j=2\sqrt{\frac km}\,\sin\frac{j\pi}{14},\qquad \Delta t<\frac{2}{\omega_{\max}} .
 $$ {#eq-ts-eq-md}
 
-- Fastest mode → $\omega_{\max}=14.74/\tau$, period $0.426\,\tau$ → sets the Verlet step (as shortest FE element).
-- Stiff repulsive wall → fails before the harmonic estimate; forward Euler → pumps every mode (@eq-ts-energy).
+::: {.callout-note collapse="true"}
+## More: the numbers behind the two examples
+- **Artery:** with $\Delta x=0.5$ mm, $U=10$ cm/s and $D=10^{-9}\ \mathrm{m^2/s}$, $d\approx2\times10^{-5}$ is negligible.
+- **Stagnant pocket:** with $10$ μm cells the limit is $\Delta t=\Delta x^2/(2D)=50$ ms.
+- **Implicit alternative:** a tridiagonal solve per step (@sec-linsys) allows any step, with less accuracy.
+- **Atoms:** six atoms sit between two fixed ones. The units are $\sigma$, $\varepsilon$, $m$ and $\tau=\sigma\sqrt{m/\varepsilon}$ ($2.15$ ps for argon). The Taylor expansion of the bond (@sec-der-taylor) gives $k=57.15\,\varepsilon/\sigma^2$.
+- **Fastest mode:** $\omega_{\max}=14.74/\tau$, with period $0.426\,\tau$. It plays the role of the shortest finite element. The repulsive wall is stiffer than the spring, so the run fails before this harmonic estimate.
+- Forward Euler feeds energy into every mode (@eq-ts-energy).
+:::
 
-{{< sim file="ts-eq-stability" height="842" caption="Scenes 1 to 3: two vessels in 3D carrying a plug of dye 8 cells long (gold, coral where above 1, blue where negative), with the profile drawn above each vessel and the largest concentration on a log scale. Scene 1: an artery (cells of 0.5 mm, 10 cm/s) at Courant numbers 0.9 and 1.1. Scene 2: a stagnant segment (cells of 10 micrometres, D = 1e-9 m2/s) at diffusion numbers 0.45 and 0.55. Scene 3: the artery stepped explicitly at C = 0.9 and implicitly at C = 4, with the profiles at the same time. Scenes 4 and 5: two chains of six Lennard-Jones atoms between fixed atoms (reduced units, displacements drawn three times larger, bonds coral when stretched and teal when compressed). Scene 4: velocity Verlet and forward Euler with a step of 0.01 tau, with the energy on a log scale. Scene 5: Verlet with steps of 0.05 and 0.12 tau, and the largest energy error against the step on log axes. Drag the pictures to rotate them." >}}
+{{< sim file="ts-eq-stability" height="842" caption="Reel: steps too large for the physics. Scenes 1 to 3: dye in an artery, in stagnant blood, and stepped implicitly (blue: negative). Scenes 4 and 5: chains of atoms with Verlet and Euler, and with larger steps. Drag to rotate." >}}
 
 **What to look for.**
 
-1. $\Delta t=4.5$ ms, $C=0.9$ → 40 steps (0.18 s): 18 mm, peak $0.970$, sum 8; numerical diffusion $U\Delta x(1-C)/2=2.5\times10^{-6}\ \mathrm{m^2/s}$ = 2500 × molecular. $5.5$ ms, $C=1.1$ → peak $6.73$ (20 steps), $959$ (50).
-2. No flow: $45$ ms ($d=0.45$) → $0.492$ after 40 steps; $55$ ms ($d=0.55$) → $1.88$ (20), $33.3$ (40).
-3. Implicit $C=4$ ($20$ ms) → $0.18$ s in 9 steps → peak $0.246$ vs $0.970$; diffusion $U\Delta x(1+C)/2$, 50 × → **stable ≠ accurate**.
-4. Chain: $0.1\,\sigma$ slowest + $0.01\,\sigma$ fastest → $E_0=0.2465\,\varepsilon$. $\Delta t=0.01\,\tau$ (43 steps per period) → Verlet within $2.7\times10^{-3}$; Euler $E/E_0=2.22$ ($1\,\tau$), $15.8$ ($2\,\tau$), bond breaks at $2.52\,\tau$.
-5. $0.05\,\tau$ ($8.5$ steps) → error $6.8\times10^{-2}$; $0.12\,\tau$ ($3.6$ steps) → blows up in 6 steps, below $2/\omega_{\max}=0.1357\,\tau$. Slope 2: $2.72\times10^{-3}$ ($0.01\,\tau$), $6.80\times10^{-4}$ ($0.005\,\tau$), ratio $4.01$; stable to $0.09\,\tau$, not $0.1\,\tau$. Production $0.005\,\tau$ ≈ 11 fs (argon), 85 steps per period.
+1. **Dye.** With $C=0.9$ the plug moves smoothly. With $C=1.1$ it breaks into a growing sawtooth.
+2. **Implicit is not accurate.** At $C=4$ the run is stable, but the peak falls to 0.25 instead of 0.97.
+3. **Atoms.** Verlet keeps the energy, while forward Euler heats the chain until a bond breaks.
 
-**Where it appears.**
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1, $C=0.9$ ($\Delta t=4.5$ ms):** after 40 steps (0.18 s) the plug has moved 18 mm, with peak $0.970$ and sum 8. The numerical diffusion $U\Delta x(1-C)/2=2.5\times10^{-6}\ \mathrm{m^2/s}$ is 2500 times the molecular one.
+- **Scene 1, $C=1.1$ ($5.5$ ms):** the peak is $6.73$ after 20 steps and $959$ after 50.
+- **Scene 2, no flow:** $45$ ms ($d=0.45$) gives a peak of $0.492$ after 40 steps. $55$ ms ($d=0.55$) gives $1.88$ after 20 steps and $33.3$ after 40.
+- **Scene 3:** $C=4$ ($20$ ms) reaches $0.18$ s in 9 steps, with peak $0.246$ against $0.970$. The numerical diffusion is $U\Delta x(1+C)/2$, 50 times larger.
+- **Scene 4:** the chain starts with $0.1\,\sigma$ of the slowest and $0.01\,\sigma$ of the fastest mode, $E_0=0.2465\,\varepsilon$. With $\Delta t=0.01\,\tau$ (43 steps per period) Verlet stays within $2.7\times10^{-3}$. With Euler $E/E_0$ is $2.22$ at $1\,\tau$ and $15.8$ at $2\,\tau$, and a bond breaks at $2.52\,\tau$.
+- **Scene 5, large steps:** $0.05\,\tau$ ($8.5$ steps per period) has an error of $6.8\times10^{-2}$. $0.12\,\tau$ ($3.6$ steps) blows up in 6 steps, although it is below $2/\omega_{\max}=0.1357\,\tau$. The runs are stable at $0.09\,\tau$ but not at $0.1\,\tau$.
+- **Scene 5, slope 2:** the error is $2.72\times10^{-3}$ at $0.01\,\tau$ and $6.80\times10^{-4}$ at $0.005\,\tau$, a ratio of $4.01$. Production runs use about $0.005\,\tau$, 11 fs for argon, or 85 steps per period.
+:::
 
-- Advection–diffusion limits → [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html), [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html), [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
-- Verlet, $\omega\Delta t<2$ → [Molecular Dynamics with LAMMPS, Integration, boundaries and neighbours](https://tuanvnmebu.github.io/molecular-dynamics/03-integration.html).
-- No step cures it: error × (minus mass ratio) → [Fluid–Structure Interaction, Coupling strategies](https://tuanvnmebu.github.io/fsi/05-coupling-strategies.html), [Fluid–Structure Interaction, The added-mass effect](https://tuanvnmebu.github.io/fsi/06-added-mass.html).
+::: {.callout-note collapse="true"}
+## Where it appears
+- Limits for advection–diffusion: [Fluid Dynamics and CFD, Model equations and stability](https://tuanvnmebu.github.io/fluid-dynamics/10-stability.html), [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html), [Heat and Mass Transfer, Advection, diffusion and reaction](https://tuanvnmebu.github.io/heat-mass-transfer/07-advection-diffusion-reaction.html).
+- Verlet and $\omega\Delta t<2$: [Molecular Dynamics with LAMMPS, Integration, boundaries and neighbours](https://tuanvnmebu.github.io/molecular-dynamics/03-integration.html).
+- An instability that no time step cures, because each step multiplies the error by minus the mass ratio: [Fluid–Structure Interaction, Coupling strategies](https://tuanvnmebu.github.io/fsi/05-coupling-strategies.html), [Fluid–Structure Interaction, The added-mass effect](https://tuanvnmebu.github.io/fsi/06-added-mass.html).
+:::
 
 ## How to check it
 
-- **Values by hand** → one $G$ + one line each:
+- **Run the test equation.** The ratio $y_n/y_{n-1}$ must equal $G(z)$ of the scheme.
+- **Halve the step.** The error must fall by $2^p$.
+- **Watch what should be kept:** energy without drift, positive concentrations, a constant sum.
+
+::: {.callout-note collapse="true"}
+## More checks, with values to recover by hand
+- **Lost order:** a factor of only 2 from a second-order scheme points to a first-order start, load or coupling.
+- **Units:** $\lambda\Delta t$, $\omega\Delta t$, $C$, $d$ and the mass ratio $m_a/m_s$ have no unit. The limits are therefore times: $\Delta x/a$, $\Delta x^2/D$, $1/\lvert\lambda_{\max}\rvert$, $1/\omega_{\max}$.
+- **2D and 3D:** the directions add up, $\Delta t\,(\lvert u\rvert/\Delta x+\lvert v\rvert/\Delta y)\le1$. The five-point diffusion scheme needs $d\le\tfrac14$.
+- **Energy:** the wobble of Verlet falls by 4 when the step is halved. If not, the step is too large.
 
 | Quantity | By hand | Reel |
 |---|---|---|
@@ -348,14 +411,10 @@ $$ {#eq-ts-eq-md}
 | fastest mode of the atom chain | $2\sqrt{57.15}\sin(6\pi/14)=14.74/\tau$, so $\Delta t<0.136\,\tau$ | equation |
 
 : Values to recover by hand {#tbl-ts-values}
+:::
 
-- **Units** → $\lambda\Delta t$, $\omega\Delta t$, $C$, $d$, $m_a/m_s$ dimensionless → limit = $\Delta x/a$, $\Delta x^2/D$, $1/\lvert\lambda_{\max}\rvert$, $1/\omega_{\max}$.
-- **2D, 3D** → add directions: $\Delta t\,(\lvert u\rvert/\Delta x+\lvert v\rvert/\Delta y)\le1$; five-point $d\le\tfrac14$.
-- **Test equation** → $y_n/y_{n-1}=G(z)$ → else wrong scheme.
-- **Halve the step** → ÷ $2^p$ → second order falls by 2 → first-order start, load or coupling.
-- **Energy** → no drift; Verlet wobble ÷ 4 per halving → else step too large.
-- **Transport** → positive, plug sum conserved.
-
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 | Symptom | Likely cause |
 |---|---|
 | an explicit diffusion or heat code blows up after the mesh is refined | the step is above $\Delta x^2/(2D)$ (or $\Delta x^2/(4D)$ in 2D): refining by 2 needs a step 4 times smaller |
@@ -369,9 +428,19 @@ $$ {#eq-ts-eq-md}
 | a second-order scheme converges only at first order | inconsistent start (zero initial acceleration), load at the wrong time, or a first-order coupling or mesh-velocity term |
 
 : Typical mistakes with time steps {#tbl-ts-mistakes}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. Each step multiplies a mode by $G(z)$. The run is stable when $\lvert G\rvert\le1$ and accurate when $G\approx e^{z}$.
+2. In an explicit scheme the fastest motion sets the step. In an implicit one, accuracy does.
+3. What a scheme keeps, such as energy or positivity, matters as much as its order.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 | | The question | Number to check | Explicit | Implicit |
 |---|---|---|---|---|
 | Euler steps | one mode, one step | $G=1+z$, $1/(1-z)$ | $\Delta t\le2\tau$ on a decay | any step, first order |
@@ -382,16 +451,10 @@ $$ {#eq-ts-eq-md}
 | Order | how fast the error falls | $p=\log_2\big(e(h)/e(h/2)\big)$ | RK4: 4, AB2: 2 | BDF2: 2, trapezoid: 2 |
 
 : One factor per mode, six questions {#tbl-ts-summary}
-
-::: {.callout-important}
-## Remember
-1. Step = × one $G(z)$ per mode → bounded ⇔ $\lvert G\rvert\le1$; accurate ⇔ $G\approx e^{z}$.
-2. Explicit → **fastest** motion sets $\Delta t$; implicit → a solve, then accuracy limits.
-3. What is **kept** (energy, positivity, damping) matters as much as order.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | time step $\Delta t$ | interval replacing $\mathrm{d}/\mathrm{d}t$ by a difference |
@@ -411,18 +474,26 @@ $$ {#eq-ts-eq-md}
 | Runge–Kutta, stages | slopes at trial points inside the step, averaged, @eq-ts-rk4 |
 | multistep (Adams, BDF) | reuse past slopes or values, @eq-ts-multistep |
 | order $p$ | error ∝ $\Delta t^p$; measured by halving, @eq-ts-order |
+:::
 
 ## Check yourself
 
-Artery: $\Delta x=0.2$ mm, $U=0.5$ m/s, tracer $D=10^{-6}\ \mathrm{m^2/s}$. (a) Explicit limits from $C$, $d$, $C+2d\le1$: which decides? (b) Clot pore, $\Delta x=5$ μm, no flow: limit? Implicit? (c) Wall, $\omega_{\max}=2\times10^{4}$ rad/s: central-difference step, steps per period? (d) Trapezoid, $\Delta t=1$ ms, $\dot c=-k\,c$, $k=10^{4}\ \mathrm{s^{-1}}$: $G$, and what is seen?
+An artery has cells of 0.2 mm, a speed of 0.5 m/s and a tracer with $D=10^{-6}\ \mathrm{m^2/s}$. Which explicit limit decides the time step, advection or diffusion?
 
 ::: {.callout-note collapse="true"}
 ## Show answer
-(a) Courant → $\Delta t\le\Delta x/U=0.2\times10^{-3}/0.5=0.4$ ms. Diffusion → $\Delta t\le\Delta x^2/(2D)=(0.2\times10^{-3})^2/(2\times10^{-6})=20$ ms. Together → $C+2d=\Delta t\,(U/\Delta x+2D/\Delta x^2)=\Delta t\,(2500+50)\ \mathrm{s^{-1}}\le1$ → $\Delta t\le0.392$ ms → **advection decides** (cell Péclet $U\Delta x/D=100$).
+1. The Courant limit is $\Delta t\le\Delta x/U=0.2\times10^{-3}/0.5=0.4$ ms.
+2. The diffusion limit is $\Delta t\le\Delta x^2/(2D)=(0.2\times10^{-3})^2/(2\times10^{-6})=20$ ms.
+3. Together, $C+2d=\Delta t\,(U/\Delta x+2D/\Delta x^2)=\Delta t\,(2500+50)\ \mathrm{s^{-1}}\le1$, so $\Delta t\le0.392$ ms.
 
-(b) Diffusion only → $\Delta t\le(5\times10^{-6})^2/(2\times10^{-6})=12.5$ μs → 1600 × smaller than in the vessel (limit ∝ $\Delta x^2$). Implicit (backward Euler, Crank–Nicolson) → no limit → step by the time scale of interest (ms) → cost: tridiagonal (3D: sparse) solve per step; backward Euler keeps the concentration positive.
+Advection decides. The cell Péclet number is $U\Delta x/D=100$.
+:::
 
-(c) $\Delta t<2/\omega_{\max}=10^{-4}$ s $=0.1$ ms → period $2\pi/\omega_{\max}=0.314$ ms → only $\pi\approx3.14$ steps per period → stable but inaccurate for that mode → aim for 20 to 50 steps per period of the motions that matter.
+::: {.callout-note collapse="true"}
+## More questions, with answers
+**(a) The same tracer in a clot pore with $\Delta x=5$ μm and no flow: what is the limit?** Only diffusion acts, so $\Delta t\le(5\times10^{-6})^2/(2\times10^{-6})=12.5$ μs. This is 1600 times smaller than the diffusion limit in the vessel, because the limit is proportional to $\Delta x^2$. Backward Euler and Crank–Nicolson have no limit, so the step can follow the time scale of interest (ms). The price is a tridiagonal solve per step (sparse in 3D). Backward Euler also keeps the concentration positive.
 
-(d) $z=-k\Delta t=-10$ → $G=(1+z/2)/(1-z/2)=(1-5)/(1+5)=-0.667$ vs exact $e^{-10}=4.5\times10^{-5}$ → stable, but the reaction survives → sign flips every step, shrinks only by a third → **negative concentrations** → backward Euler ($G=1/11=0.091$, positive) or a smaller step.
+**(b) A wall has $\omega_{\max}=2\times10^{4}$ rad/s. What is the central-difference step?** It is $\Delta t<2/\omega_{\max}=10^{-4}$ s $=0.1$ ms. The period $2\pi/\omega_{\max}$ is $0.314$ ms, so this is only $\pi\approx3.14$ steps per period: stable, but inaccurate for that mode. Use 20 to 50 steps per period of the motions that matter.
+
+**(c) The trapezoidal rule with $\Delta t=1$ ms solves $\dot c=-k\,c$ with $k=10^{4}\ \mathrm{s^{-1}}$. What is seen?** Here $z=-k\Delta t=-10$, so $G=(1+z/2)/(1-z/2)=(1-5)/(1+5)=-0.667$ instead of $e^{-10}=4.5\times10^{-5}$. The run is stable, but the concentration changes sign every step and shrinks only by a third, so it is negative every second step. Use backward Euler ($G=1/11=0.091$, positive) or a smaller step.
 :::

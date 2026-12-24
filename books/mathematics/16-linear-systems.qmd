@@ -1,286 +1,386 @@
 # Linear systems: direct, iterative and multigrid {#sec-linsys}
 
-- FE/FV model (@sec-discretisation), implicit step (@sec-timestep), Newton (@sec-nonlinear), pressure per step → all end in $\boldsymbol A\boldsymbol x=\boldsymbol b$ → most run time, memory, failures.
-
 **Key question: how are huge sparse systems solved, what does elimination cost, and why do iterative methods, preconditioners and multigrid work?**
 
-{{< sim file="map-linsys" height="650" caption="Concept map: every method solves A x = b and is judged by the residual b - A x. Direct methods are exact but limited by memory and fill-in; iterative methods are limited by the condition number and the smooth error. Click a box to open its chapter or book." >}}
+**Short answer.** Almost every simulation ends in a system $\boldsymbol A\boldsymbol x=\boldsymbol b$. Direct methods eliminate the unknowns one by one: exact, but heavy on memory. Iterative methods improve a guess, and with multigrid they stay fast on any mesh.
+
+{{< sim file="map-linsys" height="650" caption="Concept map: every method solves A x = b. Direct methods are limited by memory, iterative ones by the condition number and the smooth error. Click a box to open its chapter or book." >}}
 
 ::: {.callout-tip}
 ## Same or different?
-- **Same:** small residual $\boldsymbol r=\boldsymbol b-\boldsymbol A\boldsymbol x$; matrix large, sparse, often SPD (@sec-matrices), $\kappa\sim h^{-2}$ (@sec-mat-condition).
-- **Different:** the limit → **direct**: exact, fixed work, memory (fill-in); **iterative**: only $\boldsymbol A\boldsymbol v$, $\kappa$ or smooth error → preconditioners, multigrid remove it.
+- **Same:** all methods aim at a small residual $\boldsymbol r=\boldsymbol b-\boldsymbol A\boldsymbol x$, the force still out of balance.
+- **Different:** direct methods are limited by memory, iterative ones by the condition number $\kappa$ (@sec-mat-condition).
 :::
 
 ## Elimination and LU {#sec-lin-lu}
 
-- Eq. 1 removes $x_1$ below → eq. 2 removes $x_2$ → … → **back substitution** climbs back up.
-- 3 unknowns → 3 planes → solution = common point.
-- Row minus multiple of pivot row → plane **turns about its line** with the pivot plane → solution fixed.
-- Plane 2 → contains $x_1$ direction; plane 3 → horizontal → triangular.
-- Keep the multipliers → lower × upper:
+Subtract multiples of the first equation from the others to remove $x_1$, then do the same with $x_2$, and so on. The last equation has one unknown, and the others follow backwards. Keeping the multipliers $\ell_{ik}$ splits the matrix into a lower and an upper triangle:
 
 $$
 \boldsymbol A=\boldsymbol L\boldsymbol U,\qquad \ell_{ik}=\frac{a_{ik}}{a_{kk}},\qquad a_{ij}\leftarrow a_{ij}-\ell_{ik}\,a_{kj}\ \ (i,j>k),\qquad \boldsymbol L\boldsymbol y=\boldsymbol b,\quad \boldsymbol U\boldsymbol x=\boldsymbol y .
 $$ {#eq-lin-lu}
 
-- New right-hand side → only two triangular solves.
-- SPD → **Cholesky** $\boldsymbol A=\boldsymbol L\boldsymbol L^{T}$ → half cost, no row exchanges.
-- Cholesky fails (negative root) → not positive definite → missing support, past buckling.
-- Tiny **pivot** $a_{kk}$ → huge multipliers → round-off swamps the row (@sec-approximation) → wrong, though well conditioned.
-- **Partial pivoting** → largest entry as pivot, $\boldsymbol P\boldsymbol A=\boldsymbol L\boldsymbol U$.
-- Step $k$ → $(n-k)^2$ block → stacked = **pyramid** → volume = cost:
+A new right-hand side then costs only two cheap triangular solves. For a full matrix, the elimination itself is expensive:
 
 $$
 \text{work}=\sum_{k=1}^{n-1}(n-k)^2=\frac{(n-1)\,n\,(2n-1)}{6}\approx\frac{n^3}{3}\ \text{multiply–adds},\qquad \text{memory}=n^2\ \text{entries}.
 $$ {#eq-lin-cost}
 
-- = $\tfrac23n^3$ operations (FE book); triangular solves ≈ $n^2$.
-- **Cubic law**: 10× unknowns → 1000× work.
+Ten times more unknowns cost a thousand times more work.
 
-{{< sim file="lin-lu" height="726" caption="Scene 1: the three planes of the system A x = b with A = [[2, 1, 1], [4, 3, 3], [8, 7, 9]] and b = (3, 7, 19), all through the solution (1, -1, 2); each row operation turns one plane about its line of intersection with the pivot plane (drawn in white) until the system is triangular, while the augmented matrix and the multipliers of L fill in on the right; then back substitution. Scene 2: the system [[eps, 1], [1, 1]] x = (1, 2) drawn with eps = 0.1, without and with the row exchange, and the error of a double-precision solve for eps from 0.1 to 1e-20 on log axes. Scene 3: the cost of eliminating a dense 12 by 12 matrix as a pyramid of small cubes, one per multiply-add, beside the matrix with the pivot row, the updated block and the multipliers. Drag the 3D pictures to rotate them." >}}
+::: {.callout-note collapse="true"}
+## More: planes, pivoting and Cholesky
+- With 3 unknowns, each equation is a plane and the solution is their common point. Each row operation turns one plane about its line of intersection with the pivot plane, so the common point does not move. At the end, one plane is horizontal and one contains the $x_1$ direction.
+- The divisor $a_{kk}$ is the **pivot**. If it is tiny, the multipliers are huge and round-off destroys the row (@sec-approximation), even in a well-conditioned problem.
+- **Partial pivoting** exchanges rows so that the largest entry becomes the pivot: $\boldsymbol P\boldsymbol A=\boldsymbol L\boldsymbol U$.
+- For a symmetric positive definite (SPD) matrix (@sec-matrices), **Cholesky** $\boldsymbol A=\boldsymbol L\boldsymbol L^{T}$ costs half and needs no row exchanges. If it meets a negative root, the matrix is not positive definite: a support is missing, or the structure is past buckling.
+- Step $k$ updates a block of $(n-k)^2$ entries. Stacked, these blocks form a pyramid whose volume is the cost.
+- The FE book counts $\tfrac23n^3$ operations, because one multiply–add is two operations. The triangular solves cost about $n^2$.
+:::
 
-**What to look for**
+{{< sim file="lin-lu" height="726" caption="Reel: elimination. Scenes: three planes turn until the system is triangular, a tiny pivot with and without row exchange, and the cost of a 12 by 12 matrix as a pyramid of cubes. Drag to rotate." >}}
 
-1. **Hinges.** $\ell_{21}=4/2=2$, $\ell_{31}=8/2=4$, $\ell_{32}=3$ → coral → $(0,1,1\mid1)$, blue → $(0,0,2\mid4)$, horizontal; meeting point fixed → $x_3=4/2=2$, $x_2=(1-x_3)/1=-1$, $x_1=(3-x_2-x_3)/2=1$; $\boldsymbol L\boldsymbol U-\boldsymbol A$ exactly 0.
-2. **Tiny pivot.** $\varepsilon=0.1$, $x_2$ off by $0.05$ → $x_1$ off by $0.05/\varepsilon=0.5$, exchanged $0.05$. No exchange → error $10^{-16}/\varepsilon$: $5\times10^{-10}$ at $\varepsilon=10^{-7}$, $3\times10^{-4}$ at $10^{-13}$; $\varepsilon\le10^{-17}$ → $x_1=0$, not 1. Exchanged → < $3\times10^{-16}$. Yet $\kappa\approx2.6$.
-3. **Pyramid.** $n=12$ → $11^2,10^2,\dots,1^2$ → $506$ vs $n^3/3=576$; ratio $0.878$ → $0.985$ at $n=100$. At $10^{12}$ ops/s: $n=10^4$ → $0.67$ s, $0.8$ GB; $n=10^6$ → $7.7$ days, $8$ TB.
+**What to look for.**
 
-**Where it appears.**
+1. **Turning planes.** The planes turn, but their common point, the solution, never moves.
+2. **A tiny pivot.** Without the row exchange, the answer becomes completely wrong.
 
-- LU, pivoting, $\boldsymbol L\boldsymbol D\boldsymbol L^{T}$ → [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
-- Never invert; static condensation → [Continuum Mechanics, Linear algebra for mechanics](https://tuanvnmebu.github.io/continuum-elasticity/03-linear-algebra.html).
-- MUMPS, PARDISO → [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
-- Round-off → @sec-approximation.
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the multipliers are $\ell_{21}=4/2=2$, $\ell_{31}=8/2=4$ and $\ell_{32}=3$. The coral plane becomes $(0,1,1\mid1)$ and the blue one $(0,0,2\mid4)$, which is horizontal. Then $x_3=4/2=2$, $x_2=(1-x_3)/1=-1$ and $x_1=(3-x_2-x_3)/2=1$. The product $\boldsymbol L\boldsymbol U-\boldsymbol A$ is exactly 0.
+- **Scene 2, drawing:** with $\varepsilon=0.1$, an error of $0.05$ in $x_2$ becomes $0.05/\varepsilon=0.5$ in $x_1$. After the exchange it stays $0.05$.
+- **Scene 2, errors:** without the exchange the error is about $10^{-16}/\varepsilon$: $5\times10^{-10}$ at $\varepsilon=10^{-7}$ and $3\times10^{-4}$ at $10^{-13}$. For $\varepsilon\le10^{-17}$ the result is $x_1=0$ instead of 1. With the exchange it stays below $3\times10^{-16}$. The matrix is well conditioned, $\kappa\approx2.6$.
+- **Scene 3:** for $n=12$ the layers $11^2,10^2,\dots,1^2$ add up to $506$, against $n^3/3=576$. The ratio is $0.878$, and $0.985$ at $n=100$.
+- **At $10^{12}$ operations per second:** $n=10^4$ takes $0.67$ s and $0.8$ GB. $n=10^6$ takes $7.7$ days and $8$ TB.
+:::
+
+::: {.callout-note collapse="true"}
+## Where it appears
+- LU, pivoting and $\boldsymbol L\boldsymbol D\boldsymbol L^{T}$: [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
+- Never invert a matrix; static condensation: [Continuum Mechanics, Linear algebra for mechanics](https://tuanvnmebu.github.io/continuum-elasticity/03-linear-algebra.html).
+- MUMPS and PARDISO: [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
+- Systems come from discretised models (@sec-discretisation), implicit time steps (@sec-timestep) and Newton steps (@sec-nonlinear). Round-off: @sec-approximation.
+:::
 
 ## Sparsity and fill-in {#sec-lin-sparsity}
 
-- Node ↔ neighbours only → 5 per row (@sec-nab-laplacian), 9 (bilinear quads), 81 (3D trilinear elasticity).
-- $10^6$ unknowns → > $99.99$ % zeros → store nonzeros only.
-- Eliminate node $k$ → **links its remaining neighbours** → **fill-in** → memory + time.
-- Where fill lands → **numbering**; half-bandwidth $b$ → fill stays in band:
+Each node of a mesh is linked only to its neighbours, so $\boldsymbol A$ is **sparse**: almost all entries are zero, and only the nonzeros are stored.
+
+Elimination spoils this. Removing a node links its remaining neighbours, which creates new nonzeros (**fill-in**). They stay within the half-bandwidth $b$, the largest distance of a nonzero from the diagonal:
 
 $$
 \operatorname{nnz}(\boldsymbol A)\approx5n,\qquad \operatorname{nnz}(\boldsymbol L)\lesssim n\,b,\qquad \text{work}\approx n\,b^{2}\qquad(\text{band of half-width }b).
 $$ {#eq-lin-band}
 
-- 2D grid → $b=\sqrt n$ → $n^{3/2}$ entries, $n^2$ work; 3D → $b=n^{2/3}$ → $n^{5/3}$, $n^{7/3}$.
-- $10^6$ unknowns → 2D ≈ $10^9$ entries (8 GB); 3D ≈ $10^{10}$ (80 GB).
-- Short-side numbering, reverse Cuthill–McKee → narrower band; nested dissection → $n\log n$ (2D), $n^{4/3}$ (3D).
+So the node numbering decides how much memory a direct solver needs. In 3D the band is wide, and memory soon runs out.
 
-{{< sim file="lin-sparsity" height="613" caption="Scene 1: a grid of 12 by 5 nodes numbered along the long side and the 60 by 60 pattern of its matrix; a highlighted node and its four neighbours give the coral row, and the gold dashed lines mark the band. Scene 2: elimination in that numbering; every eliminated node links its remaining neighbours, drawn as coral arcs, and each new link is a new coral entry of the factor L. Scene 3: the same grid numbered along the short side and eliminated again; the bars compare the nonzeros of L for the two numberings." >}}
+::: {.callout-note collapse="true"}
+## More: how the cost grows in 2D and 3D
+- Nonzeros per row: 5 for the standard 2D grid (@sec-nab-laplacian), 9 for bilinear quads, 81 for 3D trilinear elasticity. With $10^6$ unknowns more than $99.99$ % of the entries are zero.
+- A 2D grid has $b=\sqrt n$, which gives $n^{3/2}$ entries and $n^2$ work. A 3D grid has $b=n^{2/3}$, which gives $n^{5/3}$ entries and $n^{7/3}$ work.
+- For $10^6$ unknowns this is about $10^9$ entries (8 GB) in 2D and $10^{10}$ (80 GB) in 3D.
+- Numbering along the short side, or the reverse Cuthill–McKee ordering, narrows the band. Nested dissection reduces the entries to $n\log n$ in 2D and $n^{4/3}$ in 3D.
+:::
 
-**What to look for**
+{{< sim file="lin-sparsity" height="613" caption="Reel: a 12 by 5 grid and its matrix. Scenes: the pattern of nonzeros, elimination with fill-in (coral), and the same grid numbered along its short side." >}}
 
-1. **Pattern.** $266$ of $3600$ nonzero = $7.4$ %, ≤ 5 per row; node 21 → 9, 20, 22, 33. Diagonals $i\pm1$, $i\pm12$ → $b=12$.
-2. **Front.** Row of 12 nodes linked → coral arcs → $647$ nonzeros = $484$ fill + $163$, all in band; estimate $nb=720$; $3535$ multiply–adds.
-3. **Reordering.** Short side → $b=5$, front 5 nodes → $339$ ($176$ fill), estimate $nb=300$, $819$ multiply–adds → $1.9$× less memory, $4.3$× less work.
+**What to look for.**
 
-**Where it appears.**
+1. **Fill-in.** Each new link between nodes (coral arc) is a new matrix entry.
+2. **Renumbering** along the short side halves the memory and cuts the work by four.
 
-- Band costs, nested dissection → [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
-- CSR, mat-vec, 3D memory → [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
-- No stored matrix → [High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html).
-- Banded pressure Cholesky → [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html).
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** $266$ of $3600$ entries are nonzero, $7.4$ %, at most 5 per row. Node 21 is linked to 9, 20, 22 and 33. The diagonals $i\pm1$ and $i\pm12$ give $b=12$.
+- **Scene 2:** the front is a row of 12 linked nodes. The factor has $647$ nonzeros, $484$ of them fill and $163$ original, all inside the band. The estimate is $nb=720$, and the work is $3535$ multiply–adds.
+- **Scene 3:** with $b=5$ the front has 5 nodes. The factor has $339$ nonzeros ($176$ fill, estimate $nb=300$) and needs $819$ multiply–adds. That is $1.9$ times less memory and $4.3$ times less work.
+:::
+
+::: {.callout-note collapse="true"}
+## Where it appears
+- Band costs and nested dissection: [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
+- Sparse storage (CSR), matrix–vector products and memory in 3D: [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
+- No stored matrix at all: [High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html).
+- Banded Cholesky for the pressure: [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html).
+:::
 
 ## Jacobi and Gauss–Seidel: local averaging {#sec-lin-smoothing}
 
-- Iterative → guess + residual $\boldsymbol r_k=\boldsymbol b-\boldsymbol A\boldsymbol x_k$.
-- **Jacobi** → each equation for its own unknown, neighbours frozen.
-- 1D: $(2x_i-x_{i-1}-x_{i+1})/h^2=b_i$ → error **→ average of neighbours** each sweep.
-- Wiggle → flattened at once; gentle hump → barely moves.
-- Sine modes (@sec-pde-modes) → one factor each:
+**Jacobi** solves each equation for its own unknown while the neighbours stay frozen. On a grid this moves the error at each node toward the average of its neighbours. For a sine wave of number $k$ on $n$ intervals, one sweep multiplies the error by $g(k)$:
 
 $$
 \boldsymbol x_{k+1}=\boldsymbol x_k+\omega\,\boldsymbol D^{-1}\big(\boldsymbol b-\boldsymbol A\boldsymbol x_k\big),\qquad g(k)=1-2\omega\sin^2\frac{k\pi}{2n},\qquad g(1)\approx1-\frac{\omega\pi^2}{2n^2} ,
 $$ {#eq-lin-jacobi}
 
-- $\omega=1$ → zig-zag $g\approx-1$ → flipped, never damped.
-- **Weighted Jacobi** $\omega=\tfrac23$ → rough half damped ≥ 3×; **Gauss–Seidel** → newest values, no weight.
-- Sweep = explicit diffusion step (@sec-pde-diffusion).
-- Smooth modes $1-O(h^2)$ → $n^2$ sweeps → bad **solver**, good **smoother**.
+A rough error is flattened at once. A smooth hump barely moves, because each node almost equals the average of its neighbours. So Jacobi is a poor solver but a good **smoother**.
 
-{{< sim file="lin-smoothing" height="656" caption="Scene 1: the error on a line of 15 nodes, a smooth hump plus a rough wiggle; at every sweep of weighted Jacobi each node moves two thirds of the way to the average of its neighbours (one node shown with the chord of its neighbours), and the two amplitudes are plotted on log axes. Scene 2: a noisy error on a 31 by 31 grid drawn in 3D, smoothed by Gauss-Seidel sweeps, with the rough part and the smoothest mode on log axes. Scene 3: the damping factor per sweep of every mode for plain and weighted Jacobi on 32 intervals, measured dots on the formula, and the number of sweeps needed to cut the smoothest mode tenfold on 16, 32 and 64 intervals. Drag the 3D picture to rotate it." >}}
+::: {.callout-note collapse="true"}
+## More: the weight, Gauss–Seidel and the link to diffusion
+- Each equation in 1D is $(2x_i-x_{i-1}-x_{i+1})/h^2=b_i$. The sine modes are those of @sec-pde-modes.
+- With $\omega=1$ the zig-zag has $g\approx-1$: it changes sign each sweep but is hardly damped. With $\omega=\tfrac23$ (**weighted Jacobi**) the whole rough half is damped at least threefold.
+- **Gauss–Seidel** uses the newest values at once and needs no weight.
+- A sweep is the same as an explicit time step of diffusion (@sec-pde-diffusion).
+- Smooth modes have a factor $1-O(h^2)$, so solving takes about $n^2$ sweeps.
+:::
 
-**What to look for**
+{{< sim file="lin-smoothing" height="656" caption="Reel: smoothing an error. Scenes: a hump plus a wiggle in 1D, a noisy error on a 2D grid, and the damping factor of every wave with the number of sweeps needed. Drag to rotate." >}}
 
-1. **Two speeds.** $e=0.6\sin\pi x+0.35\sin13\pi x$, 16 intervals; $g(1)=0.98719$, $g(13)=-0.22098$. Rough → $-0.077$, $0.017$, $-0.004$ (÷ 4.5 per sweep), $10^{-7}$ after ten; smooth → $0.592$, $0.585$, $0.577$, $0.527$ after ten ($1.3$ % per sweep).
-2. **Dome stays.** 31 × 31, rough part (> 15 half-waves): $0.193$ → $0.054$ (1 sweep), $0.0014$ (5), $5\times10^{-5}$ (10), floor $2\times10^{-5}$. Smoothest: $0.784$ → $0.712$ (10) → $0.534$ (40) → $\cos^2(\pi h)=0.9904$ per sweep.
-3. **Mode by mode.** 32 intervals, $k=31$: plain $-0.995$, weighted $-0.330$; $k=n/2$: $0.333$. Smoothest ÷ 10 → $179$, $716$, $2866$ sweeps (16, 32, 64) → ×4 per halving.
+**What to look for.**
 
-**Where it appears.**
+1. **Two speeds.** The wiggle falls 4.5 times per sweep, but the hump only 1.3 %.
+2. **The dome stays.** In 2D the noise disappears in a few sweeps. A smooth dome remains.
 
-- Smoother, not solver → [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
-- 17 000, 275 000 sweeps (64, 256) → [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
-- Modes → @sec-pde-modes; explicit steps → @sec-timestep.
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the error is $e=0.6\sin\pi x+0.35\sin13\pi x$ on 16 intervals, with $g(1)=0.98719$ and $g(13)=-0.22098$. The rough part goes $-0.077$, $0.017$, $-0.004$ and is $10^{-7}$ after ten sweeps. The smooth part goes $0.592$, $0.585$, $0.577$ and is still $0.527$ after ten.
+- **Scene 2, rough part** (more than 15 half-waves, 31 × 31 nodes): it falls from $0.193$ to $0.054$ after 1 sweep, $0.0014$ after 5 and $5\times10^{-5}$ after 10, with a floor at $2\times10^{-5}$.
+- **Scene 2, smoothest mode:** it falls from $0.784$ to $0.712$ after 10 sweeps and $0.534$ after 40, a factor $\cos^2(\pi h)=0.9904$ per sweep.
+- **Scene 3:** on 32 intervals, the mode $k=31$ has the factor $-0.995$ with plain Jacobi and $-0.330$ with weighted Jacobi. At $k=n/2$ it is $0.333$. Cutting the smoothest mode tenfold takes $179$, $716$ and $2866$ sweeps on 16, 32 and 64 intervals, four times more per halving.
+:::
+
+::: {.callout-note collapse="true"}
+## Where it appears
+- A smoother, not a solver: [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
+- 17 000 and 275 000 sweeps on grids of 64 and 256: [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
+- Modes: @sec-pde-modes. Explicit time steps: @sec-timestep.
+:::
 
 ## Descent methods as geometry {#sec-lin-cg}
 
-- SPD → $\boldsymbol A\boldsymbol x=\boldsymbol b$ = **bottom of a bowl** (@sec-mat-quadratic, @eq-var-quadratic); residual = downhill force.
-- **Steepest descent** → along $\boldsymbol r_k$ → stop at tangent contour → right-angle turns → **zig-zag**:
+If $\boldsymbol A$ is symmetric positive definite, the solution is the bottom of an energy bowl $\phi$ (@sec-mat-quadratic). The residual points downhill. **Steepest descent** walks along it as far as the energy falls, then turns at a right angle:
 
 $$
 \phi(\boldsymbol x)=\tfrac12\boldsymbol x^{T}\boldsymbol A\boldsymbol x-\boldsymbol b^{T}\boldsymbol x,\qquad -\nabla\phi=\boldsymbol r,\qquad \boldsymbol x_{k+1}=\boldsymbol x_k+\alpha_k\boldsymbol r_k,\quad \alpha_k=\frac{\boldsymbol r_k^{T}\boldsymbol r_k}{\boldsymbol r_k^{T}\boldsymbol A\boldsymbol r_k},\qquad \frac{\lVert\boldsymbol e_{k+1}\rVert_A}{\lVert\boldsymbol e_k\rVert_A}\le\frac{\kappa-1}{\kappa+1} ,
 $$ {#eq-lin-sd}
 
-- Energy norm $\lVert\boldsymbol e\rVert_A=\sqrt{\boldsymbol e^{T}\boldsymbol A\boldsymbol e}$; steps ∝ $\kappa$.
-- **Conjugate gradients** (CG) → **$\boldsymbol A$-conjugate** directions → perpendicular once contours are circles → no step undone.
-- $k$ steps → best in Krylov space $\boldsymbol r_0,\boldsymbol A\boldsymbol r_0,\dots$ = Ritz (@sec-var-ritz) → 2D: two steps.
-
-::: {.callout-note collapse="true"}
-## Derivation: one CG iteration
-Start $\boldsymbol r_0=\boldsymbol b-\boldsymbol A\boldsymbol x_0$, $\boldsymbol p_0=\boldsymbol r_0$.
-
-1. $\alpha_k=\boldsymbol r_k^{T}\boldsymbol r_k/\boldsymbol p_k^{T}\boldsymbol A\boldsymbol p_k$ → exact line search along $\boldsymbol p_k$.
-2. $\boldsymbol x_{k+1}=\boldsymbol x_k+\alpha_k\boldsymbol p_k$, $\boldsymbol r_{k+1}=\boldsymbol r_k-\alpha_k\boldsymbol A\boldsymbol p_k$.
-3. $\beta_k=\boldsymbol r_{k+1}^{T}\boldsymbol r_{k+1}/\boldsymbol r_k^{T}\boldsymbol r_k$, $\boldsymbol p_{k+1}=\boldsymbol r_{k+1}+\beta_k\boldsymbol p_k$.
-4. Stop at $\lVert\boldsymbol r_{k+1}\rVert\le\mathrm{tol}\,\lVert\boldsymbol b\rVert$.
-:::
-
-- One $\boldsymbol A\boldsymbol p$ per iteration; rate set by $\sqrt\kappa$:
+In a long, narrow bowl (large $\kappa$) this path zig-zags. **Conjugate gradients** (CG) chooses each new direction so that it does not undo the earlier steps:
 
 $$
 \boldsymbol p_i^{T}\boldsymbol A\,\boldsymbol p_j=0\ \ (i\neq j),\qquad \lVert\boldsymbol e_k\rVert_A\le2\Big(\frac{\sqrt\kappa-1}{\sqrt\kappa+1}\Big)^{k}\lVert\boldsymbol e_0\rVert_A,\qquad k\approx\tfrac12\sqrt\kappa\,\ln\frac{2}{\mathrm{tol}} .
 $$ {#eq-lin-cg}
 
-- $\kappa\sim h^{-2}$ → **CG iterations ∝ $1/h$**, any dimension.
+CG needs steps in proportion to $\sqrt\kappa$ instead of $\kappa$. Halving the mesh size $h$ then doubles the count, since $\kappa\sim h^{-2}$ for second-order problems.
 
-{{< sim file="lin-cg" height="623" caption="The energy of a 2 by 2 system with condition number 10, as a bowl cut at a level contour (drag to rotate) and as contour ellipses seen from above. Scene 1: steepest descent from the same start, each step ending tangent to a contour (gold) and turning a right angle. Scene 2: conjugate gradients, the same first step and then a direction conjugate to it straight to the bottom; the view is then stretched until the contours are circles and the two directions are perpendicular. Scene 3: iterations to a residual of 1e-6 for 1000 unknowns and condition numbers from 10 to 10000, steepest descent and conjugate gradients, on log axes with the two estimates dashed." >}}
+::: {.callout-note collapse="true"}
+## More: norm, conjugacy and Krylov space
+- The error is measured in the energy norm $\lVert\boldsymbol e\rVert_A=\sqrt{\boldsymbol e^{T}\boldsymbol A\boldsymbol e}$. The energy itself is @eq-var-quadratic.
+- Directions with $\boldsymbol p_i^{T}\boldsymbol A\,\boldsymbol p_j=0$ are **$\boldsymbol A$-conjugate**. They become perpendicular when the bowl is stretched until its contours are circles.
+- After $k$ steps CG has the best answer in the Krylov space, spanned by $\boldsymbol r_0,\boldsymbol A\boldsymbol r_0,\dots$ This is a Ritz method (@sec-var-ritz). With 2 unknowns it finishes in two steps.
+:::
 
-**What to look for**
+::: {.callout-note collapse="true"}
+## Derivation: one CG iteration
+Start with $\boldsymbol r_0=\boldsymbol b-\boldsymbol A\boldsymbol x_0$ and $\boldsymbol p_0=\boldsymbol r_0$.
 
-1. **Zig-zag.** $\boldsymbol A=\begin{pmatrix}3.25&-3.897\\-3.897&7.75\end{pmatrix}$ → eigenvalues 1, 10 at $30^\circ$, $120^\circ$. From $(1.226,1.077)$ → × $0.7513$ per step (bound $(\kappa-1)/(\kappa+1)=0.8182$) → $49$ steps for six digits.
-2. **Two steps.** $\alpha_0=0.12195$, $\beta_0=0.19274$, $\alpha_1=0.82000$ → solution, $1\times10^{-15}$ off; $\boldsymbol p_1^{T}\boldsymbol A\boldsymbol p_0=-7\times10^{-15}$ → round bowl → coral $\perp$ teal.
-3. **Square root.** $\kappa=10$, 30, 100, 300, 1000, 3000, 10 000 → CG $22$, $39$, $71$, $122$, $222$, $385$, $697$ < $\tfrac12\sqrt\kappa\ln(2\times10^6)=23,\dots,725$; steepest descent $63$, $184$, $597$, $1758$, $5696$, $16\,602$ ≈ $0.8\times\tfrac12\kappa\ln10^6$ → ~$55\,000$ at $\kappa=10^4$. $\kappa$ × 100 → × 90 vs × 10.
+1. Do an exact line search along $\boldsymbol p_k$: $\alpha_k=\boldsymbol r_k^{T}\boldsymbol r_k/\boldsymbol p_k^{T}\boldsymbol A\boldsymbol p_k$.
+2. Update the solution and the residual: $\boldsymbol x_{k+1}=\boldsymbol x_k+\alpha_k\boldsymbol p_k$, $\boldsymbol r_{k+1}=\boldsymbol r_k-\alpha_k\boldsymbol A\boldsymbol p_k$.
+3. Make the next direction conjugate: $\beta_k=\boldsymbol r_{k+1}^{T}\boldsymbol r_{k+1}/\boldsymbol r_k^{T}\boldsymbol r_k$, $\boldsymbol p_{k+1}=\boldsymbol r_{k+1}+\beta_k\boldsymbol p_k$.
+4. Stop when $\lVert\boldsymbol r_{k+1}\rVert\le\mathrm{tol}\,\lVert\boldsymbol b\rVert$.
 
-**Where it appears.**
+Each iteration needs one product $\boldsymbol A\boldsymbol p$.
+:::
 
-- $\sqrt\kappa$ bound, explorer → [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
-- MINRES, GMRES, BiCGStab → [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
-- Spring-chain bowl → [Continuum Mechanics, Linear algebra for mechanics](https://tuanvnmebu.github.io/continuum-elasticity/03-linear-algebra.html).
-- Ritz → @sec-variational.
+{{< sim file="lin-cg" height="623" caption="Reel: walking to the bottom of an energy bowl. Scenes: steepest descent, conjugate gradients, and the number of iterations against the condition number. Drag to rotate." >}}
+
+**What to look for.**
+
+1. **Zig-zag or two steps.** Steepest descent needs 49 steps for six digits. CG reaches the bottom in two.
+2. **The square root.** At $\kappa=1000$, CG needs 222 iterations and steepest descent 5696.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** $\boldsymbol A=\begin{pmatrix}3.25&-3.897\\-3.897&7.75\end{pmatrix}$ has eigenvalues 1 and 10 at $30^\circ$ and $120^\circ$. From $(1.226,1.077)$ the error falls by $0.7513$ per step. The bound is $(\kappa-1)/(\kappa+1)=0.8182$.
+- **Scene 2:** $\alpha_0=0.12195$, $\beta_0=0.19274$ and $\alpha_1=0.82000$ lead to the solution within $1\times10^{-15}$. The directions satisfy $\boldsymbol p_1^{T}\boldsymbol A\boldsymbol p_0=-7\times10^{-15}$. In the stretched, round bowl the coral and teal directions are perpendicular.
+- **Scene 3, CG:** for $\kappa=10$, 30, 100, 300, 1000, 3000, 10 000 it needs $22$, $39$, $71$, $122$, $222$, $385$, $697$ iterations. The estimate $\tfrac12\sqrt\kappa\ln(2\times10^6)$ runs from $23$ to $725$.
+- **Scene 3, steepest descent:** up to $\kappa=3000$ it needs $63$, $184$, $597$, $1758$, $5696$, $16\,602$, about $0.8\times\tfrac12\kappa\ln10^6$. This predicts about $55\,000$ at $\kappa=10^4$. From $\kappa=10$ to 1000 its count grows 90 times, that of CG 10 times.
+:::
+
+::: {.callout-note collapse="true"}
+## Where it appears
+- The $\sqrt\kappa$ bound, with an explorer: [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
+- MINRES, GMRES and BiCGStab for other matrices: [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
+- The energy bowl of a spring chain: [Continuum Mechanics, Linear algebra for mechanics](https://tuanvnmebu.github.io/continuum-elasticity/03-linear-algebra.html).
+- Ritz: @sec-variational.
+:::
 
 ## Preconditioning: rounder bowls {#sec-lin-precond}
 
-- Count set by bowl shape → **change the bowl**.
-- **Preconditioner** $\boldsymbol M\approx\boldsymbol A$, cheap $\boldsymbol M^{-1}$ → rounder contours; $\boldsymbol M=\boldsymbol A$ → full cost, $\boldsymbol M=\boldsymbol I$ → useless.
-- CG → $\boldsymbol M$ SPD → still a bowl:
+The shape of the bowl sets the number of iterations, so change the bowl. A **preconditioner** $\boldsymbol M$ approximates $\boldsymbol A$ but is cheap to solve with:
 
 $$
 \boldsymbol M^{-1}\boldsymbol A\boldsymbol x=\boldsymbol M^{-1}\boldsymbol b,\qquad \boldsymbol M=\boldsymbol D\ \ (\text{Jacobi}),\qquad \boldsymbol M=\tilde{\boldsymbol L}\tilde{\boldsymbol L}^{T}\ \ (\text{incomplete Cholesky}),\qquad \kappa\big(\boldsymbol M^{-1}\boldsymbol A\big)\ll\kappa(\boldsymbol A) .
 $$ {#eq-lin-precond}
 
-- **Jacobi** → rescale by $\sqrt{a_{ii}}$ → fixes units, stiff vs soft (clot 1000× softer than wall); uniform mesh → no help.
-- **IC(0)** → Cholesky (@sec-lin-lu) on the pattern of $\boldsymbol A$ → fill (@sec-lin-sparsity) dropped.
-- Both → fewer iterations, still ∝ $1/h$ → multigrid as $\boldsymbol M^{-1}$ stops it; elasticity AMG needs rigid-body modes (@sec-mat-condition).
+**Jacobi** divides by the diagonal, which corrects stiff parts next to soft ones. **Incomplete Cholesky** eliminates but drops the fill-in. With both, the count still grows as the mesh is refined.
 
-{{< sim file="lin-precond" height="613" caption="Scene 1: the energy bowl of two unknowns of stiffness 25 and 1, a long thin trough (drag to rotate), and its contours with the steepest-descent path; the unknowns are rescaled by the square root of the diagonal until the bowl is round. Scene 2: heat conduction on a 32 by 32 grid with a square inclusion 1000 times more conductive, its temperature in 3D (the inclusion in gold), and the residual of conjugate gradients without preconditioner, with Jacobi and with incomplete Cholesky. Scene 3: the iteration counts of CG and of IC(0)-preconditioned CG on a uniform plate as the grid is refined from 8 to 64, on log axes." >}}
+::: {.callout-note collapse="true"}
+## More: choosing a preconditioner
+- There are two extremes. $\boldsymbol M=\boldsymbol A$ costs a full solve, and $\boldsymbol M=\boldsymbol I$ does nothing.
+- CG needs an SPD $\boldsymbol M$, so that the problem is still a bowl.
+- Jacobi rescales each unknown by $\sqrt{a_{ii}}$. It helps when, for example, a clot is 1000 times softer than the wall. On a uniform mesh it changes nothing.
+- IC(0) is Cholesky (@sec-lin-lu) kept on the pattern of $\boldsymbol A$, without the fill of @sec-lin-sparsity.
+- Used as $\boldsymbol M^{-1}$, multigrid stops the growth with refinement. For elasticity, algebraic multigrid must be given the rigid-body modes (@sec-mat-condition).
+:::
 
-**What to look for**
+{{< sim file="lin-precond" height="613" caption="Reel: preconditioning. Scenes: rescaling makes a narrow bowl rounder, a heat problem with an inclusion 1000 times more conductive, and the iteration count as the grid is refined. Drag to rotate." >}}
 
-1. **Rounder.** $\boldsymbol A=\begin{pmatrix}25&3\\3&1\end{pmatrix}$ → $25.37$, $0.631$, $\kappa=40.23$ → $154$ steps from $(-0.2,1.1)$. $\boldsymbol D^{-1/2}\boldsymbol A\boldsymbol D^{-1/2}=\begin{pmatrix}1&0.6\\0.6&1\end{pmatrix}$ → $1.6$, $0.4$, $\kappa=4.00$ → $11$ steps.
-2. **Stiff inclusion.** To $10^{-8}$: CG $686$, Jacobi-CG $119$ (contrast 1000 on diagonal), IC(0)-CG $39$.
-3. **Growth remains.** Grids 8, 16, 32, 64 → CG = Jacobi-CG $10$, $28$, $59$, $119$; IC(0) $11$, $17$, $29$, $52$ → half, still × 2 per halving.
+**What to look for.**
 
-**Where it appears.**
+1. **A rounder bowl.** Rescaling lowers $\kappa$ from 40 to 4, and steepest descent takes 11 steps instead of 154.
+2. **A very conductive inclusion.** CG needs 686 iterations alone, 119 with Jacobi and 39 with incomplete Cholesky.
 
-- Block preconditioners → [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
-- Counts as $h\to0$, near-null space → [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
-- Unassembled → [High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html).
-- Contrast, units → @sec-mat-condition, @sec-scaling.
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** $\boldsymbol A=\begin{pmatrix}25&3\\3&1\end{pmatrix}$ has eigenvalues $25.37$ and $0.631$, so $\kappa=40.23$. The start is $(-0.2,1.1)$. The rescaled matrix $\boldsymbol D^{-1/2}\boldsymbol A\boldsymbol D^{-1/2}=\begin{pmatrix}1&0.6\\0.6&1\end{pmatrix}$ has $1.6$ and $0.4$, so $\kappa=4.00$.
+- **Scene 2:** the counts are for a residual of $10^{-8}$. Jacobi works well because the contrast of 1000 sits on the diagonal.
+- **Scene 3:** on uniform grids of 8, 16, 32 and 64, CG needs $10$, $28$, $59$, $119$ iterations, with or without Jacobi. IC(0) needs $11$, $17$, $29$, $52$. On the finer grids this is about half, but it still nearly doubles per halving.
+:::
+
+::: {.callout-note collapse="true"}
+## Where it appears
+- Block preconditioners: [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
+- Iteration counts as $h\to0$, and the near-null space: [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
+- Without an assembled matrix: [High-Performance Computing for Simulation, Matrix-free high-order finite elements](https://tuanvnmebu.github.io/hpc/08-matrix-free.html).
+- Contrast and units: @sec-mat-condition, @sec-scaling.
+:::
 
 ## Multigrid {#sec-lin-multigrid}
 
-- Smoother leaves **smooth error** → on a grid twice as coarse → **looks twice as rough** → few sweeps, $\tfrac14$ cost (2D), $\tfrac18$ (3D).
-- Recurse → tiny grid solved exactly = **multigrid**. One **V-cycle**:
-
-1. **Pre-smooth** → two sweeps → error smooth.
-2. **Residual** $\boldsymbol r_h=\boldsymbol b-\boldsymbol A_h\boldsymbol x_h$ → $\boldsymbol A_h\boldsymbol e_h=\boldsymbol r_h$.
-3. **Restrict** → $\boldsymbol r_{2h}=\boldsymbol R\,\boldsymbol r_h$.
-4. **Coarse solve** $\boldsymbol A_{2h}\boldsymbol e_{2h}=\boldsymbol r_{2h}$ → same cycle; coarsest exact.
-5. **Correct** → $\boldsymbol x_h\leftarrow\boldsymbol x_h+\boldsymbol P\,\boldsymbol e_{2h}$.
-6. **Post-smooth** → interpolation roughness gone.
-
-- Level size $2^{-d}$ → cycle ≈ finest level; factor per cycle independent of $h$:
+Smoothing leaves a smooth error. On a grid twice as coarse the same error looks twice as rough, so smoothing works again, and more cheaply. **Multigrid** repeats this down to a tiny grid that is solved exactly:
 
 $$
 \boldsymbol A_{2h}\,\boldsymbol e_{2h}=\boldsymbol R\big(\boldsymbol b-\boldsymbol A_h\boldsymbol x_h\big),\qquad \boldsymbol x_h\leftarrow\boldsymbol x_h+\boldsymbol P\,\boldsymbol e_{2h},\qquad W_{\text{V}}\approx W_0\big(1+2^{-d}+4^{-d}+\cdots\big)=\frac{W_0}{1-2^{-d}} ,
 $$ {#eq-lin-mg}
 
-- $2W_0$ (1D), $\tfrac43W_0$ (2D), $\tfrac87W_0$ (3D) → total **$O(n)$** → optimal.
-- **AMG** → levels from the matrix alone; one V-cycle = preconditioner of CG, GMRES.
+$\boldsymbol R$ carries the residual to the coarse grid, and $\boldsymbol P$ brings the correction $\boldsymbol e_{2h}$ back. The coarser grids add little to the work $W_0$ of the finest one. The error falls by the same factor per cycle on any mesh, so the total work grows only like $n$.
 
-{{< sim file="lin-multigrid" height="682" caption="Scene 1: the wave sin 6 pi x sampled on grids of 64, 32, 16 and 8 intervals, and its damping factor per smoothing sweep on each grid, moving from the smooth end of the curve to the rough end. Scene 2: one V-cycle on 64 intervals, stage by stage, with the current guess on every level (white, gold on the active level) and what that level must find (teal dashed), beside the V of levels. Scene 3: the error against the number of V-cycles on grids of 16, 64, 256 and 1024 intervals, and the smoother alone with ten sweeps per cycle (dashed)." >}}
+::: {.callout-note collapse="true"}
+## More: the steps of one V-cycle
+1. **Pre-smooth.** Two sweeps make the error smooth.
+2. **Residual.** Compute $\boldsymbol r_h=\boldsymbol b-\boldsymbol A_h\boldsymbol x_h$. The error satisfies $\boldsymbol A_h\boldsymbol e_h=\boldsymbol r_h$.
+3. **Restrict** the residual: $\boldsymbol r_{2h}=\boldsymbol R\,\boldsymbol r_h$.
+4. **Coarse solve.** Solve $\boldsymbol A_{2h}\boldsymbol e_{2h}=\boldsymbol r_{2h}$ with the same cycle. The coarsest grid is solved exactly.
+5. **Correct:** $\boldsymbol x_h\leftarrow\boldsymbol x_h+\boldsymbol P\,\boldsymbol e_{2h}$.
+6. **Post-smooth** to remove the roughness of the interpolation.
 
-**What to look for**
+- In $d$ dimensions each coarser level has $2^{-d}$ of the unknowns: a quarter in 2D, an eighth in 3D. One cycle costs $2W_0$ in 1D, $\tfrac43W_0$ in 2D and $\tfrac87W_0$ in 3D.
+- **Algebraic multigrid (AMG)** builds its levels from the matrix alone.
+- One V-cycle is an excellent preconditioner for CG or GMRES.
+:::
 
-1. **Smooth looks rough.** $k=6$ → $k/n=0.094$, $0.188$, $0.375$, $0.75$ (64, 32, 16, 8) → × $0.971$, $0.888$, $0.588$, $0.138$ per sweep.
-2. **One cycle.** Two sweeps → $0.7323$ → $0.7239$ only; guesses grow to teal targets; corrections climb back → $0.0752$ → × $0.103$.
-3. **Any grid.** × $0.098$, $0.101$, $0.101$, $0.101$ (16, 64, 256, 1024) → $1.1\times10^{-8}$ after eight cycles. Smoother, ten sweeps per cycle → × $0.990$ (64), $1.000$ (1024).
+{{< sim file="lin-multigrid" height="682" caption="Reel: multigrid. Scenes: one wave seen on four grids, one V-cycle stage by stage, and the error per cycle on grids of 16 to 1024 intervals against the smoother alone (dashed)." >}}
 
-**Where it appears.**
+**What to look for.**
 
-- BoomerAMG, GAMG → [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
-- Weak scaling → [High-Performance Computing for Simulation, Measuring and scaling](https://tuanvnmebu.github.io/hpc/10-scaling.html).
-- Pressure solver → [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html).
-- Preconditioner → [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
+1. **Smooth looks rough.** The same wave is hardly damped on the fine grid but strongly on the coarsest.
+2. **The same speed on any grid.** Each V-cycle divides the error by about ten.
+
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the wave $k=6$ has $k/n=0.094$, $0.188$, $0.375$, $0.75$ on 64, 32, 16 and 8 intervals. The size of its factor per sweep is $0.971$, $0.888$, $0.588$, $0.138$.
+- **Scene 2:** two sweeps reduce the error only from $0.7323$ to $0.7239$. On the coarser levels the guesses grow to their teal targets. After the corrections climb back the error is $0.0752$, a factor of $0.103$.
+- **Scene 3:** the factors per cycle are $0.098$, $0.101$, $0.101$, $0.101$ on 16, 64, 256 and 1024 intervals. After eight cycles the error is $1.1\times10^{-8}$. The smoother alone, with ten sweeps per cycle, gives $0.990$ on 64 and $1.000$ on 1024.
+:::
+
+::: {.callout-note collapse="true"}
+## Where it appears
+- BoomerAMG and GAMG: [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html).
+- Weak scaling: [High-Performance Computing for Simulation, Measuring and scaling](https://tuanvnmebu.github.io/hpc/10-scaling.html).
+- Pressure solvers: [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html).
+- Multigrid as a preconditioner: [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
+:::
 
 ## Saddle-point systems {#sec-lin-saddle}
 
-- Incompressible flow, mixed solids, FSI → **pressure** = multiplier of $\nabla\cdot\boldsymbol u=0$ (@sec-var-multiplier) → zero block:
+In incompressible flow the pressure enforces $\nabla\cdot\boldsymbol u=0$ (@sec-var-multiplier). It has no stiffness of its own, which leaves a zero block in the matrix:
 
 $$
 \begin{pmatrix}\boldsymbol A&\boldsymbol B^{T}\\\boldsymbol B&\boldsymbol 0\end{pmatrix}\begin{pmatrix}\boldsymbol u\\\boldsymbol p\end{pmatrix}=\begin{pmatrix}\boldsymbol f\\\boldsymbol g\end{pmatrix},\qquad \boldsymbol S\,\boldsymbol p=\boldsymbol B\boldsymbol A^{-1}\boldsymbol f-\boldsymbol g,\qquad \boldsymbol S=\boldsymbol B\boldsymbol A^{-1}\boldsymbol B^{T},
 $$ {#eq-lin-saddle}
 
-- $\boldsymbol B$ = divergence, $\boldsymbol B^{T}$ = gradient.
-- **Indefinite** → min in velocity, max in pressure → no Cholesky, no CG.
-- Eliminate velocity → **Schur complement** $\boldsymbol S$, SPD (semi-definite).
-- MINRES or GMRES + block preconditioner → multigrid for $\boldsymbol A$, cheap $\boldsymbol S$.
-- Projection: $\boldsymbol A\approx(\rho/\Delta t)\boldsymbol I$ → $\boldsymbol S=(\Delta t/\rho)\boldsymbol B\boldsymbol B^{T}$ → Poisson.
-- Velocity prescribed everywhere → $\boldsymbol S$ singular → fix the mean.
-- Inf–sup → [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html); mixed → [Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html); block → [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html); SIMPLE → [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html).
+$\boldsymbol B$ is the discrete divergence. The system is a saddle, not a bowl, so Cholesky and CG do not apply. Eliminating the velocity leaves a pressure problem with the **Schur complement** $\boldsymbol S$.
+
+::: {.callout-note collapse="true"}
+## More: how saddle points are solved, and where they appear
+- $\boldsymbol B^{T}$ is the discrete gradient.
+- The matrix is **indefinite**: the solution is a minimum in the velocity and a maximum in the pressure. Mixed solids and FSI have the same form.
+- $\boldsymbol S$ is SPD, or semi-definite. If the velocity is prescribed on the whole boundary, $\boldsymbol S$ is singular, so fix the mean pressure.
+- The usual solver is MINRES or GMRES with a block preconditioner: multigrid for $\boldsymbol A$ and a cheap approximation of $\boldsymbol S$.
+- Projection methods use $\boldsymbol A\approx(\rho/\Delta t)\boldsymbol I$. Then $\boldsymbol S=(\Delta t/\rho)\boldsymbol B\boldsymbol B^{T}$, which is a Poisson problem.
+- Inf–sup condition: [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html). Mixed elements: [Numerical Methods and Finite Elements, Locking and mixed methods](https://tuanvnmebu.github.io/finite-elements/12-locking-mixed.html).
+- Block solvers: [High-Performance Computing for Simulation, Sparse solvers at scale](https://tuanvnmebu.github.io/hpc/07-sparse-solvers.html). SIMPLE: [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html).
+:::
 
 ### In an equation: the pressure of a projection step, the stiffness of a refined plate
 
-**Fluid.**
-
-- Projection (@sec-lin-saddle) → predicted $\boldsymbol u^{*}$ **leaks** → pressure gradient removes the leak:
+**Fluid.** In a projection step the predicted velocity $\boldsymbol u^{*}$ still has a divergence, like a leak. A pressure gradient removes it:
 
 $$
 \nabla^{2}\phi=\nabla\cdot\boldsymbol u^{*},\qquad \frac{\partial\phi}{\partial n}=0\ \text{on the walls},\qquad \boldsymbol u^{n+1}=\boldsymbol u^{*}-\nabla\phi,\qquad \phi=\frac{\Delta t}{\rho}\,p^{n+1} .
 $$ {#eq-lin-eq-projection}
 
-- Right side = leak; Laplacian (@sec-nab-laplacian) → same matrix each step.
-- Closed box → **pure Neumann** → right side sums to 0, fix the mean.
-- Solve residual = divergence left → tol $10^{-3}$ → incompressible to $10^{-3}$.
-- Reel → $\boldsymbol u^{*}$ pulled right near the top, $32\times32$ cells.
+The residual of this Poisson solve is exactly the divergence that remains in the flow.
 
-**Solid.**
-
-- Operator **order** → growth of $\kappa$ (simply supported, spacing $h$):
+**Solid.** For a square membrane and a plate under load $q$, the condition number depends on the order of the operator:
 
 $$
 T\,\nabla^{2}w=-q\ \ (\text{membrane}),\qquad D\,\nabla^{4}w=q\ \ (\text{plate}),\qquad \kappa_{\text{membrane}}=\cot^{2}\frac{\pi h}{2}\approx\frac{4}{\pi^{2}h^{2}},\qquad \kappa_{\text{plate}}=\kappa_{\text{membrane}}^{2}\approx\frac{16}{\pi^{4}h^{4}} .
 $$ {#eq-lin-eq-plate}
 
-- Zig-zag vs smooth → $1/h^2$ (2nd derivative); 4th → squared.
-- CG → $1/h$ membrane, $1/h^2$ plate → plates, shells hard; lose $\log_{10}\kappa$ digits (@sec-mat-condition).
+The plate has four derivatives instead of two, so its condition number is squared. This makes refined plates and shells hard for iterative solvers.
 
-{{< sim file="lin-eq-poisson" height="727" caption="Scene 1: a closed square box of 32 by 32 cells; on the right the predicted velocity u star, pulled to the right near the top, over the colour of its divergence, turning into the corrected velocity u = u star - grad phi with no divergence left; on the left the pressure phi rising as a surface in 3D. Scene 2: the same pressure equation solved by damped Jacobi, conjugate gradients and multigrid, the three pressure surfaces after the same amount of work, and the residuals against the work counted in fine-grid sweeps. Scene 3: a simply supported square membrane and plate under a load on a small patch (coral), on meshes of 4, 8, 16 and 32 intervals, with the condition number and the CG iteration count of each on log axes. Drag the 3D pictures to rotate them." >}}
+::: {.callout-note collapse="true"}
+## More: details of the two problems
+- In a closed box the pressure is known only up to a constant (**pure Neumann** problem). The right-hand side must sum to zero, and the mean is fixed.
+- The Laplacian (@sec-nab-laplacian) gives the same matrix in every step. A tolerance of $10^{-3}$ means the flow is incompressible to $10^{-3}$. See also @sec-lin-saddle.
+- In the reel $\boldsymbol u^{*}$ is pulled to the right near the top of a box of $32\times32$ cells.
+- Membrane and plate are simply supported with mesh spacing $h$. The ratio of the zig-zag to the smooth stiffness is $\sim1/h^2$ for two derivatives and its square for four.
+- CG iterations grow like $1/h$ for the membrane and $1/h^2$ for the plate. About $\log_{10}\kappa$ digits can be lost (@sec-mat-condition).
+:::
 
-**What to look for**
+{{< sim file="lin-eq-poisson" height="727" caption="Reel: linear systems in mechanics. Scenes: a pressure that removes the divergence of a flow in a box, three solvers after the same work, and a membrane against a plate on finer meshes. Drag to rotate." >}}
 
-1. **Leak.** $\max\lvert\nabla\cdot\boldsymbol u^{*}\rvert=2.683\,U/L$ → pressure $+0.0759\,UL$ top right, $-0.0759\,UL$ top left → $\max\lvert\nabla\cdot\boldsymbol u\rvert=2.0\times10^{-13}$.
-2. **Same work.** Damped Jacobi ($\omega=0.8$) → $0.887$, $0.555$, $0.396$ (10, 100, 200 sweeps); $6450$ sweeps to $10^{-6}$. CG → up to $2.2$ first, then $43$ iterations to $10^{-6}$. Multigrid → $0.091$, $5.1\times10^{-3}$, $4.0\times10^{-4}$ → $6$ cycles × $5.31$ sweeps. 16, 32, 64, 128 cells → CG $17$, $43$, $93$, $187$; multigrid $6$ each.
-3. **Membrane vs plate.** 4, 8, 16, 32 → $\kappa=5.83$, $25.3$, $103.1$, $414.4$ vs $34$, $639$, $10\,627$, $171\,682$ (× 4, × 16); 64 → $2.75\times10^{6}$. CG $5$, $23$, $48$, $97$ vs $5$, $27$, $123$, $466$ (200, 1770 at 64) → × 2, × 4.
+**What to look for.**
 
-**Where it appears.**
+1. **The leak.** As the pressure surface rises, the coloured divergence vanishes.
+2. **Three solvers.** Multigrid needs 6 cycles, CG 43 iterations and damped Jacobi 6450 sweeps.
+3. **Finer meshes.** Halving $h$ multiplies $\kappa$ by 4 for the membrane and 16 for the plate.
 
-- Pressure Poisson → [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html); FE projection → [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html); SIMPLE → [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html).
-- Plates → [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html); $\kappa$ → [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html); weak scaling → [High-Performance Computing for Simulation, Measuring and scaling](https://tuanvnmebu.github.io/hpc/10-scaling.html).
+::: {.callout-note collapse="true"}
+## More to try
+- **Scene 1:** the largest divergence is $\max\lvert\nabla\cdot\boldsymbol u^{*}\rvert=2.683\,U/L$. The pressure reaches $+0.0759\,UL$ at the top right and $-0.0759\,UL$ at the top left. Afterwards the divergence is $2.0\times10^{-13}$.
+- **Scene 2, Jacobi** ($\omega=0.8$): the residual is $0.887$, $0.555$, $0.396$ after 10, 100 and 200 sweeps. The counts above are for $10^{-6}$.
+- **Scene 2, CG and multigrid:** the CG residual first rises to $2.2$. Multigrid has $0.091$, $5.1\times10^{-3}$, $4.0\times10^{-4}$, and each cycle costs $5.31$ sweeps. On 16, 32, 64 and 128 cells CG needs $17$, $43$, $93$, $187$ iterations and multigrid always $6$ cycles.
+- **Scene 3, condition numbers:** for 4, 8, 16 and 32 intervals the membrane has $\kappa=5.83$, $25.3$, $103.1$, $414.4$ and the plate $34$, $639$, $10\,627$, $171\,682$. At 64 the plate has $2.75\times10^{6}$.
+- **Scene 3, CG iterations:** the membrane needs $5$, $23$, $48$, $97$ and the plate $5$, $27$, $123$, $466$. At 64 they need 200 and 1770.
+:::
+
+::: {.callout-note collapse="true"}
+## Where it appears
+- Pressure Poisson: [Fluid Dynamics and CFD, Incompressible flow on grids](https://tuanvnmebu.github.io/fluid-dynamics/11-incompressible-fd.html). Projection with finite elements: [Numerical Methods and Finite Elements, Incompressible flow](https://tuanvnmebu.github.io/finite-elements/13-incompressible-flow.html). SIMPLE: [Fluid Dynamics and CFD, Pressure–velocity coupling](https://tuanvnmebu.github.io/fluid-dynamics/14-pressure-velocity.html).
+- Plates: [Continuum Mechanics, Plates, membranes and shells](https://tuanvnmebu.github.io/continuum-elasticity/15-plates-shells.html).
+- Condition number: [Numerical Methods and Finite Elements, Solving linear systems](https://tuanvnmebu.github.io/finite-elements/03-linear-systems.html).
+- Weak scaling: [High-Performance Computing for Simulation, Measuring and scaling](https://tuanvnmebu.github.io/hpc/10-scaling.html).
+:::
 
 ## How to check it
+
+- **A small residual is not a small error.** The relative error can be up to $\kappa$ times larger than the relative residual.
+- **When in doubt,** tighten the tolerance ten times or compare with a direct solve.
+- **Refine the mesh.** With multigrid the iteration count should stay constant.
+
+::: {.callout-note collapse="true"}
+## More checks, with values to recover by hand
+The residual and the error are linked by the condition number (@eq-mat-kappa):
+
+$$
+\frac{\lVert\boldsymbol e\rVert}{\lVert\boldsymbol x\rVert}\le\kappa\,\frac{\lVert\boldsymbol r\rVert}{\lVert\boldsymbol b\rVert} .
+$$
+
+- With $\kappa=10^{8}$ and a residual of $10^{-6}$, nothing is known about the error.
+- Use a relative stopping test, $\lVert\boldsymbol r\rVert\le\mathrm{tol}\,\lVert\boldsymbol b\rVert$, with a tolerance just below the discretisation error.
+- **Units:** the residual is an out-of-balance force. Mixed units increase $\kappa$, so rescale.
+- **Cost:** dense LU takes $n^3/3$ multiply–adds and $8n^2$ bytes. A CG iteration takes about $\operatorname{nnz}(\boldsymbol A)$, and a V-cycle a few times that.
 
 | Quantity | By hand | Reel |
 |---|---|---|
@@ -299,19 +399,10 @@ $$ {#eq-lin-eq-plate}
 | plate condition number, $h=1/32$ | $\cot^4(\pi/64)$ | 171 682 |
 
 : Values to recover by hand {#tbl-lin-values}
+:::
 
-- **Residual vs error** → linked by $\kappa$ (@eq-mat-kappa):
-
-$$
-\frac{\lVert\boldsymbol e\rVert}{\lVert\boldsymbol x\rVert}\le\kappa\,\frac{\lVert\boldsymbol r\rVert}{\lVert\boldsymbol b\rVert} .
-$$
-
-- $\kappa=10^{8}$, residual $10^{-6}$ → error unknown.
-- **Relative** stop $\lVert\boldsymbol r\rVert\le\mathrm{tol}\,\lVert\boldsymbol b\rVert$; tol just below discretisation error.
-- Suspicious → direct solve or tol ÷ 10 → compare.
-- **Units** → residual = out-of-balance force; mixed units → larger $\kappa$ → rescale.
-- **Cost** → dense LU $n^3/3$, $8n^2$ bytes; CG iteration ≈ $\operatorname{nnz}(\boldsymbol A)$; V-cycle ≈ a few.
-
+::: {.callout-note collapse="true"}
+## Reference: symptoms and likely causes
 | Symptom | Likely cause |
 |---|---|
 | CG stalls with a preconditioner that works with GMRES | preconditioner not symmetric (forward Gauss–Seidel, unsymmetric ILU or V-cycle); CG needs SPD $\boldsymbol M$ |
@@ -326,9 +417,19 @@ $$
 | CG residual rises for a while | normal: CG minimises the energy-norm error |
 
 : Typical mistakes with linear solvers {#tbl-lin-mistakes}
+:::
 
-## Summary
+::: {.callout-important}
+## Remember
+1. Elimination is exact but pays in memory. The numbering decides the fill-in.
+2. CG steps grow like $\sqrt\kappa$. A preconditioner makes the energy bowl rounder.
+3. Multigrid removes the smooth error on coarser grids, so its work grows only like $n$.
+:::
 
+## Reference
+
+::: {.callout-note collapse="true"}
+## Comparison table
 | Method | Idea | Cost | Limited by | In mechanics |
 |---|---|---|---|---|
 | LU, Cholesky | eliminate, substitute back | dense $n^3/3$; banded $nb^2$ | memory, fill-in | small, 2D models, coarsest grids |
@@ -341,16 +442,10 @@ $$
 | Saddle-point solvers | MINRES, GMRES, block + Schur | per block | pressure approximation | incompressible flow, FSI |
 
 : Linear solvers side by side {#tbl-lin-summary}
-
-::: {.callout-important}
-## Remember
-1. **Elimination** → exact, pays in memory → numbering decides the fill.
-2. **CG** → steps ∝ $\sqrt\kappa\propto1/h$; preconditioner rounds the bowl.
-3. **Multigrid** → smooth error looks rough on a coarse grid → work $O(n)$.
 :::
 
+::: {.callout-note collapse="true"}
 ## Key terms
-
 | Term | Meaning |
 |---|---|
 | residual | $\boldsymbol r=\boldsymbol b-\boldsymbol A\boldsymbol x$, out-of-balance force |
@@ -373,18 +468,26 @@ $$
 | algebraic multigrid (AMG) | coarse levels from the matrix alone |
 | saddle-point system, Schur complement | zero block, indefinite; $\boldsymbol S=\boldsymbol B\boldsymbol A^{-1}\boldsymbol B^{T}$, @eq-lin-saddle |
 | pure-Neumann problem | solution up to a constant; right side sums to 0 |
+:::
 
 ## Check yourself
 
-Reel's pressure on $256\times256$ cells, $n=65\,536$. (a) Dense LU vs banded Cholesky: memory, time at $10^{12}$ ops/s? (b) CG took 17, 43, 93, 187 iterations (16–128 cells) → at 256? (c) V-cycles to $10^{-6}$? (d) Pressure level climbs every step, velocity fine → why, two fixes?
+In a flow inside a closed box, the pressure level climbs at every time step while the velocity looks fine. Why, and what are the two fixes?
 
 ::: {.callout-note collapse="true"}
 ## Show answer
-(a) Dense → $n^2=4.3\times10^{9}$ entries = $34$ GB; $n^3/3=9.4\times10^{13}$ multiply–adds ≈ $190$ s. Banded → $b=256$ (one row of cells) → $nb=1.7\times10^{7}$ entries ($134$ MB), $nb^2=4.3\times10^{9}$ multiply–adds → < 0.01 s. Sparse $\boldsymbol A$ itself → $5n=3.3\times10^{5}$ nonzeros, $2.6$ MB. Affordable only because 2D and banded → in 3D the band = a whole plane of cells.
+With walls everywhere this is a pure Neumann problem. A constant pressure has zero gradient, so the velocity does not notice the level, and the iterative solver lets it wander. If the right-hand side does not sum exactly to zero, no solution exists and the level drifts steadily.
 
-(b) Halve $h$ → $\kappa\sim h^{-2}$ × 4 → CG ∝ $\sqrt\kappa$ × 2 → about $375$ (twice 187; 17, 43, 93, 187 already doubles).
+First, make the right-hand side compatible (zero net flux through the boundary). Second, fix the constant, with a zero mean or one prescribed value.
+:::
 
-(c) ÷ 10 per cycle on any grid → again $6$ cycles × $5.3$ sweeps ≈ $32$ sweeps over 65 536 cells, vs ~375 mat-vecs for CG.
+::: {.callout-note collapse="true"}
+## More questions, with answers
+Take the pressure problem of the reel on $256\times256$ cells, $n=65\,536$.
 
-(d) Walls everywhere → pure Neumann → constant pressure has zero gradient → velocity unaffected, level arbitrary → iterative solver lets it wander; right side not summing exactly to zero → no solution → steady drift. Fixes → compatible right side (zero net boundary flux) + fix the constant (zero mean or one pinned value).
+**(a) Dense LU or banded Cholesky: how much memory and time at $10^{12}$ operations per second?** Dense LU stores $n^2=4.3\times10^{9}$ entries, $34$ GB. Its $n^3/3=9.4\times10^{13}$ multiply–adds take about $190$ s. The banded solver has $b=256$, one row of cells. It stores $nb=1.7\times10^{7}$ entries ($134$ MB), and its $nb^2=4.3\times10^{9}$ multiply–adds take less than 0.01 s. The sparse matrix itself has only $5n=3.3\times10^{5}$ nonzeros, $2.6$ MB. The banded solver is affordable only because the problem is 2D. In 3D the band is a whole plane of cells.
+
+**(b) CG took 17, 43, 93 and 187 iterations on 16 to 128 cells. How many at 256?** Halving $h$ multiplies $\kappa$ by 4 and the CG count by 2. Expect about $375$, twice 187.
+
+**(c) How many V-cycles to $10^{-6}$?** Each cycle gains a factor of ten on any grid, so again $6$ cycles. At $5.3$ sweeps each this is about $32$ sweeps, against about 375 matrix–vector products for CG.
 :::
