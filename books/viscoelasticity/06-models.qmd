@@ -12,19 +12,23 @@
 
 ## The standard linear solid
 
-Put a spring $k_e$ in parallel with one Maxwell arm ($k_1$, $\eta$). This is the **standard linear solid** (SLS, @fig-models). The arm relaxes, and the spring $k_e$ keeps the **equilibrium** stiffness that remains at the end.
-
-### Relaxation modulus
-
-Under a held strain, the stresses of spring and arm add (@eq-maxwell-relax):
+**Put a spring $k_e$ in parallel with one Maxwell arm.** The arm relaxes, and the spring keeps the stiffness that remains at the end:
 
 $$
 E_{rel}(t) = k_e + k_1\, e^{-t/\tau}, \qquad \tau = \frac{\eta}{k_1}
 $$ {#eq-sls-relax}
 
+::: {.callout-note collapse="true"}
+## Details: relaxation modulus, creep compliance, fitting
+Put a spring $k_e$ in parallel with one Maxwell arm ($k_1$, $\eta$). This is the **standard linear solid** (SLS, @fig-models). The arm relaxes, and the spring $k_e$ keeps the **equilibrium** stiffness that remains at the end.
+
+**Relaxation modulus**
+
+Under a held strain, the stresses of spring and arm add (@eq-maxwell-relax), which gives @eq-sls-relax.
+
 It starts at the glassy modulus $E_g = k_e + k_1$ and ends at the rubbery modulus $E_r = k_e$.
 
-### Creep compliance
+**Creep compliance**
 
 Under a held stress, the strain rises exponentially:
 
@@ -40,7 +44,7 @@ $$ {#eq-sls-params}
 
 Creep is slower than relaxation by the factor $E_g/E_r$. The Laplace transform gives this result quickly (@sec-design).
 
-### Fitting the SLS
+**Fitting the SLS**
 
 Read three features from a measured curve, the start, the end and the time in between:
 
@@ -50,19 +54,24 @@ k_e = E_r, \qquad k_1 = E_g - E_r, \qquad
 $$ {#eq-sls-fit}
 
 The model passes through these three points but is usually too steep between them.
+:::
 
 ## Wiechert model, Prony series
 
-In a real polymer, short chain segments relax fast and long ones slowly. So there is not one relaxation time but a whole range. The **Wiechert** model uses many arms in parallel:
+**A real polymer has not one relaxation time but a whole range,** because short chain segments relax fast and long ones slowly. So the **Wiechert** model uses many arms in parallel:
 
 $$
 E_{rel}(t) = k_e + \sum_{j} k_j\, e^{-t/\tau_j}
 $$ {#eq-prony}
 
-This sum is called a **Prony series**. It is the form that finite element programs ask for.
+{{< sim file="model-fits" height="758" caption="Reel: relaxation of polyurethane at 0 °C (Roylance, Problem 19), fitted with a spring and Maxwell arms. Scenes: SLS, add arms, arms relax in turn, no equilibrium spring. Slider: number of arms." >}}
 
 ::: {.callout-note collapse="true"}
-## More: fitting the arms by collocation
+## Details: the Prony series, fitting the arms, numbers from the reel
+This sum is called a **Prony series**. It is the form that finite element programs ask for.
+
+**Fitting the arms by collocation**
+
 1. Set $k_e$ to the rubbery modulus.
 2. Choose one $\tau_j$ per decade of time.
 3. Force the model through the data at the times $t_i = \tau_i$. This gives a linear system for the $k_j$, which is nearly triangular:
@@ -71,18 +80,14 @@ $$
 \sum_{j} k_j\, e^{-t_i/\tau_j} = E_{rel}(t_i) - k_e
 $$
 
-:::
-
-{{< sim file="model-fits" height="758" caption="Reel: relaxation of polyurethane at 0 °C (Roylance, Problem 19), fitted with a spring and Maxwell arms. Scenes: SLS, add arms, arms relax in turn, no equilibrium spring. Slider: number of arms." >}}
-
-What to look for:
+**What to look for**
 
 1. **Scene 1, one arm.** The SLS is too steep and misses the data by a factor of 1.92 on average.
 2. **Scene 2, more arms.** With 6 arms the model hits all 7 data points.
 3. **Scene 4, no spring $k_e$.** The modulus falls to zero, but the real material keeps 480 psi.
 
-::: {.callout-note collapse="true"}
-## More to try
+**More to try**
+
 - **Scene 1:** the SLS has $\tau = 3.7 \times 10^{-6}$ min.
 - **Scene 2:** with 1 to 6 arms the average error factor is 1.92, 2.69, 1.40, 1.14, 1.065 and 1.000. Two arms are worse than one because they miss the drop.
 - **Scene 3:** the fast arms relax first, one after the other.
@@ -90,34 +95,30 @@ What to look for:
 
 ## Constant strain rate
 
-In a tensile test the strain grows steadily, $\varepsilon = Rt$. The stress is
-
-$$
-\sigma(t) = k_e R\,t + \sum_j k_j R\,\tau_j\left(1 - e^{-t/\tau_j}\right)
-$$ {#eq-ramp}
-
-The curve bends although the material is linear, because the arms relax during the test. Its slope is the relaxation modulus at that moment:
+**In a tensile test, the stress–strain curve bends although the material is linear,** because the arms relax during the test. Its slope is the relaxation modulus at that moment:
 
 $$
 \frac{d\sigma}{d\varepsilon} = E_{rel}(t)\Big|_{t = \varepsilon/R}
 $$ {#eq-ramp-slope}
 
+::: {.callout-note collapse="true"}
+## Details: the stress in the test
+In a tensile test the strain grows steadily, $\varepsilon = Rt$. The stress is
+
+$$
+\sigma(t) = k_e R\,t + \sum_j k_j R\,\tau_j\left(1 - e^{-t/\tau_j}\right)
+$$ {#eq-ramp}
+:::
+
 ## Numerical solution
 
-For any strain history, a program steps forward in time and updates the stress of each arm:
+**For any strain history, a program steps forward in time and updates the stress of each arm.** It needs only the arm stresses of the last step, not the whole history, which is why Prony series are cheap in finite element codes.
 
 $$
 \sigma_j^{t} = \frac{k_j\left(\varepsilon^{t} - \varepsilon^{t-1}\right) + \sigma_j^{t-1}}{1 + \Delta t/\tau_j},
 \qquad
 \sigma^{t} = k_e\,\varepsilon^{t} + \sum_j \sigma_j^{t}
 $$ {#eq-recursive}
-
-It needs only the arm stresses of the last step, not the whole history. This is why Prony series are cheap in finite element codes.
-
-## How to check it
-
-- **Check the two ends.** At time zero the model gives $k_e + \sum k_j$, which should be close to the glassy modulus. After a long time it gives $k_e$.
-- **Check the signs.** Every $k_j$ must be positive. If one is negative, shift the $\tau_j$ and fit again.
 
 ::: {.callout-important}
 ## Remember
@@ -126,10 +127,12 @@ It needs only the arm stresses of the last step, not the whole history. This is 
 3. In the SLS, creep is slower than relaxation: $\tau_c = \tau E_g/E_r$.
 :::
 
-## Reference
+## How to check it
+
+At time zero the model gives $k_e + \sum k_j$, which should be close to the glassy modulus, and after a long time it gives $k_e$. Every $k_j$ must be positive. If one is negative, shift the $\tau_j$ and fit again.
 
 ::: {.callout-note collapse="true"}
-## Comparison table
+## Reference: comparison table
 |  | **SLS** | **Wiechert (Prony)** |
 |---|---|---|
 | Elements | $k_e \parallel$ one Maxwell arm | $k_e \parallel$ $n$ Maxwell arms |
@@ -145,7 +148,7 @@ In the reel, the six-arm model has $E_{rel}(0) = k_e + \sum k_j = 81,426$ psi.
 :::
 
 ::: {.callout-note collapse="true"}
-## Key terms
+## Reference: key terms
 | Term | Meaning |
 |---|---|
 | standard linear solid (SLS) | spring $k_e$ in parallel with a Maxwell arm |
@@ -159,12 +162,12 @@ In the reel, the six-arm model has $E_{rel}(0) = k_e + \sum k_j = 81,426$ psi.
 The equilibrium spring at large strain: [Hyperelasticity, Strain energy and the neo-Hookean solid](https://tuanvnmebu.github.io/hyperelasticity/04-neo-hookean.html).
 :::
 
-## Check yourself
-
+::: {.callout-note collapse="true"}
+## Check yourself: fitting a standard linear solid
 A material has $E_g = 100$ MPa and $E_r = 10$ MPa. After 5 s of relaxation, its modulus is 43 MPa. What are the SLS parameters and the creep time $\tau_c$?
 
-::: {.callout-tip collapse="true"}
-## Show answer
+**Answer**
+
 1. The springs are $k_e = 10$ MPa and $k_1 = 90$ MPa.
 2. At $t = \tau$ the modulus is $10 + 90/e \approx 43$ MPa, so $\tau = 5$ s.
 3. The model is $E_{rel}(t) = 10 + 90\,e^{-t/5}$ MPa.
